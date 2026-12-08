@@ -58,7 +58,7 @@ auto_generated: true
 
 - [PAT-133 Editor 外部 CLI 解析：PATH+候选兜底，版本卡实测闭区间](../2-Areas/Patterns/PAT-133-editor-cli-path-resolve-version-range.md) — Editor CLI 解析 PATH 兜底，版本卡闭区间
 - [PAT-135 SerializeReference 跨格深拷贝陷阱](../2-Areas/Patterns/PAT-135-serializeref-crosscell-deepcopy-trap.md) — boxedValue 跨格须 JsonUtility 深拷贝
-- [PAT-150 Editor 多仓库渐进加载与变更就绪门](../2-Areas/Patterns/PAT-150-editor-multi-registry-progressive-load-mutation-gate.md) — 多仓库并发渐进展示，变更操作等待数据集完整
+- [PAT-150 Editor 多仓库渐进加载与变更就绪门](../2-Areas/Patterns/PAT-150-editor-multi-registry-progressive-load-mutation-gate.md) — 多仓库渐进展示，按实际依赖调度版本提醒和变更
 - [PAT-155 Unity Editor 菜单分组按父菜单首项并预留 11 级差](../2-Areas/Patterns/PAT-155-unity-menuitem-priority-grouping.md) — 顶层子菜单继承首项优先级，分割线统一预留 11 级差
 - [PAT-156 CDN 上传前清理必须受本次上传计划约束](../2-Areas/Patterns/PAT-156-cdn-clean-before-deploy-bounded-by-upload-plan.md) — 远端清理只覆盖本次精确文件和目录前缀，失败时零上传
 - [PAT-161 ConfigWindow 新增配置面板必须携带三维配置头部](../2-Areas/Patterns/PAT-161-configwindow-new-panel-dimension-header.md) — Config新面板必须接入独立三维头部工作副本保存与消费链
@@ -116,6 +116,7 @@ auto_generated: true
 - [PAT-167 ThirdPay 支付页终态与验单打点分层](../2-Areas/Patterns/PAT-167-thirdpay-payment-terminal-and-validation-tracking.md) — 成功 callback 与关闭终态互斥，验单和删单独立记录
 - [PAT-168 Tracks 集中归属与统一格式维护](../2-Areas/Patterns/PAT-168-tracks-workbook-ownership-and-format.md) — 集中归属与目标不变，源表生成器统一单色样式
 - [PAT-171 支付原单归属、持久发货与断点对账](../2-Areas/Patterns/PAT-171-payment-fulfillment-reconciliation.md) — 按原交易对照扣款、验单、商店确认与权益变更
+- [PAT-172 无状态发奖类 Kit：客户端幂等入账、删除前核对与切号对账](../2-Areas/Patterns/PAT-172-stateless-reward-kit-credit-delete-switch-reconcile.md) — 业务按奖励标识幂等入账，删除前对账，切号隔离回包
 - [PAT-33 新增 SDK Plugin 的 6 步 SOP](../2-Areas/Patterns/PAT-33-sdk-plugin-sop.md) — SDK Plugin SOP UPM包加ISDKPlugin
 - [PAT-69 UGUI 等比铺满父宽的零脚本配置法](../2-Areas/Patterns/PAT-69-ugui-aspect-fit-fill-width.md) — ARF+水平 stretch 实现等比满宽零脚本
 
@@ -194,4 +195,4 @@ auto_generated: true
 
 
 ---
-_共 129 条，分布于 18 个 category。_
+_共 130 条，分布于 18 个 category。_

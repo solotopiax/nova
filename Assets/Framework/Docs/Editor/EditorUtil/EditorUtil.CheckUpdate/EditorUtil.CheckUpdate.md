@@ -56,7 +56,7 @@ NovaFramework.Editor.EditorUtil (public static partial class)
 public static async Task<List<UpdateInfo>> CheckAsync()
 ```
 
-两侧仓库并行复用 `EditorUtil.PlugPals.FetchRemotePackagesAsync` 拉取包列表。各自通过 `PlugPals.ReadInstalledVersions` 读取实际安装版本，返回 `latestVersion > currentVersion` 的条目。结果保留来源，合并后按包名字母升序排序。每侧查询失败独立处理，另一侧的成功结果仍可展示。
+两侧仓库并行复用 `EditorUtil.PlugPals.FetchRemotePackagesAsync` 拉取包列表。启动查询先通过 `PlugPals.ReadInstalledVersions` 取得两侧共用的实际安装版本，注册包尚不可用时等待重试。各侧返回 `latestVersion > currentVersion` 的条目。结果保留来源，合并后按包名字母升序排序。每侧查询失败独立处理，另一侧的成功结果仍可展示。
 
 ### 跳过配置
 
@@ -108,7 +108,7 @@ public sealed class UpdateInfo
       ▼
 QueueAutomaticStartupCheck()
       ├─ 有 SessionState 待展示列表 → 恢复，不重复联网
-      └─ 无待展示列表 → 等待 Editor、当前安装及重要声明处理结束
+      └─ 无待展示列表 → 等待 Editor 和工程包就绪，后台直接查版本
       ▼
 CheckOnStartupAsync()
       ├─ CheckRegistriesAsync() → 并行拉取两侧仓库并比对本地版本
@@ -247,6 +247,6 @@ EditorUtil.CheckUpdate.ClearSkip();
 
 自动展示前重新读取当天的跳过记录，按 `external` 和 `internal` 分类键过滤。分类键不绑定 URL，同日换仓后仍可能命中同名同版本的记录。两个来源一起保存，写入失败记录日志。缺日期、日期过期或 `SkipVersions` 为 `null` 时按空记录读取。
 
-自动检查在 batchmode 不启动；编译、导入、Play 切换、当前一轮工具链安装及重要声明检查/人工确认期间延后。工具链的延时重试间隔不占用展示门，不因 `partial` 状态永久等待。启动、重载和跨日检查将已查询的两来源列表保存在 SessionState 的 `Nova.CheckUpdate.Automatic.PendingSnapshot.v1`。Unity 在后台时保留候选更新，切回前台后复核已安装版本和当天跳过记录。需要提醒时通过 `ShowUtility()` 在主窗口上方打开非模态窗口。实际展示或确定无需提示后清除待展示列表。已有更新窗口时保留队列，等待其关闭。跨域重载复用该列表，不重复网络请求。若网络请求尚未完成就重载，下一域可重新进行这次只读查询。手动 `Open()` 与带结果的 `Open(...)` 仍立即遵循各自原有入口，不受自动队列接管。
+自动检查仅在交互式 Editor 中运行。编译、资源导入、Play 模式切换、工具链安装本工程的 Pipeline 包以及 PlugPals 已排队的包解析期间，查询和展示都会等待。后台核验 Codex 插件时可以查版本和提示更新。重要升级说明正在检查或等人确认时，版本查询也可以先完成，普通更新窗口会等重要说明处理后再显示。启动、重载和跨日检查将已查询的两来源列表保存在 SessionState 的 `Nova.CheckUpdate.Automatic.PendingSnapshot.v1`。Unity 在后台时保留候选更新，切回前台后复核已安装版本和当天跳过记录。需要提醒时通过 `ShowUtility()` 在主窗口上方打开非模态窗口。实际展示或确定无需提示后清除待展示列表。已有更新窗口时保留队列，等待其关闭。跨域重载复用该列表，不重复网络请求。若网络请求尚未完成就重载，下一域可重新进行这次只读查询。手动 `Open()` 与带结果的 `Open(...)` 仍立即遵循各自原有入口，不受自动队列接管。
 
 只读 `Nova.CheckUpdate.Automatic.Phase.v1` 可看到 `queued / waiting / querying / blocked / waiting-editor / complete`，`Nova.CheckUpdate.Automatic.WaitingReason.v1` 提供中文原因。这些字段只说明自动提示阶段，不代表仓库请求全部成功、包已升级或用户已跳过。展示失败保留待展示结果，重载可恢复；不自动写入跳过记录。

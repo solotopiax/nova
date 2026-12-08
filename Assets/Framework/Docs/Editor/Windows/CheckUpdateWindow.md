@@ -2,7 +2,7 @@
 
 勾选「今日不再提示这些版本」并关闭窗口后，列表里的版本当天不会再次自动弹出。第二天如果这些包仍有可用更新，Unity 会在可以显示窗口时再次提醒，编辑器连续开着也会检查。可随时通过 `Nova → Open Check Update` 手动查看全部可用更新。
 
-自动提示由[更新检查工具](../EditorUtil/EditorUtil.CheckUpdate/EditorUtil.CheckUpdate.md)排队。Unity 在后台查到新版本时先保留结果。切回 Unity 后，提示居中浮在主窗口上方，窗口开着也可以继续操作编辑器。编译、导入、当前工具链安装及重要声明人工确认期间仍会等待。真正显示前重新读取当前版本和当天的跳过记录，已有更新窗口时等待其关闭。
+自动提示由[更新检查工具](../EditorUtil/EditorUtil.CheckUpdate/EditorUtil.CheckUpdate.md)排队。Unity 在后台查到新版本时先保留结果。切回 Unity 后，提示居中浮在主窗口上方，窗口开着也可以继续操作编辑器。后台核验 Codex 插件时照常查询和显示。编译、导入和工程包变更期间会等待。重要升级说明优先显示，普通更新可先查好，等重要说明处理后再提示。真正显示前重新读取当前版本和当天的跳过记录，已有更新窗口时等待其关闭。
 
 **类签名**：`public sealed partial class CheckUpdateWindow : EditorWindow`
 **命名空间**：`NovaFramework.Editor`

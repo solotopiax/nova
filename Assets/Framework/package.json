@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework",
-  "version": "0.7.25",
+  "version": "0.7.26",
   "license": "MIT",
   "displayName": "Nova Framework",
   "description": "基于 Unity 引擎深度定制的游戏客户端通用解决方案",
@@ -49,7 +49,7 @@
         "displayName": "Nice Vibrations"
       }
     },
-    "releaseTime": "2026-12-08T11:10:09Z"
+    "releaseTime": "2026-12-08T12:33:33Z"
   },
   "author": {
     "name": "Solotopia"

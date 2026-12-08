@@ -1456,8 +1456,7 @@ namespace NovaFramework.Editor
         private static void VerifyExtraSource(string packageName, string source, CancellationToken token)
         {
             string[] expected = s_ExtraSources.Single(row => row[0] == packageName && row[1] == source);
-            PackageInfo[] packages = PackageInfo.GetAllRegisteredPackages();
-            PackageInfo package = packages.SingleOrDefault(value => value.name == packageName);
+            PackageInfo package = AndroidRefreshSourceIdentityContract.GetRegisteredPackages(token)[packageName].SingleOrDefault();
             if (package == null || FileHash(Path.Combine(package.resolvedPath, source), token) != expected[2])
                 throw new InvalidOperationException("新增下游源码漂移：" + packageName + "/" + source);
         }

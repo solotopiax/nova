@@ -58,8 +58,10 @@ namespace NovaFramework.Editor
             /// <summary>当前域最近一次实际结果；域重载后自动重新取得证据。</summary>
             public static ToolchainReport LastToolchainReport { get; private set; }
 
-            /// <summary>自动窗口只等待有限的当前安装阶段，不等待整个 partial 重试队列。</summary>
-            internal static bool IsToolchainInstallationActive => SessionState.GetBool(ToolchainActiveSessionKey, false);
+            // Pipeline 安装在后台线程修改本工程。计数只覆盖实际安装命令，域重载后由 UPM 注册状态接力。
+            private static int s_ProjectPackageInstalls;
+            /// <summary>当前域正在通过 Unity CLI 安装工程包时为真，主机插件清单查询可并行。</summary>
+            internal static bool IsProjectPackageInstallActive => Volatile.Read(ref s_ProjectPackageInstalls) > 0;
 
             /// <summary>安排自动补齐、绑定和复核，立即显示等待状态，并确保本次结果不被相同日志去重。</summary>
             // 使用末尾独立分组，Unity 按优先级间隔自动在上方显示分隔线。

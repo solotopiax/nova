@@ -93,7 +93,7 @@ namespace NovaFramework.Editor
                     EditorApplication.update -= TryCheck;
                     return;
                 }
-                string waitingReason = AutomaticWindowGate.ReadWaitReason(false);
+                string waitingReason = AutomaticWindowGate.ReadWaitReason(AutomaticWindowGate.Stage.ImportantNotice);
                 if (s_ActiveBatchId != null) waitingReason = "等待本次包安装提交结束。";
                 if (!string.IsNullOrEmpty(waitingReason))
                 {
@@ -154,7 +154,7 @@ namespace NovaFramework.Editor
                     SaveState(GetStatePath(), state);
                     s_LastError = null;
                     // 离线查询跨越多个 Editor update；真正展示前再核对安装和窗口状态。
-                    waitingReason = AutomaticWindowGate.ReadWaitReason(false);
+                    waitingReason = AutomaticWindowGate.ReadWaitReason(AutomaticWindowGate.Stage.ImportantNotice);
                     if (!string.IsNullOrEmpty(waitingReason))
                     {
                         SetPresentationSchedulingState("waiting", waitingReason);

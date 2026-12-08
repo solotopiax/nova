@@ -32,6 +32,9 @@ namespace NovaFramework.Editor
             /// </summary>
             private static bool s_IsResolvePackagesQueued;
 
+            /// <summary>从写入工程包清单到提交延迟 Resolve 之间，自动检查等待包变更进入 UPM。</summary>
+            internal static bool IsResolvePackagesQueued => s_IsResolvePackagesQueued;
+
             /// <summary>
             /// manifest.json 相对工程根目录路径。
             /// </summary>

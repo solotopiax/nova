@@ -41,13 +41,13 @@ namespace NovaFramework.Editor
                 if (focused) s_NextSupplementalPoll = 0;
             }
 
-            /// <summary>先完成原有当天检查，再按前台状态挑选到期或可重试的仓库。</summary>
+            /// <summary>先完成当天检查，再按前台和工程包状态挑选到期仓库，展示另行排队。</summary>
             private static void TryRunSupplementalCheck(double now)
             {
                 if (now < s_NextSupplementalPoll) return;
                 s_NextSupplementalPoll = now + c_AutomaticDayPollIntervalSeconds;
                 if (s_LastAutomaticCheckDay != DateTime.Today || !InternalEditorUtility.isApplicationActive ||
-                    !string.IsNullOrEmpty(AutomaticWindowGate.ReadWaitReason(true))) return;
+                    !string.IsNullOrEmpty(AutomaticWindowGate.ReadWaitReason(AutomaticWindowGate.Stage.RegistryQuery))) return;
 
                 long freshness = s_ForegroundCheckRequested
                     ? c_ForegroundFreshnessSeconds : c_SupplementalIntervalSeconds + s_SupplementalJitterSeconds;

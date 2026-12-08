@@ -28,7 +28,7 @@ namespace NovaFramework.Editor
             {
                 static Initializer()
                 {
-                    // 等初始化钩子注册完毕，再由 update 核对安装和重要声明状态。
+                    // 等初始化钩子注册完毕，再由 update 分别调度包查询和窗口展示。
                     EditorApplication.delayCall += OnDelayedStart;
                 }
 

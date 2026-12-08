@@ -16,6 +16,7 @@ using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEditor.Compilation;
+using CompilationAssembly = UnityEditor.Compilation.Assembly;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 using Path = System.IO.Path;
 
@@ -44,11 +45,13 @@ namespace NovaFramework.Editor
         [ThreadStatic] private static ReadScope s_ReadScope;
         private static StringComparison PathComparison => Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-        /// <summary>仅在同一同步只读遍历内去重文件读取；退出后丢弃，执行重核不继承旧缓存。</summary>
+        /// <summary>在一次同步只读遍历内共享文件摘要、当前编译图和包清单；退出后重新取证。</summary>
         private sealed class ReadScope : IDisposable
         {
             internal readonly Dictionary<string, string> Hashes = new Dictionary<string, string>(StringComparer.Ordinal);
             internal readonly Dictionary<System.Reflection.Assembly, string> Assemblies = new Dictionary<System.Reflection.Assembly, string>();
+            internal ILookup<string, CompilationAssembly> CompilationOwners;
+            internal ILookup<string, PackageInfo> RegisteredPackages;
             internal ReviewedAssembly[] Reviewed;
             /// <summary>建立最外层同步只读缓存；嵌套读取不创建独立实例。</summary>
             internal ReadScope() { s_ReadScope = this; }
@@ -59,6 +62,26 @@ namespace NovaFramework.Editor
 
         /// <summary>同一同步只读阶段共享已有缓存，仅最外层持有释放租约；写入、await 或返回下一阶段前必须结束。</summary>
         internal static IDisposable BeginReadScope() => s_ReadScope == null ? new ReadScope() : null;
+
+        /// <summary>按程序集名索引当前完整 Editor 编译图，保留重名项供调用方检查唯一性。每个同步阶段只向 Unity 取一次图。</summary>
+        internal static ILookup<string, CompilationAssembly> GetCompilationOwners(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (s_ReadScope?.CompilationOwners != null) return s_ReadScope.CompilationOwners;
+            var owners = CompilationPipeline.GetAssemblies(AssembliesType.Editor).ToLookup(item => item.name, StringComparer.Ordinal);
+            if (s_ReadScope != null) s_ReadScope.CompilationOwners = owners;
+            return owners;
+        }
+
+        /// <summary>按包名索引当前注册包的全部匹配项；无同步读取作用域时直接重查。</summary>
+        internal static ILookup<string, PackageInfo> GetRegisteredPackages(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (s_ReadScope?.RegisteredPackages != null) return s_ReadScope.RegisteredPackages;
+            var packages = PackageInfo.GetAllRegisteredPackages().ToLookup(item => item.name, StringComparer.Ordinal);
+            if (s_ReadScope != null) s_ReadScope.RegisteredPackages = packages;
+            return packages;
+        }
 
         /// <summary>只路由固定已审程序集族；reference 不能通过添加任意程序集扩大可执行范围。</summary>
         internal static bool SupportsAssembly(string assemblyName) => s_AssemblyNames.Contains(assemblyName, StringComparer.Ordinal);
@@ -85,12 +108,12 @@ namespace NovaFramework.Editor
                 if (s_ReadScope.Assemblies.TryGetValue(assembly, out identity)) return true;
                 PackageInfo package = PackageInfo.FindForAssembly(assembly);
                 Require(package != null && !string.IsNullOrEmpty(package.resolvedPath) && !string.IsNullOrEmpty(package.assetPath) &&
-                    PackageInfo.GetAllRegisteredPackages().Count(item => item.name == package.name && item.packageId == package.packageId) == 1,
+                    GetRegisteredPackages(token)[package.name].Count(item => item.packageId == package.packageId) == 1,
                     "源码程序集缺唯一真实 PackageInfo 归属。");
                 ReviewedAssembly[] reviewed = ReadReviewed();
                 ReviewedAssembly spec = reviewed.SingleOrDefault(item => item.Assembly == name && item.Package == package.name && item.Version == package.version);
                 Require(spec != null, "源码包版本尚未纳入已审回调合同：" + package.name + "@" + package.version + " / " + name);
-                var owners = CompilationPipeline.GetAssemblies(AssembliesType.Editor).Where(item => item.name == name).ToArray();
+                var owners = GetCompilationOwners(token)[name].ToArray();
                 Require(owners.Length == 1 && owners[0].sourceFiles != null && owners[0].sourceFiles.Length > 0,
                     "源码程序集缺唯一 Unity Editor 编译所有者。");
                 var owner = owners[0];

@@ -85,6 +85,7 @@ namespace NovaFramework.Editor
                 internal string InstalledVersion;
                 internal string Version;
                 internal string Body;
+                internal List<RangeInt> Subheadings;
                 internal string ReleaseFingerprint;
             }
 
@@ -307,7 +308,7 @@ namespace NovaFramework.Editor
                         {
                             PackageName = name, DisplayName = package.DisplayName,
                             FromVersion = target?.FromVersion ?? state.Observed.Find(item => item.PackageName == name)?.Version,
-                            InstalledVersion = package.Version, Version = release.Version, Body = release.Body,
+                            InstalledVersion = package.Version, Version = release.Version, Body = release.Body, Subheadings = release.Subheadings,
                             ReleaseFingerprint = fingerprint
                         });
                     }

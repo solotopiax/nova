@@ -168,8 +168,7 @@ namespace NovaFramework.Editor
                 ? "Nova/Editor/NovaProjectActionGateway.PlanJobs.cs" : "Nova/Editor/NovaProjectActionGateway.VerifyJobs.cs"));
             string sourceHash = plan ? "f53f30162cf17f87537a530bf9a72eb5298e289a81dd5c0a12c09ee6cdb690da"
                 : "cf4ff300864d45933ab645e8b9a9dbfc519fd747fbfab3d6bd15f701ea58f42a";
-            var owners = UnityEditor.Compilation.CompilationPipeline.GetAssemblies(UnityEditor.Compilation.AssembliesType.Editor)
-                .Where(item => item.name == name).ToArray();
+            var owners = AndroidRefreshSourceIdentityContract.GetCompilationOwners(CancellationToken.None)[name].ToArray();
             if (owners.Length != 1 || owners[0].sourceFiles == null ||
                 physical(owners[0].outputPath) != Path.GetFullPath(assembly.Location) ||
                 !owners[0].sourceFiles.Any(value => physical(value) == source) ||

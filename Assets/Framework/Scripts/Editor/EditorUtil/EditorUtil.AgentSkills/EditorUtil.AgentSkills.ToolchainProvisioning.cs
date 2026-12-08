@@ -31,8 +31,8 @@ namespace NovaFramework.Editor
             private const int c_ProvisioningInstallTimeoutMs = 120000;
             private const int c_ProvisioningPluginQueryTimeoutMs = 45000;
             private const int c_ProvisioningOutputLimit = 4 * 1024 * 1024;
-            private const string c_ProvisioningUnityPlugin = "unity@openai-curated-remote";
-            private const string c_ProvisioningUnityMarketplacePlugin = "unity@unity-agent-plugin";
+            private const string c_ProvisioningUnityPlugin = "unity@" + c_UnityCuratedMarketplace;
+            private const string c_ProvisioningUnityMarketplacePlugin = "unity@" + c_UnityGitMarketplace;
 
             /// <summary>冻结主线程数据，让下载、安装、进程等待和文件清理全部在线程池执行。</summary>
             private sealed class HostProvisioningContext
@@ -74,7 +74,8 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>在主线程冻结本工程身份和宿主路径，供工具部署及快照只读探测共用。</summary>
-            private static HostProvisioningContext CaptureHostProvisioningContext()
+            /// <param name="pipelineRegistered">调用方已有注册包快照时直接沿用其中的 Pipeline 状态。</param>
+            private static HostProvisioningContext CaptureHostProvisioningContext(bool? pipelineRegistered = null)
             {
                 string userDirectory = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
                 string codexHome = System.Environment.GetEnvironmentVariable("CODEX_HOME");
@@ -92,7 +93,7 @@ namespace NovaFramework.Editor
                     TemporaryDirectory = Path.Combine(projectRoot, "Library", "Nova", "AgentToolchain", "host-" + Guid.NewGuid().ToString("N")),
                     Windows = Application.platform == RuntimePlatform.WindowsEditor,
                     Mac = Application.platform == RuntimePlatform.OSXEditor,
-                    PipelineRegistered = (PackageInfo.GetAllRegisteredPackages() ?? Array.Empty<PackageInfo>())
+                    PipelineRegistered = pipelineRegistered ?? (PackageInfo.GetAllRegisteredPackages() ?? Array.Empty<PackageInfo>())
                         .Any(package => package != null && package.name == "com.unity.pipeline"
                             && (package.errors == null || package.errors.Length == 0)),
                 };
@@ -204,7 +205,7 @@ namespace NovaFramework.Editor
             /// <param name="cancellationToken">取消下载、安装和状态查询。</param>
             private static void EnsureHostUnityPlugin(HostProvisioningContext context, List<ToolchainItem> items, CancellationToken cancellationToken)
             {
-                const string name = "Unity 官方 Agent 插件：提供 Unity 开发任务说明";
+                const string name = c_UnityPluginName;
                 try
                 {
                     string codex = FindVerifiedHostCli(context, true, cancellationToken, out _);
@@ -218,10 +219,10 @@ namespace NovaFramework.Editor
                             return;
                         }
                     }
-                    HostProvisioningProcessResult list = RunHostCodex(context, codex, new[] { "plugin", "list", "--json" }, c_ProvisioningPluginQueryTimeoutMs, cancellationToken);
-                    if (TryConfirmHostUnityPlugin(list, context, out string pluginId))
+                    ToolchainItem existing = QueryHostUnityPlugin(context, codex, cancellationToken);
+                    if (existing.Status == "success")
                     {
-                        items.Add(new ToolchainItem("unity-agent-plugin", name, "success", $"当前工程的 Codex 插件状态已确认 {pluginId} 已安装并启用。"));
+                        items.Add(existing);
                         return;
                     }
                     HostProvisioningProcessResult help = RunHostCodex(context, codex, new[] { "plugin", "add", "--help" }, c_ToolchainProbeTimeoutMs, cancellationToken);
@@ -238,10 +239,10 @@ namespace NovaFramework.Editor
                         }
                     }
                     HostProvisioningProcessResult add = RunHostCodex(context, codex, new[] { "plugin", "add", c_ProvisioningUnityPlugin, "--json" }, c_ProvisioningInstallTimeoutMs, cancellationToken);
-                    list = RunHostCodex(context, codex, new[] { "plugin", "list", "--json" }, c_ProvisioningPluginQueryTimeoutMs, cancellationToken);
-                    if (TryConfirmHostUnityPlugin(list, context, out pluginId))
+                    ToolchainItem curated = QueryUnityPluginMarketplace(context, codex, c_UnityCuratedMarketplace, cancellationToken);
+                    if (curated.Status == "success")
                     {
-                        items.Add(new ToolchainItem("unity-agent-plugin", name, "success", $"自动安装后已核对 {pluginId} 的 installed 和 enabled 均为 true。"));
+                        items.Add(curated);
                         return;
                     }
                     // 官方远程目录不可用时使用 Unity 自己的市场；两个来源均只通过 Codex 插件管理器安装。
@@ -249,14 +250,15 @@ namespace NovaFramework.Editor
                     HostProvisioningProcessResult fallback = marketplace.Success
                         ? RunHostCodex(context, codex, new[] { "plugin", "add", c_ProvisioningUnityMarketplacePlugin, "--json" }, c_ProvisioningInstallTimeoutMs, cancellationToken)
                         : marketplace;
-                    list = RunHostCodex(context, codex, new[] { "plugin", "list", "--json" }, c_ProvisioningPluginQueryTimeoutMs, cancellationToken);
-                    if (TryConfirmHostUnityPlugin(list, context, out pluginId))
+                    ToolchainItem git = QueryUnityPluginMarketplace(context, codex, c_UnityGitMarketplace, cancellationToken);
+                    if (git.Status == "success")
                     {
-                        items.Add(new ToolchainItem("unity-agent-plugin", name, "success", $"通过 Unity 官方市场自动安装后，已确认 {pluginId} 已安装并启用。"));
+                        items.Add(git);
                         return;
                     }
-                    HostProvisioningProcessResult failure = !fallback.Success ? fallback : !add.Success ? add : list;
-                    items.Add(new ToolchainItem("unity-agent-plugin", name, list.Success ? "blocked" : "partial", "已自动尝试 OpenAI 目录和 Unity 官方市场，但尚未确认 Unity 官方插件同时处于已安装、已启用状态。" + DescribeHostProvisioningFailure(failure, context), "后续自动重试会重新核对宿主策略并继续修复；不会把插件缓存当作启用证据。"));
+                    ToolchainItem missing = CombineUnityPluginFailures(git, curated);
+                    items.Add(new ToolchainItem("unity-agent-plugin", name, missing.Status, missing.Detail
+                        + DescribeHostProvisioningFailure(!fallback.Success ? fallback : add, context), missing.Remediation));
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception exception)
@@ -287,9 +289,15 @@ namespace NovaFramework.Editor
                     items.Add(new ToolchainItem("unity-pipeline", name, "blocked", "Unity CLI 自动安装尚未成功，当前工程的 Pipeline 自动接入暂时无法执行。", "后续自动重试会先修复 Unity CLI，再继续安装当前工程连接包。"));
                     return;
                 }
-                HostProvisioningProcessResult install = RunHostProvisioningProcess(context, unity,
-                    new[] { "pipeline", "install", "--project-path", context.ProjectRoot, "--non-interactive", "--format", "json" },
-                    c_ProvisioningInstallTimeoutMs, cancellationToken);
+                HostProvisioningProcessResult install;
+                Interlocked.Increment(ref s_ProjectPackageInstalls);
+                try
+                {
+                    install = RunHostProvisioningProcess(context, unity,
+                        new[] { "pipeline", "install", "--project-path", context.ProjectRoot, "--non-interactive", "--format", "json" },
+                        c_ProvisioningInstallTimeoutMs, cancellationToken);
+                }
+                finally { Interlocked.Decrement(ref s_ProjectPackageInstalls); }
                 bool declared = false;
                 try
                 {
@@ -438,37 +446,6 @@ namespace NovaFramework.Editor
             private static HostProvisioningProcessResult RunHostCodex(HostProvisioningContext context, string codex, string[] arguments, int timeoutMs, CancellationToken cancellationToken)
             {
                 return RunHostProvisioningProcess(context, codex, new[] { "-C", context.ProjectRoot }.Concat(arguments).ToArray(), timeoutMs, cancellationToken);
-            }
-
-            /// <summary>只接受实际清单中的已安装、已启用官方 Unity 插件，不以缓存存在代替宿主状态。</summary>
-            /// <param name="result">本次 plugin list 的完整进程结果。</param>
-            /// <param name="context">当前 Codex 用户目录。</param>
-            /// <param name="pluginId">已经核验的插件精确标识。</param>
-            /// <returns>当前工程实际启用了可信官方插件时为 true。</returns>
-            private static bool TryConfirmHostUnityPlugin(HostProvisioningProcessResult result, HostProvisioningContext context, out string pluginId)
-            {
-                pluginId = string.Empty;
-                if (!result.Success || result.OutputTruncated) return false;
-                try
-                {
-                    List<JObject> entries = ReadToolchainPluginEntries(JObject.Parse(result.Stdout));
-                    if (entries == null) return false;
-                    foreach (JObject original in entries)
-                    {
-                        string id = (string)original["pluginId"] ?? (string)original["id"] ?? string.Empty;
-                        if (id != c_ProvisioningUnityPlugin && id != c_ProvisioningUnityMarketplacePlugin) continue;
-                        if ((bool?)original["installed"] != true || (bool?)original["enabled"] != true) continue;
-                        var entry = (JObject)original.DeepClone();
-                        // 当前 Codex 的 Git 市场使用 source 字段，兼容只读核验器原有的 url/repo 身份入口。
-                        if (entry["marketplaceSource"] is JObject source && source["url"] == null && source["repo"] == null && source["source"] != null)
-                            source["repo"] = source["source"].DeepClone();
-                        if (!IsOfficialToolchainUnityPlugin(entry, context.CodexHome)) continue;
-                        pluginId = id;
-                        return true;
-                    }
-                }
-                catch (Exception) { }
-                return false;
             }
 
             /// <summary>执行本工具链专用有界进程，后台排空输出；取消或超时会结束进程树。</summary>

@@ -14,13 +14,13 @@
 
 NovaSpark 的四项默认直接依赖以脚本声明的正式版本为下限，保留项目已安装的更高正式版本；完成条件同时核对实际 registry、当前注册来源和当前 Framework 的工具链成功身份。旧版脚本仍按精确版本等待时，Framework 的同一成功链可接续收尾。要求固定 `Assets/Editor/NovaSpark.cs`、该工程的接力标记、命中已核实原厂快照的全文摘要及实际直接依赖全部吻合。等待重要声明处理后沿原入口打开 PlugPals，再删除脚本。接力标记保留到 Unity 域重载、旧脚本类型已卸载，避免残存回调重新进入旧版配置矫正。未知、本地修改或软链文件保留。收尾须按实际加载版本核验。
 
-安装进程在线程池限时运行，单次安装最多 120 秒，插件清单查询最多 45 秒，下载最多 30 秒；版本探测最多 8 秒。编译、导入或 Play 切换期间不启动新一轮；域重载和退出会取消本轮安装进程并保留接力状态。跨工程主机安装使用互斥锁，避免重复写入。batchmode 不自动启动主机安装，CI 可显式调用相应 API。
+安装进程在线程池限时运行，单次安装最多 120 秒，Unity 自有市场的插件状态查询最多 8 秒，OpenAI 目录的定向查询最多 45 秒，下载最多 30 秒；版本探测最多 8 秒。编译、导入或 Play 切换期间不启动新一轮；域重载和退出会取消本轮安装进程并保留接力状态。跨工程主机安装使用互斥锁，避免重复写入。batchmode 不自动启动主机安装，CI 可显式调用相应 API。
 
 ## 自动处理范围
 
 | 工具 | 自动处理与实际验证 |
 |---|---|
-| Unity 官方 Agent 插件 | 通过 Codex 插件管理器安装、启用 Unity Technologies 的 Unity 插件；优先 OpenAI 插件目录，必要时使用 Unity 官方 `Unity-Technologies/unity-agent-plugin` 市场。缺失 Codex CLI 时自动从 OpenAI 官方入口安装。以实际清单中的 installed、enabled 和官方身份验证，不以缓存代替。 |
+| Unity 官方 Agent 插件 | 通过 Codex 插件管理器安装、启用 Unity Technologies 的 Unity 插件；优先 OpenAI 插件目录，必要时使用 Unity 官方 `Unity-Technologies/unity-agent-plugin` 市场。缺失 Codex CLI 时自动从 OpenAI 官方入口安装。安装准备和最终核验都先只查 Unity 自有市场。已确认官方插件安装且启用即可通过；否则再定向查询 OpenAI 目录。每次安装后只复查该来源。两个来源均未确认时，报告分别列出原因。 |
 | Unity CLI | 复用能正常返回版本的现有 CLI；缺失时从 Unity 官方安装入口补齐，重新执行 `--version`。不自动安装或升级 Unity Editor。 |
 | CLI 的 Editor 连接 | 通过 `unity pipeline install --project-path` 补齐 `com.unity.pipeline`，待 Unity 实际注册，再限定当前项目路径执行只读 `editor status --result-only`。仅当实际返回的 `projectPath` 与当前工程一致、`status=ready` 且未编译或重载时通过。 |
 | Coplay Unity MCP、Nova MCP | 由 Framework 的精确 UPM 依赖闭包安装；核对实际注册身份与版本。默认 Provider 自动准备本地运行环境、启动或复用服务、连接本 Editor，并为 Codex 写入当前项目的匹配绑定。保留已有服务和有效配置，不覆盖其他项目或客户端。 |
@@ -62,7 +62,7 @@ CLI 连接检查使用 `unity command editor status --project-path <当前工程
 
 ## 安装阶段与自动窗口
 
-`Nova.AgentSkills.Toolchain.Active.v1` 是 SessionState 中的只读观察键：立即排队或正在执行的当前一轮安装为 true；延时重试、不可恢复错误、等待重要声明人工确认及完成为 false。自动窗口只等待这个有限阶段，不能因工具链 `partial` 队列长期不展示。重要声明窗口仍在等待人工确认时，不启动下一轮工具链安装；窗口本身非模态，编辑器更新和只读连接继续可用。工具链最终结果只写 Nova 日志、报告及会话状态，不弹出阻塞式完成对话框；由 NovaSpark 菜单接力也沿用这条结果路径。
+`Nova.AgentSkills.Toolchain.Active.v1` 是 SessionState 中的只读观察键：立即排队或正在执行的当前一轮安装为 true；延时重试、不可恢复错误、等待重要声明人工确认及完成为 false。后台检查 Codex 插件时，重要声明和普通更新均可继续处理。工具链实际安装本工程的 Pipeline 包时，两类提示才会等待这项安装。重要声明窗口仍在等待人工确认时，不启动下一轮工具链安装；窗口本身非模态，编辑器更新和只读连接继续可用。工具链最终结果只写 Nova 日志、报告及会话状态，不弹出阻塞式完成对话框；由 NovaSpark 菜单接力也沿用这条结果路径。
 
 `Nova.AgentSkills.Toolchain.Phase.v1` 提供 `queued / running / waiting-editor / waiting-retry / waiting-important-updates / blocked / complete`，`Nova.AgentSkills.Toolchain.WaitingReason.v1` 提供中文原因。独立引导脚本可读取这些键安排后续窗口；最终完成仍须使用既有 `ToolchainStateSessionKey` 和匹配的成功身份，不从 Active=false 推断成功。重要声明和普通更新的排队语义见[重要升级声明](../EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md#只读等待状态)及[普通更新检查](../EditorUtil.CheckUpdate/EditorUtil.CheckUpdate.md#查询来源和跳过存档边界)。Unity 6000.4 下不能自动识别所有第三方原生模态，首次超时仍需检查真实窗口。
 

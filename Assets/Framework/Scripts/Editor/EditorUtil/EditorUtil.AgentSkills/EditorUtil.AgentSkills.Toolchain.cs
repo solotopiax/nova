@@ -15,6 +15,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Cysharp.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
@@ -30,7 +31,9 @@ namespace NovaFramework.Editor
             private const string c_ToolchainNovaMcpPackage = "com.solotopia.nova.framework.mcp";
             private const string c_ToolchainUnityMcpPackage = "com.coplaydev.unity-mcp";
             private const int c_ToolchainProbeTimeoutMs = 8000;
-            private const int c_ToolchainPluginQueryTimeoutMs = 45000;
+            private const string c_UnityGitMarketplace = "unity-agent-plugin";
+            private const string c_UnityCuratedMarketplace = "openai-curated-remote";
+            private const string c_UnityPluginName = "Unity 官方 Agent 插件：提供 Unity 开发任务说明";
             private const string c_UnityPluginInstallHelp = "在 Codex 或 ChatGPT 的插件目录中安装并启用 Unity（开发者 Unity Technologies）。官方说明：https://docs.unity.com/en-us/ai/unity-plugin/codex";
 
             /// <summary>一项本地安装检查；通过只表示该项说明的证据成立，不代表已连接 Editor。</summary>
@@ -127,13 +130,6 @@ namespace NovaFramework.Editor
             public static async UniTask<ToolchainReport> ValidateToolchainAsync()
             {
                 await UniTask.SwitchToMainThread();
-                string projectRoot = ResolveProjectRoot();
-                string userDirectory = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
-                string codexHome = System.Environment.GetEnvironmentVariable("CODEX_HOME");
-                codexHome = string.IsNullOrWhiteSpace(codexHome) ? Path.Combine(userDirectory, ".codex") : codexHome;
-                string processPath = System.Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-                bool windows = Application.platform == RuntimePlatform.WindowsEditor;
-                string programFiles = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles);
                 ToolchainPackageSnapshot[] packages;
                 try
                 {
@@ -173,12 +169,13 @@ namespace NovaFramework.Editor
                     packages = Array.Empty<ToolchainPackageSnapshot>();
                 }
 
+                bool pipelineRegistered = packages.Any(package => package.Name == "com.unity.pipeline" && !package.HasErrors);
+                HostProvisioningContext context = CaptureHostProvisioningContext(pipelineRegistered);
                 ToolchainItem skills = InspectToolchainSkills();
                 UniTask<ToolchainItem[]> packageTask = UniTask.RunOnThreadPool(() => InspectToolchainPackages(packages));
-                UniTask<ToolchainItem> unityTask = UniTask.RunOnThreadPool(() => InspectToolchainUnityCli(processPath, userDirectory, programFiles, windows));
-                UniTask<ToolchainItem> pluginTask = UniTask.RunOnThreadPool(() => InspectToolchainUnityPlugin(processPath, userDirectory, codexHome, projectRoot, windows));
+                UniTask<ToolchainItem> unityTask = UniTask.RunOnThreadPool(() => InspectToolchainUnityCli(context.ProcessPath, context.UserDirectory, context.ProgramFiles, context.Windows));
+                UniTask<ToolchainItem> pluginTask = UniTask.RunOnThreadPool(() => InspectToolchainUnityPlugin(context));
                 var results = await UniTask.WhenAll(packageTask, unityTask, pluginTask);
-                bool pipelineRegistered = packages.Any(package => package.Name == "com.unity.pipeline" && !package.HasErrors);
                 string cliConnection = pipelineRegistered
                     ? "本工程已注册 com.unity.pipeline，但 Unity CLI 与当前 Editor 的连接仍待验证。"
                     : "本工程未确认有效注册 com.unity.pipeline；Unity CLI 即使能返回版本，也不能据此确认它能操作当前 Editor。";
@@ -301,52 +298,70 @@ namespace NovaFramework.Editor
                 return new ToolchainItem("unity-cli", name, "partial", timedOut ? "Unity CLI 版本检查超时，当前无法确认命令状态。" : "找到了候选命令，但未取得可识别的 Unity CLI 版本。", help);
             }
 
-            /// <summary>查询当前 Codex 的真实插件状态；CLI 缺失、超时或来源不明均不能据此断言插件未安装。</summary>
-            /// <param name="processPath">当前 PATH。</param>
-            /// <param name="userDirectory">当前用户目录。</param>
-            /// <param name="codexHome">尊重 CODEX_HOME 后的 Codex 配置目录。</param>
-            /// <param name="projectRoot">当前项目根，用于 Codex 项目配置。</param>
-            /// <param name="windows">是否为 Windows Editor。</param>
-            /// <returns>当前 Codex 视角的官方 Unity 插件状态。</returns>
-            private static ToolchainItem InspectToolchainUnityPlugin(string processPath, string userDirectory, string codexHome, string projectRoot, bool windows)
+            /// <summary>在后台复用安装准备所用的 Codex 定位及定向查询，只读核验当前工程的 Unity 插件。</summary>
+            private static ToolchainItem InspectToolchainUnityPlugin(HostProvisioningContext context)
             {
-                const string name = "Unity 官方 Agent 插件：提供 Unity 开发任务说明";
-                string command = windows ? "codex.exe" : "codex";
-                List<string> candidates = FindToolchainExecutables(processPath, command,
-                    Path.Combine(userDirectory, ".local", "bin", command),
-                    Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Programs", "OpenAI", "Codex", "bin", command),
-                    "/Applications/Codex.app/Contents/Resources/codex");
-                const string bundledCodex = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
-                if (!windows && File.Exists(bundledCodex)) candidates.Insert(0, bundledCodex);
-                if (candidates.Count == 0) return new ToolchainItem("unity-agent-plugin", name, "partial",
-                    "当前未找到可查询插件状态的 Codex CLI；这不能证明 Codex、ChatGPT 或其他 Agent 中没有安装 Unity 插件。", c_UnityPluginInstallHelp);
-                ProcessRunner.ProcessResult result = ProcessRunner.RunSync(candidates[0], "-C " + QuoteToolchainArgument(projectRoot) + " plugin list --json", c_ToolchainPluginQueryTimeoutMs);
-                if (!result.Success) return new ToolchainItem("unity-agent-plugin", name, "partial",
-                    result.TimedOut ? "Codex 插件状态查询超时；安装及启用状态仍待确认。" : "当前 Codex 未能返回插件状态；可能是命令版本、宿主或网络条件限制。", c_UnityPluginInstallHelp);
+                string codex = FindVerifiedHostCli(context, true, CancellationToken.None, out _);
+                if (codex == null) return new ToolchainItem("unity-agent-plugin", c_UnityPluginName, "partial",
+                    "当前未找到可查询插件状态的 Codex CLI。", c_UnityPluginInstallHelp);
+                return QueryHostUnityPlugin(context, codex, CancellationToken.None);
+            }
+
+            /// <summary>先查询 Unity 自有市场，确认启用就结束。否则查询 OpenAI 来源，保留两边各自的核验结果。</summary>
+            private static ToolchainItem QueryHostUnityPlugin(HostProvisioningContext context, string codex, CancellationToken cancellationToken)
+            {
+                ToolchainItem git = QueryUnityPluginMarketplace(context, codex, c_UnityGitMarketplace, cancellationToken);
+                if (git.Status == "success") return git;
+                ToolchainItem curated = QueryUnityPluginMarketplace(context, codex, c_UnityCuratedMarketplace, cancellationToken);
+                if (curated.Status == "success") return curated;
+                return CombineUnityPluginFailures(git, curated);
+            }
+
+            /// <summary>两个来源都明确缺失或禁用时返回 blocked；有一方无可靠清单时保留 partial 和逐来源原因。</summary>
+            private static ToolchainItem CombineUnityPluginFailures(ToolchainItem git, ToolchainItem curated)
+            {
+                string status = git.Status == "blocked" && curated.Status == "blocked" ? "blocked" : "partial";
+                return new ToolchainItem("unity-agent-plugin", c_UnityPluginName, status,
+                    git.Detail + " " + curated.Detail, c_UnityPluginInstallHelp);
+            }
+
+            /// <summary>只向指定市场索取已安装清单。保留超时、截断和缺失的区别，不把缓存当作启用证据。</summary>
+            private static ToolchainItem QueryUnityPluginMarketplace(HostProvisioningContext context, string codex, string marketplace, CancellationToken cancellationToken)
+            {
+                var result = RunHostCodex(context, codex, new[] { "plugin", "list", "--marketplace", marketplace, "--json" },
+                    marketplace == c_UnityGitMarketplace ? c_ToolchainProbeTimeoutMs : c_ProvisioningPluginQueryTimeoutMs, cancellationToken);
+                ToolchainItem Report(string status, string detail) => new ToolchainItem("unity-agent-plugin", c_UnityPluginName,
+                    status, marketplace + "：" + detail, status == "success" ? "" : c_UnityPluginInstallHelp);
+                if (result.TimedOut) return Report("partial", "查询超时。");
+                if (!result.Success) return Report("partial", "Codex 未能完成定向查询。");
+                if (result.OutputTruncated) return Report("partial", "返回的清单不完整。");
                 try
                 {
-                    JObject root = JObject.Parse(result.Stdout);
-                    List<JObject> entries = ReadToolchainPluginEntries(root);
-                    if (entries == null) return new ToolchainItem("unity-agent-plugin", name, "partial", "Codex 返回的插件清单格式尚无法核对，未据此判断安装状态。", c_UnityPluginInstallHelp);
-                    List<JObject> unity = entries.Where(entry => (string)entry["name"] == "unity"
-                        || ((string)entry["pluginId"] ?? (string)entry["id"] ?? "").StartsWith("unity@", StringComparison.Ordinal)).ToList();
-                    if (unity.Count == 0) return new ToolchainItem("unity-agent-plugin", name, "blocked", "当前 Codex 的插件清单未列出 Unity 插件；其他 Agent 的状态未检查。", c_UnityPluginInstallHelp);
-                    List<JObject> official = unity.Where(entry => IsOfficialToolchainUnityPlugin(entry, codexHome)).ToList();
-                    // 同一插件可能同时出现在 installed 和 available；先查找有效安装，不能被目录中的未安装条目覆盖。
-                    if (official.Any(entry => (bool?)entry["installed"] == true && (bool?)entry["enabled"] == true))
-                        return new ToolchainItem("unity-agent-plugin", name, "success", "当前 Codex 的插件清单已确认 Unity 官方插件已安装并启用；不代表其 Unity CLI 或 Editor 连接已可用。");
-                    List<JObject> installed = official.Where(entry => (bool?)entry["installed"] == true).ToList();
-                    bool disabled = installed.Count > 0 && installed.All(entry => (bool?)entry["enabled"] == false);
-                    bool absent = official.Count > 0 && official.All(entry => (bool?)entry["installed"] == false);
-                    if (disabled || absent)
-                        return new ToolchainItem("unity-agent-plugin", name, "blocked", "当前 Codex 的 Unity 官方插件尚未安装或处于禁用状态。", c_UnityPluginInstallHelp);
-                    return new ToolchainItem("unity-agent-plugin", name, "partial", official.Count == 0
-                        ? "发现同名 Unity 插件，但未能确认其官方来源；未将同名第三方或本地插件当作官方插件。"
-                        : "已识别 Unity 官方插件来源，但当前清单未明确确认 installed 和 enabled 状态。", c_UnityPluginInstallHelp);
+                    List<JObject> entries = ReadToolchainPluginEntries(JObject.Parse(result.Stdout));
+                    if (entries == null) return Report("partial", "无法识别清单格式。");
+                    string pluginId = "unity@" + marketplace;
+                    bool uncertain = false;
+                    foreach (JObject entry in entries)
+                    {
+                        string id = (string)entry["pluginId"] ?? (string)entry["id"];
+                        if (id != pluginId && (id != null || (string)entry["name"] != "unity")) continue;
+                        string source = (string)entry["marketplaceName"] ?? (id == pluginId ? marketplace : null);
+                        if (source != marketplace || !IsOfficialToolchainUnityPlugin(entry, context.CodexHome))
+                        {
+                            uncertain = true;
+                            continue;
+                        }
+                        bool? installed = (bool?)entry["installed"];
+                        bool? enabled = (bool?)entry["enabled"];
+                        if (installed == true && enabled == true) return Report("success", pluginId + " 已安装并启用。");
+                        if (installed != false && !(installed == true && enabled == false)) uncertain = true;
+                    }
+                    return uncertain ? Report("partial", "无法确认官方身份或安装、启用状态。")
+                        : Report("blocked", "未安装或未启用官方 Unity 插件。");
                 }
-                catch
+                catch (Exception)
                 {
-                    return new ToolchainItem("unity-agent-plugin", name, "partial", "无法解析当前 Codex 的插件状态；原始输出未写入报告。", c_UnityPluginInstallHelp);
+                    return Report("partial", "无法解析插件清单。");
                 }
             }
 
@@ -396,14 +411,14 @@ namespace NovaFramework.Editor
                 string marketplace = (string)entry["marketplaceName"] ?? (id.Contains("@") ? id.Substring(id.IndexOf('@') + 1) : "");
                 JToken source = entry["marketplaceSource"];
                 string url = source?.Type == JTokenType.String ? (string)source : (string)source?["url"] ?? (string)source?["repo"] ?? (string)source?["source"];
-                if (marketplace == "unity-agent-plugin" && !string.IsNullOrEmpty(url))
+                if (marketplace == c_UnityGitMarketplace && !string.IsNullOrEmpty(url))
                 {
                     string normalized = url.TrimEnd('/');
                     if (normalized.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) normalized = normalized.Substring(0, normalized.Length - 4);
                     if (normalized.Equals("https://github.com/Unity-Technologies/unity-agent-plugin", StringComparison.OrdinalIgnoreCase)
                         || normalized.Equals("Unity-Technologies/unity-agent-plugin", StringComparison.OrdinalIgnoreCase)) return true;
                 }
-                if (marketplace != "openai-curated-remote") return false;
+                if (marketplace != c_UnityCuratedMarketplace) return false;
                 string version = (string)entry["localVersion"] ?? (string)entry["version"];
                 if (string.IsNullOrEmpty(version) || !Regex.IsMatch(version, @"\A[0-9A-Za-z][0-9A-Za-z.+-]{0,79}\z")) return false;
                 try

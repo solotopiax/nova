@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using UnityEngine;
 
 namespace NovaFramework.Editor
 {
@@ -37,6 +38,9 @@ namespace NovaFramework.Editor
                 /// 仅移除外侧空白行及最终换行的 Markdown 正文。
                 /// </summary>
                 internal string Body;
+
+                /// <summary>正文内各级小标题的字符范围，供阅读窗口单独着色。</summary>
+                internal List<RangeInt> Subheadings;
             }
 
             /// <summary>
@@ -46,6 +50,7 @@ namespace NovaFramework.Editor
             {
                 internal int Start;
                 internal string Text;
+                internal bool IsSubheading;
             }
 
             /// <summary>
@@ -158,6 +163,7 @@ namespace NovaFramework.Editor
                     }
 
                     int level = heading.Groups[2].Length;
+                    lines[index].IsSubheading = level >= 4;
                     string title = TrimChangelogHeading(heading.Groups[3].Value);
                     bool isImportant = string.Equals(title, "Important", StringComparison.OrdinalIgnoreCase);
                     if (isImportant && (level != 3 || title != "Important" || current == null))
@@ -393,9 +399,9 @@ namespace NovaFramework.Editor
                         throw new FormatException($"含 Important 的版本标题必须为 ## [版本] - YYYY-MM-DD：{section.Heading}");
                     string version = header.Groups[1].Value;
                     ParseReleaseVersion(version, nameof(markdown));
-                    string body = SliceImportantBody(markdown, lines, section.BodyStart, section.BodyEnd);
+                    string body = SliceImportantBody(markdown, lines, section.BodyStart, section.BodyEnd, out List<RangeInt> subheadings);
                     if (body.Length > 0)
-                        releases.Add(new ReleaseNotes { Version = version, Body = body });
+                        releases.Add(new ReleaseNotes { Version = version, Body = body, Subheadings = subheadings });
                 }
 
                 return releases;
@@ -404,14 +410,21 @@ namespace NovaFramework.Editor
             /// <summary>
             /// 只删除正文外侧空白行与最终换行，内部换行、缩进及 Markdown 原样保留。
             /// </summary>
-            private static string SliceImportantBody(string markdown, List<ChangelogLine> lines, int start, int end)
+            private static string SliceImportantBody(string markdown, List<ChangelogLine> lines, int start, int end, out List<RangeInt> subheadings)
             {
+                subheadings = new List<RangeInt>();
                 while (start < end && string.IsNullOrWhiteSpace(lines[start].Text))
                     start++;
                 while (end > start && string.IsNullOrWhiteSpace(lines[end - 1].Text))
                     end--;
                 if (start == end)
                     return string.Empty;
+                for (int index = start; index < end; index++)
+                {
+                    ChangelogLine line = lines[index];
+                    if (line.IsSubheading)
+                        subheadings.Add(new RangeInt(line.Start - lines[start].Start, line.Text.Length));
+                }
                 ChangelogLine last = lines[end - 1];
                 return markdown.Substring(lines[start].Start, last.Start + last.Text.Length - lines[start].Start);
             }

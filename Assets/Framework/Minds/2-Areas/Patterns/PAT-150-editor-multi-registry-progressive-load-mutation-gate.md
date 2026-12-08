@@ -4,7 +4,7 @@ title: Editor 多仓库渐进加载与变更就绪门
 type: pattern
 status: active
 date: 2026-08-05
-summary: 多仓库并发渐进展示，变更操作等待数据集完整
+summary: 多仓库渐进展示，按实际依赖调度版本提醒和变更
 category: editor
 aliases:
   - PAT-150-editor-multi-registry-progressive-load-mutation-gate
@@ -17,6 +17,8 @@ keywords:
   - 变更就绪门
   - registry
   - 空地址禁用
+  - 更新提醒
+  - 插件核验
 tags:
   - pattern
   - editor
@@ -80,6 +82,14 @@ PlugPals 和版本提醒共用仓库的包清单查询。条件请求返回 `304
 此特例允许在内部云数据尚未完整时操作已返回条目，不能据此推断依赖预检或共享 registry 清理已获得全部数据，也不改变 Agent 包操作独立的全来源计划要求。
 
 `ProjectSettings/Nova/PlugPalsRegistries.json` 不存在时填充默认公网和内网地址；文件存在时保留实际 URL，包括空值。保存发生在加载期间时取消旧令牌并重新请求。PlugPals 与 CheckUpdate 都把空 URL 作为跳过对应仓库的信号。
+
+## 启动时的版本提醒和插件核验
+
+更新提醒要回答的是“本工程安装的包有没有新版”。Unity 能提供已安装版本、工程包安装或解析已让出时，就可以在后台查仓库。候选版本保留到编辑器回到前台，展示前再次读取安装版本并尊重重要声明的人工确认。这样用户在等待期间自行升级，也能看到正确的列表。
+
+核对一个插件是否可用时，先查能直接证明官方身份、已安装且已启用的最小来源。Nova 先查 Unity 自有市场，证据齐全就返回；只有首个来源未能确认时才查询 OpenAI 目录。两个来源均无有效证据时分别记录原因。查同名条目、读磁盘缓存或延长整份目录的查询时限，都无法单独证明当前工程的启用状态。
+
+排查同类等待时，分别测包目录查询、插件状态查询和前台展示。用同一可执行文件和工程目录，只改变市场参数，再核对返回的插件身份与状态。历史缓存字节数用于说明目录规模，本轮实际传输量需要单独测量。[版本查询与展示](../../../Docs/Editor/EditorUtil/EditorUtil.CheckUpdate/EditorUtil.CheckUpdate.md) · [工具链核验](../../../Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)
 
 ## 失败边界
 

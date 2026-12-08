@@ -24,6 +24,7 @@ namespace NovaFramework.Editor
         private string m_Error;
         private GUIStyle m_TitleStyle;
         private GUIStyle m_ContentStyle;
+        private GUIStyle m_SubheadingStyle;
         private GUIStyle m_ContentAreaStyle;
         private GUIStyle m_ScrollStyle;
         private GUIStyle m_VersionStyle;
@@ -130,8 +131,7 @@ namespace NovaFramework.Editor
                     }
                     EditorUtil.Draw.Space(10);
                     EditorUtil.Draw.Label("版本 " + notice.Version, m_VersionStyle, false);
-                    float height = m_ContentStyle.CalcHeight(new GUIContent(notice.Body), Mathf.Max(160, position.width - 70));
-                    EditorUtil.Draw.SelectableLabel(notice.Body, m_ContentStyle, false, GUILayout.MinHeight(height + 6));
+                    DrawNoticeBody(notice);
                 }
             });
             EditorGUILayout.EndScrollView();
@@ -151,6 +151,32 @@ namespace NovaFramework.Editor
                 });
             });
             EditorUtil.Draw.Space(6);
+        }
+
+        /// <summary>原文由一个可选文本框处理；重绘时沿同一文本布局为小标题着色，支持跨段复制和自动换行。</summary>
+        private void DrawNoticeBody(EditorUtil.ImportantUpdates.Notice notice)
+        {
+            GUIContent content = new GUIContent(notice.Body);
+            float height = m_ContentStyle.CalcHeight(content, Mathf.Max(160, position.width - 70));
+            EditorUtil.Draw.SelectableLabel(notice.Body, m_ContentStyle, false, GUILayout.MinHeight(height + 6));
+            if (Event.current.type != EventType.Repaint || notice.Subheadings == null) return;
+
+            Rect rect = EditorGUI.IndentedRect(GUILayoutUtility.GetLastRect());
+            Rect layout = new Rect(0, 0, rect.width, rect.height);
+            foreach (RangeInt heading in notice.Subheadings)
+            {
+                float top = m_ContentStyle.GetCursorPixelPosition(layout, content, heading.start).y;
+                float bottom = m_ContentStyle.GetCursorPixelPosition(layout, content, heading.end - 1).y + m_ContentStyle.lineHeight;
+                GUI.BeginClip(new Rect(rect.x, rect.y + top, rect.width, bottom - top));
+                try
+                {
+                    m_SubheadingStyle.Draw(new Rect(0, -top, rect.width, rect.height), content, false, false, false, false);
+                }
+                finally
+                {
+                    GUI.EndClip();
+                }
+            }
         }
 
         /// <summary>按窗口完整宽度绘制功能区分隔线，不继承布局标签的左右留白。</summary>
@@ -190,6 +216,7 @@ namespace NovaFramework.Editor
                 active = { textColor = Color.red },
                 focused = { textColor = Color.red }
             };
+            m_SubheadingStyle = new GUIStyle(m_ContentStyle) { normal = { textColor = Color.cyan } };
             m_SummaryStyle = new GUIStyle(EditorStyles.miniLabel) { fontSize = 11, wordWrap = false, normal = { textColor = Color.white } };
             m_SeparatorStyle = new GUIStyle { normal = { background = Texture2D.grayTexture }, margin = new RectOffset(8, 8, 0, 0) };
             m_ConfirmationStyle = new GUIStyle { padding = new RectOffset(12, 12, 10, 12), margin = new RectOffset(8, 8, 10, 0) };

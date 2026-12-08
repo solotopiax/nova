@@ -43,7 +43,16 @@ namespace NovaFramework.Editor
                 SetAutomaticCheckState("querying", "正在查询可用更新；查询完成后仍需等待安全展示时机。");
                 try
                 {
-                    var (externalUpdates, internalUpdates) = await CheckRegistriesAsync();
+                    // 启动初期的空注册表仍需等待；两侧仓库共用同一次本地读取。
+                    var installed = PlugPals.ReadInstalledVersions();
+                    if (installed == null || installed.Count == 0)
+                    {
+                        s_NextPackageReadAttempt = UnityEditor.EditorApplication.timeSinceStartup + 1d;
+                        SetAutomaticCheckState("waiting", "等待 Unity 提供当前已安装包状态。");
+                        return;
+                    }
+                    var registries = PlugPals.LoadRegistries();
+                    var (externalUpdates, internalUpdates) = await CheckRegistriesAsync(registries.externalUrl, registries.internalUrl, installed);
                     if (s_AutomaticStopping) return;
                     if ((externalUpdates == null || externalUpdates.Count == 0) && (internalUpdates == null || internalUpdates.Count == 0))
                     {
@@ -103,18 +112,18 @@ namespace NovaFramework.Editor
                 return CheckRegistriesAsync(registries.externalUrl, registries.internalUrl);
             }
 
-            /// <summary>并行查询本轮选中的仓库，空地址直接得到空列表。</summary>
+            /// <summary>并行查询本轮选中的仓库，启动检查可传入就绪的注册包快照；空地址返回空列表。</summary>
             private static async Task<(List<UpdateInfo> External, List<UpdateInfo> Internal)> CheckRegistriesAsync(
-                string externalUrl, string internalUrl)
+                string externalUrl, string internalUrl, IReadOnlyDictionary<string, string> installed = null)
             {
-                var results = await Task.WhenAll(CheckRepoAsync(externalUrl), CheckRepoAsync(internalUrl));
+                var results = await Task.WhenAll(CheckRepoAsync(externalUrl, installed), CheckRepoAsync(internalUrl, installed));
                 return (results[0], results[1]);
             }
 
             /// <summary>
-            /// 按仓库地址检查单个仓库更新。
+            /// 按仓库地址检查更新；未预读本地版本时，取得远端目录后再读取注册包。
             /// </summary>
-            private static async Task<List<UpdateInfo>> CheckRepoAsync(string registryUrl)
+            private static async Task<List<UpdateInfo>> CheckRepoAsync(string registryUrl, IReadOnlyDictionary<string, string> installedVersions)
             {
                 if (string.IsNullOrEmpty(registryUrl))
                 {
@@ -129,7 +138,7 @@ namespace NovaFramework.Editor
                         return new List<UpdateInfo>();
                     }
 
-                    Dictionary<string, string> installedVersions = PlugPals.ReadInstalledVersions();
+                    installedVersions ??= PlugPals.ReadInstalledVersions();
                     if (installedVersions == null)
                     {
                         return new List<UpdateInfo>();

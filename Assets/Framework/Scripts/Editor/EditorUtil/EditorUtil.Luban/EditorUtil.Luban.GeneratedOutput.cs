@@ -15,10 +15,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json;
 using NovaFramework.Runtime;
 using IOPath = System.IO.Path;
 
@@ -74,7 +76,7 @@ namespace NovaFramework.Editor
                 }
 
                 /// <summary>
-                /// 根据本次 SchemaManifest 验证并登记生成代码；全量发布时只删除归属和 Hash 均自证有效的过期文件。
+                /// 根据本次 SchemaManifest 登记生成代码。全量发布时跳过有清单和正文佐证的其他配置产物，仅清理本配置的完整旧文件。
                 /// </summary>
                 internal static void RegisterCodeOutputs(
                     EditorUtil.FileSystem.OutputApplier applier,
@@ -126,14 +128,24 @@ namespace NovaFramework.Editor
                         return;
                     }
 
+                    string normalizedSource = NormalizeSource(source);
+                    string outputDirectory = EditorUtil.FileSystem.GetProjectRelativePath(formalCodeDir).TrimEnd('/');
+                    var manifests = new Dictionary<string, OutputManifestCache>(StringComparer.Ordinal);
                     foreach (string formalPath in Directory.GetFiles(formalCodeDir, "*.cs", SearchOption.TopDirectoryOnly))
                     {
-                        if (expectedFileNames.Contains(IOPath.GetFileName(formalPath)))
+                        string fileName = IOPath.GetFileName(formalPath);
+                        if (expectedFileNames.Contains(fileName))
                         {
                             continue;
                         }
-                        if (!IsOwnedAndUnmodified(formalPath, profileId, source))
+                        string body = ReadNormalizedBody(formalPath, out Ownership owner);
+                        bool intact = owner != null && owner.Hash == ComputeHash(body);
+                        if (!intact || owner.ProfileId != profileId || owner.Source != normalizedSource)
                         {
+                            if (intact && IsDeclaredSiblingOutput(owner, fileName, normalizedSource, outputDirectory, manifests))
+                            {
+                                continue;
+                            }
                             Log.Warning(
                                 LogTag.Editor,
                                 "无法安全删除 Luban 过期类型文件，已保留（标记缺失、归属不一致或正文已修改）：{0}",
@@ -147,6 +159,42 @@ namespace NovaFramework.Editor
                             applier.AddDeletion(formalPath + ".meta");
                         }
                     }
+                }
+
+                /// <summary>
+                /// 按其他配置的文件头定位其导出清单，核对来源、正式目录和文件名。清单只用于排除已确认的产物。
+                /// </summary>
+                private static bool IsDeclaredSiblingOutput(Ownership owner, string fileName, string currentSource,
+                    string outputDirectory, Dictionary<string, OutputManifestCache> manifests)
+                {
+                    // 只读取本数据源或项目 Assets 中已登记 Profile 的固定清单，避免由生成文件头指定任意读取路径。
+                    if (owner.Artifact != fileName || !LubanExportProfiles.All.Any(profile => profile.Id == owner.ProfileId))
+                    {
+                        return false;
+                    }
+                    if (owner.Source != currentSource &&
+                        (!EditorUtil.FileSystem.TryGetProjectAssetPath(owner.Source, out string assetPath) || assetPath != owner.Source))
+                    {
+                        return false;
+                    }
+                    string path = IOPath.Combine(ConfigSyncer.GetConfigDirPath(owner.Source), "output-manifests", owner.ProfileId + ".json");
+                    if (!manifests.TryGetValue(path, out OutputManifestCache cache))
+                    {
+                        try
+                        {
+                            if (File.Exists(path))
+                            {
+                                cache = Util.Json.Deserialize<OutputManifestCache>(File.ReadAllText(path));
+                            }
+                        }
+                        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is JsonException)
+                        {
+                            // 清单不可用时按归属待确认处理，保留正式文件并沿用原有提示。
+                        }
+                        manifests.Add(path, cache);
+                    }
+                    return cache != null && cache.ProfileId == owner.ProfileId && cache.Source?.TrimEnd('/') == owner.Source &&
+                           cache.CodeOutputDirectory?.TrimEnd('/') == outputDirectory && cache.Files?.Contains(fileName) == true;
                 }
 
                 private static HashSet<string> BuildExpectedFileNames(LubanExportContext context)
@@ -221,6 +269,7 @@ namespace NovaFramework.Editor
                         : lineEnd >= 0 ? content.Substring(lineEnd + 1) : string.Empty;
                 }
 
+                /// <summary>提取首行标记中的配置、来源、产物和哈希；格式无效时返回空。</summary>
                 private static Ownership Parse(string firstLine)
                 {
                     if (string.IsNullOrEmpty(firstLine) ||
@@ -238,6 +287,7 @@ namespace NovaFramework.Editor
                     return new Ownership(
                         Unescape(match.Groups["profile"].Value),
                         Unescape(match.Groups["source"].Value),
+                        Unescape(match.Groups["artifact"].Value),
                         match.Groups["hash"].Value);
                 }
 
@@ -296,15 +346,18 @@ namespace NovaFramework.Editor
 
                 private sealed class Ownership
                 {
-                    internal Ownership(string profileId, string source, string hash)
+                    /// <summary>保存首行解析出的生成归属、产物名称和正文哈希，用于正式文件核对。</summary>
+                    internal Ownership(string profileId, string source, string artifact, string hash)
                     {
                         ProfileId = profileId;
                         Source = source;
+                        Artifact = artifact;
                         Hash = hash;
                     }
 
                     internal string ProfileId { get; }
                     internal string Source { get; }
+                    internal string Artifact { get; }
                     internal string Hash { get; }
                 }
 

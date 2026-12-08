@@ -34,6 +34,8 @@ namespace NovaFramework.Editor
             private static bool s_AutomaticStopping;
             private static DateTime s_LastAutomaticCheckDay;
             private static double s_NextAutomaticDayPoll;
+            // UPM 尚未提供注册包时，限制本地状态探测频率。
+            private static double s_NextPackageReadAttempt;
             private static AutomaticUpdateSnapshot s_AutomaticSnapshot;
 
             /// <summary>已经查询但尚未展示的两来源列表；来源分开保留，避免改变跳过配置的归属。</summary>
@@ -69,7 +71,7 @@ namespace NovaFramework.Editor
                 EditorApplication.focusChanged += OnAutomaticFocusChanged;
                 AttachAutomaticStartupCheck();
                 SetAutomaticCheckState("queued", s_AutomaticSnapshot == null
-                    ? "已安排启动更新检查，等待当前安装和重要声明处理结束。"
+                    ? "已安排启动更新检查，等待 Unity 和工程包就绪。"
                     : "已恢复待展示的更新列表，无需重新查询仓库。");
             }
 
@@ -81,7 +83,7 @@ namespace NovaFramework.Editor
                 EditorApplication.update += TryRunAutomaticStartupCheck;
             }
 
-            /// <summary>保持启动和跨日检查优先，额外检查也经过同一门禁和窗口展示结果。</summary>
+            /// <summary>启动和跨日检查优先；后台查版本，回到前台再复核安装状态和窗口优先级。</summary>
             private static void TryRunAutomaticStartupCheck()
             {
                 if (Application.isBatchMode || s_AutomaticStopping)
@@ -111,12 +113,14 @@ namespace NovaFramework.Editor
                     }
                 }
                 if (s_AutomaticSnapshot?.Supplemental == true && !CanAttemptSupplementalPresentation()) return;
-                string reason = AutomaticWindowGate.ReadWaitReason(true);
+                string reason = AutomaticWindowGate.ReadWaitReason(s_AutomaticSnapshot == null
+                    ? AutomaticWindowGate.Stage.RegistryQuery : AutomaticWindowGate.Stage.UpdateWindow);
                 if (!string.IsNullOrEmpty(reason))
                 {
                     SetAutomaticCheckState("waiting", reason);
                     return;
                 }
+                if (EditorApplication.timeSinceStartup < s_NextPackageReadAttempt) return;
                 if (s_AutomaticSnapshot == null)
                 {
                     _ = CheckOnStartupAsync();
@@ -134,8 +138,9 @@ namespace NovaFramework.Editor
                 try
                 {
                     IReadOnlyDictionary<string, string> installed = PlugPals.ReadInstalledVersions();
-                    if (installed == null)
+                    if (installed == null || installed.Count == 0)
                     {
+                        s_NextPackageReadAttempt = EditorApplication.timeSinceStartup + 1d;
                         SetAutomaticCheckState("waiting", "等待 Unity 提供当前已安装包状态；已查询的更新列表仍保留。");
                         return;
                     }
@@ -150,7 +155,7 @@ namespace NovaFramework.Editor
                         internalItems = FilterSupplementalUpdates(internalItems, true, s_AutomaticSnapshot.InternalUrl, registries.internalUrl, presented);
                     }
                     // 安装和人工窗口状态可能在查询、恢复或本地过滤期间改变，真正展示前最后读取一次。
-                    reason = AutomaticWindowGate.ReadWaitReason(true);
+                    reason = AutomaticWindowGate.ReadWaitReason(AutomaticWindowGate.Stage.UpdateWindow);
                     if (!string.IsNullOrEmpty(reason))
                     {
                         SetAutomaticCheckState("waiting", reason);

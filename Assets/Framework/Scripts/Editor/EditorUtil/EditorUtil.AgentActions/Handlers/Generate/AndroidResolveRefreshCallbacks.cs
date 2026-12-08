@@ -329,8 +329,7 @@ namespace NovaFramework.Editor
             if (type.Assembly.GetName().Name != name ||
                 AppDomain.CurrentDomain.GetAssemblies().Count(item => item.GetName().Name == name) != 1)
             { error = "旧配置回调不是唯一已加载的 Unity 编译程序集。"; return false; }
-            var owners = UnityEditor.Compilation.CompilationPipeline.GetAssemblies(UnityEditor.Compilation.AssembliesType.Editor)
-                .Where(item => item.name == name).ToArray();
+            var owners = AndroidRefreshSourceIdentityContract.GetCompilationOwners(token)[name].ToArray();
             if (owners.Length != 1 || string.IsNullOrEmpty(owners[0].outputPath) || owners[0].sourceFiles == null)
             { error = "旧配置回调缺唯一 Unity Editor 编译所有者。"; return false; }
             string root = GenerateActionCommon.ProjectRoot;
