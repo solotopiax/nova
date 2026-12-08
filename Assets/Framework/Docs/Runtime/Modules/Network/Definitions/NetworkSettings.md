@@ -87,7 +87,9 @@ NetworkSettings（[Serializable] class，无继承）
 
 ### NetCmdSettings / NetCmdUnitSetting
 
-字段结构与 `HostKeySettings` / `HostKeyUnitSetting` 完全对称，字段名将 `HostKey` / `HostKeyUnits` 改为 `NetCmd` / `NetCmdUnits`。
+`NetCmdSettings` 的源目录、数据与类型导出路径、`NetCmdUnits` 列表和单元字段与 HostKey 对应。另外，编辑器字段 `BuiltinSourceDirPath` 可指定内置指令工作簿的目录。留空时沿用普通指令源目录。如果已指定内置目录、已有该工作簿，或已在列表中登记内置表单元，导出时都会刷新内置表。三项均未配置的旧工程沿用普通表导出。
+
+内置表在 `NetCmdUnits` 中独立登记，使用自己的数据路径和 `AssetLocation`。Sample 中普通表、内置表的资源地址分别为 `NetworkCmds` 和 `NetworkCmdsBuiltin`。运行时依照已有单元列表加载两份资源，然后将两张表的有效行加入按指令名称查询的索引。项目组调整包内置指令的入口见 [Network Inspector 使用说明](../../../../Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令)。
 
 ---
 

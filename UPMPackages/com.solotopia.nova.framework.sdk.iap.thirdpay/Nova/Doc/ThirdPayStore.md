@@ -7,7 +7,7 @@
 ## 接入与验收顺序
 
 1. 按 [包安装说明](../../README.md#安装) 安装本包及其声明的依赖，在 ConfigWindow 的 `IAPPluginConfig.StoreConfigs` 中登记并启用 `ThirdPayStoreConfig`；在 `Products` 中配置对应商品的 `TableId`、非空 `Name` 和 `ThirdProductID`。商品可从 IAP SKU Excel 导入，但导入会全量覆盖当前内联商品表，随后仍需保存 ConfigMaster、导出目标 Runtime 配置，并核对导出结果。
-2. 在 Network 配置中为 `ThirdGetPaymentConfig`、`ThirdQueryPendingOrder`、`ThirdVerifyIap` 配好实际 Host/Path，并核对服务端的统一配置、待补单查询和批量验单协议。默认 Cmd 名只是路由键，不能代表服务已部署；服务端统一配置还须为当前账号与国家返回 `enabled`、目标 `product_id` 和 HTTPS `payment_page_url`。`ThirdProductID` 用于匹配该 `product_id`。
+2. 在 Network Inspector 刷新「指令表格导出」，到 `NetworkCmdsBuiltin.xlsx` 核对 `ThirdGetPaymentConfig`、`ThirdQueryPendingOrder`、`ThirdVerifyIap` 的主机键与路径，再导出指令数据和类型。服务端统一配置还须为当前账号与国家返回 `enabled`、目标 `product_id` 和 HTTPS `payment_page_url`。`ThirdProductID` 用于匹配该 `product_id`。[旧路由迁移与商店配置](ThirdPayStoreConfig.md)
 3. 后端登录后通过 Nova 的 SDK 登录链同步 UID，等待有效自动国家码或仅在调试时使用 `SetDebugCountryCode`。业务先看 `IsPaymentConfigReady`，再看 `IsPaymentAvailable`；配置未就绪时 `PaymentDisabledReason == 0` 不能解释为服务端允许或拒绝支付。
 4. 通过 `IAPPlugin.PayAsync<IAPResult>(new IAPThirdPayRequest { ... }, ct)` 发起支付；按 `IAPResult` 和 `PaySuccess` / `PayFailed` 处理业务反馈，发货以服务端验单和幂等履约结果为准。支付页成功回调与服务端验单属于不同阶段；关闭页面、返回 App 或取消等待都不等于撤销已建立的订单。
 5. 分别验收 Editor 模拟与关闭模拟后的明确失败、Android Auth Tab / Custom Tabs / 系统浏览器回退、iOS Safe Browsing、Deep Link、真实商户资格、服务端验单与补单、重复回调和幂等发货。Editor 或静态检查不能证明真机支付与后台履约成功。
@@ -70,7 +70,7 @@ Google 网络超时只作用于本次授权的连接、资格与 token 操作，
 
 本地配置和运行时设置接口保留；运行时设置只改变本地回退值，不覆盖线上明确值，也不回写配置资产。`IsPaymentInformationScreenSkipped` 和补单查询属性仍返回本地状态，不代表某次支付的最终合并值。切号或国家上下文变化继续走既有快照失效流程；线上更新随下一次有效配置刷新生效，不新增轮询或每次支付强制联网。
 
-`Enabled`、`StoreType` 与三个 NetCmd 名保持本地；服务端支付开放策略继续使用 `availability`，商品、支付页地址与客户号继续使用现有专属协议字段，不重复塞入 `client_config`。这些行为参数使用 `client_config` JSON 字符串承载。
+商店启用状态由本地配置决定，商店类型及三条网络指令的名称由包内固定；服务端支付开放策略继续使用 `availability`，商品、支付页地址与客户号继续使用现有专属协议字段，不重复塞入 `client_config`。这些行为参数使用 `client_config` JSON 字符串承载。
 
 白名单、黑名单和国家开放策略全部由服务端判断，客户端不保存规则明细。配置按 `UID + Country + CmdName` 缓存；账号、国家或配置上下文变化时立即失效并重新预取。同上下文并发请求合并为一次网络请求，旧上下文响应不能覆盖当前快照。协议不包含版本和 TTL，因此快照在上下文失效前持续有效。
 

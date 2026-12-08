@@ -16,7 +16,7 @@
 | 隐私、权限、分享、剪贴板、订阅通知 | `GetPrivacyStatusAsync/RequirePrivacyAuthorizationAsync`、公开分享/剪贴板入口、`RequestSubscribeAndCreateNoticeAsync`；读 Runtime 用户手势/通知段 |
 | 广告位、奖励视频、Banner、插屏 | Config `AdUnits`；`CreateConfiguredRewardedVideoAd/CreateConfiguredBottomCenteredBannerAd/CreateConfiguredInterstitialAd` 与返回对象；读 Runtime Config 广告位、对象生命周期段 |
 | 买游戏币/道具、补单、发货 | Config `Purchases/MidasOfferId/ZoneId/CurrencyType/GameCurrencyCoinsPerYuan`；`CreateConfiguredPaymentIntent/PurchaseAsync/RegisterPaymentFulfillmentHandler/VerifyPaymentOrderAsync/VerifyAllPaymentOrdersAsync`；读 Runtime 支付段、[SERVER_CONTRACT.md/PAYMENT_PLATFORM_REVIEW.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
-| 请求域名、签名、验单、通知、文本安全 | 六条文档化 CmdName，经既有 `WeChatMiniGameBackend` + Nova Network/Proto；读 [SERVER_CONTRACT.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)，复用 Network Operation |
+| 请求域名、签名、验单、通知、文本安全 | 六条包内固定指令，经既有 `WeChatMiniGameBackend` + Nova Network/Proto；读 [SERVER_CONTRACT.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)，复用 Network Operation |
 | 触摸/网络/生命周期/安全区、键盘/系统/更新 | 当前 Plugin 的 `Subscribe*`、系统入口与 Nova 包装对象；读 Runtime 相应段，订阅和有状态对象由调用方对称释放 |
 | 开放数据域、游戏圈、用户信息按钮 | `PostOpenDataMessage/CreateGameClubButton/CreateUserInfoButton` 等文档化入口；开放数据域单向消息不自动生成排行榜业务或可信数据 |
 | 微信专属 Storage/文件/缓存 | `Set/GetStorage*`、`CreateFileSystem` 返回的文件系统；描述符 Open/Close 配对，清缓存/删除必须冻结具体目标 |
@@ -33,7 +33,7 @@
 
 ## 支付、表源与服务端
 
-六条配置字段为 `VerifyLoginCmdName/GeneratePaymentSignatureCmdName/VerifyPaymentOrdersCmdName/QueryPaymentOrdersCmdName/CreateNoticeCmdName/CheckTextContentCmdName`。Host/Path 使用项目 HostKey/NetCmd 表，复用 Network Operation 维护源、正式导出、类型、Config 与运行时消费；默认 Backend 已存在时不另写重复适配器。
+微信包固定使用 `WeChatMiniGameVerifyLogin`、`WeChatMiniGameGeneratePaymentSignature`、`WeChatMiniGameVerifyPaymentOrders`、`WeChatMiniGameQueryPaymentOrders`、`WeChatMiniGameCreateNotice` 和 `WeChatMiniGameCheckTextContent`。项目在 Network 指令表维护各行的主机和路径，用 Network Operation 正式导出并核对运行时加载。默认 Backend 负责这些协议调用。
 
 购买表通过既有 ConfigWindow Excel 导入和包内 [Nova/Templates/WeChatPurchasesTemplate.xlsx（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) 维护；导入覆盖前检查差异。字段 `TableId/Kind/ProductId/Quantity/PriceFen` 按当前模板校验；游戏币必须满足 `PriceFen × GameCurrencyCoinsPerYuan = Quantity × 100`，`0` 汇率表示未配置，道具金额为每件单价分。保存并正式导出目标坐标，不用 Luban 通用表替换此内联表，不把客户端报价当可信实付。
 

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-08
+
+### Changed
+
+- GoogleSigninDemo 的内置网络指令移至 `NetworkCmdsBuiltin.xlsx`。使用支持内置指令表的 Framework 从 Network Inspector 刷新并导出，项目自定义指令仍填在 `NetworkCmds.xlsx`。
+
 ## [0.1.5] - 2026-12-01
 
 ### Fixed

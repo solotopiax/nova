@@ -1,5 +1,6 @@
 """从鉴权的真实 HTTP 入口复核离线附件、归档边界和下载失败语义。"""
 
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import subprocess
@@ -42,11 +43,13 @@ class DiagnosticExportTest(unittest.TestCase):
         self.workspace = uuid.uuid4().hex
         self.stamp = int(time.time())
 
-    def report(self, kind, fields, age=0):
+    def report(self, kind, fields, age=0, *, legacy=False):
         stamp = self.stamp - age * 86400
         event = {"version": 1, "id": uuid.uuid4().hex, "workspace": self.workspace,
                  "observed_at": stamp, "kind": kind, "data": {"framework": "1.0.0", **fields}}
-        with patch("database.now", return_value=stamp):
+        # 用旧版写入路径提供真实旧明细，以便归档和新版计数能在同一份附件中复核。
+        writer = patch("compact_usage.record_usage", return_value=False) if legacy else nullcontext()
+        with patch("database.now", return_value=stamp), writer:
             status, body, _ = self.service.ingest(event)
         self.assertEqual(status, 201, body)
         return event
@@ -58,7 +61,7 @@ class DiagnosticExportTest(unittest.TestCase):
         self.assertEqual(headers["Content-Type"], "text/markdown; charset=utf-8")
         self.assertEqual(headers["Cache-Control"], "no-store")
         self.assertTrue(content.startswith(b"# Nova Issues "))
-        self.assertTrue(content.endswith(b"<!-- end nova-issues-diagnostics/v1 -->\n"))
+        self.assertTrue(content.endswith(b"<!-- end nova-issues-diagnostics/v2 -->\n"))
         sections = attachment_sections(content)
         self.assertEqual(sections["counts"], [{k: len(v) for k, v in sections.items() if k != "counts"}])
         return content.decode("utf-8"), sections, headers
@@ -92,9 +95,9 @@ class DiagnosticExportTest(unittest.TestCase):
                                               "calls": 2, "call_times": [self.stamp, self.stamp], "outcome": "success"})
         action = {"module": "config", "operation": "nova.project.config.export-runtime", "source": "codex",
                   "outcome": "success", "entry": "action", "action_operation": uuid.uuid4().hex}
-        archived = self.report("usage", action, age=40)
+        archived = self.report("usage", action, age=40, legacy=True)
         early_skill = self.report("usage", {"module": "router", "operation": "nova-project-router",
-                                            "source": "codex", "entry": "skill", "outcome": "executed"}, age=45)
+                                            "source": "codex", "entry": "skill", "outcome": "executed"}, age=45, legacy=True)
         self.assertEqual(archive_batch(self.service.database, self.stamp), 2)
         self.assertEqual(self.service.ingest(archived)[0], 200)
         self.report("usage", dict(action, action_operation=uuid.uuid4().hex))
@@ -119,10 +122,13 @@ class DiagnosticExportTest(unittest.TestCase):
         text, sections, _ = self.download()
         records = {r["id"]: r for r in sections["reports"]}
         self.assertEqual({r["kind"] for r in records.values()},
-                         {"issue", "snapshot", "usage", "implementation", "task", "workflow", "hook_activity"})
+                         {"issue", "snapshot", "task", "workflow", "hook_activity"})
         self.assertEqual(sum(r["kind"] == "issue" for r in records.values()), 206)
         self.assertEqual(records[snapshot["id"]]["data"]["gitlab_username_reported"], True)
-        self.assertEqual(records[play["id"]]["data"]["call_times"], [self.stamp, self.stamp])
+        self.assertNotIn(play["id"], records)
+        counter = next(row for row in sections["usage_counters"] if row["last_report_id"] == play["id"])
+        self.assertEqual((counter["reports"], counter["play_calls"], counter["last_used"]), (1, 2, self.stamp))
+        self.assertNotIn("call_times", counter["last_fact"])
         archive_rows = sections["archived_reports"]
         self.assertCountEqual([r["id"] for r in archive_rows], [archived["id"], early_skill["id"]])
         self.assertEqual(next(r["data"] for r in archive_rows if r["id"] == archived["id"]), archived["data"])
@@ -188,7 +194,8 @@ class DiagnosticExportTest(unittest.TestCase):
         self.assertIn("HTTP 429", summary)
         for previous in ("工作区的授权检查遇到", "宿主未信任该工程", "待发 2 条", "飞书返回码 19024"):
             self.assertNotIn(previous, summary)
-        self.assertTrue(any(row["data"].get("provider_code") == 19024 for row in sections["reports"]))
+        self.assertTrue(any(json.loads(row["last_fact"] or "{}").get("provider_code") == 19024
+                            for row in sections["usage_counters"]))
 
     def test_snapshot_reasons_match_detail_and_download_without_disclosing_names(self):
         snapshot = {"unity": "6000.4", "point_in_time": True, "packages": [], "coverage": {}, "tools": {}}
@@ -297,21 +304,21 @@ class DiagnosticExportTest(unittest.TestCase):
         self.report("workflow", data | {"stage": "execute"})  # 旧版不含具体原因。
         for _ in range(2):
             self.stamp += 1
-            self.report("workflow", data | {"stage": "verify", "reason": "compile-pending"})
+            pending = self.report("workflow", data | {"stage": "verify", "reason": "compile-pending"})
         self.report("workflow", data | {"stage": "verify", "outcome": "success", "receipt": uuid.uuid4().hex})
         # 同秒先后顺序也未核实。
-        self.report("workflow", data | {"stage": "verify", "outcome": "success"})
+        passed = self.report("workflow", data | {"stage": "verify", "outcome": "success"})
         self.report("workflow", data | {"source": "codex", "stage": "execute", "outcome": "failed",
                                        "reason": "mcp-tool-error"})
         summary = self.download()[0].split("<!-- section: metadata -->")[0]
-        for expected in ("仍缺同次成功复核", "共 1 次返回部分完成", "复核时编译尚未完成",
+        for expected in ("| UI 导出 | 0 | 0 | 0 | 1 |", "编译尚未完成", pending["id"], passed["id"],
                          "工具调用在宿主侧返回失败", "是否进入网关或 Editor"):
             self.assertIn(expected, summary)
         self.stamp += 1
         self.report("workflow", data | {"stage": "verify", "outcome": "success"})
         summary = self.download()[0].split("<!-- section: metadata -->")[0]
-        self.assertIn("部分完成后已通过同次复核", summary)
-        self.assertNotIn("仍缺同次成功复核", summary)
+        self.assertIn("| UI 导出 | 1 | 0 | 0 | 0 |", summary)
+        self.assertNotIn("编译尚未完成", summary)
         envelope = {"id": uuid.uuid4().hex, "workspace": self.workspace, "version": 1, "observed_at": self.stamp,
                     "kind": "workflow"}
         for stage, reason in (("execute", "compile-failed"), ("verify", "execute-exception"), ("verify", "free-text")):
@@ -321,9 +328,9 @@ class DiagnosticExportTest(unittest.TestCase):
     def test_conclusions_and_detail_share_one_read_snapshot(self):
         original = diagnostic_export.read_project_diagnostics
 
-        def after_snapshot(db, project, stamp):
+        def after_snapshot(db, project, stamp, **kwargs):
             self.report("task", {"unity": "6000.4"})
-            return original(db, project, stamp)
+            return original(db, project, stamp, **kwargs)
 
         with patch("diagnostic_export.read_project_diagnostics", side_effect=after_snapshot):
             first, sections, _ = self.download()
@@ -331,6 +338,25 @@ class DiagnosticExportTest(unittest.TestCase):
         self.assertEqual(sections["reports"], [])
         _, following, _ = self.download()
         self.assertEqual(len(following["reports"]), 1)
+
+    def test_partial_summary_links_execution_evidence_and_requires_matching_codex_trace(self):
+        self.stamp -= 10
+        receipt, trace = uuid.uuid4().hex, uuid.uuid4().hex
+        action = "nova.project.ui.export"
+        usage = {"operation": action, "module": "ui", "entry": "action", "action_operation": receipt}
+        first = self.report("usage", usage | {"source": "codex", "outcome": "success"})
+        workflow = {"operation": action, "receipt": receipt, "trace": trace, "source": "codex"}
+        self.report("workflow", workflow | {"stage": "verify", "outcome": "success"})  # 早于执行。
+        self.stamp += 1
+        actual = self.report("usage", usage | {"source": "editor", "outcome": "partial"})
+        self.report("workflow", workflow | {"stage": "execute", "outcome": "executed"})
+        self.report("workflow", workflow | {"stage": "verify", "outcome": "success", "trace": uuid.uuid4().hex})
+        summary = self.download()[0].split("## 近 30 天使用分析")[0]
+        self.assertIn("| UI 导出 | 0 | 0 | 1 | 0 |", summary)
+        self.assertIn(actual["id"], summary)
+        self.assertNotIn(first["id"], summary)
+        self.report("workflow", workflow | {"stage": "verify", "outcome": "success"})
+        self.assertIn("| UI 导出 | 1 | 0 | 0 | 0 |", self.download()[0])
 
     def test_generated_actions_count_partial_usage_once_and_require_same_operation_for_recovery(self):
         # 同一标识也不可跨 Action、工作区或版本认定恢复。
@@ -363,17 +389,15 @@ class DiagnosticExportTest(unittest.TestCase):
         self.stamp += 1
         workflow(loc, "verify", "success")
         summary = self.download()[0].split("<!-- section: metadata -->")[0]
-        lines = summary.splitlines()
-        def conclusion(name):
-            matches = [line for line in lines if line.startswith("- **" + name)]
-            self.assertEqual(len(matches), 1, matches)
-            return matches[0]
-
-        self.assertIn("共 2 次返回部分完成，其中 1 次随后通过同次复核", conclusion("本地化导出"))
-        self.assertIn("1 次只留有执行的部分完成状态", conclusion("本地化导出"))
-        self.assertIn("1 次执行时写入后未能采集产物依据", conclusion("Tracks 注册表生成"))
-        self.assertIn("1 次复核时等待完成资源导入", conclusion("业务热更 DLL 刷新"))
-        self.assertIn("1 次复核时生成类型与预期不符", conclusion("声音导出"))
+        self.assertEqual(summary.count("| 已通过复核 | 复核未通过 | 缺少复核 | 同秒结果冲突 |"), 1)
+        for row in ("| 本地化导出 | 1 | 0 | 1 | 0 |", "| Tracks 注册表生成 | 0 | 0 | 1 | 0 |",
+                    "| 业务热更 DLL 刷新 | 0 | 1 | 0 | 0 |", "| 声音导出 | 0 | 1 | 0 | 0 |"):
+            self.assertEqual(summary.count(row), 1)
+        for cause in ("本地化导出 · 仅有部分完成记录", "Tracks 注册表生成 · 执行时写入后未能采集产物依据",
+                      "业务热更 DLL 刷新 · 复核时等待完成资源导入", "声音导出 · 复核时生成类型与预期不符"):
+            self.assertIn(cause, summary)
+        self.assertLess(summary.index("曾返回部分完成的生成与导出"), summary.index("近 30 天使用分析"))
+        self.assertLess(summary.index("自然语言任务和自动化执行"), summary.index("<summary>查看使用统计详情和完整排行</summary>"))
 
     def test_consumer_queue_to_downloaded_offline_skill(self):
         agent = fixtures.agent
@@ -434,22 +458,32 @@ class DiagnosticExportTest(unittest.TestCase):
     def test_legacy_offline_usage_matches_embedded_analysis_including_archived_history(self):
         action = {"module": "config", "operation": "nova.project.config.export-runtime",
                   "source": "codex", "entry": "action", "outcome": "success", "action_operation": uuid.uuid4().hex}
-        self.report("usage", action, age=40)
+        self.report("usage", action, age=40, legacy=True)
         self.assertEqual(archive_batch(self.service.database, self.stamp), 1)
-        self.report("usage", dict(action, action_operation=uuid.uuid4().hex))
+        self.report("usage", dict(action, action_operation=uuid.uuid4().hex), legacy=True)
         self.report("implementation", {"unity": "6000.4", "stage": "editor-module", "step": "sound",
                                        "outcome": "success", "calls": 3,
-                                       "call_times": [self.stamp - 1, self.stamp, self.stamp]})
-        body, sections, _ = self.download()
+                                       "call_times": [self.stamp - 1, self.stamp, self.stamp]}, legacy=True)
+        _, sections, _ = self.download()
         metadata = sections["metadata"][0]
+        del metadata["usage_counter_since"]
         attachment = self.service.base / "old-format.md"
-        lines = body.splitlines(keepends=True)
+        # 复建原有 v1 附件的章节及结束清单。旧客户端只有逐次证据和长期归档汇总。
+        for name in ("usage_counters", "usage_action_evidence"):
+            self.assertEqual(sections.pop(name), [])
+            del sections["counts"][0][name]
+        lines = ["# Nova Issues 项目实施诊断\n", "<!-- nova-issues-diagnostics/v1 -->\n"]
+        for name, records in sections.items():
+            lines.extend([f"<!-- section: {name} -->\n", "```jsonl\n"])
+            lines.extend(json.dumps(record) + "\n" for record in records)
+            lines.append("```\n")
+        lines.append("<!-- end nova-issues-diagnostics/v1 -->\n")
         index = lines.index("<!-- section: metadata -->\n") + 2
         lines[index] = json.dumps({k: v for k, v in metadata.items() if k not in ("usage_analysis", "automation")}) + "\n"
         attachment.write_text("".join(lines), encoding="utf-8")
         reader = Path(__file__).resolve().parents[2] / ".agents/skills/nova-issues-analyze/scripts/inspect_report.py"
         old = json.loads(subprocess.check_output([sys.executable, "-B", str(reader), str(attachment), "--usage"]))
-        self.assertEqual(old["analysis_source"], "replayed")
+        self.assertEqual((old["format"], old["analysis_source"]), ("nova-issues-diagnostics/v1", "replayed"))
         for field in ("usage_analysis", "automation"):
             self.assertEqual(old[field], metadata[field])
         # 同一时间窗的旧附件已经有当时的服务端统计，只重算缺少最终复核的自动化部分。

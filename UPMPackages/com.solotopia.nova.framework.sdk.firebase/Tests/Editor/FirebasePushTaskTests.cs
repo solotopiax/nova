@@ -10,9 +10,11 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using NovaFramework.SDK.FirebasePlugin.Runtime;
+using UnityEngine.Serialization;
 
 namespace NovaFramework.SDK.FirebasePlugin.Tests
 {
@@ -81,7 +83,7 @@ namespace NovaFramework.SDK.FirebasePlugin.Tests
         }
 
         /// <summary>
-        /// 配置应暴露 push task 协议名、时间阈值和数量阈值，并提供默认值。
+        /// 配置提供推送任务的间隔、数量及业务开关，使用包内固定指令。
         /// </summary>
         [Test]
         public void FirebasePluginConfig_ExposesPushTaskFlushSettings()
@@ -93,11 +95,36 @@ namespace NovaFramework.SDK.FirebasePlugin.Tests
             Assert.IsTrue(config.AutoRequestNotificationPermission);
 
             string source = File.ReadAllText(c_FirebasePluginConfigSourcePath);
-            StringAssert.Contains("m_PushCmdName", source);
+            Assert.IsTrue(config.EnablePushTasks);
+            Assert.IsTrue(config.EnableIdentifierReport);
+            Assert.AreEqual("FirebasePush", config.PushCmdName);
+            Assert.AreEqual("FirebaseReport", config.ReportCmdName);
             StringAssert.Contains("m_PushFlushIntervalSeconds", source);
             StringAssert.Contains("m_PushFlushBatchSize", source);
             StringAssert.Contains("m_AutoRequestNotificationPermission = true", source);
             StringAssert.Contains("Tooltip", source);
+        }
+
+        /// <summary>旧推送与标识配置独立迁移，非空旧名只开启对应功能，保存后沿用固定指令。</summary>
+        [TestCase("", "OldAlias", false, true)]
+        [TestCase("OldAlias", "", true, false)]
+        public void FirebasePluginConfig_MigratesIndependentNetworkSwitches(string legacyPush, string legacyReport, bool expectedPush, bool expectedReport)
+        {
+            var config = new FirebasePluginConfig();
+            var fields = typeof(FirebasePluginConfig).GetFields(BindingFlags.Instance | BindingFlags.NonPublic);
+            foreach (var pair in new[] { ("m_PushCmdName", legacyPush), ("m_ReportCmdName", legacyReport) })
+            {
+                var field = fields.Single(candidate => candidate.GetCustomAttributes<FormerlySerializedAsAttribute>()
+                    .Any(alias => alias.oldName == pair.Item1));
+                field.SetValue(config, pair.Item2);
+            }
+            ((UnityEngine.ISerializationCallbackReceiver)config).OnAfterDeserialize();
+            var reloaded = new FirebasePluginConfig();
+            UnityEngine.JsonUtility.FromJsonOverwrite(UnityEngine.JsonUtility.ToJson(config), reloaded);
+            Assert.That(reloaded.EnablePushTasks, Is.EqualTo(expectedPush));
+            Assert.That(reloaded.EnableIdentifierReport, Is.EqualTo(expectedReport));
+            Assert.That(reloaded.PushCmdName, Is.EqualTo("FirebasePush"));
+            Assert.That(reloaded.ReportCmdName, Is.EqualTo("FirebaseReport"));
         }
 
         /// <summary>

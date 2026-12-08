@@ -134,7 +134,7 @@ AD_OBJ_PRICE status=found currency=USD valueMicros=988 ecpmUSD=0.988 revenueUSD=
 
 展示金额以 Google 的 `OnAdPaid` 和其中的 `Precision` 为准。只看到加载价时，先核对是否已展示该条广告，以及 AdMob 账号是否启用了展示级广告收入。Nova 在有效 USD 收益回调中按单次美元金额通知业务，并按配置发起后台上报。加载价不会触发这两项动作。[Google 展示级广告收入说明](https://developers.google.com/admob/unity/impression-level-ad-revenue) · [加载与收益回调实现](../Scripts/Runtime/AdMobAdPlugin.Callbacks.cs)
 
-配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后，`TrackAdMobRevenue` 通过基类 `StartRevenueReport` 发起协议。非 Banner 按次发送，Banner 在渠道内共用一份累计和存档，默认每 5 次发送累计金额及最后一次回调的广告位。派发后清批，网络失败会记录警告。独立 AdMob 当前没有单独的分析事件 `ad_ilrd`。[协议字段、加密及上报日志](../../README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/INDEX.md#广告收益上报-proto-协议层`）
+启用广告配置的「上报广告收益」后，`TrackAdMobRevenue` 通过基类 `StartRevenueReport` 发起协议。非 Banner 按次发送，Banner 在渠道内共用一份累计和存档，默认每 5 次发送累计金额及最后一次回调的广告位。派发后清批，网络失败会记录警告。独立 AdMob 当前没有单独的分析事件 `ad_ilrd`。[协议字段、加密及上报日志](../../README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/INDEX.md#广告收益上报-proto-协议层`）
 
 开屏保留已有 Debug 诊断。Android 可筛选 `AD_OBJ_PRICE`，iOS 可筛选 `[LoadedValueProbe] platform=iOS` 查看候选路径。开屏的加载结果固定填 0。
 

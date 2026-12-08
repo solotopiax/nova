@@ -2,3 +2,6 @@
 # Packages/<pkg>/ 而对 .meta 不认（immutable folder 警告），并触发 SamplePathRewriter 重跑
 nova-samples.json
 nova-samples.json.meta
+
+# 以下目录没有随包文件。目录开始提供内容时，一并恢复其 Unity 元数据。
+/Nova/Core.meta

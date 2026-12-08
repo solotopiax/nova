@@ -12,7 +12,7 @@
 | 类型 | 说明 | 文档 |
 |---|---|---|
 | `Save` | 游戏存档业务 Service（GetAsync / GetFullAsync / SetAsync / SetFullAsync 共 7 个存档读写重载，另有 SetGameVersion 元数据入口） | [Save.md](./Save.md) |
-| `SaveKitConfig` | 游戏存档 Kit 固有配置（GetCmdName / SetCmdName，在 ConfigWindow「Kit 配置」中填写） | [SaveKitConfig.md](./SaveKitConfig.md) |
+| `SaveKitConfig` | 云存档 Kit 的启用状态和固定指令名 | [SaveKitConfig.md](./SaveKitConfig.md) |
 | `SaveErrorCode` | 游戏存档业务错误码（约定段位 8000~8999，待填充） | [SaveErrorCode.md](./SaveErrorCode.md) |
 
 ## 错误码

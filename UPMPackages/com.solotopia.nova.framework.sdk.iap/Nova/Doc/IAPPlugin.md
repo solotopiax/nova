@@ -141,13 +141,17 @@ OnInitializeAsync(config, ct)
 
 初始化顺序由 `ISDKInitializationDependencies` 决定；`Priority=70` 只用于稳定遍历与释放顺序。当前仅声明 `new SDKInitializationDependency(typeof(ITrackPlugin), false)`，等待已启用埋点插件的初始化结果，不要求项目必须安装、启用或成功初始化埋点插件。
 
-游戏后端登录成功后调用 `Nova.SDK.Login(uid, userProperties)`。SDKManager 会向已经 Ready 的 IAP 交付账号；若 IAP 更晚就绪，则补交最新账号。`OnSDKLogin` 只调用 `SetUserId(userId)`，没有在 IAP 内部订阅或注销 `SDKEventData.UserLogin`。同步 UID 本身不会无条件补单，业务仍需调用 `CheckLocalOrdersAsync`；登录前已请求过扫描时才自动补执行。
-
 Store 的 `InitializeAsync` 只保证该 Store 已完成自己的启动阶段，不统一保证渠道已经可支付。Mobile Store 会在该方法内启动运行期后台连接后返回，因此 `Nova.SDK.InitializeTask` 不等待 Google Play / App Store 连接；业务若关心 Mobile 就绪结果，应订阅 `IAPPlugin.Events.InitResult`，支付入口本身也会通过 Store Ready 门禁拦截未连接状态。
 
 `BuildStoreContext` 同时缓存初始化时的平台与运营渠道名称，供未匹配到 Store 的失败打点复用；商店类型仍按当次请求写入。各 Store 在自身初始化时缓存完整三维属性，后续发送不再查询配置，刷新条件及 `None` 边界见 [初始化缓存与刷新](IAP-Architecture.md#初始化缓存与刷新)。
 
 `BuildStoreContext` 会从 `IConfigManager.DevelopMode` 读取当前运行模式并写入 `IIAPStoreContext.DevelopMode`。Store 打点里的 Debug 字段应使用该运行模式判断；`EnableAlwaysPaySucceed` 只表示 Editor 下是否跳过真实平台支付，不再作为打点 Debug 依据，非 Editor 编译态会被强制注入为 false。
+
+### 登录后补单
+
+首次登录或切换账号成功后，先将后端确认的 UID 交给 `Nova.SDK.Login(uid, userProperties)`，再调用 `await iap.CheckLocalOrdersAsync(ct)`。GameLogin 已完成账号同步，使用它的项目在登录成功后调用扫描即可。IAP 通过 `OnSDKLogin` 调用 `SetUserId(userId)`，插件晚于登录就绪时，框架会补交最新 UID。登录前已经请求过扫描时，插件会在收到 UID 后自动执行这次请求。
+
+官方内购收到平台待确认订单时，先核对购买账号。IAP 尚未取得 UID 或当前为其他账号时，可识别的订单凭据保存到购买账号的本地存档，当前账号不会因这次回调发货。购买账号下次登录后，扫描会继续处理可验的订单。同一笔已验单、等待商店确认的订单保留原状态，平台再次回传该待确认订单时可重试确认。
 
 ### 应用前后台
 
@@ -183,7 +187,7 @@ IDisposable paySubscription = iap.Events.PaySuccess.Subscribe(result =>
         Deliver(result.TableId, result.OrderId, result.CustomData);
 });
 
-// 由 SDKManager 交付或在插件 Ready 后补交 UID。
+// 自行对接后端登录时，在每次登录成功后同步 UID；使用 GameLogin 时由它完成。
 Nova.SDK.Login(userId);
 
 // 如果此时 UID 尚未交付，插件会缓存一次请求，在 SetUserId 后自动补执行。

@@ -13,6 +13,7 @@ import sqlite3
 from threading import Condition, Lock
 import time
 
+import compact_usage
 from protocol import INSPECTOR_OPERATIONS, RETIRED_SDK_ISSUE, VERSION, retired_feedback, validate_issue_attribution
 from registries import package_version
 from snapshot_reasons import snapshot_reasons
@@ -158,6 +159,28 @@ CURRENT_USAGE = "CREATE VIEW IF NOT EXISTS current_usage AS\n" + CURRENT_USAGE_S
 # 列表与未读记录共用分组字段和历史入口识别规则。
 USAGE_GROUP = "project_id,module,operation,outcome,framework,source,entry"
 EDITOR_PLAY_MODULE_USAGE = "entry='play' AND operation='editor-module'"
+SUCCESSFUL_PLAY = "(entry='play' AND outcome='success')"
+def canonical_module_sql(column):
+    aliases = " ".join(f"WHEN '{old}' THEN '{new}'" for old, new in MODULE_ALIASES.items())
+    return f"CASE {column} {aliases} ELSE {column} END"
+
+
+CANONICAL_MODULE = canonical_module_sql("module")
+USAGE_ATTENTION_KEY = f"json_array(project_id,{CANONICAL_MODULE},operation,source,entry,outcome)"
+# 通过项目、工作区及实际采到的快照解释环境；rollup 中的次数已加权。
+ROLLUP_USAGE = f"""
+SELECT r.project_id,r.workspace,r.day,r.module,r.operation,r.source,r.entry,r.outcome,r.framework,
+       COALESCE(NULLIF(NULLIF(r.unity,''),'unknown'),json_extract(s.payload,'$.unity')) AS unity,
+       r.last_used AS observed_at,r.last_received,r.last_report_id AS report_id,
+       (SELECT id FROM activity_receipts a WHERE a.project_id=r.project_id AND a.kind='usage-group'
+        AND a.project_fields=json_array(r.project_id,{canonical_module_sql('r.module')},r.operation,r.source,r.entry,r.outcome)) AS activity_id,
+       r.reports AS report_count,r.development_calls AS development_call,
+       CASE WHEN r.play_calls>0 THEN r.play_calls END AS play_calls,r.unmeasured_sessions AS session_only,
+       json_extract(s.payload,'$.git_user_name') AS git_user_name,
+       json_extract(s.payload,'$.gitlab_username') AS gitlab_username,
+       json_extract(s.payload,'$.operating_system') AS operating_system,s.observed_at AS snapshot_at
+FROM usage_rollups r LEFT JOIN reports s ON s.project_id=r.project_id AND s.id=r.snapshot_id AND s.kind='snapshot'
+"""
 USAGE_OCCURRENCE_ORDER = "usage.observed_at DESC,usage.activity_id DESC,usage.play_calls DESC,usage.workspace"
 USAGE_SNAPSHOT_QUERY = """
 SELECT candidate.rowid FROM reports AS candidate
@@ -219,6 +242,9 @@ SELECT project_id,report_id,workspace,observed_at,framework,outcome,stage,
                            THEN 'codex' WHEN json_extract(parent.payload,'$.driver')='editor' THEN 'editor' END AS source
                FROM {parent_source} parent WHERE parent.kind='usage' AND parent.project_id=event.project_id
                AND parent.workspace=event.workspace AND {parent_key}=event.parent_id
+               UNION ALL
+               SELECT module,operation,NULLIF(parent_source,'legacy') FROM usage_rollup_actions parent
+               WHERE parent.linked AND parent.project_id=event.project_id AND parent.workspace=event.workspace AND parent.operation_id=event.parent_id
                UNION ALL
                SELECT module,operation,NULLIF(source,'legacy') FROM archived_action_drivers parent
                WHERE parent.project_id=event.project_id AND parent.workspace=event.workspace AND parent.operation_id=event.parent_id
@@ -297,21 +323,31 @@ SELECT a.id, 'issues', CAST(r.issue_id AS TEXT)
 FROM current_reports r JOIN activity_receipts a ON a.project_id=r.project_id AND a.report_id=r.id
 JOIN issues i ON i.id=r.issue_id WHERE r.kind='issue' AND {ISSUE_NOTIFY}
 UNION ALL
-SELECT activity_id, 'usage', json_array({USAGE_GROUP}) FROM usage_entries
+SELECT activity_id, 'usage', json_array({USAGE_GROUP}) FROM usage_entries WHERE NOT {SUCCESSFUL_PLAY}
 """
 
 DASHBOARD_ACTIVITY = f"""
 CREATE VIEW IF NOT EXISTS dashboard_activity AS
-SELECT id,section,item FROM maintainer_activity
+SELECT id,section,item FROM maintainer_activity WHERE section!='usage'
 UNION ALL
-SELECT activity_id,'usage',json_array({USAGE_GROUP})
-FROM implementation_usage WHERE activity_id IS NOT NULL
+SELECT MAX(id),'usage',item FROM (
+    SELECT activity_id AS id,{USAGE_ATTENTION_KEY} AS item FROM maintainer_usage WHERE NOT {SUCCESSFUL_PLAY}
+    UNION ALL
+    SELECT id,project_fields FROM activity_receipts WHERE kind='usage-group'
+) WHERE id IS NOT NULL GROUP BY item
 """
 
-# 使用记录的侧栏与未读筛选都只提醒维护台可查的上报。
+# 一个逻辑使用组只保留最新提醒；成功 Play、已过时间窗和已撤回来源的组都不产生红点。
 RECENT_USAGE_ACTIVITY = f"""
-SELECT activity_id AS id,'usage' AS section,json_array({USAGE_GROUP}) AS item
-FROM {{source}} WHERE observed_at>=:usage_unread_since
+SELECT MAX(id) AS id,'usage' AS section,item FROM (
+    SELECT activity_id AS id,{USAGE_ATTENTION_KEY} AS item
+    FROM maintainer_usage WHERE observed_at>=:usage_unread_since AND NOT {SUCCESSFUL_PLAY}
+    UNION ALL
+    SELECT a.id,a.project_fields FROM activity_receipts a JOIN (
+        SELECT DISTINCT {USAGE_ATTENTION_KEY} AS item FROM usage_rollups
+        WHERE day>=:usage_day_since AND last_used<=:usage_until AND NOT {SUCCESSFUL_PLAY}
+    ) current ON current.item=a.project_fields WHERE a.kind='usage-group'
+) WHERE id IS NOT NULL GROUP BY item
 """
 
 UNREAD_IDS = """
@@ -553,6 +589,30 @@ def filtered_timeline_spans(ctes, through, environment):
     return "filtered_spans"
 
 
+def weighted_usage_ctes(through, scope, environment, *, include_reporter=False):
+    """旧报告按真实时间区间过滤后去重；新日汇总直接贡献已有次数。"""
+    ctes = timeline_spans(through, scope)
+    spans = filtered_timeline_spans(ctes, through, environment)
+    if include_reporter and not environment:
+        ctes.append("attributed_spans AS (" + timeline_environment(spans, through) + ")")
+        spans = "attributed_spans"
+    attribution = ",git_user_name,snapshot_at,report_id,activity_id" if include_reporter else ""
+    compact_scope = scope + (" AND " + " AND ".join(environment) if environment else "")
+    if through is not None:
+        compact_scope += " AND (activity_id IS NULL OR activity_id<=:through)"
+    ctes.append(f"""matching_reports AS (
+        SELECT project_id,module,operation,source,entry,outcome,development_call,workspace,framework,
+               SUM(CASE WHEN play_calls IS NOT NULL THEN last_index-first_index+1 END) AS matched_calls,
+               MAX(observed_at) AS last_used,session_only AS unmeasured_play,1 AS report_count{attribution}
+        FROM {spans} WHERE observed_at<=:until GROUP BY project_id,activity_id,report_id
+        UNION ALL
+        SELECT project_id,module,operation,source,entry,outcome,development_call,workspace,framework,
+               play_calls,observed_at,session_only,report_count{attribution}
+        FROM ({ROLLUP_USAGE}) WHERE day>=:day_since AND observed_at<=:until AND {compact_scope}
+    )""")
+    return ctes
+
+
 def timeline_page_items(rows, partial, offset, limit):
     """只展开与本页相交的调用编号。旧版只上报次数的大批也不会逐次遍历。"""
     items = []
@@ -681,11 +741,11 @@ class Database:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in range(15):
+            if version not in range(17):
                 raise ValueError("数据库版本不受支持。")
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(SCHEMA)
-            if version < 14:
+            db.executescript(SCHEMA + compact_usage.SCHEMA)
+            if version < 16:
                 db.execute("BEGIN IMMEDIATE")
                 version = db.execute("PRAGMA user_version").fetchone()[0]
                 if version < 2:
@@ -754,6 +814,19 @@ class Database:
                     db.execute("DROP VIEW IF EXISTS maintainer_activity")
                     db.execute(MAINTAINER_ACTIVITY)
                     db.execute("PRAGMA user_version=14")
+                if version < 15:
+                    # 更换提醒视图即可作用于已保存的 Play，原始上报和接收序号继续可查。
+                    for view in ("dashboard_activity", "maintainer_activity"):
+                        db.execute(f"DROP VIEW IF EXISTS {view}")
+                    db.execute(MAINTAINER_ACTIVITY)
+                    db.execute("PRAGMA user_version=15")
+                if version < 16:
+                    # 既有报告按原格式读取，新增用量直接计入汇总。
+                    db.execute("DROP INDEX IF EXISTS reports_build_observed")
+                    db.execute("DROP VIEW IF EXISTS dashboard_activity")
+                    db.execute("DROP VIEW IF EXISTS implementation_usage")
+                    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS usage_group_receipt ON activity_receipts(project_id,project_fields) WHERE kind='usage-group'")
+                    db.execute("PRAGMA user_version=16")
             db.execute(IMPLEMENTATION_USAGE)
             db.execute(MAINTAINER_USAGE)
             db.execute(DASHBOARD_ACTIVITY)
@@ -1114,19 +1187,23 @@ class Database:
                 SELECT digest,issue_id,received_at FROM reports WHERE project_id=:project AND id=:id
                 UNION ALL
                 SELECT digest,NULL,received_at FROM archived_report_receipts WHERE project_id=:project AND report_id=:id
+                UNION ALL
+                SELECT lower(hex(digest)),NULL,received_at FROM usage_rollup_receipts WHERE project_id=:project AND report_id=:binary_id
                 LIMIT 1
-                """, {"project": project_id, "id": event["id"]}).fetchone()
+                """, {"project": project_id, "id": event["id"], "binary_id": compact_usage.receipt_id(event["id"])}).fetchone()
             if existing is not None:
                 if existing["digest"] != payload_hash:
                     raise Conflict("同一个记录标识已经关联到不同内容。")
                 return (False, existing["issue_id"], existing["received_at"])
             if event["kind"] == "issue":
                 validate_issue_attribution(event["data"])
-            historical_detail = event["kind"] in ("usage", "task", "workflow") or (
-                event["kind"] == "implementation" and event["data"]["stage"] == "editor-module"
-            )
+            historical_detail = event["kind"] in ("task", "workflow") or compact_usage.applies(event["kind"], event["data"])
             if historical_detail and event["observed_at"] < stamp - ARCHIVE_REPORT_DAYS * 86400:
                 return (False, None, stamp)
+            if compact_usage.record_usage(db, project_id, event, payload_hash, stamp):
+                db.execute("UPDATE projects SET last_seen=? WHERE id=?", (stamp, project_id))
+                db.execute("UPDATE dashboard_clock SET revision=revision+1,usage=usage+1,history_edits=history_edits+1 WHERE id=1")
+                return True, None, stamp
             issue_id = self.attach_issue(db, event) if event["kind"] == "issue" else None
             data = event["data"]
             # 已归档的执行遇到迟到回执时只补足其历史发起方，保持一个操作身份。
@@ -1146,6 +1223,7 @@ class Database:
             db.execute("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (project_id, event["id"], event["workspace"], event["kind"],
                         payload_hash, encoded(data), event["observed_at"], stamp, issue_id))
+            compact_usage.refresh_legacy_action(db, project_id, event)
             if event["kind"] == "implementation" and "call_times" in data:
                 first = 1
                 for call_time, same_second in groupby(data["call_times"]):
@@ -1191,10 +1269,7 @@ class Database:
         if stage == "unity-mcp-connection":
             return ["unity-mcp"] if before.get("state") != data["state"] else []
 
-        fields = [tool for tool, state in data["tools"].items() if before.get("tools", {}).get(tool) != state]
-        if any(before.get(field) != data.get(field) for field in ("platform", "channel", "mode")):
-            fields.append("coordinate")
-        return fields
+        return [tool for tool, state in data["tools"].items() if before.get("tools", {}).get(tool) != state]
 
     @staticmethod
     def attach_issue(db, event):
@@ -1283,32 +1358,44 @@ class Database:
                 """)
             snapshot_count = db.execute("SELECT COUNT(*) FROM reports WHERE kind='snapshot' AND observed_at>=?",
                                         (now() - 86400,)).fetchone()[0]
+            limits = {"since": since, "until": stamp, "day_since": compact_usage.window_start(stamp, days)}
             usage_modules = db.execute("""
-                SELECT DISTINCT module FROM maintainer_usage WHERE observed_at>=? ORDER BY module
-                """, (since,))
+                SELECT module FROM maintainer_usage WHERE observed_at>=:since
+                UNION SELECT module FROM usage_rollups WHERE day>=:day_since AND last_used<=:until
+                ORDER BY module
+                """, limits)
             codex_activity = db.execute("""
                 SELECT project_id, COUNT(*) AS turns, COUNT(DISTINCT workspace) AS workspaces,
                        MAX(observed_at) AS last_task, MAX(received_at) AS last_report
                 FROM reports WHERE kind='task' AND observed_at>=? GROUP BY project_id
                 """, (since,))
             codex_modules = db.execute("""
-                SELECT project_id,module,COUNT(*) AS calls,
-                       COUNT(CASE WHEN entry='skill' THEN 1 END) AS skill_calls,
-                       COUNT(CASE WHEN outcome IN ('failed','blocked') THEN 1 END) AS problems,
+                WITH records AS (
+                    SELECT project_id,module,entry,outcome,observed_at,1 AS count
+                    FROM usage_entries WHERE observed_at>=:since AND source='codex'
+                    UNION ALL
+                    SELECT project_id,module,entry,outcome,last_used,reports FROM usage_rollups
+                    WHERE source='codex' AND entry NOT IN ('editor-tool','play')
+                      AND day>=:day_since AND last_used<=:until AND reports>0
+                )
+                SELECT project_id,module,SUM(count) AS calls,
+                       SUM(CASE WHEN entry='skill' THEN count ELSE 0 END) AS skill_calls,
+                       SUM(CASE WHEN outcome IN ('failed','blocked') THEN count ELSE 0 END) AS problems,
                        MAX(observed_at) AS last_used
-                FROM usage_entries WHERE observed_at>=? AND source='codex'
+                FROM records
                 GROUP BY project_id,module ORDER BY calls DESC,skill_calls DESC,module,project_id
-                """, (since,))
+                """, limits)
             activity_totals = dict.fromkeys(ACTIVITY_SECTIONS, 0)
             activity_totals.update(db.execute("SELECT section, COUNT(*) FROM dashboard_activity GROUP BY section"))
             result = {"projects": list(map(dict, projects)), **self.project_report_summary(db),
                       "usage_modules": [row["module"] for row in usage_modules],
-                      "issue_counts": self.issue_counts(db), "activity_totals": activity_totals,
+                      "issue_counts": self.issue_counts(db),
+                      "activity_totals": activity_totals,
                       "codex_activity": list(map(dict, codex_activity)),
                       "codex_modules": [dict(row, skill_turns=row["skill_calls"]) for row in codex_modules],
                       "snapshot_count_24h": snapshot_count, "server_time": now(), "days": days}
             if include_lists:
-                result["usage"], _ = self.usage_rows(db, since)
+                result["usage"], _ = self.usage_rows(db, days, stamp)
                 result["issues"], _ = self.issue_rows(db)
             if activity_after is not None:
                 result["activity"] = self.activity_since(db, activity_totals, activity_after, previous_read or {},
@@ -1327,7 +1414,8 @@ class Database:
             first = [db.execute("SELECT MIN(observed_at) FROM reports WHERE kind=? AND observed_at>=?",
                                 (kind, cutoff)).fetchone()[0] for kind in ("usage", "implementation")]
             first.append(db.execute("SELECT MIN(observed_at) FROM play_call_spans WHERE observed_at>=?", (cutoff,)).fetchone()[0])
-            versions["usage"] += ":" + str(min((value for value in first if value is not None), default=0))
+            upcoming = db.execute("SELECT MIN(pending_at) FROM usage_rollups WHERE pending_at>?", (stamp,)).fetchone()[0]
+            versions["usage"] += f":{stamp // 86400}:{upcoming or 0}:" + str(min((value for value in first if value is not None), default=0))
             changed = [key for key in versions if versions[key] != known.get(key)]
             totals = {}
             for key in changed:
@@ -1348,7 +1436,9 @@ class Database:
                     "SELECT COUNT(*) FROM reports WHERE kind='snapshot' AND observed_at>=?", (stamp - 86400,)).fetchone()[0]
             elif view == "analysis":
                 result["usage_modules"] = [row[0] for row in db.execute(
-                    "SELECT DISTINCT module FROM maintainer_usage WHERE observed_at>=? ORDER BY module", (stamp - days * 86400,))]
+                    """SELECT module FROM maintainer_usage WHERE observed_at>=? UNION
+                    SELECT module FROM usage_rollups WHERE day>=? ORDER BY module""",
+                    (stamp - days * 86400, compact_usage.window_start(stamp, days)))]
             return result
 
     @staticmethod
@@ -1398,52 +1488,52 @@ class Database:
 
     @staticmethod
     def usage_activity(db, section, start, cutoff):
-        """按时间线的原始调用序号合并可见区间；普通单行只保留原有接收编号和分组键。"""
-        ctes = timeline_spans(None, "activity_id>:start AND observed_at>=:since")
-        rows = db.execute("WITH " + ",\n".join(ctes) + f"""
-            SELECT activity_id,json_array({USAGE_GROUP}) AS item,first_index,last_index,batch_size
-            FROM spans ORDER BY activity_id,first_index
-            """, {"start": start, "since": cutoff})
-        items = section["items"]
-        for receipt, key, first, last, size in rows:
-            if not items or items[-1][0] != receipt:
-                items.append((receipt, key))
-            if size > 1:
-                # 历史客户端允许乱序调用时间；跨窗后，同批可见序号不一定连续。
-                ranges = section["call_ranges"].setdefault(receipt, [])
-                if ranges and ranges[-1][1] + 1 == first:
-                    ranges[-1][1] = last
-                else:
-                    ranges.append([first, last])
+        """正常 Play 不提醒；其余同组执行仅提醒一次，保留组的最新接收编号。"""
+        stamp = cutoff + RECENT_REPORT_DAYS * 86400
+        params = {"start": start, "usage_unread_since": cutoff, "usage_until": stamp,
+                  "usage_day_since": compact_usage.window_start(stamp, RECENT_REPORT_DAYS)}
+        rows = db.execute(f"SELECT id,item FROM ({RECENT_USAGE_ACTIVITY}) WHERE id>:start ORDER BY id", params)
+        section["items"] = [tuple(row) for row in rows]
 
     def list_usage(self, days, *, project_id="", module="", source="", entry=None, sort="count", page=None, unread=None,
                    play_view=""):
         """读取选定时间范围及筛选条件下的使用汇总。"""
         with self.connect() as db:
             db.execute("BEGIN")
-            return self.usage_rows(db, now() - days * 86400, project_id=project_id, module=module,
+            return self.usage_rows(db, days, now(), project_id=project_id, module=module,
                                    source=source, entry=entry, sort=sort, page=page, unread=unread, play_view=play_view)
 
     @staticmethod
-    def usage_scope(bindings, unread, activity_source="maintainer_usage"):
+    def usage_scope(bindings, unread):
         """分析与列表均保留匹配未读条目的完整期内次数。"""
         if unread is None:
             return USAGE_SCOPE
-        bindings.update(unread, usage_unread_since=now() - RECENT_REPORT_DAYS * 86400)
+        stamp = bindings["until"]
+        bindings.update(unread, usage_unread_since=stamp - RECENT_REPORT_DAYS * 86400,
+                        usage_day_since=compact_usage.window_start(stamp, RECENT_REPORT_DAYS), usage_until=stamp)
         return f"""
-        {USAGE_SCOPE} AND json_array({USAGE_GROUP}) IN (
-            SELECT item FROM ({RECENT_USAGE_ACTIVITY.format(source=activity_source)}) WHERE {UNREAD_IDS}
+        {USAGE_SCOPE} AND {USAGE_ATTENTION_KEY} IN (
+            SELECT item FROM ({RECENT_USAGE_ACTIVITY}) WHERE {UNREAD_IDS}
         )
         """
 
     @staticmethod
-    def usage_rows(db, since, *, project_id="", module="", source="", entry=None, sort="count", page=None, unread=None,
+    def usage_rows(db, days, until, *, project_id="", module="", source="", entry=None, sort="count", page=None, unread=None,
                    play_view=""):
         """汇总筛选范围内的次数，并从最近一次发生记录关联上报人。"""
         order = "last_used DESC, count DESC" if sort == "latest" else "count DESC, last_used DESC"
-        bindings = {"since": since, "project": project_id, "module": module, "source": source, "entry": entry}
+        bindings = {"since": until - days * 86400, "day_since": compact_usage.window_start(until, days),
+                    "until": until, "project": project_id, "module": module, "source": source, "entry": entry}
         scope = Database.usage_scope(bindings, unread)
-        matching = f"WITH matching_usage AS (SELECT * FROM maintainer_usage WHERE {scope})"
+        matching = f"""WITH matching_usage AS (
+            SELECT {USAGE_GROUP},workspace,observed_at,activity_id,development_call,play_calls,
+                   1 AS report_count,0 AS compact,NULL AS git_user_name,NULL AS gitlab_username,NULL AS snapshot_at
+            FROM maintainer_usage WHERE {scope}
+            UNION ALL
+            SELECT {USAGE_GROUP},workspace,observed_at,activity_id,development_call,play_calls,
+                   report_count,1 AS compact,git_user_name,gitlab_username,snapshot_at
+            FROM ({ROLLUP_USAGE}) WHERE day>=:day_since AND observed_at<=:until AND {scope}
+        )"""
         operation_filter = {
             "grouped": f"WHERE NOT ({EDITOR_PLAY_MODULE_USAGE})",
             "modules": f"WHERE {EDITOR_PLAY_MODULE_USAGE}",
@@ -1451,7 +1541,7 @@ class Database:
         groups = f"SELECT 1 FROM matching_usage {operation_filter} GROUP BY {USAGE_GROUP}"
         query = f"""
             {matching}, ranked AS (
-                SELECT usage.*, COUNT(*) OVER same_operation AS count,
+                SELECT usage.*, SUM(report_count) OVER same_operation AS count,
                        SUM(development_call) OVER same_operation AS development_calls,
                        SUM(play_calls) OVER same_operation AS total_play_calls,
                        ROW_NUMBER() OVER (same_operation ORDER BY {USAGE_OCCURRENCE_ORDER}) AS recent
@@ -1460,12 +1550,12 @@ class Database:
             ), operation_rows AS (
                 SELECT {USAGE_GROUP}, json_array({USAGE_GROUP}) AS activity_key,
                        count,development_calls,total_play_calls AS play_calls,usage.observed_at AS last_used,
-                       json_extract(snapshot.payload,'$.git_user_name') AS git_user_name,
-                       json_extract(snapshot.payload,'$.gitlab_username') AS gitlab_username,
-                       snapshot.observed_at AS snapshot_at
+                       COALESCE(usage.git_user_name,json_extract(snapshot.payload,'$.git_user_name')) AS git_user_name,
+                       COALESCE(usage.gitlab_username,json_extract(snapshot.payload,'$.gitlab_username')) AS gitlab_username,
+                       COALESCE(usage.snapshot_at,snapshot.observed_at) AS snapshot_at
                 FROM ranked AS usage
                 LEFT JOIN (SELECT rowid,payload,observed_at FROM reports WHERE kind='snapshot') AS snapshot
-                  ON snapshot.rowid=({USAGE_SNAPSHOT_REPORT})
+                  ON usage.compact=0 AND snapshot.rowid=({USAGE_SNAPSHOT_REPORT})
                 WHERE usage.recent=1
             )
             """
@@ -1477,7 +1567,7 @@ class Database:
                     SELECT *, NULL AS play_groups FROM operation_rows
                     UNION ALL
                     SELECT project_id,'','editor-module','','','editor','play',NULL,
-                           COUNT(*),0,SUM(play_calls),MAX(observed_at),NULL,NULL,NULL,
+                           SUM(report_count),0,SUM(play_calls),MAX(observed_at),NULL,NULL,NULL,
                            json_group_array(DISTINCT json_array({USAGE_GROUP}))
                     FROM matching_usage WHERE {EDITOR_PLAY_MODULE_USAGE}
                     GROUP BY project_id
@@ -1499,9 +1589,10 @@ class Database:
         return items, pagination
 
     def list_usage_occurrences(self, days, activity_key, page):
-        """读取去重后的每次操作及同一工作区当时已有的环境。"""
+        """旧接口保留已有明细，另附只保存次数的新数据。"""
         with self.connect() as db:
             db.execute("BEGIN")
+            stamp = now()
             scope = f"FROM maintainer_usage WHERE observed_at>=:since AND json_array({USAGE_GROUP})=:item"
             query = f"""
                 SELECT usage.observed_at,usage.play_calls,usage.framework,
@@ -1514,9 +1605,16 @@ class Database:
                 LEFT JOIN reports AS snapshot ON snapshot.rowid=({USAGE_SNAPSHOT_REPORT})
                 ORDER BY {USAGE_OCCURRENCE_ORDER}
                 """
-            rows, pagination = select_list_page(db, query, f"SELECT COUNT(*) {scope}",
-                                                {"since": now() - days * 86400, "item": activity_key}, page)
-            return list(map(dict, rows)), pagination
+            bindings = {"since": stamp - days * 86400, "until": stamp, "item": activity_key,
+                        "day_since": compact_usage.window_start(stamp, days)}
+            rows, pagination = select_list_page(db, query, f"SELECT COUNT(*) {scope}", bindings, page)
+            summary = db.execute(f"""
+                SELECT COALESCE(SUM(report_count),0) AS reports, COALESCE(SUM(development_call),0) AS development_calls,
+                       SUM(play_calls) AS play_calls, COALESCE(SUM(session_only),0) AS unmeasured_sessions,
+                       MAX(observed_at) AS last_used
+                FROM ({ROLLUP_USAGE}) WHERE day>=:day_since AND observed_at<=:until AND json_array({USAGE_GROUP})=:item
+                """, bindings).fetchone()
+            return list(map(dict, rows)), pagination, dict(summary)
 
     def _timeline_summary(self, key, revision, since, read):
         """在相同数据版本内复用统计，窗口越过最早一条记录时重新读取。仅保留最近 64 个筛选。"""
@@ -1539,31 +1637,41 @@ class Database:
     def usage_timeline_options(self, days, through=None, *, with_validity=False):
         """从同一快照返回筛选候选和最早失效时间，供翻页时判断能否继续使用。"""
         ctes = timeline_spans(through, "observed_at>=:since")
-        ctes.append("options_source AS (" + timeline_environment("spans", through) + ")")
+        option_columns = "project_id,module,operation,source,entry,outcome,framework,unity,git_user_name,operating_system,observed_at"
+        ctes.append(f"""options_source AS (
+            SELECT {option_columns} FROM ({timeline_environment('spans', through)})
+            UNION ALL SELECT {option_columns} FROM ({ROLLUP_USAGE}) WHERE day>=:day_since AND observed_at<=:until
+            AND (:through IS NULL OR activity_id IS NULL OR activity_id<=:through)
+        )""")
         fields = ", ".join(f"json_group_array(DISTINCT {expr}) AS {field}" for field, expr in TIMELINE_FIELDS.items())
         with self.connect() as db:
             db.execute("BEGIN")
             revision = self.timeline_revision(db, through)
-            since = now() - days * 86400
+            stamp = now()
+            since = stamp - days * 86400
+            day_since = compact_usage.window_start(stamp, days)
+            next_usage = db.execute("SELECT MIN(pending_at) FROM usage_rollups WHERE pending_at>?", (stamp,)).fetchone()[0]
 
             def read_options():
                 """提取本窗口可选值和最早发生时间，同一秒的记录同时移出窗口。"""
                 row = db.execute("WITH " + ",\n".join(ctes) + f" SELECT MIN(observed_at) AS oldest,{fields} FROM options_source",
-                                 {"since": since, "through": through}).fetchone()
+                                 {"since": since, "until": stamp, "through": through, "day_since": day_since}).fetchone()
                 options = {field: sorted(json.loads(row[field])) for field in TIMELINE_FIELDS}
                 options["module"] = sorted({MODULE_ALIASES.get(value, value) for value in options["module"]})
                 return options, row["oldest"]
 
-            options, oldest = self._timeline_summary(("options", days, through), revision, since, read_options)
+            options, oldest = self._timeline_summary(("options", days, through, day_since, next_usage), revision, since, read_options)
         if with_validity:
-            return {"options": options, "revision": revision,
-                    "expires_at": None if oldest is None else oldest + days * 86400 + 1}
+            deadlines = [next_usage] if next_usage is not None else []
+            if oldest is not None:
+                deadlines.extend(((stamp // 86400 + 1) * 86400, oldest + days * 86400 + 1))
+            return {"options": options, "revision": revision, "expires_at": min(deadlines, default=None)}
         return options
 
     def list_usage_timeline(self, days, *, project_id="", module="", source="", entry=None, operation="", outcome="",
                             framework="", unity="", reporter="", os="", page=(1, 50), unread=None, through=None,
-                            exact_filters=None, excluded_filters=None):
-        """逐次返回操作流水。筛选、同秒并列顺序和总行数均在分页前确定。"""
+                            exact_filters=None, excluded_filters=None, play_view="", play_project="", play_module=""):
+        """按选定条件汇总使用次数与最近时间，兼容原始存量记录的分页查询。"""
         number, size = page
         bindings = {"project": project_id, "module": module, "source": source,
                     "entry": entry, "operation": operation, "outcome": outcome, "framework": framework,
@@ -1571,8 +1679,12 @@ class Database:
         scope = USAGE_SCOPE
         if unread is not None:
             bindings.update(unread)
-            scope += """ AND activity_id>:unread_after AND activity_id<=:unread_through
-                         AND activity_id NOT IN (SELECT value FROM json_each(:unread_viewed))"""
+            if play_view != "grouped":
+                scope += f""" AND NOT {SUCCESSFUL_PLAY} AND activity_id>:unread_after AND activity_id<=:unread_through
+                             AND activity_id NOT IN (SELECT value FROM json_each(:unread_viewed))"""
+        if play_view == "details":
+            scope += f" AND {SUCCESSFUL_PLAY} AND project_id=:play_project AND {CANONICAL_MODULE}=:play_module"
+            bindings.update(play_project=play_project, play_module=MODULE_ALIASES.get(play_module, play_module))
         for column in ("operation", "framework"):
             if bindings[column]:
                 scope += f" AND instr(lower({column}),lower(:{column}))>0"
@@ -1589,6 +1701,40 @@ class Database:
                 env_filters.append(condition)
             else:
                 scope += " AND " + condition
+        if play_view == "grouped":
+            stamp = now()
+            bindings.update(since=stamp-days*86400, until=stamp, day_since=compact_usage.window_start(stamp, days),
+                            usage_unread_since=stamp-RECENT_REPORT_DAYS*86400,
+                            usage_day_since=compact_usage.window_start(stamp, RECENT_REPORT_DAYS), usage_until=stamp)
+            # 未读属于逻辑组：筛选后仍返回该组在选定期间的完整次数。
+            ctes = weighted_usage_ctes(through, scope, env_filters, include_reporter=True)
+            ctes.append(f"""ranked AS (
+                SELECT *,ROW_NUMBER() OVER (PARTITION BY project_id,{CANONICAL_MODULE},operation,source,entry,outcome
+                    ORDER BY last_used DESC,activity_id DESC,report_id DESC,workspace) AS position
+                FROM matching_reports
+            ), grouped AS (
+                SELECT project_id,{CANONICAL_MODULE} AS module,operation,source,entry,outcome,
+                       SUM(CASE WHEN entry='play' AND outcome='success' THEN COALESCE(matched_calls,0)
+                                ELSE report_count END) AS call_count,
+                       SUM(unmeasured_play) AS unmeasured_sessions,MAX(last_used) AS observed_at,
+                       MAX(CASE WHEN position=1 THEN git_user_name END) AS git_user_name,
+                       MAX(CASE WHEN position=1 THEN snapshot_at END) AS snapshot_at
+                FROM ranked GROUP BY project_id,{CANONICAL_MODULE},operation,source,entry,outcome
+            ), notifications AS ({RECENT_USAGE_ACTIVITY}), timeline AS (
+                SELECT g.*,n.id AS activity_id FROM grouped g LEFT JOIN notifications n ON n.item={USAGE_ATTENTION_KEY}
+            )""")
+            base = "WITH " + ", ".join(ctes)
+            filter_groups = (" WHERE activity_id>:unread_after AND activity_id<=:unread_through"
+                             " AND activity_id NOT IN (SELECT value FROM json_each(:unread_viewed))") if unread is not None else ""
+            with self.connect() as db:
+                db.execute("BEGIN")
+                rows, pagination = select_list_page(db, base + " SELECT * FROM timeline" + filter_groups +
+                    " ORDER BY observed_at DESC,project_id,module,operation,source,entry,outcome",
+                    base + " SELECT COUNT(*) FROM timeline" + filter_groups, bindings, page)
+                items = [dict(row, time_kind="usage_group", call_index=1, batch_size=1) for row in rows]
+                pagination.update(revision=self.timeline_revision(db, through), as_of=stamp)
+                return items, pagination
+
         ctes = timeline_spans(through, scope)
         source_spans = filtered_timeline_spans(ctes, through, env_filters)
         partial = {}
@@ -1598,12 +1744,13 @@ class Database:
         if partial:
             slots += """-(SELECT COUNT(*) FROM timeline_viewed v WHERE v.receipt=u.activity_id
                           AND v.call_index BETWEEN u.first_index AND u.last_index)"""
+        order = TIMELINE_ORDER
         ctes.append(f"eligible AS (SELECT u.*,{slots} AS slots FROM {source_spans} u)")
         base = "WITH " + ",\n".join(ctes)
         with self.connect() as db:
             db.execute("BEGIN")
             revision = self.timeline_revision(db, through)
-            cache_key = ("total", days, digest(encoded(bindings)))
+            cache_key = ("total", days, play_view, digest(encoded(bindings)))
             bindings.update(since=now() - days * 86400, limit=size)
             if partial:
                 db.execute("""CREATE TEMP TABLE timeline_viewed (
@@ -1628,19 +1775,19 @@ class Database:
             if offset and max_slots > 1:
                 # 每段至少有一次可见调用，超出本页末位的段不会影响页内排名。
                 base += f""", candidates AS (
-                    SELECT * FROM eligible WHERE slots>0 ORDER BY {TIMELINE_ORDER} LIMIT :offset+:limit
+                    SELECT * FROM eligible WHERE slots>0 ORDER BY {order} LIMIT :offset+:limit
                 ), ranked AS (
-                    SELECT *,SUM(slots) OVER (ORDER BY {TIMELINE_ORDER} ROWS UNBOUNDED PRECEDING) AS end_rank
+                    SELECT *,SUM(slots) OVER (ORDER BY {order} ROWS UNBOUNDED PRECEDING) AS end_rank
                     FROM candidates
                 ), page_spans AS (SELECT * FROM ranked WHERE end_rank>:offset AND end_rank-slots<:offset+:limit)"""
             else:
                 # 每段只有一次可见调用时直接按段翻页，等价于按展开后的调用翻页。
                 base += f""", page_spans AS (
                     SELECT *,slots+:offset AS end_rank FROM eligible WHERE slots>0
-                    ORDER BY {TIMELINE_ORDER} LIMIT :limit OFFSET :offset
+                    ORDER BY {order} LIMIT :limit OFFSET :offset
                 )"""
             page_query = "SELECT * FROM page_spans" if env_filters else timeline_environment("page_spans", through)
-            query = f"{base} {page_query} ORDER BY {TIMELINE_ORDER}"
+            query = f"{base} SELECT * FROM ({page_query}) ORDER BY {order}"
             rows = db.execute(query, bindings | {"offset": offset})
             return timeline_page_items(rows, partial, offset, size), pagination
 
@@ -1725,6 +1872,7 @@ class Database:
             WITH known AS (
                 SELECT workspace FROM automatic_workspaces WHERE project_id=:project
                 UNION SELECT workspace FROM reports WHERE project_id=:project
+                UNION SELECT workspace FROM usage_rollups WHERE project_id=:project
                 UNION SELECT workspace FROM archived_actions WHERE project_id=:project
                 UNION SELECT workspace FROM archived_action_drivers WHERE project_id=:project
             )
@@ -1781,10 +1929,10 @@ class Database:
     @staticmethod
     def usage_analysis_rows(db, days, until, *, project_id="", module="", source="", entry=None, unread=None,
                             through=None, exact_filters=None, excluded_filters=None, include_activity=False):
-        """在当前读事务内按发生时间统计。through 单独冻结接收编号，可同时导出工作区和结果明细。"""
+        """在当前读事务内按发生时间统计；旧记录支持按接收编号回看，新汇总读取最新累计值。"""
         bindings = {"since": until - days * 86400, "until": until, "project": project_id, "module": module,
                     "source": source, "entry": entry, "through": through}
-        scope = Database.usage_scope(bindings, unread, "timeline_reports")
+        scope = Database.usage_scope(bindings, unread)
         project_scope = "(:project='' OR project_id=:project)"
         environment = []
         for field, condition in usage_filter_conditions(bindings, exact_filters, excluded_filters):
@@ -1794,47 +1942,46 @@ class Database:
                 scope += " AND " + condition
             if field == "project":
                 project_scope += " AND " + condition
-        ctes = timeline_spans(through, scope)
-        source_spans = filtered_timeline_spans(ctes, through, environment)
-        # 普通上报有接收编号，早期专项上报可能只有 report_id。这两个标识均保留以区分同秒记录。
-        ctes.append(f"""matching_reports AS (
-            SELECT project_id,module,operation,source,entry,outcome,development_call,workspace,framework,
-                   SUM(CASE WHEN play_calls IS NOT NULL THEN last_index-first_index+1 END) AS matched_calls,
-                   MAX(observed_at) AS last_used,MAX(session_only) AS unmeasured_play
-            FROM {source_spans} WHERE observed_at<=:until GROUP BY project_id,activity_id,report_id
-        )""")
+        bindings["day_since"] = compact_usage.window_start(until, days)
+        ctes = weighted_usage_ctes(through, scope, environment)
         ctes.append(f"""totals AS (
-            SELECT project_id,module,operation,source,entry,1 AS count,0 AS history,development_call AS development_calls,
-                   matched_calls AS play_calls,outcome IN ('failed','blocked') AS problems,last_used
+            SELECT project_id,module,operation,source,entry,report_count AS count,0 AS history,development_call AS development_calls,
+                   matched_calls AS play_calls,CASE WHEN outcome IN ('failed','blocked') THEN report_count ELSE 0 END AS problems,last_used,outcome
             FROM matching_reports
             UNION ALL
-            SELECT project_id,module,operation,source,entry,0,1,0,CASE WHEN play_calls IS NOT NULL THEN 0 END,0,NULL
+            SELECT project_id,module,operation,source,entry,0,1,0,CASE WHEN play_calls IS NOT NULL THEN 0 END,0,NULL,NULL
             FROM timeline_reports WHERE {project_scope} AND observed_at<=:until
             UNION ALL
-            SELECT project_id,module,operation,source,entry,0,count,0,CASE WHEN play_calls IS NOT NULL THEN 0 END,0,NULL
+            SELECT project_id,module,operation,source,entry,0,count,0,CASE WHEN play_calls IS NOT NULL THEN 0 END,0,NULL,NULL
             FROM archived_usage_history WHERE {project_scope}
             UNION ALL
-            SELECT project_id,module,operation,source,'action',0,1,0,NULL,0,NULL
+            SELECT project_id,module,operation,source,entry,0,reports,0,CASE WHEN play_calls IS NOT NULL THEN 0 END,0,NULL,NULL
+            FROM usage_rollups WHERE {project_scope} AND last_used<=:until
+            UNION ALL
+            SELECT project_id,module,operation,source,'action',0,1,0,NULL,0,NULL,NULL
             FROM archived_action_drivers WHERE {project_scope}
         )""")
         summary = """
             SELECT project_id,module,operation,source,entry,SUM(count) AS count,SUM(history) AS history,
                    SUM(development_calls) AS development_calls,SUM(play_calls) AS play_calls,
-                   SUM(CASE WHEN count>0 THEN play_calls END) AS matched_play_calls,
-                   SUM(problems) AS problems,MAX(last_used) AS last_used
+                   SUM(play_calls) FILTER (WHERE last_used IS NOT NULL) AS matched_play_calls,
+                   SUM(problems) AS problems,MAX(last_used) AS last_used,
+                   SUM(CASE WHEN outcome='success' THEN development_calls ELSE 0 END) AS success_calls,
+                   SUM(CASE WHEN outcome='failed' THEN development_calls ELSE 0 END) AS failed_calls,
+                   SUM(CASE WHEN outcome='blocked' THEN development_calls ELSE 0 END) AS blocked_calls
             FROM totals GROUP BY project_id,module,operation,source,entry"""
         query = "WITH " + ",\n".join(ctes) + "\n"
         if not include_activity:
             return list(map(dict, db.execute(query + summary, bindings))), [], []
         # 同一批匹配记录只求一次。历史汇总没有工作区或结果，不能用来推算区间内的执行情况。
         details = """
-            SELECT project_id,module,operation,source,entry,COUNT(*),NULL,SUM(development_call),SUM(matched_calls),
-                   NULL,NULL,MAX(last_used),workspace,framework,outcome,SUM(unmeasured_play),NULL
+            SELECT project_id,module,operation,source,entry,SUM(report_count),NULL,SUM(development_call),SUM(matched_calls),
+                   NULL,NULL,MAX(last_used),NULL,NULL,NULL,workspace,framework,outcome,SUM(unmeasured_play),NULL
             FROM matching_reports GROUP BY project_id,workspace,framework,module,operation,source,entry,outcome"""
         # 仅汇总日常开发记录。跨日的 Play 批次及采不到次数的旧场次不进入开发频次的分母。
         daily = """
-            SELECT project_id,NULL,NULL,source,entry,COUNT(*),NULL,SUM(development_call),NULL,NULL,NULL,NULL,
-                   NULL,NULL,NULL,NULL,date(last_used,'unixepoch') AS day
+            SELECT project_id,NULL,NULL,source,entry,SUM(report_count),NULL,SUM(development_call),NULL,NULL,NULL,NULL,
+                   NULL,NULL,NULL,NULL,NULL,NULL,NULL,date(last_used,'unixepoch') AS day
             FROM matching_reports WHERE entry!='play' GROUP BY project_id,day,source,entry"""
         rows = db.execute(query + f"SELECT summary.*,NULL AS workspace,NULL AS framework,NULL AS outcome,"
                           f"NULL AS unmeasured_play_reports,NULL AS day FROM ({summary}) summary"
@@ -1851,7 +1998,7 @@ class Database:
                     del item[key]
                 summary_rows.append(item)
             else:
-                for key in ("project_id", "history", "matched_play_calls", "problems"):
+                for key in ("project_id", "history", "matched_play_calls", "problems", "success_calls", "failed_calls", "blocked_calls"):
                     del item[key]
                 activity.append(item)
         return summary_rows, activity, days_observed
@@ -1949,6 +2096,7 @@ class Database:
                 "framework": snapshot.get("editor_framework", snapshot.get("framework")),
                 "unity": snapshot.get("unity"),
                 "reporter": snapshot.get("git_user_name"),
+                "coordinate": tuple(snapshot.get(key) for key in ("platform", "channel", "mode")),
                 "system": snapshot.get("operating_system"),
                 "application-identifiers": snapshot.get("application_identifiers"),
                 "hooks": (snapshot.get("codex_hooks"), snapshot.get("codex_hook_counts"), snapshot.get("codex_hook_evidence")),
@@ -2063,13 +2211,16 @@ class Database:
                     SELECT rowid,workspace,observed_at,received_at,payload,
                            json_extract(payload,'$.stage') AS stage,
                            json_extract(payload,'$.outcome')='success' AS succeeded
-                    FROM current_reports WHERE project_id=? AND kind='implementation'
+                    FROM current_reports WHERE project_id=:project AND kind='implementation'
                       AND (json_extract(payload,'$.stage') IN ('config-export','config-load','pipify-batch',
                            'plugpals-query','bundle-build','editor-module','table-ready')
                            OR (json_extract(payload,'$.stage')='player-build'
                                AND (json_extract(payload,'$.platform') IN ('Android','iOS')
                                     OR json_type(payload,'$.batch_mode') IS NOT NULL)
                                AND json_extract(payload,'$.build_kind') IN ('player','project')))
+                    UNION ALL
+                    SELECT id,workspace,last_used,last_received,last_fact,operation,outcome='success'
+                    FROM usage_rollups WHERE project_id=:project AND last_fact!=''
                 )
                 SELECT workspace,observed_at,received_at,
                        json_remove(payload,'$.attempt','$.sequence','$.milliseconds') AS payload FROM (
@@ -2083,7 +2234,7 @@ class Database:
                         ORDER BY observed_at DESC,received_at DESC,rowid DESC
                     ) AS n FROM facts
                 ) WHERE n=1 ORDER BY observed_at DESC,received_at DESC,rowid DESC
-                """, (project_id,))
+                """, {"project": project_id})
             modules = list(map(dict, db.execute(f"""
                 WITH tool_events AS ({MODULE_IMPLEMENTATION_EVENTS}), usage_events AS (
                     SELECT workspace,observed_at,json_extract(payload,'$.framework') AS framework,
@@ -2108,6 +2259,15 @@ class Database:
                            CASE module WHEN 'bundle' THEN 'asset' ELSE module END,
                            outcome,0,0,development_call,play_session,COALESCE(play_calls,0)
                     FROM tool_events WHERE project_id=:project
+                    UNION ALL
+                    SELECT workspace,last_used,framework,
+                           CASE WHEN module='bundle' OR operation IN ('nova.project.bundle.build-asset','nova.project.bundle.build-raw-file')
+                                THEN 'asset' ELSE module END,
+                           CASE WHEN entry='skill' AND outcome='success' THEN 'executed' ELSE outcome END,
+                           CASE WHEN entry IN ('editor-tool','play') THEN 0 ELSE reports END,
+                           CASE WHEN entry='inspector' THEN reports ELSE 0 END,
+                           development_calls,unmeasured_sessions,COALESCE(play_calls,0)
+                    FROM usage_rollups WHERE project_id=:project AND day>=:day_since
                 ), recent AS (
                     SELECT workspace,framework,module,SUM(usage_call) AS count,SUM(play_session) AS play_sessions,
                            MAX(observed_at) AS last_use,
@@ -2119,6 +2279,12 @@ class Database:
                     GROUP BY workspace,framework,module ORDER BY last_use DESC LIMIT 500
                 ), summary_events AS (
                     SELECT * FROM events
+                    UNION ALL
+                    SELECT NULL,last_used,NULL,
+                           CASE WHEN module='bundle' OR operation IN ('nova.project.bundle.build-asset','nova.project.bundle.build-raw-file')
+                                THEN 'asset' ELSE module END,
+                           CASE WHEN entry='skill' AND outcome='success' THEN 'executed' ELSE outcome END,0,0,0,0,0
+                    FROM usage_rollups WHERE project_id=:project AND day<:day_since
                     UNION ALL
                     SELECT NULL,last_use,NULL,module,NULL,0,0,0,0,0
                     FROM archived_module_history WHERE project_id=:project
@@ -2140,7 +2306,7 @@ class Database:
                 FROM summary_events AS evidence
                 LEFT JOIN json_each(:module_aliases) AS aliases ON aliases.key=evidence.module
                 GROUP BY COALESCE(aliases.value,evidence.module)
-                """, {"project": project_id, "since": since, "module_aliases": encoded(MODULE_ALIASES)})))
+                """, {"project": project_id, "since": since, "day_since": compact_usage.window_start(now(), RECENT_REPORT_DAYS), "module_aliases": encoded(MODULE_ALIASES)})))
             upgrade_issues = db.execute("""
                 SELECT workspace,observed_at,received_at,issue_id,payload FROM (
                     SELECT *, ROW_NUMBER() OVER (
@@ -2171,6 +2337,10 @@ class Database:
         executions = db.execute("""
             SELECT workspace,framework,operation_id,observed_at,outcome FROM usage_entries
             WHERE project_id=:project AND module='tracks' AND operation=:operation AND entry='action'
+              AND observed_at>=:since
+            UNION ALL
+            SELECT workspace,framework,CASE WHEN linked THEN operation_id END,observed_at,outcome
+            FROM usage_rollup_actions WHERE project_id=:project AND module='tracks' AND operation=:operation
               AND observed_at>=:since
             """, args).fetchall()
         if not executions:

@@ -1,0 +1,71 @@
+---
+id: RES-007
+title: AppsFlyer 安装归因、数数数据验收与 Google Ads 转化
+summary: 安装归因如何进入数数、内购转化如何回传广告平台
+category: external
+type: resource
+status: active
+date: 2026-12-08
+source: 平台官方文档、投放接入团队 2026-12-07 确认与 Nova SDK 源码
+author: Nova team
+aliases: [投放归因与转化对账, TE 后台验收]
+keywords: [AppsFlyer, lookback, 再营销, ThinkingData, OpenAPI, GA4, Google Ads, 关键事件, 受众, Push API, te_ads_object, user_setOnce, SRN, SKAN, 付费出价]
+tags: [resource, sdk, analytics, attribution]
+related:
+  - "[[MOC-SDK]]"
+  - "[[RES-010-taiji-v2-server-revenue-reporting|RES-010]]"
+  - "[[ADR-063-tga-dual-cmd-channel-separation|ADR-063]]"
+  - "[[PAT-148-ad-revenue-track-callback-boundary|PAT-148]]"
+---
+
+# RES-007 · AppsFlyer 安装归因、数数数据验收与 Google Ads 转化
+
+## 同一天的安装数为什么不同
+
+AppsFlyer 把首次启动记为安装时点；商店下载、广告互动与首次启动可以跨天。先固定应用、平台、时区和统计对象，再比较媒体触点、安装或安装后的事件。无合格触点可归为自然量。Android Install Referrer、设备标识匹配、受限制的概率建模和自归因媒体的回传各有适用条件。iOS 的聚合归因报告也不能直接逐行拼到玩家身份上。[AppsFlyer 归因模型](https://support.appsflyer.com/hc/en-us/articles/207447053-AppsFlyer-attribution-model)
+
+检查某次触点时，按媒体源区分点击、曝光和互动类型，再读该伙伴生效的回溯窗口。常规 referrer/ID 点击默认 7 天，适用的普通曝光 ID 匹配默认 24 小时；指定非自归因伙伴的深度互动点击或观看另有窗口。超过某次触点的窗口后，还需查有无其他合格触点。[AppsFlyer 回溯窗口](https://support.appsflyer.com/hc/en-us/articles/208338403-Set-up-lookback-windows)
+
+同一设备卸载后再装，先查再归因窗口（默认 90 天）和是否有合格再营销互动。已安装应用被唤回是再互动；卸载后通过再营销重装可构成再归因。窗口内普通重装可能没有一条新安装。[再归因窗口](https://support.appsflyer.com/hc/en-us/articles/115002587066-Set-up-re-attribution-window) · [再营销归因](https://support.appsflyer.com/hc/en-us/articles/207033786-Retargeting-attribution-guide)
+
+## 数数的实时数据、验收与看板
+
+1. **埋点方案**先写清触发动作、上报端、事件名以及属性类型。一次行为查事件记录，玩家当前或首次状态查用户属性；未登录样本可按访客 ID 查，登录后用账号绑定核对同一玩家。Nova 的数数采集与游戏服绑定分别取证。[[ADR-063-tga-dual-cmd-channel-separation|数数双通道设计]] · [TE 埋点方案](https://docs.thinkingdata.cn/ta-manual/v4.0/user_guide/data/plan/plan.html)
+2. **数据调试与验收**先用一次可复述的动作，在正确项目的「实时数据」按事件与身份查单条 JSON。TE v4.2 的实时入库仅保留最近 1000 条展示，错误统计另有页面和采样口径。随后把已入库数据与埋点方案比对，查漏报、属性类型和覆盖率；再到上报统计、漏斗或看板查量级。[实时数据](https://docs.thinkingdata.cn/ta-manual/v4.2/user_guide/data/realtime.html) · [数据验收](https://docs.thinkingdata.cn/ta-manual/v4.0/user_guide/data/validation.html)
+3. **角色与 Open API**看不到看板或分群时先核项目成员身份、角色与资产共享范围。需要复核跨天趋势时，在有权限的目标项目用只读查询，固定项目时区、日期分区、事件及账号或访客维度。官方异步 SQL 流程依次提交查询、轮询任务状态、按页取结果。[角色管理](https://docs.thinkingdata.cn/ta-manual/v4.2/user_guide/project_settings/project_permissions/project_role.html) · [数据自定义查询 API](https://docs.thinkingdata.cn/ta-manual/v4.0/technical_document/open_api/data_api.html)
+
+## Firebase 事件怎样用于 Google Ads
+
+- **采集事件。** Analytics DebugView 可按调试设备查看上报的事件及参数。广告曝光收益使用 `ad_impression`，价值与币种分别看 `value`、`currency`。[DebugView](https://firebase.google.com/docs/analytics/debugview) · [广告收益采集](https://firebase.google.com/docs/analytics/measure-ad-revenue)
+- **创建转化。** 关联 GA4 媒体资源与 Google Ads 后，可从 Analytics 关键事件创建 Ads 转化动作。支持从普通事件创建的入口会同时将其标为关键事件。采集到事件、创建转化动作和选择广告系列的出价目标是不同操作。[Firebase 与 Google Ads](https://firebase.google.com/docs/ads) · [从 Analytics 建立 Ads 转化](https://support.google.com/analytics/answer/10632359)
+- **受众。** GA4 依据事件和用户属性定义受众。向关联的 Ads 账号提供受众还受个性化广告设置影响。[GA4 受众](https://support.google.com/analytics/answer/9267572) · [广告个性化设置](https://support.google.com/analytics/answer/9626162)
+
+## 范围与 Nova 接口
+
+上述定义来自 AppsFlyer、ThinkingData、Firebase 和 Google Analytics 官方文档。客户端多目标上报见[一次事件的多个接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)。各适配包按[已安装包定位方法](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)读取。
+
+| 包名 | 包内排查入口 |
+|---|---|
+| `com.solotopia.nova.framework.sdk.appsflyer` | `Nova/Doc/AppsFlyerPlugin.md#首启没有归因或账号对不上` |
+| `com.solotopia.nova.framework.sdk.tga` | `Nova/Doc/TGAPlugin.md#采集事件与登录绑定分别排查` |
+| `com.solotopia.nova.framework.sdk.firebase` | `Nova/Doc/FirebasePlugin.md#分析事件与推送分别排查` |
+
+[[MOC-SDK]] · [[PAT-148-ad-revenue-track-callback-boundary|广告收益回调口径]]
+
+项目通过太极上报收入时，先按 UID 查服务端打点流水，再到目标平台核对入库。[[RES-010-taiji-v2-server-revenue-reporting|太极收入规则与投递状态]]
+
+## 2026-12-08 · 归因入库与内购出价分别走哪条链
+
+**AppsFlyer → 数数。** 接入团队确认，AppsFlyer 完成归因后，通过 Push API 2.0 向数数 TE 的项目数据源推送。AppsFlyer 后台启用 Push、勾选 Install 和约定的消息字段是项目接入规范。客户端收到首次归因回调和 TE 后台收到同一次安装是两个观察点。Nova 在 AppsFlyer 启动前设置数数访客 ID 为 Customer User ID；核对账号关联时另看 `custom_data.ta_account_id`。[数数 AppsFlyer Push API 配置](https://docs.thinkingdata.cn/ta-manual/latest/user_guide/data/thirdparty/thirdparty_appsflyer/thirdparty_appsflyer_push_api.html)
+
+数数把媒体、推广活动等归因字段映射到独立的 `te_ads_object.*` 属性，例如 `te_ads_object.media_source`。业务普通自定义属性与它们分别存储。项目将来源事件限定为 `install`，使用 `user_setOnce` 保留首个归因值。遇到报表暂时对不上，先核对发生和入库时间：自归因渠道（SRN）的回传可能晚到，iOS SKAdNetwork（SKAN）的聚合结果也有延迟和粒度限制。持续缺失再沿 TE 接收记录、用户识别和属性映射核对。
+
+**AppsFlyer → Google Ads。** 投放接入团队确认，这批项目的大部分内购付费转化由 AppsFlyer 通过服务端渠道事件回传给 Google Ads 用于出价。该路径未另行使用 GA4 的购买关键事件做付费出价。团队所称「2.5 买」和「3.0 买」对应太极两种收入规则，分别上报阈值整倍数和本轮累计快照。具体广告系列的事件映射仍以对应后台配置为准。[[RES-010-taiji-v2-server-revenue-reporting|太极收入规则及金额]]
+
+**客户端核对。** 当前 IAP 的 `nova_iap_*` 经通用埋点接口交给数数；在这里对照的两条客户端链路中，Firebase 接收 MAX 的 `ad_impression`，没有从 IAP 通用事件接收购买收入。这一结论限于客户端发送链，太极可另行从服务端向选定平台上报。[一次事件的多个接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)
+
+## 2026-12-08 · AppsFlyer 的购买事件由谁上报
+
+服务端同事确认，线上 AppsFlyer 后台的内购付费事件由游戏服通过 AppsFlyer S2S API 上报。客户端接收归因回调，支付流程把 `nova_iap_*` 发给数数，业务发货后不再直接发送 `af_purchase`。沿用这套买量链路的新游戏应保留服务端单一购买事件来源，避免同一笔内购在两端各计一次。
+
+Nova 的 AppsFlyer 适配器也提供通用 `TrackEvent` 能力。核对当前 IAP 与归因接线，没有发现购买流程调用 `validateAndSendInAppPurchase` 或启用原厂 6.18.1 随附的 Purchase Connector。**待服务端配置确认**的是购买金额和币种：`af_revenue`、`af_currency` 使用商店本地币还是先折算为美元。太极收入规则中的美元口径不能回答这个问题。[[RES-010-taiji-v2-server-revenue-reporting|太极收入规则]] · [客户端埋点接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)

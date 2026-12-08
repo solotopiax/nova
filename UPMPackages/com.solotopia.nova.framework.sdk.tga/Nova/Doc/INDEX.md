@@ -8,7 +8,7 @@
 | 类型 | 说明 | 文档 |
 |---|---|---|
 | `TGAPlugin` | TGA 插件，实现 `ITrackPlugin` 与 `IDeviceIdProvider` | [TGAPlugin.md](./TGAPlugin.md) |
-| `TGAPluginConfig` | TGA 插件配置，承载 AppID / TGAReportMode / TGATimeZone / 日志开关 / 上报指令名 / DeviceId 同步 DistinctId 开关 | [TGAPluginConfig.md](./TGAPluginConfig.md) |
+| `TGAPluginConfig` | TGA 插件配置，承载 AppID / TGAReportMode / TGATimeZone / 日志开关 / 采集服务和标识上报开关 / DeviceId 同步 DistinctId 开关 | [TGAPluginConfig.md](./TGAPluginConfig.md) |
 
 ## 当前能力
 
@@ -22,7 +22,7 @@
 
 - `Mode` 使用包内 `TGAReportMode`，默认 `TGAReportMode.Normal`，初始化时转换并写入 `TDConfig.mode`。
 - `TimeZone` 使用包内 `TGATimeZone`，默认 `TGATimeZone.Local`，初始化时转换并写入 `TDConfig.timeZone`。
-- `ServerCmdName` 通过 Nova Network 模块解析真实上报 URL；为空或无法解析时跳过 TGA 初始化。
+- 开启采集服务后，`TGAServerUrl` 解析数数采集地址。登录后的标识上报由独立开关控制，使用 `TGAReport` 发往游戏服。
 - `AssignDeviceIdToDistinctId` 默认关闭；开启后会在发布 `TGADistinctId` 数据槽位前同步 `DeviceId` 到 `DistinctId`。
 
 ## 平台边界
@@ -33,8 +33,14 @@
 
 ## 相关
 
+- [采集事件与登录绑定排查](./TGAPlugin.md#采集事件与登录绑定分别排查)
+
 - [TGAPlugin.md](./TGAPlugin.md) — TGA 埋点插件
 - [TGAPluginConfig.md](./TGAPluginConfig.md) — TGA 插件配置
+
+## 平台知识入口
+
+按包名 `com.solotopia.nova.framework` 取得当前安装包的 `PackageInfo.resolvedPath`，从该根打开 `Minds/3-Resources/RES-007-acquisition-and-analytics-platforms.md`。该条目整理 AppsFlyer 回溯窗口、数数数据验收和 GA4 转化的官方定义。
 
 ## SDK 初始化与账号规则
 

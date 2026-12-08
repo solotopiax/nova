@@ -5,7 +5,7 @@
  * filename:  NetworkExcelPreFilter.cs
  * author:    taoye
  * created:   2026/4/17
- * descrip:   Network Excel 输入投影：HostKeys 校验环境 Sheet 配对并选择当前模式，Cmds 保持原结构
+ * descrip:   Network Excel 输入投影：HostKeys 按环境选择，每个正式指令表单独投影
  * input:     HostKeys/Cmds 源工作簿与 ConfigRuntimeSO.DevelopMode
  * output:    Luban 约定的 _temp/{工作簿名}/{基础 Sheet 名}.csv
  * boundary:  只解释 Network 表格结构，不执行 Luban 导出或发布正式产物
@@ -23,7 +23,7 @@ namespace NovaFramework.Editor
     /// <summary>
     /// Network 专用 Excel 预处理器。
     /// HostKeys 必须为同一基础名提供 <c>-Debug</c> 与 <c>-Release</c> 两个 Sheet，
-    /// 预处理时按当前 DevelopMode 选择一个并去掉后缀；NetCmds 仅搬运有效 Sheet。
+    /// 预处理时按当前 DevelopMode 选择一个并去掉后缀；NetCmds 保留独立单元与页名。
     /// </summary>
     internal static class NetworkExcelPreFilter
     {
@@ -68,32 +68,85 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 将目录内全部 NetCmds 有效 Sheet 原名写入 Luban 临时输入，不做环境筛选。
+        /// 按单元和页名分别生成 CSV；内置工作簿仅导出活动页。
         /// </summary>
-        internal static void FilterNetCmds(string sourceDirPath, string tempDirPath)
+        internal static void FilterNetCmds(NetCmdSettings settings, string tempDirPath, string builtinPath)
         {
-            FilterNetCmds(sourceDirPath, tempDirPath, EditorUtil.Excel.ReadAllSheets, EditorUtil.Excel.Write);
+            FilterNetCmds(settings, tempDirPath, builtinPath, EditorUtil.Excel.ReadAllSheets, EditorUtil.Excel.Write);
         }
 
+        /// <summary>读取已启用的内置表及普通指令表，在写入各自的 CSV 之前校验运行时键与投影路径。</summary>
         internal static void FilterNetCmds(
-            string sourceDirPath,
+            NetCmdSettings settings,
             string tempDirPath,
+            string builtinPath,
             WorkbookReader reader,
             WorkbookWriter writer)
         {
-            List<string> files = GetSourceFiles(sourceDirPath);
+            List<string> files = GetSourceFiles(settings.SourceDirPath);
+            files.RemoveAll(NetworkBuiltinLocation.IsReserved);
+            if (builtinPath != null) files.Insert(0, builtinPath);
+
+            var registeredPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var unit in settings.NetCmdUnits)
+            {
+                if (!NetworkBuiltinLocation.IsReserved(unit.SourcePath))
+                    registeredPaths.Add(IOPath.GetFullPath(IOPath.Combine(settings.SourceDirPath, unit.SourcePath.Replace('\\', '/'))));
+            }
             var pending = new List<PendingOutput>(files.Count);
+            var builtinNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var outputDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string filePath in files)
             {
-                Dictionary<string, List<IReadOnlyList<string>>> sheets = GetExportableSheets(reader(filePath));
-                ValidateNetCmdSheets(filePath, sheets);
-                if (sheets.Count > 0)
+                var sheets = GetExportableSheets(reader(filePath), allowEmptyCmds: true);
+                bool isBuiltin = NetworkBuiltinLocation.IsReserved(filePath);
+                if (isBuiltin)
                 {
-                    pending.Add(new PendingOutput(GetOutputDir(tempDirPath, filePath), sheets));
+                    if (!sheets.TryGetValue(NetworkBuiltinWorkbook.SheetName, out var activeRows))
+                        throw new InvalidDataException($"内置指令表 '{filePath}' 缺少有效的活动页 '{NetworkBuiltinWorkbook.SheetName}'。");
+                    sheets = new Dictionary<string, List<IReadOnlyList<string>>> { { NetworkBuiltinWorkbook.SheetName, activeRows } };
                 }
-            }
+                if (builtinPath != null && (isBuiltin || registeredPaths.Contains(IOPath.GetFullPath(filePath))))
+                {
+                    foreach (var sheet in sheets)
+                    {
+                        if (!isBuiltin && string.Equals(sheet.Key, NetworkBuiltinWorkbook.SheetName, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException($"'{filePath}' 的工作表 '{sheet.Key}' 占用了内置表的类型名，请重命名项目工作表。");
+                        CheckBuiltinNames(filePath, sheet.Key, sheet.Value, builtinNames, isBuiltin);
+                    }
+                }
+                ValidateNetCmdSheets(filePath, sheets);
+                if (sheets.Count == 0) continue;
 
+                string outputDir = GetOutputDir(tempDirPath, filePath);
+                if (!outputDirs.Add(outputDir))
+                    throw new InvalidDataException($"同名指令工作簿会覆盖同一 CSV 目录，请检查：{filePath}");
+                pending.Add(new PendingOutput(outputDir, sheets));
+            }
             WriteAll(pending, writer);
+        }
+
+        /// <summary>先登记内置 Name，阻止项目指令覆盖 SDK 的单名查询；项目表间的复合键查询仍沿用原有语义。</summary>
+        private static void CheckBuiltinNames(string filePath, string sheetName, List<IReadOnlyList<string>> rows,
+            Dictionary<string, string> builtinNames, bool isBuiltin)
+        {
+            if (!TryFindColumn(rows, "Name", out int column)) return;
+            for (int index = 4; index < rows.Count; index++)
+            {
+                string name = GetCell(rows[index], column);
+                if (string.IsNullOrWhiteSpace(name) || GetCell(rows[index], 0).StartsWith("#", StringComparison.Ordinal)) continue;
+                string source = $"{filePath} / {sheetName} 第 {index + 1} 行";
+                if (builtinNames.TryGetValue(name, out string first))
+                {
+                    if (isBuiltin)
+                        throw new InvalidDataException($"内置指令名 '{name}' 重复：{first}；{source}。请检查提供该指令的包登记。");
+                    throw new InvalidDataException($"指令名 '{name}' 重复。内置表：{first}。普通表：{source}。" +
+                        "分批升级后，如果普通表中是同一条旧指令，请先将需保留的字段值（包括留空值）填入内置表对应行并保存关闭，" +
+                        "核对按表名或生成类型访问该行的代码，再删除普通表中的旧行并重新导出。" +
+                        "如果这是用途不同的项目指令，请修改普通表中的 Name 并更新调用处。");
+                }
+                if (isBuiltin) builtinNames.Add(name, source);
+            }
         }
 
         internal static void FilterHostKeyFile(
@@ -114,7 +167,7 @@ namespace NovaFramework.Editor
             WorkbookReader reader,
             WorkbookWriter writer)
         {
-            Dictionary<string, List<IReadOnlyList<string>>> sheets = GetExportableSheets(reader(excelFilePath));
+            Dictionary<string, List<IReadOnlyList<string>>> sheets = GetExportableSheets(reader(excelFilePath), allowEmptyCmds: true);
             ValidateNetCmdSheets(excelFilePath, sheets);
             if (sheets.Count > 0)
             {
@@ -250,24 +303,26 @@ namespace NovaFramework.Editor
         {
             foreach (KeyValuePair<string, List<IReadOnlyList<string>>> pair in sheets)
             {
-                if (!TryFindColumn(pair.Value, "Path", out int pathColumn))
+                ValidateNetCmdSheet(filePath, pair.Key, pair.Value);
+            }
+        }
+
+        /// <summary>在行合并之前校验原工作表的 Path，以便项目组直接定位出错的源文件和行号。</summary>
+        private static void ValidateNetCmdSheet(string filePath, string sheetName, List<IReadOnlyList<string>> rows)
+        {
+            if (!TryFindColumn(rows, "Path", out int pathColumn)) return;
+            TryFindColumn(rows, "Name", out int nameColumn);
+            for (int rowIndex = 4; rowIndex < rows.Count; rowIndex++)
+            {
+                if (nameColumn >= 0 && string.IsNullOrWhiteSpace(GetCell(rows[rowIndex], nameColumn)))
                 {
                     continue;
                 }
-                TryFindColumn(pair.Value, "Name", out int nameColumn);
 
-                for (int rowIndex = 4; rowIndex < pair.Value.Count; rowIndex++)
+                string value = GetCell(rows[rowIndex], pathColumn);
+                if (!string.IsNullOrEmpty(value) && !value.StartsWith("/", StringComparison.Ordinal))
                 {
-                    if (nameColumn >= 0 && string.IsNullOrWhiteSpace(GetCell(pair.Value[rowIndex], nameColumn)))
-                    {
-                        continue;
-                    }
-
-                    string value = GetCell(pair.Value[rowIndex], pathColumn);
-                    if (!string.IsNullOrEmpty(value) && !value.StartsWith("/", StringComparison.Ordinal))
-                    {
-                        throw SheetError(filePath, pair.Key, rowIndex, "Path 非空时必须以斜杠开头。");
-                    }
+                    throw SheetError(filePath, sheetName, rowIndex, "Path 非空时必须以斜杠开头。");
                 }
             }
         }
@@ -359,8 +414,8 @@ namespace NovaFramework.Editor
             return Error(filePath, $"Sheet '{sheetName}' 第 {zeroBasedRowIndex + 1} 行：{message}");
         }
 
-        private static Dictionary<string, List<IReadOnlyList<string>>> GetExportableSheets(
-            Dictionary<string, List<IReadOnlyList<string>>> allSheets)
+        internal static Dictionary<string, List<IReadOnlyList<string>>> GetExportableSheets(
+            Dictionary<string, List<IReadOnlyList<string>>> allSheets, bool allowEmptyCmds = false)
         {
             var result = new Dictionary<string, List<IReadOnlyList<string>>>(StringComparer.Ordinal);
             if (allSheets == null)
@@ -372,7 +427,9 @@ namespace NovaFramework.Editor
             {
                 if (string.IsNullOrWhiteSpace(pair.Key) ||
                     pair.Key.StartsWith("#", StringComparison.Ordinal) ||
-                    pair.Value == null || pair.Value.Count < 5)
+                    pair.Value == null || pair.Value.Count < 4 ||
+                    (pair.Value.Count == 4 && (!allowEmptyCmds || !TryFindColumn(pair.Value, "Name", out _) ||
+                                               GetCell(pair.Value[2], 0) != "##type")))
                 {
                     continue;
                 }
@@ -424,7 +481,7 @@ namespace NovaFramework.Editor
 
         private static InvalidDataException Error(string filePath, string message)
         {
-            return new InvalidDataException($"Network HostKeys Excel '{filePath}'：{message}");
+            return new InvalidDataException($"Network Excel '{filePath}'：{message}");
         }
 
         private sealed class SheetPair

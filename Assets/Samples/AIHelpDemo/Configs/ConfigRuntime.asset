@@ -18,8 +18,10 @@ MonoBehaviour:
     AppID: YOUR_APP_ID
     AppAesKey: YOUR_APP_AES_KEY
     AppAesIV: YOUR_APP_AES_IV
-    CustomConfigCmdName: AppCustomConfig
+    EnableRemoteCustomConfig: 1
     CustomName: CustomConfigs
+    m_HasRemoteConfigSwitch: 1
+    m_LegacyRemoteRoute: 
   PrivacyConfigs:
     AESKey: YOUR_PRIVACY_AES_KEY
     AESIV: YOUR_PRIVACY_AES_IV
@@ -67,17 +69,21 @@ MonoBehaviour:
     - rid: 2095149308307832979
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2095149308307832980
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 2095149308307832983
@@ -87,18 +93,20 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 2095149308307832981
       type: {class: AIHelpPluginConfig, ns: NovaFramework.SDK.AIHelp.Runtime, asm: NovaFramework.SDK.AIHelp.Runtime}
       data:
-        m_ServerCmdName: AIHelpServerUrl
+        m_HasExplicitNetworkOptions: 1
+        m_EnableService: 1
+        m_LegacyService: 
         m_AppId: solotopia_platform_b8ac4a0d48c5cdf5031cb114cb7e3e72
         m_InitialLanguage: 
         m_EnableLogging: 1
     - rid: 2095149308307832982
       type: {class: LoginKitConfig, ns: NovaFramework.Kit.Network.GameLogin.Runtime, asm: NovaFramework.Kit.Network.GameLogin.Runtime}
-      data:
-        m_LoginCmdName: GameAccountLogin
-        m_DeleteCmdName: 
+      data: 
     - rid: 2095149308307832983
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:

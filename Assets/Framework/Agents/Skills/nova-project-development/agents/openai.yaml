@@ -1,4 +1,4 @@
 interface:
   display_name: "Nova Project Development"
-  short_description: "梳理 Nova 项目的复杂需求、玩法方案和阶段依赖，再交给已有任务继续推进"
-  default_prompt: "请使用 $nova-project-development 梳理当前 Nova 项目的复杂需求，明确关键问题、最小实验或阶段依赖，并转入已有任务继续已授权工作。"
+  short_description: "按需查游戏制作步骤、专业评审和原版资料，核对同版交付物，安排试玩与交接"
+  default_prompt: "请使用 $nova-project-development 从当前项目入口推进这项游戏需求，选取本次需要的玩法、制作、试玩或交接方法，并继续已授权的工作。"

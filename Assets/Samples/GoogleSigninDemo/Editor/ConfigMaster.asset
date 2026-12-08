@@ -225,15 +225,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -279,15 +283,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -336,15 +344,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -390,15 +402,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -444,15 +460,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -498,15 +518,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -552,15 +576,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -606,15 +634,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -660,15 +692,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -714,15 +750,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -768,15 +808,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -822,15 +866,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -876,15 +924,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -930,15 +982,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -984,15 +1040,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1038,15 +1098,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1092,15 +1156,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1146,15 +1214,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1199,6 +1271,7 @@ MonoBehaviour:
     - rid: 209362707701039362
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 209362707701039396
@@ -1208,6 +1281,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 209362707701039396
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1250,23 +1325,14 @@ MonoBehaviour:
       type: {class: MobileStoreConfig, ns: NovaFramework.SDK.IAP.Mobile.Runtime, asm: NovaFramework.SDK.IAP.Mobile.Runtime}
       data:
         m_Enabled: 1
-        m_GoogleQueryPendingOrderCmdName: IAPGoogleQueryPendingOrder
-        m_GoogleVerifyCmdName: IAPGoogleVerify
-        m_GoogleVerifySubscriptionCmdName: IAPGoogleVerifySubscription
-        m_AppleQueryPendingOrderCmdName: IAPAppleQueryPendingOrder
-        m_AppleVerifyCmdName: IAPAppleVerify
-        m_AppleVerifySubscriptionCmdName: IAPAppleVerifySubscription
         m_ProductFetchRetryDelaysMs: d00700008813000010270000
     - rid: 791343951146647552
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 791343951335391302
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391303
@@ -1276,6 +1342,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391303
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1297,6 +1365,7 @@ MonoBehaviour:
     - rid: 791343951335391304
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391305
@@ -1306,6 +1375,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391305
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1327,6 +1398,7 @@ MonoBehaviour:
     - rid: 791343951335391306
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391307
@@ -1336,6 +1408,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391307
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1357,6 +1431,7 @@ MonoBehaviour:
     - rid: 791343951335391308
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391309
@@ -1366,6 +1441,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391309
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1387,6 +1464,7 @@ MonoBehaviour:
     - rid: 791343951335391310
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391311
@@ -1396,6 +1474,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391311
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1417,6 +1497,7 @@ MonoBehaviour:
     - rid: 791343951335391312
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391313
@@ -1426,6 +1507,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391313
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1447,6 +1530,7 @@ MonoBehaviour:
     - rid: 791343951335391314
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391315
@@ -1456,6 +1540,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391315
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1477,6 +1563,7 @@ MonoBehaviour:
     - rid: 791343951335391316
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391317
@@ -1486,6 +1573,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391317
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1507,6 +1596,7 @@ MonoBehaviour:
     - rid: 791343951335391318
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391319
@@ -1516,6 +1606,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391319
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1537,6 +1629,7 @@ MonoBehaviour:
     - rid: 791343951335391320
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391321
@@ -1546,6 +1639,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391321
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1567,6 +1662,7 @@ MonoBehaviour:
     - rid: 791343951335391322
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391323
@@ -1576,6 +1672,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391323
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1597,6 +1695,7 @@ MonoBehaviour:
     - rid: 791343951335391324
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391325
@@ -1606,6 +1705,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391325
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1627,6 +1728,7 @@ MonoBehaviour:
     - rid: 791343951335391326
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391327
@@ -1636,6 +1738,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391327
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1657,6 +1761,7 @@ MonoBehaviour:
     - rid: 791343951335391328
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391329
@@ -1666,6 +1771,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391329
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1687,6 +1794,7 @@ MonoBehaviour:
     - rid: 791343951335391330
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391331
@@ -1696,6 +1804,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391331
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1717,6 +1827,7 @@ MonoBehaviour:
     - rid: 791343951335391332
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391333
@@ -1726,6 +1837,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391333
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1747,6 +1860,7 @@ MonoBehaviour:
     - rid: 791343951335391334
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391335
@@ -1756,6 +1870,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391335
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1777,6 +1893,7 @@ MonoBehaviour:
     - rid: 791343951335391336
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391337
@@ -1786,6 +1903,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391337
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1807,6 +1926,7 @@ MonoBehaviour:
     - rid: 791343951335391338
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391339
@@ -1816,6 +1936,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391339
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1837,6 +1959,7 @@ MonoBehaviour:
     - rid: 791343951335391340
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391341
@@ -1846,6 +1969,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391341
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1867,6 +1992,7 @@ MonoBehaviour:
     - rid: 791343951335391342
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391343
@@ -1876,6 +2002,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391343
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1897,6 +2025,7 @@ MonoBehaviour:
     - rid: 791343951335391344
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391345
@@ -1906,6 +2035,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391345
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1927,6 +2058,7 @@ MonoBehaviour:
     - rid: 791343951335391346
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391347
@@ -1936,6 +2068,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391347
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1957,6 +2091,7 @@ MonoBehaviour:
     - rid: 791343951335391348
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391349
@@ -1966,6 +2101,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391349
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -1987,6 +2124,7 @@ MonoBehaviour:
     - rid: 791343951335391350
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391351
@@ -1996,6 +2134,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391351
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2017,6 +2157,7 @@ MonoBehaviour:
     - rid: 791343951335391352
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391353
@@ -2026,6 +2167,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391353
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2047,6 +2190,7 @@ MonoBehaviour:
     - rid: 791343951335391354
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391355
@@ -2056,6 +2200,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391355
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2077,6 +2223,7 @@ MonoBehaviour:
     - rid: 791343951335391356
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391357
@@ -2086,6 +2233,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391357
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2107,6 +2256,7 @@ MonoBehaviour:
     - rid: 791343951335391358
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391359
@@ -2116,6 +2266,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391359
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2137,6 +2289,7 @@ MonoBehaviour:
     - rid: 791343951335391360
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391361
@@ -2146,6 +2299,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391361
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2167,6 +2322,7 @@ MonoBehaviour:
     - rid: 791343951335391362
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391363
@@ -2176,6 +2332,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391363
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2197,6 +2355,7 @@ MonoBehaviour:
     - rid: 791343951335391364
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391365
@@ -2206,6 +2365,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391365
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2227,6 +2388,7 @@ MonoBehaviour:
     - rid: 791343951335391366
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391367
@@ -2236,6 +2398,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391367
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2257,6 +2421,7 @@ MonoBehaviour:
     - rid: 791343951335391368
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391369
@@ -2266,6 +2431,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391369
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2287,6 +2454,7 @@ MonoBehaviour:
     - rid: 791343951335391370
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 791343951335391371
@@ -2296,6 +2464,8 @@ MonoBehaviour:
           m_RetryLoadAdMaxNum: 3
           m_RetryLoadAdInterv: 30
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 791343951335391371
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2605,704 +2775,918 @@ MonoBehaviour:
     - rid: 2533177004360728913
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728914
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728915
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728916
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728917
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728918
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728919
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728920
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728921
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728922
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728923
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728924
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728925
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728926
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728927
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728928
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728929
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728930
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728931
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728932
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728933
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728934
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728935
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728936
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728937
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728938
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728939
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728940
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728941
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728942
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728943
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728944
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728945
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728946
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728947
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360729497
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729498
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729499
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729500
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729501
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729502
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729503
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729504
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729505
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729506
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729507
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729508
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729509
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729510
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729511
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729512
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729513
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729514
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729515
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729516
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729517
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729518
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729519
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729520
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729521
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729522
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729523
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729524
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729525
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729526
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729527
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729528
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729529
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729530
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729531
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729532
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 3589942986135568532
       type: {class: AppsFlyerPluginConfig, ns: NovaFramework.SDK.AppsFlyerPlugin.Runtime, asm: NovaFramework.SDK.AppsFlyerPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_DevKey: YOUR_APPSFLYER_DEV_KEY
         m_AppId: YOUR_APPSFLYER_APP_ID
         m_LogEnable: 1
         m_OneLinkHost: your-app.onelink.me
         m_OneLinkFallbackName: YOUR_ONELINK_SUBDOMAIN
         m_OneLinkPathPrefix: /YOUR_ONELINK_PATH
-        m_ReportCmdName: AppsFlyerReport
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
     - rid: 3589942986135568568
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 3589943518543478928
       type: {class: SaveKitConfig, ns: NovaFramework.Kit.Network.GameSave.Runtime, asm: NovaFramework.Kit.Network.GameSave.Runtime}
-      data:
-        m_GetCmdName: 
-        m_SetCmdName: 
+      data: 
     - rid: 3589943518543478964
       type: {class: LoginKitConfig, ns: NovaFramework.Kit.Network.GameLogin.Runtime, asm: NovaFramework.Kit.Network.GameLogin.Runtime}
-      data:
-        m_LoginCmdName: GameAccountLogin
-        m_DeleteCmdName: 
+      data: 

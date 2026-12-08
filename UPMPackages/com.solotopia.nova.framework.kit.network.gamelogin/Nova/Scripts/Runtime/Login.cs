@@ -29,7 +29,7 @@ namespace NovaFramework.Kit.Network.GameLogin.Runtime
         /// 登录（业务入口，极简形态）。
         /// 候选 UID/OpenID 只写入登录 Body；Header 保留此前已确认身份。OpenID 仅用于读取绑定关系，不产生绑定副作用。
         /// 为当前账号绑定三方 OpenID 请使用 gamebind 模块的 Bind 服务（Nova.Network.Kit 泛型获取 Bind 实例后调 BindAsync）。
-        /// cmdName 取自 ConfigWindow 配置的 LoginKitConfig.LoginCmdName，渠道由 BuildHeader 自动填充。
+        /// 使用内置指令 GameAccountLogin，渠道由 BuildHeader 自动填充。
         /// </summary>
         /// <param name="uid">本次候选 UID，只写入 Body。</param>
         /// <param name="openid">本次候选第三方标识，只写入 Body；未绑定时服务端返回 10404。</param>
@@ -74,7 +74,7 @@ namespace NovaFramework.Kit.Network.GameLogin.Runtime
         /// Header.Uid 与 Body.Uid 都取同一个当前确认 UID；无确认 UID 时返回 7000，不发送请求。
         /// 渠道由 BuildHeader 自动填充，业务侧无需传参。
         /// 服务端明确返回 Locked/Banned/Deleted 且目标仍是当前 UID 时清空本地身份。
-        /// cmdName 取自 ConfigWindow 配置的 LoginKitConfig.DeleteCmdName。
+        /// 使用内置指令 GameAccountDelete。
         /// </summary>
         /// <returns>包含删除响应数据或错误信息的 NetResponse。</returns>
         public async UniTask<NetResponse<PbNetDeleteResp>> DeleteAsync()

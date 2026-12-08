@@ -42,7 +42,7 @@ description: Use when 项目组要在已确认的 Platform、Channel、DevelopMo
 
 ## 固定字段批量分支
 
-复用 `patch-coordinate`，不新增 Skill。请求省略 `operation` / `coordinate`，绑定一个 `masterGuid` 和 1 至 64 个 `patches` 坐标项；每项必须含至少一个固定字段。支持 `Namespace`，以及 `AppConfigs` 内的 `AppID`、`AppAesKey`、`AppAesIV`、`CustomConfigCmdName`、`CustomName`。字段值使用 `{ "value": "..." }`：省略或 null 包装保留，`value=""` 明确清空，包装内 `value=null` 拒绝。实际坐标和参数以 live describe 为准。
+复用 `patch-coordinate`，不新增 Skill。请求省略 `operation` / `coordinate`，绑定一个 `masterGuid` 和 1 至 64 个 `patches` 坐标项；每项必须含至少一个固定字段。支持 `Namespace`，以及 `AppConfigs` 内的 `AppID`、`AppAesKey`、`AppAesIV`、`CustomName` 和布尔开关 `EnableRemoteCustomConfig`。字符串字段使用 `{ "value": "..." }`：省略或 null 包装保留，`value=""` 明确清空，包装内 `value=null` 拒绝。实际坐标和参数以 live describe 为准。应用配置请求使用固定指令 `AppCustomConfig`。需要改地址时编辑网络指令表，需要暂时关闭远端拉取并保留后台项名称时，传 `"EnableRemoteCustomConfig":{"value":false}`，保存后导出当前坐标。写入时使用 JSON 布尔。通过 `validate-coordinate` 核对时，在 `AppConfigs.EnableRemoteCustomConfig` 行读取文本 `"true"` 或 `"false"`。
 
 当前面板未选轴共享一个逻辑组；请求一个坐标可能修改同组多个物理格。Plan 展示全部字段地址，同组同字段出现不同请求值会拒绝。服务只接受当前规范矩阵，拒绝请求外字段、数组、管理引用和新增 Namespace Override 等结构变化；非规范 Master 先走下方独立整理分支，再重新计划字段修改。
 
@@ -52,7 +52,7 @@ Verify 只读核对完整状态与保存文件摘要；写入开始后失败返�
 
 ## 已有面板与维度分支
 
-字段或面板不止固定六字段时，复用 `nova.project.config.inspect-panel` / `nova.project.config.patch-panels`，不为SDK、参数或坐标新增Skill。详细请求与真实范围按需读 [面板编辑参考](references/panel-editing.md)。
+需要编辑上述固定字段以外的项目时，复用 `nova.project.config.inspect-panel` / `nova.project.config.patch-panels`，不为SDK、参数或坐标新增Skill。详细请求与真实范围按需读 [面板编辑参考](references/panel-editing.md)。
 
 面板查询请求为 `masterGuid` 与 `target={platform,channel,developMode,panel,configType?}`。固定面板是 `AppConfigs / PrivacyConfigs / Namespace / HybridEditorConfigs / YooAssetEditorConfigs / CDNEditorConfigs / SDK / Kit`；SDK/Kit用实际已保存Config实例的精确 `FullName`，其它面板不传类型。坐标名称精确且Platform/Channel非None。读取真实字段path/type/tooltip/当前值/掩码/同组坐标；默认未知不能推测，凭据仅hasValue。
 

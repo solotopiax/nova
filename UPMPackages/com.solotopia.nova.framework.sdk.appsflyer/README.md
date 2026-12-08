@@ -1,7 +1,7 @@
 # Nova Framework - SDK - AppsFlyer
 
 > 包名：`com.solotopia.nova.framework.sdk.appsflyer`
-> 当前版本：`0.2.2`
+> 当前版本：`0.2.3`
 
 AppsFlyer 归因插件用于查询安装来源和上报归因事件。项目可通过数数访客 ID 对照 AppsFlyer 与数数的数据。
 
@@ -11,7 +11,7 @@ AppsFlyer 归因插件用于查询安装来源和上报归因事件。项目可�
 
 ```json
 "dependencies": {
-  "com.solotopia.nova.framework.sdk.appsflyer": "0.2.2"
+  "com.solotopia.nova.framework.sdk.appsflyer": "0.2.3"
 }
 ```
 

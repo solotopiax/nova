@@ -38,16 +38,15 @@ public interface IKitConfig
 public sealed class LoginKitConfig : IKitConfig
 {
     public string DisplayName => "Login 登录";
-
-    [SerializeField, Tooltip("Luban NetCmd 表指令名，如 GameLogin")]
-    private string m_CmdName;
-    public string CmdName => m_CmdName;
+    public string LoginCmdName => "GameAccountLogin";
 }
 
 // Kit Service 内部拉取配置
 LoginKitConfig cfg = Nova.Config.GetKitConfig<LoginKitConfig>();
-string cmd = cfg.CmdName;
+INetworkCmdRow login = Nova.Network.ResolveNetCmdRow(cfg.LoginCmdName);
 ```
+
+Kit 的内置请求按包代码中的固定名称查询已加载的指令。登录包使用 `GameAccountLogin`。项目可调整该行的通信方式、主机和路径，然后正式导出网络表。Config 中继续按坐标启用 Kit 并设置其余业务参数。[Network Inspector 的编辑入口](../../../../Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令)
 
 ---
 

@@ -2346,6 +2346,8 @@
       "id": "editor.inspector.NetworkComponentInspector",
       "sources": [
         "Assets/Framework/Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.Methods.cs",
+        "Assets/Framework/Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.Migration.cs",
+        "Assets/Framework/Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkCmdMigrationPrompt.cs",
         "Assets/Framework/Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.Visitors.cs",
         "Assets/Framework/Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.cs"
       ],
@@ -2376,6 +2378,7 @@
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
       "limitations": [
+        "旧网络指令表的升级提醒在 Hierarchy 选中 Network，沿用当前 Inspector。预览区分已安装包有效行、未安装包停止导出的已知行及普通表保留行。项目组点击绿色迁移预览核对影响，处理冲突后在面板确认。普通导出或组件设置的授权不包含迁移。",
         "接口语义见所属源码/XML与Docs；查询不执行任务，实际操作按当前Skill及live Action契约验收。",
         "源码声明默认值不能代表项目资产当前值；执行前读取实际配置，MCP Action 以 live describe 为准。"
       ],
@@ -3121,6 +3124,9 @@
         "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Localizations/LocalizationExcelPreFilter.cs",
         "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Localizations/LocalizationSupportedLanguagesExporter.cs",
         "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Localizations/LocalizationTextExporter.cs",
+        "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Networks/NetworkCmdMigration.cs",
+        "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Networks/NetworkCmdMigration.Apply.cs",
+        "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Networks/NetworkBuiltinWorkbook.MigrationCatalog.cs",
         "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Networks/NetworkExcelPreFilter.cs",
         "Assets/Framework/Scripts/Editor/DataPipeline/Implements/Networks/NetworkExporter.cs",
         "Assets/Framework/Scripts/Editor/DataPipeline/Implements/UIs/UIExporter.cs"
@@ -3592,6 +3598,7 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.NovaIssues.Implementation.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.NovaIssues.Play.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.NovaIssues.CodexHooks.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.NovaIssues.CodexHooks.Methods.cs",
         "Assets/Framework/Agents/Tools/nova_issues_agent.py",
         "Assets/Framework/Agents/Tools/nova_hook_review.py",
         "Assets/Framework/Agents/Tools/nova_framework_upgrade.py"
@@ -9972,6 +9979,7 @@
         "Assets/Framework/Scripts/Runtime/Modules/Persist/Managers/SQLite/SQLiteManager.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Persist/Managers/SQLite/SQLiteManagerConfig.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Persist/PersistComponent.Visitors.cs",
+        "Assets/Framework/Scripts/Runtime/Modules/Persist/PersistComponent.Methods.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Persist/PersistComponent.cs"
       ],
       "docs": [
@@ -10006,6 +10014,11 @@
           "entry": "nova.project.persistence.recover-maintenance",
           "kind": "agent-action",
           "when": "原partial或提交后恢复新建独立Plan，绑定原operationId/migrationRecoveryToken；各自schema1/2/3/4完整原/新状态及备份重核，Cipher/Privacy由当前项目nativeVault取旧新与独立保护秘密。恢复原限定数据/字段或正常Master/Runtime导出，拒第三方漂移；Privacy末尾门禁/清场失败保partial可同原token重新计划，保正式恢复材料，不重放迁移。"
+        },
+        {
+          "entry": "Nova.Config.LoadAsync / Nova.Persist.LoadAsync / Nova.Persist.ReadFileFragmentString / Nova.Persist.SaveFileFragmentString",
+          "kind": "csharp-api",
+          "when": "先 Config 后 Persist 且成功加载，使用已解析组件的 ReadFileFragmentString / SaveFileFragmentString 读取字符串或提交整个指定分类。保存 false 或抛错时保留待提交快照，重试后独立重读；缺少上述方法的旧包或仍需 Manager 的其他存储、删除与跨分类提交只阻断依赖分支"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -10013,7 +10026,7 @@
         "接口语义见所属源码/XML与Docs；查询不执行任务，实际操作按当前Skill及live Action契约验收。",
         "源码声明默认值不能代表项目资产当前值；执行前读取实际配置，MCP Action 以 live describe 为准。",
         "默认PP/SQLite global-data元数据仍无值/无MasterPrivacy/Save/开库；独立值AES三Action仅当前Editor已索引PP字符串与标准SQL值，PP全局Save需明确接受且只能恢复已知键，SQL登记lease/同库真实事务/受保护sqlcipher_export备份，Plan/Verify可写伴随文件；Cipher与Privacy另由同三Action独立typed分支处理macOS当前Editor限定范围；设备/其它坐标/外部消费者独立验收。源码/隔离回归不等真实full Action或设备耐久性。",
-        "普通业务消费入口须先满足 Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md NA-001/002；当前存储门面缺口见 PersistComponent Docs 与接入 Skill，导航不授予 Manager 使用许可。"
+        "普通业务可在初始化后通过 PersistComponent 读写 FileFragment 单分类字符串，其他存储类型或操作须核对当前已解析包的组件接口。"
       ],
       "semanticInputs": [
         "Assets/Framework/Docs/ARCHITECTURE.md",
@@ -10870,7 +10883,11 @@
         "Assets/Framework/Agents/Tools/nova_inline_products.py",
         "Assets/Framework/Agents/Tools/nova_skills.py",
         "Assets/Framework/Agents/Tools/nova_table_source.py",
-        "Assets/Framework/Agents/Tools/nova_tracks_source.py"
+        "Assets/Framework/Agents/Tools/nova_tracks_source.py",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-playtest.py",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-qa.py",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py"
       ],
       "docs": [
         "Assets/Framework/Agents/INDEX.md",
@@ -10878,7 +10895,14 @@
         "Assets/Framework/Docs/START_HERE.md",
         "Assets/Framework/Docs/Onboarding/LOCAL_BUILD_EVIDENCE.md",
         "Assets/Framework/Docs/Onboarding/AI_DEVELOPMENT_WORKFLOW.md",
-        "Assets/Framework/Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md"
+        "Assets/Framework/Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-checks.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-workflows.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-roles.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-templates.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-genres.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-procedures.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-reviews.md"
       ],
       "skills": [
         "nova-project-router",
@@ -11088,6 +11112,66 @@
           "entry": "nova.project.tracks.generate-registry",
           "kind": "agent-action",
           "when": "源Verify后新Plan scope=all，用实际Registry快照生成并核验本地派生汇总"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-playtest.py\" <record> [--build <build>]",
+          "kind": "cli",
+          "when": "macOS/Linux 显式核对本地试玩交接记录、构建和附件引用。退出 0 表示所列条件均记为已达且记录自洽，1 表示未达或待验，2 表示输入无效。真人体验由参与者与负责人确认。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-playtest.py\" <record> [--build <build>]",
+          "kind": "cli",
+          "when": "Windows 在本机只读核对同一份试玩记录、目标构建和附件引用。"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+          "kind": "cli",
+          "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板或品类。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+          "kind": "cli",
+          "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板或品类。"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
+          "kind": "cli",
+          "when": "macOS/Linux 只读核对原需求清单、QA 结果、同版观察和逐件交付物，按需比对 SHA-256。输出已达、失败、待评或无效输入，由项目负责人签收。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
+          "kind": "cli",
+          "when": "Windows 只读核对原需求清单、QA 结果、同版观察和逐件交付物，按需比对 SHA-256。输出已达、失败、待评或无效输入，由项目负责人签收。"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
+          "kind": "cli",
+          "when": "macOS/Linux 离线列出固定版原资料路径，可按关键词缩小结果。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
+          "kind": "cli",
+          "when": "Windows 离线列出固定版原资料路径，可按关键词缩小结果。"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --source <path>",
+          "kind": "cli",
+          "when": "macOS/Linux 按列出的上游路径读取完整原文，用于对照步骤、规则与测试判据。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --source <path>",
+          "kind": "cli",
+          "when": "Windows 按列出的上游路径读取完整原文，用于对照步骤、规则与测试判据。"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py\" --project <projectRoot> --group",
+          "kind": "cli",
+          "when": "macOS/Linux 显示本项目可启用的收尾检查配置，供项目审查；命令只输出配置分组。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py\" --project <projectRoot> --group",
+          "kind": "cli",
+          "when": "Windows 显示本项目可启用的收尾检查配置，供项目审查；命令只输出配置分组。"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -11104,14 +11188,22 @@
         "Assets/Framework/Scripts/Runtime/Core/Definitions/Language.cs",
         "Assets/Framework/Docs/Onboarding/LOCAL_BUILD_EVIDENCE.md",
         "Assets/Framework/Docs/Onboarding/AI_DEVELOPMENT_WORKFLOW.md",
-        "Assets/Framework/Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md"
+        "Assets/Framework/Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-checks.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-workflows.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-roles.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-templates.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-genres.md"
       ],
       "navigationInputs": [],
       "taskScope": "internal",
       "nonUserReason": "消费端精确CLI与索引/源表helper由已有Skill复用；不独立建立Python函数Task。",
       "taskRefs": [
         "tracks.source.structure",
-        "tracks.source.text"
+        "tracks.source.text",
+        "studio.playtest.review",
+        "studio.guide.lookup",
+        "studio.qa.review"
       ]
     },
     {
@@ -13275,12 +13367,12 @@
         {
           "entry": "confirmed business persistence source and local Play probe",
           "kind": "workspace-edit",
-          "when": "先通过 Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md NA-001/002 的业务消费入口门；只修改已冻结的项目业务数据模型、规则及已有合规入口的调用和隔离探针。当前 PersistComponent 三个存储属性直接返回 Manager，缺少业务 CRUD/保存门面，依赖该缺口的新增/修改分支 blocked，不注入或包装 Manager 绕行；不依赖它的已授权部分继续，不改组件、Config、生成物或真实存档文件"
+          "when": "先通过 Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md NA-001/002 的业务消费入口门；只修改已冻结的项目业务数据模型、规则及已有合规入口的调用和隔离探针。FileFragment 单分类字符串读写可走组件方法；其他没有对应组件入口的新增/修改分支 blocked，不注入或包装 Manager 绕行；不依赖它的已授权部分继续，不改组件、Config、生成物或真实存档文件"
         },
         {
-          "entry": "Nova.Config.LoadAsync / Nova.Persist.LoadAsync",
+          "entry": "Nova.Config.LoadAsync / Nova.Persist.LoadAsync / Nova.Persist.ReadFileFragmentString / Nova.Persist.SaveFileFragmentString",
           "kind": "csharp-api",
-          "when": "加载入口仅证明初始化；现有 PlayerPrefs/FileFragment/SQLite 属性返回 Manager，CRUD/保存/删除接口只作当前实现的只读诊断依据，不是普通业务获准使用的 Adapter。实际解析版本未补齐合规 Component 门面时阻断依赖分支；框架内部、隔离测试与已开放类型化维护按各自合同判断，不以临时 C# 或反射绕行"
+          "when": "先 Config 后 Persist 且成功加载，使用已解析组件的 ReadFileFragmentString / SaveFileFragmentString 读取字符串或提交整个指定分类。保存 false 或抛错时保留待提交快照，重试后独立重读；缺少上述方法的旧包或仍需 Manager 的其他存储、删除与跨分类提交只阻断依赖分支"
         },
         {
           "entry": "confirmed persistence schema, classify/item, saved-file metadata, redacted existing logs and recovery ownership",
@@ -13323,7 +13415,7 @@
         "仅按精确源审查与实际契约导航；不把源文件、参数声明或Doc存在当作live运行完成。",
         "只在消费者真实导入对应Sample时适用；Sample演示按钮调用和厂商/真机验收分开。",
         "导入清单由组包流程填写；开发样例配置不能直接复制为项目凭据/业务服务事实。",
-        "普通业务消费入口须先满足 Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md NA-001/002；当前存储门面缺口见 PersistComponent Docs 与接入 Skill，导航不授予 Manager 使用许可。"
+        "普通业务可在初始化后通过 PersistComponent 读写 FileFragment 单分类字符串，其他存储类型或操作须核对当前已解析包的组件接口。"
       ],
       "semanticInputs": [
         "Assets/Samples/GameSaveDemo/Editor/BundleCollectorSetting.asset",
@@ -14091,7 +14183,7 @@
         {
           "entry": "confirmed business persistence source and local Play probe",
           "kind": "workspace-edit",
-          "when": "先通过 Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md NA-001/002 的业务消费入口门；只修改已冻结的项目业务数据模型、规则及已有合规入口的调用和隔离探针。当前 PersistComponent 三个存储属性直接返回 Manager，缺少业务 CRUD/保存门面，依赖该缺口的新增/修改分支 blocked，不注入或包装 Manager 绕行；不依赖它的已授权部分继续，不改组件、Config、生成物或真实存档文件"
+          "when": "先通过 Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md NA-001/002 的业务消费入口门；只修改已冻结的项目业务数据模型、规则及已有合规入口的调用和隔离探针。FileFragment 单分类字符串读写可走组件方法；其他没有对应组件入口的新增/修改分支 blocked，不注入或包装 Manager 绕行；不依赖它的已授权部分继续，不改组件、Config、生成物或真实存档文件"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -15287,7 +15379,7 @@
         ],
         "conditions": [
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
-          "复用patch-coordinate互斥operation=coordinate-switch、完整coordinate且patches省略/null；仅保存CurrentChannel/CurrentDevelopMode，平台须匹配并冻结当前ActiveBuildTarget。",
+          "固定字段分支支持 Namespace 和 AppConfigs 的 AppID、AppAesKey、AppAesIV、CustomName 以及布尔开关 EnableRemoteCustomConfig。应用远端指令的路由在 Network 表维护。复用patch-coordinate互斥operation=coordinate-switch、完整coordinate且patches省略/null；仅保存CurrentChannel/CurrentDevelopMode，平台须匹配并冻结当前ActiveBuildTarget。",
           "跨Unity平台要求经独立受控BuildTarget入口显式切换，再重新Plan；本次真实执行只同Android平台，未测试跨平台自动链，原广泛目标不称全部通过。",
           "非规范先独立normalize-master展示全物理差异，重新Plan；默认单Master保存，不隐式导出Runtime或写Scene。"
         ],
@@ -16593,7 +16685,9 @@
           "只执行当前Skill权威export-code-data分支的all/code正式导出；原全局play保留给完整业务接入，此任务按compile+artifact验收。",
           "从活动已保存场景与唯一Nova组件读取profile.requiredInputs，live describe后冻结Action PlanId/完整writeSet；继承全部原禁止范围、锁、幂等和危险确认，不以profile覆盖。",
           "仅本任务精确目标与本轮真实输出/编译/恢复Verify/清场证据可计入当前验收；旧证据SHA和无profileId上下文保持原文，不冒新profile执行。",
-          "按明确非空targets冻结；只有hostkey才读取ConfigRuntime.DevelopMode，proto须真实Schema/tools；当前新验证计划仅netcmd，HostKey/Proto及请求均未据此通过。"
+          "按明确非空targets冻结；只有hostkey才读取ConfigRuntime.DevelopMode，proto须真实Schema/tools；当前新验证计划仅netcmd，HostKey/Proto及请求均未据此通过。",
+          "启用内置指令的 NetCmd 导出冻结已解析包的默认清单、模板和项目工作簿。完整写入集包含内置表，分别冻结普通表和内置表的实际目录、数据输出与资源地址；Verify 核对两张表各自的产物及更新后的内置工作簿摘要。",
+          "旧指令表迁移由项目组在 Network Inspector 预览、核对业务引用并确认。既有导出 Action 仅导出当前表源，不能凭该确认迁移历史行。"
         ],
         "gaps": []
       },
@@ -16804,7 +16898,9 @@
         "Assets/Framework/Scripts/Runtime/Modules/Persist/Managers/SQLite/SQLiteManager.cs#NovaFramework.Runtime.SQLiteManager.RemoveItem(string,string)",
         "Assets/Framework/Scripts/Runtime/Modules/Persist/Managers/SQLite/SQLiteManager.cs#NovaFramework.Runtime.SQLiteManager.Save()",
         "Assets/Framework/Scripts/Runtime/Modules/Persist/Managers/SQLite/SQLiteManager.cs#NovaFramework.Runtime.SQLiteManager.Save(string)",
-        "Assets/Framework/Scripts/Runtime/Modules/Persist/Managers/SQLite/SQLiteManager.cs#NovaFramework.Runtime.SQLiteManager.SetString(string,string,string)"
+        "Assets/Framework/Scripts/Runtime/Modules/Persist/Managers/SQLite/SQLiteManager.cs#NovaFramework.Runtime.SQLiteManager.SetString(string,string,string)",
+        "Assets/Framework/Scripts/Runtime/Modules/Persist/PersistComponent.cs#NovaFramework.Runtime.PersistComponent.ReadFileFragmentString(string,string,string)",
+        "Assets/Framework/Scripts/Runtime/Modules/Persist/PersistComponent.cs#NovaFramework.Runtime.PersistComponent.SaveFileFragmentString(string,string,string)"
       ],
       "execution": {
         "mode": "business-integration",
@@ -16813,10 +16909,15 @@
             "entry": "confirmed business persistence source and local Play probe",
             "kind": "workspace-edit",
             "relation": "direct"
+          },
+          {
+            "entry": "Nova.Config.LoadAsync / Nova.Persist.LoadAsync / Nova.Persist.ReadFileFragmentString / Nova.Persist.SaveFileFragmentString",
+            "kind": "csharp-api",
+            "relation": "direct"
           }
         ],
         "conditions": [
-          "先核对当前解析版本的 Component 消费入口，满足 NA-001/002 后才接入；当前三个存储属性直接返回 Manager，缺少业务 CRUD/保存门面时依赖分支 blocked，不注入、包装 Manager 或照搬存量 Sample，独立已授权部分继续。",
+          "当前解析版本有组件方法且 Config、Persist 已依次加载成功时，可读取或保存 FileFragment 的单分类字符串。其他存储类型、删除或迁移按各自合同核对；业务调用遵守组件边界。",
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口"
         ],
         "gaps": []
@@ -16968,7 +17069,7 @@
           }
         ],
         "conditions": [
-          "先核对当前解析版本的 Component 消费入口，满足 NA-001/002 后才接入；当前三个存储属性直接返回 Manager，缺少业务 CRUD/保存门面时依赖分支 blocked，不注入、包装 Manager 或照搬存量 Sample，独立已授权部分继续。",
+          "当前解析版本有组件方法且 Config、Persist 已依次加载成功时，可读取或保存 FileFragment 的单分类字符串。其他存储类型、删除或迁移按各自合同核对；业务调用遵守组件边界。",
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
           "冻结源/目标schema、目标账号与classify/item、冲突/默认值、恢复、版本标记和重复执行策略；只编辑项目自有源码和隔离测试数据，真实玩家数据运行另获精确授权，FileFragment不提供跨分类原子事务",
           "MainDemo 的 Manager 注入仅作存量迁移策略和隔离测试参考，不作为新增普通业务入口；真实接入须有合规门面和当次正式适配、独立读取及幂等验证，不复用历史 Play 结果，不推广其他存储或设备耐久性。"
@@ -20287,6 +20388,138 @@
         "com.solotopia.nova.framework.sdk.ad",
         "com.solotopia.nova.framework.sdk.max"
       ]
+    },
+    {
+      "id": "studio.playtest.review",
+      "goal": "核对游戏试玩记录、目标构建与证据附件，接手复测并区分工程自测、真人观察和待验条件",
+      "skill": "nova-project-development",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-development/references/studio-checks.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-playtest.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-playtest.py#check_observation(row,build,record_file)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-playtest.py\" <record> [--build <build>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-playtest.py\" <record> [--build <build>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "传入一份项目自有的 UTF-8 试玩记录。接手人可指定实际构建号，已观察条目提供同版本的本地证据附件。",
+          "记录检查只验证字段、版本及附件引用。需求覆盖、真人身份、观察内容和实际体验由项目负责人复核。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.guide.lookup",
+      "goal": "按中文或原名查游戏制作工作流、岗位、模板和玩法品类卡，例如数值平衡、关卡设计或迭代排期 sprint-plan，查完整原表、制作步骤、专业评审和行为用例",
+      "skill": "nova-project-development",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-development/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --source <path>",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --source <path>",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "用当前安装版本中的工作室原名、旧名或手册内的中文短词查询。重名条目可按类别筛选。",
+          "结果只定位手册和正文。具体制作、工程写入和验收仍按项目已有入口执行。",
+          "用 --sources 找出上游路径，再用 --source 离线读取原文。上游专项执行脚本和岗位模型设置不由查询工具加载。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.qa.review",
+      "goal": "核对游戏需求验收、QA 计划和构建放行，发现漏测、旧版证据、短测或阻断失败，按目标构建逐件核对交付物和文件摘要，或在会话收尾检查",
+      "skill": "nova-project-development",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-development/references/studio-checks.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-qa.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-qa.py#evaluate(scope_file,results_file,expected_build)",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py#hook_group(project)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py\" --project <projectRoot> --group",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py\" --project <projectRoot> --group",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "分别传入项目自有的验收条件清单和 QA 记录，按稳定编号和目标构建比对；可指定接手人实际打开的构建。",
+          "附件的实际内容、风险接受与发布授权由项目负责人核实。",
+          "有多份约定交付物时逐件标识，已冻结内容可按 SHA-256 复核。可选 Stop 检查单独启用，读取当前会话清单。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
     }
   ],
   "index": {

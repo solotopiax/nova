@@ -20,14 +20,14 @@
 
 ### 前置配置
 
-`Bind` 所有接口的 `cmdName` 由 `BindKitConfig` 统一提供，需在 ConfigWindow「Kit 配置」中填写：
+启用账号绑定 Kit 后，各接口直接使用下列固定网络指令。项目可在内置指令表中调整主机和路径。
 
 | 配置字段 | 说明 |
 |---|---|
-| `BindCmdName` | 绑定协议的 NetCmd 指令名（如 `GameAccountBind`），`BindAsync` 使用 |
+| `BindCmdName` | 绑定协议的 NetCmd 指令名（`GameAccountBind`），`BindAsync` 使用 |
 | `BindingQueryCmdName` | 绑定状态查询协议的 NetCmd 指令名（`GameAccountBindingQuery`），`QueryBindingAsync` 使用 |
-| `BindConflictCmdName` | 冲突查询协议的 NetCmd 指令名（如 `GameAccountBindConflict`），`QueryConflictAsync` 使用 |
-| `BindResolveCmdName` | 裁决协议的 NetCmd 指令名（如 `GameAccountBindResolve`），`ResolveAsync` 使用 |
+| `BindConflictCmdName` | 冲突查询协议的 NetCmd 指令名（`GameAccountBindConflict`），`QueryConflictAsync` 使用 |
+| `BindResolveCmdName` | 裁决协议的 NetCmd 指令名（`GameAccountBindResolve`），`ResolveAsync` 使用 |
 
 > 若 `BindKitConfig` 未在 ConfigWindow 启用，调用任何入口将抛出 `KitConfigMissingException`（开发期 fail-fast）。
 
@@ -66,7 +66,7 @@
 
 ## 3. 使用示例
 
-> **前提：** 在 ConfigWindow「Kit 配置」中启用 `BindKitConfig`，填写三个 CmdName；玩家已通过 `Nova.Network.Kit<Login>()` 登录（`Header.Uid` 为当前账号）。
+> **前提：** 在 ConfigWindow「Kit 配置」中启用 `BindKitConfig` 并导出配置；玩家已通过 `Nova.Network.Kit<Login>()` 登录（`Header.Uid` 为当前账号）。
 
 ```csharp
 var bind = Nova.Network.Kit<Bind>();

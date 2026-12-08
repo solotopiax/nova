@@ -11,7 +11,8 @@ keywords:
   - ADR-075
   - AppConfig
   - Custom
-  - CustomConfigCmdName
+  - AppCustomConfig
+  - EnableRemoteCustomConfig
   - CustomName
   - JSONPath
   - INetworkReadySignal
@@ -47,9 +48,7 @@ Config，又会让原本只负责 HostKey / NetCmd 路由的加载入口产生�
 ## 决策
 
 1. `ConfigManager.LoadAsync()` 只加载 `ConfigRuntimeSO`、建立本地默认快照并恢复磁盘缓存，随后立即完成。
-2. `CustomConfigCmdName` 与 `CustomName` 都不是默认配置。仅当两者均为非空白字符串时，Config 才读取对应磁盘缓存、
-   启动后台等待并进入远端请求链；任一项未填写时不等待 Network、不解析 NetCmd、不发送请求。字段由旧开发版
-   `GetCustomConfigCmdName` 直接改名为 `CustomConfigCmdName`，不保留旧序列化字段或 API 兼容层。
+2. 加载内置指令表后 Framework 固定查找 `AppCustomConfig`。旧单表和旧配置仍配套使用时，沿用该坐标原有的非空指令名。Config 负责后台配置项名称 `CustomName` 与启停。开启 `EnableRemoteCustomConfig` 且名称非空白时才读取同名缓存，应用协议参数有效后才启动后台等待。关闭开关或留空名称时沿用本地默认值。
 3. 启用自动刷新时，Config 在内部通过只读 `INetworkReadySignal` 等待标准 NetworkManager 首次成功构建
    HostKey / NetCmd 路由。
 4. Network 只在路由构建成功后完成就绪信号，不主动调用 Config；Config 就绪后每次框架启动自动请求一次，
@@ -87,8 +86,7 @@ Config，又会让原本只负责 HostKey / NetCmd 路由的加载入口产生�
 ### 负面
 
 - 自定义 NetworkManager 若不具备框架内部就绪信号，只能使用本地/磁盘值并跳过自动刷新。
-- `CustomConfigCmdName` 或 `CustomName` 为空时远端刷新完全关闭；这两个字段不提供隐式默认值。
-- 已接入旧开发版 `GetCustomConfigCmdName` 字段的资产或代码需要直接改为 `CustomConfigCmdName`；不提供兼容层。
+- 全新创建的配置默认开启远端应用配置。旧资产缺少指令名字段、值为空或全为空白时转换为关闭，同时保留后台项名称。旧资产的非空白指令名转换为开启。自定义别名对应的路由需要项目映射到 `AppCustomConfig` 并导出。[沿用旧项目的路由](../../../Docs/Runtime/Modules/Config/AppConfigs.md#升级曾自定义指令名的项目)
 - 已接入旧开发版 `CustomConfigs` 属性的自定义 ConfigManager 需要直接改为 `Custom`；不提供序列化或 API 迁移层。
 - 每次启动只自动发起一轮，不提供启动层自动重试、定时刷新或变更事件；底层 HTTP 主备与重试策略独立生效。
 - 本地默认值仍以字符串行维护；需要本地构造的路径仅支持属性段和非负数组下标。

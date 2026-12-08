@@ -27,6 +27,8 @@ namespace NovaFramework.Editor
         internal static partial class NovaIssues
         {
             private const string c_CodexHookPath = ".codex/hooks.json";
+            /// <summary>项目钩子配置读取和合并写入时共用的字节上限。</summary>
+            private const int c_MaxHookConfigBytes = 64 * 1024;
             private const string c_CodexAgentName = "nova_issues_agent";
             private const int c_CodexHookRetrySeconds = 30;
             private const string c_CodexGitUnavailable = "暂时无法核对工程的 Git 状态。";
@@ -131,7 +133,10 @@ namespace NovaFramework.Editor
                 }
             }
 
-            /// <summary>在已验证的 Library 中准备按内容命名的脚本，仅更新 Nova 自有的完整定义；新命令交由宿主重新审查。</summary>
+            /// <summary>在已验证的 Library 中准备按内容命名的脚本，将框架生成的钩子合入项目配置。</summary>
+            /// <param name="project">工程根目录，用于定位 Git 和项目的钩子配置。</param>
+            /// <param name="folder">当前工程用于存放反馈脚本的本地目录。</param>
+            /// <param name="framework">已解析的框架包根目录，从中读取本次要安装的脚本。</param>
             /// <returns>配置就绪状态或阻塞原因，临时失败可按原路径重试。</returns>
             private static (CodexHookPreparation State, string Reason, string Code) PrepareCodexHooks(string project, string folder, string framework)
             {
@@ -151,21 +156,18 @@ namespace NovaFramework.Editor
                     return (CodexHookPreparation.Blocked, "工程的 Codex 配置已由 Git 跟踪。", "config_tracked");
 
                 string existing = null;
-                JObject installedDefinition = null;
-                string installedDigest = null;
-                string monitoringDigest = null;
+                var document = new JObject();
                 if (File.Exists(config))
                 {
-                    const string existingConfig = "工程已有自己的 Codex 钩子配置，Nova 已保留该配置。";
-                    if (new FileInfo(config).Length > 64 * 1024)
-                        return (CodexHookPreparation.Blocked, existingConfig, "custom_config");
+                    if (new FileInfo(config).Length > c_MaxHookConfigBytes)
+                        return (CodexHookPreparation.Blocked, "现有钩子配置超过读取大小上限，已保留原文件。", "custom_config");
                     existing = File.ReadAllText(config);
-                    installedDefinition = JObject.Parse(existing);
-                    installedDigest = ReadGeneratedCodexHookDigest(installedDefinition, folder);
-                    if (installedDigest == null)
-                        return (CodexHookPreparation.Blocked, existingConfig, "custom_config");
-                    monitoringDigest = ReadUnityMcpHookDigest(installedDefinition, folder);
+                    if (ParseCodexConfiguration(existing) is not JObject parsed)
+                        return (CodexHookPreparation.Blocked, "项目钩子配置根节点应为 JSON 对象，已保留原文件。", "invalid_config");
+                    document = parsed;
                 }
+                if (!TryCollectCodexHooks(document, folder, out var owned, out string installedDigest, out string monitoringDigest))
+                    return (CodexHookPreparation.Blocked, "钩子结构无效，或 Nova 条目已修改、重复或归属不明。已保留原文件。", "custom_config");
 
                 var ignored = EnsureCodexHookIgnored(project);
                 if (ignored.State != CodexHookPreparation.Current)
@@ -191,43 +193,28 @@ namespace NovaFramework.Editor
                     return (CodexHookPreparation.Blocked, "本地反馈脚本路径指向链接。", "script_path_conflict");
                 if (Directory.Exists(agent))
                     return (CodexHookPreparation.Blocked, "本地反馈脚本路径被同名目录占用。", "script_path_conflict");
+                var generated = CodexHookConfiguration(folder, digest, c_CodexFeedbackDescription, c_CodexFeedbackTitle);
+                ((JArray)generated["hooks"]["PostToolUse"]).Add(CodexUnityMcpHookGroup(folder, digest));
+                bool changed = existing == null;
+                if (changed)
+                    document = generated;
+                else
+                    changed = MergeCodexHooks(document, generated, owned);
+                byte[] body = changed ? Encoding.UTF8.GetBytes(document.ToString(Formatting.Indented) + System.Environment.NewLine) : null;
+                if (body?.Length > c_MaxHookConfigBytes)
+                    return (CodexHookPreparation.Blocked, "合并后的钩子配置超过读取大小上限，已保留原文件。", "custom_config");
+
                 if (!File.Exists(agent))
                     WriteCodexFile(folder, agent, script, replace: false);
                 else if (!File.ReadAllBytes(agent).SequenceEqual(script))
                     return (CodexHookPreparation.Blocked, "本地反馈脚本路径已被其他文件占用。", "script_modified");
-
-                // 旧命令引用的脚本保持不可变。内容更新时改变命令路径，由 Codex 处理新定义的信任状态。
-                JObject desired = CodexHookConfiguration(folder, digest, c_CodexFeedbackDescription, c_CodexFeedbackTitle);
-                ((JArray)desired["hooks"]["PostToolUse"]).Add(CodexUnityMcpHookGroup(folder, digest));
-                if (JToken.DeepEquals(desired, installedDefinition))
+                if (!changed)
                     return (CodexHookPreparation.Current, null, "current");
-                if (existing != null && File.ReadAllText(config) != existing)
-                    return (CodexHookPreparation.Retry, "项目的 Codex 配置正在变动。", "config_changed");
 
                 Directory.CreateDirectory(configFolder);
-                string body = desired.ToString(Formatting.Indented) + System.Environment.NewLine;
-                WriteCodexFile(folder, config, Encoding.UTF8.GetBytes(body), replace: existing != null);
+                if (!WriteCodexFile(folder, config, body, replace: existing != null, expected: existing))
+                    return (CodexHookPreparation.Retry, "项目的 Codex 配置正在变动。", "config_changed");
                 return (CodexHookPreparation.Updated, null, "updated");
-            }
-
-            /// <summary>识别 Nova 完整生成的项目定义，包括早期文案，返回其绑定的不可变脚本摘要。</summary>
-            private static string ReadGeneratedCodexHookDigest(JObject definition, string folder)
-            {
-                string command = (definition.SelectToken("hooks.SessionStart[0].hooks[0].command") as JValue)?.Value as string;
-                Match match = s_CodexAgentDigest.Match(command ?? string.Empty);
-                if (!match.Success)
-                    return null;
-
-                string description = (definition["description"] as JValue)?.Value as string;
-                string title = CodexFeedbackTitle(description);
-                if (title == null)
-                    return null;
-                string digest = match.Groups[1].Value;
-                JObject expected = CodexHookConfiguration(folder, digest, description, title);
-                string monitoringDigest = ReadUnityMcpHookDigest(definition, folder);
-                if (monitoringDigest != null)
-                    ((JArray)expected["hooks"]["PostToolUse"]).Add(CodexUnityMcpHookGroup(folder, monitoringDigest));
-                return MatchesGeneratedCodexHook(definition, expected, folder) ? digest : null;
             }
 
             /// <summary>从已有反馈说明确定当时生成的启动钩子名称。</summary>
@@ -239,17 +226,7 @@ namespace NovaFramework.Editor
                 _ => null
             };
 
-            /// <summary>只接受完整的 Unity MCP 监测定义，保留成员对该钩子的独立选择。</summary>
-            private static string ReadUnityMcpHookDigest(JObject definition, string folder)
-            {
-                JToken group = definition.SelectToken("hooks.PostToolUse[1]");
-                string command = (group?.SelectToken("hooks[0].command") as JValue)?.Value as string;
-                Match match = s_CodexUnityMcpAgentDigest.Match(command ?? string.Empty);
-                string digest = match.Success ? match.Groups[1].Value : null;
-                return digest != null && MatchesGeneratedCodexHook(group, CodexUnityMcpHookGroup(folder, digest), folder) ? digest : null;
-            }
-
-            /// <summary>完整比较当前或旧版生成模板；旧命令只从框架生成的路径和动作还原。</summary>
+            /// <summary>将钩子定义与当前或旧版模板完整比较，旧版 Windows 命令由框架的路径和动作还原。</summary>
             private static bool MatchesGeneratedCodexHook(JToken actual, JObject expected, string folder)
             {
                 if (JToken.DeepEquals(actual, expected)) return true;
@@ -293,23 +270,23 @@ namespace NovaFramework.Editor
                     if (IsLink(Path.GetDirectoryName(config)) || IsLink(config) || Directory.Exists(config) ||
                         File.Exists(Path.GetDirectoryName(config)))
                         return ConfigResult("unsafe_path");
-                    if (new FileInfo(config).Length > 64 * 1024)
+                    if (new FileInfo(config).Length > c_MaxHookConfigBytes)
                         return ConfigResult("too_large");
 
-                    JToken definition = JToken.Parse(File.ReadAllText(config));
+                    JToken definition = ParseCodexConfiguration(File.ReadAllText(config));
                     if (definition is not JObject document)
                         return ConfigResult("invalid_shape");
                     if (!document.TryGetValue("hooks", out var value))
                         return ConfigResult("missing_hooks", true);
                     if (value is not JObject entries)
                         return ConfigResult("invalid_shape");
-                    if (entries.Properties().Any(entry => entry.Value is not JArray groups ||
-                        groups.Any(group => group is not JObject || group["hooks"] is not JArray handlers ||
-                            handlers.Any(handler => handler is not JObject))))
+                    if (!HasValidCodexHookGroups(entries))
                         return ConfigResult("invalid_shape");
                     hooks = entries;
                     description = (document["description"] as JValue)?.Value as string;
-                    managedFeedbackDigest = ReadGeneratedCodexHookDigest(document, folder);
+                    if (TryCollectCodexHooks(document, folder, out var owned, out var digest, out _) &&
+                        s_CodexHookLabels.All(item => owned.ContainsKey(item.Event)))
+                        managedFeedbackDigest = digest;
                 }
                 catch (FileNotFoundException) { return ConfigResult("missing_file", true); }
                 catch (DirectoryNotFoundException) { return ConfigResult("missing_file", true); }
@@ -323,11 +300,10 @@ namespace NovaFramework.Editor
 
                 evidence["config"] = "ready";
                 var scripts = new Dictionary<string, string>(StringComparer.Ordinal);
-                string title = CodexFeedbackTitle(description) ?? c_CodexFeedbackTitle;
                 int added = 0;
                 foreach (var (eventName, label) in s_CodexHookLabels)
                     Check(eventName, eventName, eventName == "PostToolUse" ? c_CodexPostToolMatcher : null,
-                        "hook", CodexHookLabel(eventName, label, description, title), s_CodexAgentDigest);
+                        "hook", label, s_CodexAgentDigest);
                 Check("UnityMcp", "PostToolUse", c_CodexUnityMcpMatcher, "mcp-usage",
                     c_CodexUnityMcpTitle, s_CodexUnityMcpAgentDigest);
                 return (added == expected ? "complete" : "incomplete", added, expected);
@@ -341,9 +317,6 @@ namespace NovaFramework.Editor
                 static IEnumerable<JObject> Handlers(JObject group) =>
                     group["hooks"] is JArray entries ? entries.OfType<JObject>() : Enumerable.Empty<JObject>();
 
-                static bool ReferencesNova(JObject handler) => new[] { "command", "commandWindows" }.Any(key =>
-                    handler[key]?.Type == JTokenType.String && ((string)handler[key]).Contains(c_CodexAgentName));
-
                 void Check(string key, string eventName, string matcher, string command, string label, Regex pattern)
                 {
                     string reason = "missing_entry";
@@ -352,13 +325,14 @@ namespace NovaFramework.Editor
                     {
                         if (!ReferencesNova(handler)) continue;
                         var match = pattern.Match((handler["command"] as JValue)?.Value as string ?? string.Empty);
-                        bool matchesGroup = JToken.DeepEquals(group["matcher"], matcher == null ? null : new JValue(matcher));
+                        bool matchesGroup = MatchesCodexHookGroup(group, matcher);
                         // 两个 PostToolUse 属于不同的操作，另一项的存在不能证明本项定义存在。
                         if (!matchesGroup && (eventName == "PostToolUse" && !match.Success)) continue;
                         if (reason == "missing_entry") reason = "definition_mismatch";
                         if (!matchesGroup || !match.Success) continue;
                         string digest = match.Groups[1].Value;
-                        if (!MatchesGeneratedCodexHook(handler, CodexHookHandler(folder, digest, command, label), folder)) continue;
+                        string expectedLabel = CodexObservedLabel(eventName, label, description, (handler["statusMessage"] as JValue)?.Value as string);
+                        if (!MatchesGeneratedCodexHook(handler, CodexHookHandler(folder, digest, command, expectedLabel), folder)) continue;
                         if (!scripts.TryGetValue(digest, out reason))
                             scripts[digest] = reason = CheckCodexScript(CodexAgentPath(folder, digest), digest);
                         if (reason == "verified")
@@ -555,17 +529,26 @@ namespace NovaFramework.Editor
                     }).Where(path => path != null).Distinct(StringComparer.OrdinalIgnoreCase);
             }
 
-            /// <summary>在忽略的 Library 中完成临时写入后，再原子发布脚本或完整的钩子定义。</summary>
-            private static void WriteCodexFile(string folder, string target, byte[] content, bool replace)
+            /// <summary>先写入 Library 中的临时文件，再移动新文件或原子替换既有文件。</summary>
+            /// <param name="folder">放置临时文件的本地反馈目录。</param>
+            /// <param name="target">要写入的脚本或钩子配置路径。</param>
+            /// <param name="content">本次写入的完整文件内容。</param>
+            /// <param name="replace">是否替换既有文件。</param>
+            /// <param name="expected">替换前应读到的文本，用于识别准备过程中发生的其他编辑。</param>
+            /// <returns>写入成功时返回 true，替换前发现目标变成链接、丢失或文本变化时返回 false。</returns>
+            private static bool WriteCodexFile(string folder, string target, byte[] content, bool replace, string expected = null)
             {
                 string temporary = Path.Combine(folder, $".codex-hook-{Guid.NewGuid():N}.tmp");
                 try
                 {
                     File.WriteAllBytes(temporary, content);
+                    if (replace && (IsLink(target) || !File.Exists(target) || File.ReadAllText(target) != expected))
+                        return false;
                     if (replace)
                         File.Replace(temporary, target, null);
                     else
                         File.Move(temporary, target);
+                    return true;
                 }
                 finally
                 {

@@ -117,7 +117,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         }
 
         /// <summary>
-        /// OnPurchasePending 回调：购买进入待确认状态，先入队服务端验单，验单成功后再 ConfirmPurchase。
+        /// 按票据中的购买账号处理待确认订单。同账号继续验单或重试平台确认，异号或登录前的订单写回购买账号存档。
         /// </summary>
         /// <param name="order">待确认订单。</param>
         internal void OnPurchasePending(PendingOrder order)

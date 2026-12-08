@@ -38,6 +38,7 @@
 先按 [Docs/Runtime/Modules/Persist/PersistComponent.md](../../../../Docs/Runtime/Modules/Persist/PersistComponent.md) 核对 Config 后 Persist 的实际加载顺序，再只读所选实现的 Docs。
 
 - PlayerPrefs 分类保存底层仍是全局 `Save()`；`SetXxx` 后同进程 `GetXxx` 不能证明落盘。删除仅使用 Persist 管理的已确认分类/条目，不调用 `UnityEngine.PlayerPrefs.DeleteAll()`。
+- 诊断组件字符串存档时，记录 `SaveFileFragmentString` 的返回值或异常。同一个组件从缓存读到新快照后，仍需用新进程或独立实例核对实际保存。失败后重试同一快照，避免重复发奖。
 - FileFragment 删除最后一个条目或 `RemoveAll(classify)` 后，还需 `Save()` 处理正式文件、`.bak` 和残留 `.tmp`。恢复成功可能重建正式文件；无法恢复的坏档可能被隔离为 `.corrupt.<UTC 时间>`，不能把空返回值直接解释为玩家没有存档。
 - WebGL `Save()` 发起 IndexedDB 同步，不等于回调已成功；浏览器重开验证与普通 Play 证据分开。微信小游戏等无 IndexedDB 宿主当前仅保证会话内 FileFragment 语义，不能承诺重启保存。SQLite 在 WebGL 不适用。
 - SQLite 值级 `UseAESEncrypt` 与数据库级 `CipherPassword` 独立。SQLite Inspector 在 Play 前关闭 Editor 连接、退出后重建；不要同时让维护过程与 Runtime 写同一个 DB。

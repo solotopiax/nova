@@ -18,8 +18,10 @@ MonoBehaviour:
     AppID: YOUR_APP_ID
     AppAesKey: YOUR_APP_AES_KEY
     AppAesIV: YOUR_APP_AES_IV
-    CustomConfigCmdName: AppCustomConfig
+    EnableRemoteCustomConfig: 1
     CustomName: CustomConfigs
+    m_HasRemoteConfigSwitch: 1
+    m_LegacyRemoteRoute: 
   PrivacyConfigs:
     AESKey: YOUR_PRIVACY_AES_KEY
     AESIV: YOUR_PRIVACY_AES_IV
@@ -68,18 +70,20 @@ MonoBehaviour:
     - rid: 2095149625450168593
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2095149625450168594
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -89,9 +93,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 1
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -113,21 +114,13 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
         m_EnableMemoryWarning: 1
     - rid: 2095149625450168595
       type: {class: LoginKitConfig, ns: NovaFramework.Kit.Network.GameLogin.Runtime, asm: NovaFramework.Kit.Network.GameLogin.Runtime}
-      data:
-        m_LoginCmdName: GameAccountLogin
-        m_DeleteCmdName: 
+      data: 
     - rid: 2095149625450168596
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 

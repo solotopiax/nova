@@ -52,7 +52,7 @@ Unity IAP 5.x 票据（`order.Info.Receipt`）JSON 解析工具，带 productId 
 | `GoogleStore` | `"GooglePlay"` | Google Play 商店标识 |
 | `AppleStore` | `"AppleAppStore"` | Apple App Store 商店标识 |
 
-### §5 完整公开 API
+### §5 内部编解码接口
 
 ```csharp
 // 空票据或反序列化结果为 null 时返回 null；JSON 格式异常会传播
@@ -130,13 +130,16 @@ uid + tableId + receiptParam 三值与 GUID 字符串互转工具，用于购买
 // uid / receiptParam 保留原大小写写入定长槽；tableId 按数值写入 8 hex
 internal static string Encode(string uid, long tableId, string receiptParam)
 
+// PendingOrder 一次读取三个槽，格式无效时返回默认元组
+internal static (string Uid, long TableId, string ReceiptParam) DecodePurchaseContext(string guid)
+
 // 解码 tableId（hex [8,16) 数值）；失败返回 0
 internal static long DecodeTableId(string guid)
 
 // 解码 receiptParam（hex [16,32) 字符串槽位）；无透传/失败返回 null
 internal static string DecodeReceiptParam(string guid)
 
-// 解码 uid（hex [0,8) 字符串槽位）；客户端不依赖，供服务端按同布局对齐
+// 单独读取 UID 槽，供失败订单诊断使用
 internal static string DecodeUid(string guid)
 ```
 
@@ -152,13 +155,15 @@ raw    = uidHex + tableHex + receiptHex（共 32 字符）
 result = raw[0..8]-raw[8..12]-raw[12..16]-raw[16..20]-raw[20..32]
 ```
 
-**解码**：`DecodeTableId` 取 `raw[8..16]` 按 hex 解析；`DecodeReceiptParam` / `DecodeUid` 取对应字符串槽位，去掉左侧补 0，全 0 返回 null。`ReceiptParam` 会参与 Mobile 未完成订单键，空值保持旧 tableId-only 语义，非空值由 MobileOrderKey 单独转大写后参与匹配，不依赖 codec 改写大小写。
+`PendingOrder` 使用 `DecodePurchaseContext`。它移除连字符，校验剩余 32 位均为十六进制字符，再按当前布局读取三个槽。透传没有布局版本字段。缺少 UID 时结束此次回调。账号比较区分大小写，存档使用平台实际回传的 UID 拼写。iOS 回传的 UID 若和游戏登录 UID 仅大小写不同，也会进入异号分支。详见[平台待确认订单的账号归属](./MobileStore.md#平台待确认订单的账号归属)。
+
+**单槽解码**：`DecodeTableId` 取 `raw[8..16]` 按 hex 解析；`DecodeReceiptParam` / `DecodeUid` 取对应字符串槽位，去掉左侧补 0，全 0 返回 null。`ReceiptParam` 会参与 Mobile 未完成订单键，空值保持旧 tableId-only 语义，非空值由 MobileOrderKey 单独转大写后参与匹配，不依赖 codec 改写大小写。
 
 **iOS `AppAccountToken`**：iOS 要求 UUID 格式的 `Guid`，`Encode` 结果恰好是标准 GUID 字符串，`PurchaseService.ApplyPurchaseContext` 中直接 `Guid.TryParse(uuid, out Guid)` 后写入。UUID 不携带字符大小写信息，平台回传时可能重新格式化，因此不能保证平台往返后保留原字符串大小写。
 
 **校验**：范围/格式校验在 `MobilePurchaseService.TryValidatePassthroughParams`，由 `PayAsync` 入口调用——tableId 超 8 位、uid 超 8 位或 receiptParam 超 16 位、uid / receiptParam 含非十六进制字符、或非空值以 `0` 开头时，都直接拒绝支付（`IAPMobileErrorCode.InvalidPassthroughParam`），不会发起平台购买。后两项避免 iOS `AppAccountToken` 不是合法 GUID，或固定槽位解码去除补零后丢失原值。空值仍表示不透传。`ApplyPurchaseContext` 只做纯编码，不再重复校验；codec 自身同样只做纯编解码。
 
-调用方的 tableId 编码上限是 `99,999,999`，与 SKU Excel 允许的 `4,294,967,295` 是不同边界；codec 直接调用不会重复执行该校验，过长字符串不会先截断到各槽宽，最终取前 32 字符会丢失或错移字段。解码只移除连字符、检查总长度并取槽，tableId 槽按十六进制解析；uid/ReceiptParam 槽不独立验证十六进制或调用方身份，去前导 0 会丢失真实前导零。解码非空不是认证通过。失败回调可用当前 InPay 或 SKU 反查兜底，也不构成 UID/交易号归属校验。
+调用方的 tableId 编码上限是 `99,999,999`，与 SKU Excel 允许的 `4,294,967,295` 是不同边界；codec 直接调用不会重复执行该校验，过长字符串不会先截断到各槽宽，最终取前 32 字符会丢失或错移字段。三个单槽解码方法只移除连字符、检查总长度并取槽，tableId 槽按十六进制解析；uid/ReceiptParam 槽不独立验证十六进制或调用方身份，去前导 0 会丢失真实前导零。解码非空不是认证通过。失败回调可用当前 InPay 或 SKU 反查兜底，也不构成 UID/交易号归属校验。
 
 ### §10 常见误区
 
@@ -168,7 +173,7 @@ result = raw[0..8]-raw[8..12]-raw[12..16]-raw[16..20]-raw[20..32]
 
 **误区 2：uid 完整 64 位会进透传参数**
 
-uid 槽只有 8 个字符；真实购买入口对超长 UID 直接返回透传参数错误，不会自动截取或转换完整 64 位 UID。客户端不把解码出的 UID 用于订单归属匹配；服务端账号认证与关联仍需按真实接口实现核实，不能从本工具推断已完成同步。
+uid 槽只有 8 个字符；真实购买入口对超长 UID 直接返回透传参数错误，不会自动截取或转换完整 64 位 UID。客户端使用票据 UID 判断 `PendingOrder` 的账号归属。最终验单仍由服务端处理。
 
 **误区 3：解码结果为 0 / null 但不判断**
 
@@ -176,7 +181,7 @@ uid 槽只有 8 个字符；真实购买入口对超长 UID 直接返回透传�
 
 **误区 4：旧格式（uid16+tableId16）在途单**
 
-历史版本布局为 uid(16)+tableId(16)，本布局改为 8/8/16，属破坏性 on-wire 变更；升级前发起、升级后回来的在途单可能解错 tableId，靠 `ResolveTableIdFromTable`（productId 反查）+ 服务端优先 `serverTableId` 兜底。
+历史布局为 uid(16)+tableId(16)。平台回传的 UUID 没有版本标识，当前解码器一律按 8/8/16 读取。处理 `PendingOrder` 时，客户端先检查解出的 UID，仅在有 UID 且解出的 tableId 小于等于 0 时才按商品 ID 反查。服务端待验清单是另一条入口，优先采用响应中的正 `table_id`。这两处商品查询都无法还原旧布局中的购买 UID。[待确认订单的账号归属](MobileStore.md#平台待确认订单的账号归属)
 
 ---
 
@@ -199,7 +204,7 @@ public UniTask<NetResponse<PbNetMobileVerifyResp>> VerifyAppleAsync(string cmdNa
 public UniTask<NetResponse<PbNetMobileVerifyResp>> VerifyAppleAsync(string cmdName, IReadOnlyList<PbNetAppleVerifyIapOrderItem> items, bool isSubscription)
 ```
 
-Google 验单项为 `product_id/token/float price`，Apple 为 `order_id/float price`，不发送完整 Receipt；`price` 由上层读取支付表配置，不能用平台本地化展示价格替换。`isSubscription` 选择独立的普通/订阅请求类型，调用方仍必须传入对应 NetCmd 名称，方法不会自动纠正错误路由。协议源见 [pb_net_mobile_pay.proto](../Protos/pb_net_mobile_pay.proto)。
+Google 验单项为 `product_id/token/float price`，Apple 为 `order_id/float price`，不发送完整 Receipt；`price` 由上层读取支付表配置，不能用平台本地化展示价格替换。`isSubscription` 选择独立的普通/订阅请求类型，Mobile 验单服务按平台和订阅状态从商店配置读取指令名。加载内置指令表后使用包内标准名称，仍沿用普通表的旧项目可以继续使用已保存的别名。协议源见 [pb_net_mobile_pay.proto](../Protos/pb_net_mobile_pay.proto)。
 
 这些方法没有 `CancellationToken` 参数，也不在本层实现重试或验证平台签名。批次列表为 null/空时返回失败 `NetResponse`；空订单项、Protobuf 字符串 null、协议构造及解析异常仍可能抛出。`NetResponse.IsSuccess` 不能替代每笔订单 `Status` 的处理；服务端终态、重试与确认顺序由 ValidationService 管理。完整请求和响应会进入 IAP Debug 日志，分享前需脱敏；接口存在和静态检查不证明服务端可用或真实验单成功。
 

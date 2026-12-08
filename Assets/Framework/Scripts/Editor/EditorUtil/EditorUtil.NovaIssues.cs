@@ -539,6 +539,7 @@ namespace NovaFramework.Editor
                     ["packages"] = new JArray(registered),
                     ["tools"] = new JObject { ["unity-mcp"] = new JObject { ["state"] = bridge } },
                     ["coverage"] = new JObject { ["agent"] = "observed", ["editor"] = "observed" },
+                    ["platform"] = EditorUserBuildSettings.activeBuildTarget.ToString(),
                     ["application_identifiers"] = CaptureApplicationIdentifiers()
                 };
                 string operatingSystem = Application.platform switch
@@ -552,6 +553,8 @@ namespace NovaFramework.Editor
                     result["operating_system"] = operatingSystem;
                 if (master != null)
                 {
+                    result["channel"] = master.CurrentChannel.ToString();
+                    result["mode"] = master.CurrentDevelopMode.ToString();
                     result["enabled"] = new JArray(
                         (master.EnabledSDKs ?? new System.Collections.Generic.List<string>())
                         .Concat(master.EnabledKits ?? new System.Collections.Generic.List<string>()).Where(IsKey).Take(100));
@@ -957,7 +960,7 @@ namespace NovaFramework.Editor
                 if (stamp - ((long?)previous?["checked_at"] ?? 0) < c_EnvironmentCheckInterval)
                     return;
                 var data = new JObject();
-                foreach (string field in new[] { "framework", "unity", "packages", "tools", "enabled", "coverage",
+                foreach (string field in new[] { "framework", "unity", "platform", "channel", "mode", "packages", "tools", "enabled", "coverage",
                              "application_identifiers", "codex_hooks", "operating_system", "editor_framework", "codex_hook_counts",
                              "point_in_time", "capture_started_at", "codex_hook_review", "codex_hook_script", "codex_hook_evidence",
                              "codex_hook_events", "codex_runtime" })
@@ -993,6 +996,8 @@ namespace NovaFramework.Editor
                 if (data["editor_framework"] != null || hookCounts != null)
                     signatureParts = signatureParts.Concat(new[] { (string)data["editor_framework"],
                         (string)hookCounts?["added"], (string)hookCounts?["expected"] }).ToArray();
+                foreach (string field in new[] { "platform", "channel", "mode" })
+                    if (data[field] != null) signatureParts = signatureParts.Concat(new[] { field, (string)data[field] }).ToArray();
                 if (gitName != null) signatureParts = signatureParts.Concat(new[] { "git_user_name", gitName }).ToArray();
                 if (username != null) signatureParts = signatureParts.Concat(new[] { "gitlab_username", username }).ToArray();
                 if (data["gitlab_identity"] is JObject identityEvidence)

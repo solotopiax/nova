@@ -4,6 +4,14 @@ This file records notable changes to `com.solotopia.nova.framework.sdk.facebook`
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-08
+
+### Changed
+
+- FacebookDemo 的内置网络指令移至 `NetworkCmdsBuiltin.xlsx`。使用支持内置指令表的 Framework 从 Network Inspector 刷新并导出，项目自定义指令仍填在 `NetworkCmds.xlsx`。
+
+- 手册补充了向 Meta 上报单次广告展示收入的调用方式。项目组可以据此核对由业务显式发送的事件，避免把 MAX 自动派发给其他平台的收益计入 Meta。[Facebook 手册](Nova/Doc/FacebookPlugin.md)
+
 ## [0.2.3] - 2026-12-01
 
 ### Fixed

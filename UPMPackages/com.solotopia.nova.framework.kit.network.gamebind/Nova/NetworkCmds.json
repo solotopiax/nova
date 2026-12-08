@@ -1,0 +1,32 @@
+{
+  "commands": [
+    {
+      "Name": "GameAccountBind",
+      "Desc": "绑定",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/bind"
+    },
+    {
+      "Name": "GameAccountBindConflict",
+      "Desc": "绑定冲突查询",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/bind/conflict"
+    },
+    {
+      "Name": "GameAccountBindResolve",
+      "Desc": "绑定裁决",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/bind/resolve"
+    },
+    {
+      "Name": "GameAccountBindingQuery",
+      "Desc": "绑定查询",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/openid-bound"
+    }
+  ]
+}

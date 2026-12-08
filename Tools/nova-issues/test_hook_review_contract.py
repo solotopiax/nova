@@ -69,6 +69,35 @@ class ConsumerHookReviewTest(unittest.TestCase):
             task = self.invoke("--task-start")
             self.assertEqual((task["status"], task["reason"]), ("unknown", "definitions_incomplete"))
 
+    def test_shared_config_reviews_only_nova_handlers_at_their_actual_positions(self):
+        self.configure(dict.fromkeys(review.EVENTS, self.current))
+        config = json.loads(self.config.read_text())
+        config["description"] = "Project automation"
+        foreign = {"type": "command", "command": "project-tool"}
+        groups = config["hooks"]
+        groups["SessionStart"].insert(0, {"hooks": [foreign]})
+        groups["PostToolUse"][0]["hooks"].insert(0, foreign)
+        self.config.write_text(json.dumps(config))
+        entries = review.feedback_entries(self.root)
+        self.assertEqual(len(entries), 5)
+        positions = {entry.event: entry.key for entry in entries}
+        self.assertEqual(positions["sessionStart"], f"{self.config}:session_start:1:0")
+        self.assertEqual(positions["postToolUse"], f"{self.config}:post_tool_use:0:1")
+
+        # 当前宿主可能隐藏命令。即使同一事件的项目钩子已获授权，也只采信 Nova 的位置。
+        rows = [{"eventName": entry.event, "key": entry.key, "handlerType": "command",
+                 "currentHash": "sha256:" + "b" * 64, "trustStatus": "trusted", "enabled": True,
+                 "isManaged": False} for entry in entries]
+        startup = next(row for row in rows if row["eventName"] == "sessionStart")
+        rows.append(dict(startup, key=f"{self.config}:session_start:0:0"))
+        startup["trustStatus"] = "untrusted"
+        with (patch.object(review, "codex_binary", return_value="codex"),
+              patch.object(review, "native_hooks", return_value=rows)):
+            observed = review.snapshot_review(self.root)
+        self.assertEqual((observed["status"], observed["scriptStatus"]), ("unapproved", "current"))
+        self.assertEqual(observed["eventStatus"], dict(dict.fromkeys(review.EVENT_KEYS.values(), "ready"),
+                                                        session_start="unapproved"))
+
     def test_actual_digest_and_native_review_are_independent(self):
         scripts = dict.fromkeys(review.EVENTS, self.current)
         self.configure(scripts)

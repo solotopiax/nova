@@ -37,9 +37,9 @@ App ID 含 `~`，构建时按平台写入 Google Settings。广告位 ID 含 `/`
 
 序列化字段分别使用 `FormerlySerializedAs("m_RVPlacementIds")`、`FormerlySerializedAs("m_InterPlacementIds")` 与 `FormerlySerializedAs("m_AppOpenPlacementIds")`。旧单 ID 列表自然成为多个单 ID 组，不需要增加选择模式或改写成 JSON。
 
-父包通过 `RegisterAdGroups` 保留完整组拓扑时，调度固定为组间并行、组内串行，没有广告组选择模式。单 ID 失败推进本组后项；只有整组本轮全部失败才推进统一 `AdPluginConfig.ChannelConfigs.GroupRetryIntervalsSeconds` 间隔下标，各组独立计数。本组任意 ID 加载成功后归零；间隔到末项后循环回首项，默认 `2、4、8、16、32、2……` 秒。空序列或任何非有限正数使整个序列回退默认值。本类没有独立的重试间隔字段。
+独立 AdMob 会展开配置表达式，并为每个真实 ID 单独请求。例如填入 `A1,A2` 时，A1 与 A2 可以同时加载，分别重试。某一格式的表达式无效时，该格式没有可注册的广告位。[广告位注册实现](../Scripts/Runtime/AdMobAdPlugin.cs)
 
-当前 AdMob 初始化读取兼容 `RVPlacementIds`、`InterPlacementIds`、`AppOpenPlacementIds` 快照，再调用 `RegisterAdUnits`；每个展开后的真实 ID 注册为独立单 ID 组。因此请求时各 ID 可以并行加载，各自失败后循环使用上述共享间隔，成功后各自归零；原表达式的组内顺序只保留在展开快照中，不形成组内串行 waterfall。例如 `A1,A2` 当前会成为两个独立单 ID 组，不能理解为 A1 失败后才加载 A2。某格式表达式无效时，兼容快照为空，该格式不会注册广告位。
+每个 ID 从广告聚合的 `GroupRetryIntervalsSeconds` 读取同一组间隔，独立记录自己的失败次数。默认连续失败后依次等待 2、4、8、16、32 秒，然后从 2 秒重新循环；某个 ID 加载成功时，仅重置该 ID 的间隔。序列为空或含非正数、NaN、无穷值时使用默认间隔。
 
 AdMob 成功初始化后只预加载已注册的全屏格式。预加载沿用这些单 ID 组，多个广告位可以并行请求。Banner 列表用于页面按需加载。 [运行时行为](./AdMobAdPlugin.md#3-运行时行为)
 

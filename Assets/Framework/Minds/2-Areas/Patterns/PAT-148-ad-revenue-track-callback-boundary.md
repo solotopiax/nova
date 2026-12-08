@@ -1,12 +1,13 @@
 ---
 id: PAT-148
 title: 广告收益打点与展示回调边界
-summary: 加载报价按创意保存，展示收益逐笔通知，打点与协议共用累计批次
+summary: 广告报价、展示收益、累计批次与激励发奖的判断依据
 category: module
 type: pattern
 status: active
-date: 2026-07-20
-source: code-and-docs
+date: 2026-12-08
+source: Nova 广告包源码与文档、广告接入团队 2026-12-07 确认
+author: Nova team
 aliases:
   - PAT-148-ad-revenue-track-callback-boundary
 keywords:
@@ -17,12 +18,16 @@ keywords:
   - Banner ILRD
   - ad_impression
   - RaiseShowCompleted
+  - OnAdReceivedRewardEvent
+  - RewardGranted
+  - 激励发奖
 tags: [pattern, nova, framework, sdk, ad, track]
 related:
   - "[[ADR-022-sdk-plugin-architecture|ADR-022]]"
   - "[[PAT-33-sdk-plugin-sop|PAT-33]]"
   - "[[PAT-114-cs-xml-doc-no-html-escape|PAT-114]]"
   - "[[PAT-116-cs-doc-mirror-sync|PAT-116]]"
+  - "[[RES-015-max-mediation-and-ad-unit-delivery|RES-015]]"
 ---
 
 # PAT-148：广告收益打点与展示回调边界
@@ -53,8 +58,7 @@ Banner ILRD 累计必须同时保存：
 
 ### 2. 聚合规则放在广告基类，不放单一渠道
 
-Banner 收益的累计算法不是 MAX 独有能力，而是广告渠道可以复用的共享规则。  
-因此累计、持久化、清档和阈值判断应沉在 `AdChannelPluginBase` 层；具体渠道只负责构造本渠道的 `ad_ilrd` 载荷并在达到阈值时派发。
+`AdChannelPluginBase` 为各渠道提供 Banner 收益累计、持久化、清档和阈值判断。达到阈值时，MAX 尝试派发 `ad_ilrd`，至少尝试一个分析接收方后再按配置上报游戏服。独立 AdMob 使用同一累计算法向游戏服上报，游戏侧仍逐笔收到有效美元收益。[各渠道的实际派发路径](../../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)
 
 渠道实现不得各自复制一套 Banner 累计逻辑，否则会导致：
 
@@ -131,11 +135,11 @@ descrip
 
 ## 验收口径
 
-- Banner 每次收益回调都上传 `ad_impression`。
-- Banner 的 `ad_ilrd` 按配置阈值派发，且次数和金额跨启动保存；不同渠道隔离。
+- MAX 的 Banner 每次收益回调都尝试派发 `ad_impression`。`ad_ilrd` 按配置阈值派发，累计次数和金额跨启动保存。
+- 独立 AdMob 的 Banner 按次通知业务，达到阈值时按配置向游戏服上报累计金额。两个渠道各自保存待派发批次。
 - 后台协议与分析打点要求同节奏时，共用同一累计批次及消费入口；无目标、重启恢复和派发异常不会让两套状态分别前进。
 - 原始收益通知保持逐次；协议与分析目的地的重复问题分别核对，不以派发结果代替网络或入账证据。
-- 非 Banner 的 `ad_ilrd` / `ad_impression` 仍按每次收益回调上传。
+- MAX 的非 Banner 广告在每次收益回调中分别尝试派发 `ad_ilrd` 和 `ad_impression`。
 - `ad_ilrd` 字段类型与既有平台要求一致。
 - 非 Banner displayed 回调触发 `RaiseShowCompleted`，Banner displayed 回调不触发。
 - 相关代码日志和正文注释为中文；文件头模板标签为英文。
@@ -160,3 +164,9 @@ descrip
 - SDK Plugin SOP：[[PAT-33-sdk-plugin-sop|PAT-33]]
 - C# XML 注释规范：[[PAT-114-cs-xml-doc-no-html-escape|PAT-114]]
 - 代码与 Docs 同步：[[PAT-116-cs-doc-mirror-sync|PAT-116]]
+
+## 2026-12-08 · 激励视频什么时候发奖
+
+MAX 渠道订阅 `MaxSdkCallbacks.Rewarded.OnAdReceivedRewardEvent`。当前展示匹配时，`OnRVReceivedReward` 记录收到奖励回调，关闭该激励视频时再把本次结果带入 `AdResult.RewardGranted`。业务按本次展示幂等发奖。曝光收入（ILRD）只用于计收入；重复或迟到的收入回调不改变奖励资格。可在 MAX 包内的 `MaxAdPlugin.Callbacks.cs` 和 `MaxAdPlugin.RV.cs` 核对订阅与关闭结果。
+
+广告接入团队确认，截至 2026-12-07，所述单机休闲项目采用客户端奖励回调，未接 MAX 的服务端奖励回调；团队当时未报告实际刷奖案例。这一实践的范围是虚拟软通货奖励。报价与版位选择见 [[RES-015-max-mediation-and-ad-unit-delivery|MAX 分档及配置下发]]。

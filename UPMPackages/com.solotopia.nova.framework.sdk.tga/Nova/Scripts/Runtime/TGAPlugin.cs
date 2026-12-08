@@ -29,7 +29,7 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
         /// <summary>
         /// 异步初始化 TGA SDK。
         /// config 为 SDKManager 按 ConfigType 自动从 IConfigManager 注入的 TGAPluginConfig；
-        /// 内部按其 AppID / Mode / TimeZone / LogEnable / ServerCmdName / ReportCmdName /
+        /// 内部按其 AppID / Mode / TimeZone / LogEnable / 服务与标识上报开关 /
         /// IsTestUser / AssignDeviceIdToDistinctId 字段初始化 TDA SDK 与登录上报链路。
         /// </summary>
         /// <param name="config">由 SDKManager 注入的 TGAPluginConfig 配置。</param>
@@ -46,7 +46,6 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
                 TDMode mode = (TDMode)(int)(m_RuntimeConfig?.Mode ?? TGAReportMode.Normal);
                 TDTimeZone timeZone = (TDTimeZone)(int)(m_RuntimeConfig?.TimeZone ?? TGATimeZone.Local);
                 bool logEnable = m_RuntimeConfig?.LogEnable ?? false;
-                string serverCmdName = m_RuntimeConfig?.ServerCmdName ?? string.Empty;
                 bool isTestUser = m_RuntimeConfig?.IsTestUser ?? true;
                 bool assignDeviceIdToDistinctId = m_RuntimeConfig?.AssignDeviceIdToDistinctId ?? false;
 
@@ -57,18 +56,19 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
                     throw new InvalidOperationException("TGA AppId 为空。");
                 }
 
-                if (string.IsNullOrEmpty(serverCmdName))
+                if (!m_RuntimeConfig.EnableService)
                 {
-                    Log.Warning(LogTag.TGA, "TGA ServerCmdName 为空，SDK 初始化跳过。");
-                    throw new InvalidOperationException("TGA ServerCmdName 为空。");
+                    Log.Warning(LogTag.TGA, "TGA 采集服务未启用，SDK 初始化跳过。");
+                    throw new InvalidOperationException("TGA 采集服务未启用。");
                 }
 
-                // ServerCmdName 只保存表名入口，实际 URL 走 Network 模块解析，保持配置与环境地址解耦。
+                // 按包内固定指令读取对应环境的采集地址。
+                string serverCmdName = m_RuntimeConfig.ServerCmdName;
                 INetworkCmdRow cmdRow = Nova.Network?.ResolveNetCmdRow(serverCmdName);
                 string serverUrl = cmdRow != null ? Nova.Network?.ResolveNetCmdUrl(cmdRow) : null;
                 if (string.IsNullOrEmpty(serverUrl))
                 {
-                    Log.Warning(LogTag.TGA, $"按 ServerCmdName「{serverCmdName}」解析上报地址失败，TGA SDK 初始化跳过。");
+                    Log.Warning(LogTag.TGA, $"按内置指令「{serverCmdName}」解析上报地址失败，TGA SDK 初始化跳过。");
                     throw new InvalidOperationException("TGA 上报地址解析失败。");
                 }
 

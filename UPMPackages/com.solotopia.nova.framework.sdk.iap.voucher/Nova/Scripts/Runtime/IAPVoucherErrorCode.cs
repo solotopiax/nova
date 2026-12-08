@@ -71,7 +71,7 @@ namespace NovaFramework.SDK.IAP.Runtime
         StaleAccount = 10,
 
         /// <summary>
-        /// 测试发放协议未配置或路由不可用；服务端明确拒绝测试发放时返回 ServerRejected。
+        /// 测试发放已关闭或路由不可用；服务端明确拒绝测试发放时返回 ServerRejected。
         /// </summary>
         TestGrantUnavailable = 11,
     }

@@ -1,6 +1,6 @@
 ---
 name: nova-project-development
-description: 在 Nova 消费端项目需要比较玩法方案、梳理变化中的复杂需求或安排多个依赖阶段时使用，明确关键问题、下一步与对应任务。日常共同原则由统一入口读取；明确的单点操作直接进入已有 Operation。
+description: 在 Nova 项目设计玩法、关卡或数值，组织内容制作、真人试玩、需求验收和团队交接，或按 Game Studios 原名查找方法时使用。也用于比较方案、梳理复杂需求和阶段依赖。明确的单点操作直接进入已有 Operation。
 ---
 
 # Nova 复杂需求梳理
@@ -12,15 +12,34 @@ description: 在 Nova 消费端项目需要比较玩法方案、梳理变化中�
 ## 渐进式披露
 
 - 先读 [contract.json](references/contract.json)，确认本次需要梳理的问题及已有事实。
-- 按[阅读导航](../../../Docs/Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)只读当前决策分支；信息不足时再用[任务模板](references/task-templates.md)，可查事实自行补齐。
+- 按[阅读导航](../../../Docs/Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)只读当前决策分支。需要设计、制作、试玩或交接时，从下表进入对应小节。
 - 仅在用户分析方法依据或评估取舍时读取[来源分析](references/source-analysis.md)。
 - 明确的单点小改和已有固定操作直接进入相应任务，不经过本 Skill，也不展开方法全文。
+
+| 项目组的说法 | 本次取用的材料和产物 |
+| --- | --- |
+| “把这个玩法做成能玩一局的版本” | 用[玩法实验](references/task-templates.md#探索或玩法实验)定一个玩家动作、一个关键取舍和可观察的结束条件。实现交给对应的项目代码、UI、存档等入口。 |
+| “想做逻辑解谜，新手第一分钟试什么” | 从[玩法品类卡](references/studio-genres.md)挑符合本项目的一项假设，交出可观察的玩家动作和会让你改变决定的结果。 |
+| “算一下保底后多久能换到奖励”“改键和阿拉伯语怎么验” | 取用[掉落与保底算例](references/studio-templates.md#掉落与保底算例)、[无障碍功能复测](references/studio-templates.md#无障碍功能复测)或[本地化制作与逐语言验收](references/studio-templates.md#本地化制作与逐语言验收)。执行时使用项目自己的规则、数据和目标设备。 |
+| “准备一次试玩”“玩家说撤销难找，怎么复测” | 用[试玩与复测](references/task-templates.md#试玩与复测)写不提示解法的任务，按观察和版本决定是否调整。已有结构化记录时可用[显式检查](references/studio-checks.md)核对。 |
+| “关卡、美术和音频各交什么”“下周能不能上” | 从[制作工作流](references/studio-workflows.md)选本次工作，按需使用[对应模板](references/studio-templates.md)。实施与渠道回执交回项目已有工具。 |
+| “原型做到哪一步该停”“这个版本谁签字，缺什么要退回” | 在[分步制作手册](references/studio-procedures.md)查当前步骤、失败后如何继续，在[专业评审](references/studio-reviews.md)查所需证据和谁来决定。 |
+| “我一人怎么做”“另一名成员怎么接手” | 从[岗位与交付](references/studio-roles.md)确定谁决策、谁制作、谁复核；把同一版本的入口、复现和待办填入[交接记录](references/task-templates.md#交接或恢复)。 |
+| “QA 说测完了，这一版能放行吗” | 用[需求验收与放行](references/studio-checks.md#需求验收与放行)对照原需求和同版结果。列明已观察到的失败、漏测的阻断项和可后续处理的建议。项目负责人决定放行。 |
+
+按原名或中文短词定位材料时，可使用随包的[游戏制作手册查询](scripts/find-studio.py)。例如在脚本所在目录运行 `python3 -B find-studio.py sprint-plan` 或 `python3 -B find-studio.py 数值平衡 --kind workflows`。Windows 将 `python3` 换成 `py -3`。同名条目可按岗位、工作流、模板或品类区分。结果给出相应手册和行号，项目组也可直接使用上表。
+
+要查看原版的完整字段或对照判断条件，可在同一目录运行 `python3 -B find-studio.py --sources accessibility` 搜索随包原文，再用 `python3 -B find-studio.py --source .claude/docs/templates/accessibility-requirements.md` 打印整份原表。两步都可离线使用。原文中的模型、路径和命令属于原作者的项目，Nova 项目的执行方式按本项目规则决定。
+
+团队约定了一版必须交哪些文件时，在[需求验收](references/studio-checks.md#需求验收与放行)中逐件列出，单人项目也可用同一份记录自查。希望 Codex 收尾时自动核对的项目可按[会话交付检查](../../../Docs/Onboarding/NOVA_ISSUES.md#在指定会话收尾时检查交付)启用，未启用时可以直接运行验收脚本。
 
 ## 梳理与交接
 
 1. 从当前项目和用户目标中提取关键未知、可比较方案及真实依赖，区分需要先实验的问题和已有事实能直接决定的问题。只补问会改变方案的业务选择。
 2. 按手册的命中分支形成最小实验，或排列可独立验收的小步。每步指明目标、已有能力、必要输入和验收信号；不预先展开未选操作的全部合同，不另建长期计划账本。
 3. 目标明确后直接转入已有领域 Skill 或项目源码编辑路径继续已授权工作。仅领域入口不清时使用[项目任务路由](../nova-project-router/SKILL.md)，明确目标后不再在两个 Router 间循环。各操作仍满足其原写集、确认、锁、恢复和证据门，本 Skill 不授予这些权限。
+
+用户要求把简报或试玩结论写进项目时，先定位项目已有需求单或指定文件，结束只读梳理，再按项目文档编辑规则更新该记录。用同一需求和构建标识找到已有小节，保留人工批注和原始观察；同一批材料重复整理时更新原处。未要求落盘时直接在对话交付。外部看板与发布沿用各自授权。
 
 ## 输出与完成边界
 

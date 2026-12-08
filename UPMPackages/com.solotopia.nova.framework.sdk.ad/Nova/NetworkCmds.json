@@ -1,0 +1,11 @@
+{
+  "commands": [
+    {
+      "Name": "AdRevenueReport",
+      "Desc": "广告数据上传",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/taijiv2/report"
+    }
+  ]
+}

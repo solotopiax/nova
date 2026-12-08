@@ -28,9 +28,15 @@
 
 ## 相关
 
+- [分析事件与推送排查](./FirebasePlugin.md#分析事件与推送分别排查)
+
 - 外部依赖管理包：`com.google.external-dependency-manager@1.2.186`
 - [FirebasePlugin.md](./FirebasePlugin.md) — Firebase 聚合插件
 - [FirebasePluginConfig.md](./FirebasePluginConfig.md) — Firebase 插件配置
+
+## 平台知识入口
+
+按包名 `com.solotopia.nova.framework` 取得当前安装包的 `PackageInfo.resolvedPath`，从该根打开 `Minds/3-Resources/RES-007-acquisition-and-analytics-platforms.md`。该条目整理 AppsFlyer 回溯窗口、数数数据验收和 GA4 转化的官方定义。
 
 ## SDK 初始化与账号规则
 

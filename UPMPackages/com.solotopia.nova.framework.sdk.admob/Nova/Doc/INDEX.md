@@ -27,7 +27,7 @@
 - `InitChannelSDKAsync(IAdChannelConfig, CancellationToken)` 是受保护的初始化钩子，直接等待 `MobileAds.Initialize` 成功回调，再应用静音配置并注册四格式真实 ID；业务不直接调用。本渠道暂不执行 UMP 更新、表单或请求许可检查。Editor / 非移动平台仍报告渠道初始化失败。
 - `AdPlugin` 按 `IAdChannelConfig.PluginType` 创建启用的 AdMob 渠道。初始化成功后默认预加载已配置的激励视频、插屏和开屏，Banner 由业务按需请求。全屏 Ready 核对 `CanShowAd()` 与缓存有效期，Banner 核对当前已加载对象。没有有效广告位或未完成填充时，AdMob 对应格式仍未就绪。
 - 配置可被序列化、扫描和解析；ConfigWindow 保存、导出或聚合 SDK 生命周期就绪不等于原厂 AdMob SDK 初始化或广告可播。当前不主动编排 UMP，也不据此声称用户允许个性化广告，通用授权 bool 查询仍不支持；真实填充、展示、奖励与收入需另取设备和厂商证据。
-- 当前渠道会保留原厂已经回调的收益，销毁 Banner 或更换同广告位的视图后仍逐笔发出 `RevenuePaid`。配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后，Banner 共用渠道累计和存档，其他格式按次发送。当前尚无独立分析事件 `ad_ilrd`。[原厂回调与上报](AdMobAdPlugin.md#插屏和激励的加载价格) · [父包协议文档定位](../../README.md#跨包文档定位)
+- 当前渠道会保留原厂已经回调的收益，销毁 Banner 或更换同广告位的视图后仍逐笔发出 `RevenuePaid`。启用广告配置的「上报广告收益」后，Banner 共用渠道累计和存档，其他格式按次发送。当前尚无独立分析事件 `ad_ilrd`。[原厂回调与上报](AdMobAdPlugin.md#插屏和激励的加载价格) · [父包协议文档定位](../../README.md#跨包文档定位)
 - 当前包依赖官方 Google Unity SDK `11.7.0` 和广告基础包 `1.2.5`。iOS 根据本次启用的渠道确定 Google App ID，在预处理写 Google Settings，在导出结束时写 `Info.plist`。Framework 版本、安装入口和 registry 见[安装说明](../../README.md#安装)。
 - 全屏配置仍遵循共享解析规则：List 每项一组，项内英文逗号与竖线同义；完整组契约为组间并行、组内串行，无广告组选择模式。当前 AdMob 初始化读取兼容 `*PlacementIds` 快照，将表达式展开后调用 `RegisterAdUnits`，每个真实 ID 注册为独立单 ID 组，各 ID 可以并行加载并各自使用共享循环间隔。没有调用 `RegisterAdGroups` 保留原组拓扑，因此不能把 MAX 的组内串行行为套到本渠道；某格式表达式无效时该格式快照为空，不注册广告位。
 - `TagForUnderAgeOfConsent` 保留以兼容旧配置，当前不执行 UMP，因此该字段暂不生效；标准 Banner 的显示、隐藏、销毁与位置只控制配置首个 ID。每个渠道实例只承担一轮生命周期，释放准确退订并收回本渠道原厂对象；重复释放共享同次结果，释放后的聚合和渠道不重新初始化，SDKManager 完整释放后，新的初始化周期创建新的聚合插件和渠道实例。

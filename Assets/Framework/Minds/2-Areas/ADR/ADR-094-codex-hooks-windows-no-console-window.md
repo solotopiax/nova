@@ -29,7 +29,7 @@ Windows 项目成员在 Codex 桌面端开启自动反馈后，每隔约一两�
 
 ## 后果
 
-Windows 命令和反馈脚本的内容摘要都发生变化。升级时，Unity 精确识别 Nova 生成的旧 `py`/`python` 钩子配置，自动迁移为 `pyw`/`pythonw`。成员在 Codex 重新审查并信任更新后的定义。项目自定义或被手动改动的配置保留原样。命令的归属和成员的授权继续按 [[ADR-093-project-local-issue-attribution|ADR-093]] 核对。
+Windows 命令和反馈脚本的内容摘要都发生变化。升级时，Unity 精确识别 Nova 生成的旧 `py`/`python` 钩子配置，自动迁移为 `pyw`/`pythonw`。成员在 Codex 重新审查并信任更新后的定义。本机混合配置中的项目自定义条目按原顺序保留，能确认归属的旧版 Nova 条目可在原位置迁移。由 Git 跟踪的配置，以及手改后无法精确识别的 Nova 定义仍受保护。命令的归属和成员的授权继续按 [[ADR-093-project-local-issue-attribution|ADR-093]] 核对。
 
 框架控制解释器及其子进程。若 Codex 桌面端创建最外层 PowerShell 时分配了控制台，仍可能看到宿主窗口短暂闪现。该窗口的创建由宿主决定。
 

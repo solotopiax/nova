@@ -5,7 +5,7 @@
 
 为 Nova IAP 提供服务端钱包、不可变报价和可恢复幂等扣减能力。客户端只提交 capability 生成的 Ready 报价，不直接接触券唯一码、protobuf 或交易 journal。
 
-测试环境可通过独立 `IIAPVoucherTestCapable` 调用 `ThirdGiftVoucherTestGrant` 发放礼券和赠币；成功响应会更新当前账号钱包。该接口不自动重试，结果未知时应先刷新钱包对账。
+测试环境在 Voucher 配置中开启「允许测试发放」后，可通过独立 `IIAPVoucherTestCapable` 调用 `ThirdGiftVoucherTestGrant` 发放礼券和赠币；成功响应会更新当前账号钱包。该接口不自动重试，结果未知时应先刷新钱包对账。
 
 ## 安装
 
@@ -19,12 +19,12 @@
 }
 ```
 
-安装后还须登记并启用 `VoucherStoreConfig`、配置实际商品和钱包/扣减路由、保存 ConfigMaster 并正式导出当前平台 Runtime。登录后自动开始一次钱包刷新与本地订单恢复；业务在钱包就绪后报价、支付。完整准备及验收见 [VoucherStore.md](./Nova/Doc/VoucherStore.md#接入与验收顺序)。
+安装后还须登记并启用 `VoucherStoreConfig`、配置实际商品。刷新 Network Inspector 的「指令表格导出」，在 `NetworkCmdsBuiltin.xlsx` 核对钱包、扣减和测试发放的主机键及路径，导出指令数据和类型，再保存 ConfigMaster 并导出当前平台 Runtime。登录后自动开始一次钱包刷新与本地订单恢复；业务在钱包就绪后报价、支付。完整准备及验收见 [VoucherStore.md](./Nova/Doc/VoucherStore.md#接入与验收顺序)。
 
 ## 交易与履约边界
 
 - 客户端在发送前生成唯一 `game_order_id`，并先调用存档保存完整扣减 payload；跨进程恢复依赖当前账号的 PersistManager 确实可用并成功保存。
-- 网络失败、取消或结果未知时保留原订单；所有恢复发送复用相同订单号与 payload。
+- 扣减结果未知时，调用 `IAPPlugin.CheckLocalOrdersAsync()` 可重试当前账号的原订单，沿用原订单号和扣减明细。已持久化为待派发终态的订单只重放结果。手动恢复购买 `RestorePurchasesAsync` 在 Voucher 返回空列表。[交易日志与恢复](Nova/Doc/VoucherStore.md#4-journal-与恢复)
 - 服务端必须按 `app_id + user_id + game_order_id` 幂等，并以服务端钱包余额为权威；客户端实现不能单独证明后端已满足该契约。
 - 本地终态事件可能因崩溃恢复重复派发，消费方必须按 `IAPResult.OrderId` 去重。
 - Voucher 资产必须精确覆盖商品价格；余额不足时不做现金补差。

@@ -31,7 +31,7 @@ Kit 入口原本每次调用都要显式传 `cmdName` / `channel`，这些值其
 - 新增独立 `IKitConfig` 体系，和 `ISDKPluginConfig` 保持同形但不合并。
 - Kit 配置类落各 Kit 子包，由 ConfigWindow 统一扫描、展示和导出。
 - `ConfigMasterSO` / `ConfigRuntimeSO` 增加 Kit 配置与启用白名单，运行时通过 `GetKitConfig<T>()` 读取。
-- Login / GameSave 收口为极简 API，cmdName 与 channel 由配置层提供。
+- Login / GameSave 收口为极简 API，业务调用无需传入指令名和渠道。早期由配置提供指令名，现由各包代码按本包标准名称查询 Network 表。
 
 ## 影响
 

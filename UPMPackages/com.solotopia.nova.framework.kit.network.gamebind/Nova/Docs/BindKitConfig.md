@@ -1,37 +1,18 @@
 # BindKitConfig
 
-## 1. 简介
+在配置中心的「Kit 配置」中启用 **Bind 账号绑定** 并导出当前配置。账号绑定接口会使用包登记的内置网络指令。需要调整服务器或接口路径时，在 Network Inspector 打开 `NetworkCmdsBuiltin.xlsx`，修改对应行的 `HostKey` 或 `Path`，保存并导出内置表数据。
 
-`BindKitConfig` 是账号绑定 Kit 的固有配置类，实现 `IKitConfig` 接口。实例在 ConfigWindow「Kit 配置」面板中按 Platform×Channel×DevelopMode 坐标写入 `PlatformChannelEntry.KitConfigsByMode`；`ConfigMasterSO.EnabledKits` 仅作类型白名单，Exporter 将当前格的已启用配置导出为单格 `ConfigRuntimeSO`。`Bind` 的所有接口方法在运行时通过 `Nova.Config.GetKitConfig<BindKitConfig>()` 按需拉取指令名。
-
-**所在文件：** [Nova/Scripts/Runtime/BindKitConfig.cs](../Scripts/Runtime/BindKitConfig.cs)
-**命名空间：** `NovaFramework.Kit.Network.GameBind.Runtime`
-**类签名：** `[Serializable] public sealed class BindKitConfig : IKitConfig`
-
----
-
-## 2. 配置字段
-
-| 字段 | 类型 | 说明 |
+| 业务接口 | 固定指令名 | 公开只读属性 |
 |---|---|---|
-| `BindCmdName` | `string` | 绑定协议的 NetCmd 指令名（如 `GameAccountBind`），`BindAsync` 使用 |
-| `BindingQueryCmdName` | `string` | 绑定状态查询协议的 NetCmd 指令名（`GameAccountBindingQuery`），`QueryBindingAsync` 使用 |
-| `BindConflictCmdName` | `string` | 冲突查询协议的 NetCmd 指令名（如 `GameAccountBindConflict`），`QueryConflictAsync` 使用 |
-| `BindResolveCmdName` | `string` | 裁决协议的 NetCmd 指令名（如 `GameAccountBindResolve`），`ResolveAsync` 使用 |
-| `DisplayName` | `string` | ConfigWindow 左树展示名称，固定为 `"Bind 账号绑定"` |
+| `Bind.BindAsync` | `GameAccountBind` | `BindCmdName` |
+| `Bind.QueryBindingAsync` | `GameAccountBindingQuery` | `BindingQueryCmdName` |
+| `Bind.QueryConflictAsync` | `GameAccountBindConflict` | `BindConflictCmdName` |
+| `Bind.ResolveAsync` | `GameAccountBindResolve` | `BindResolveCmdName` |
 
----
+## 启用与兼容
 
-## 3. 使用说明
+`NovaFramework.Kit.Network.GameBind.Runtime.BindKitConfig` 保留 `[Serializable]`、`IKitConfig`、公开无参构造器和 `DisplayName`。配置中心创建各坐标的配置实例，导出时按启用的类型筛选。运行时通过 `Nova.Config.GetKitConfig<BindKitConfig>()` 取当前配置；未启用或未导出时，业务入口继续抛出 `KitConfigMissingException`。
 
-1. 在 ConfigWindow → Kit 配置 面板中找到 `Bind 账号绑定` 条目（由 KitConfigScanner 自动扫描注册）。
-2. 填写四个 CmdName，与服务端约定的 NetCmd 指令名保持一致；其中 `BindingQueryCmdName` 配置为 `GameAccountBindingQuery`。
-3. 启用后，`Nova.Network.Kit<Bind>()` 取得的实例即可直接调用四个入口，无需业务侧手传 cmdName。
+仍使用普通指令表时，请求沿用旧配置中保存的自定义名称。迁移前将项目专用的主机和路径填到同用途的标准指令行并导出。运行时加载内置表后，上述只读属性自动使用表中列出的包内名称。
 
----
-
-## 4. 关联
-
-- 实现类：[Bind.md](./Bind.md)
-- 接口：`IKitConfig`（`NovaFramework.Runtime`）
-- 异常：`KitConfigMissingException`（配置未启用时 fail-fast）
+[业务入口](Bind.md) · [配置类型源码](../Scripts/Runtime/BindKitConfig.cs) · [包内指令登记](../NetworkCmds.json)

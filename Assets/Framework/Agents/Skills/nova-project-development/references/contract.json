@@ -14,6 +14,16 @@
     },
     {
       "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-playtest.py\" <record> [--build <build>]",
+      "when": "macOS/Linux 显式核对本地试玩交接记录、构建和附件引用。退出 0 表示所列条件均记为已达且记录自洽，1 表示未达或待验，2 表示输入无效。真人体验由参与者与负责人确认。"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-playtest.py\" <record> [--build <build>]",
+      "when": "Windows 在本机只读核对同一份试玩记录、目标构建和附件引用。"
+    },
+    {
+      "kind": "cli",
       "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory --kind features --query <goal> --detail summary --json",
       "when": "macOS/Linux 需要按当前能力导航寻找相关功能族和已有任务入口时；查询只读项目业务，派生缓存按工具自身合同管理"
     },
@@ -21,6 +31,56 @@
       "kind": "cli",
       "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory --kind features --query <goal> --detail summary --json",
       "when": "Windows 需要按当前随包工具寻找相关能力时；不将方法选路当作执行授权或运行验收"
+    },
+    {
+      "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+      "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板或品类。"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+      "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板或品类。"
+    },
+    {
+      "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
+      "when": "macOS/Linux 只读核对原需求清单、QA 结果、同版观察和逐件交付物，按需比对 SHA-256。输出已达、失败、待评或无效输入，由项目负责人签收。"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
+      "when": "Windows 只读核对原需求清单、QA 结果、同版观察和逐件交付物，按需比对 SHA-256。输出已达、失败、待评或无效输入，由项目负责人签收。"
+    },
+    {
+      "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
+      "when": "macOS/Linux 离线列出固定版原资料路径，可按关键词缩小结果。"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
+      "when": "Windows 离线列出固定版原资料路径，可按关键词缩小结果。"
+    },
+    {
+      "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --source <path>",
+      "when": "macOS/Linux 按列出的上游路径读取完整原文，用于对照步骤、规则与测试判据。"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --source <path>",
+      "when": "Windows 按列出的上游路径读取完整原文，用于对照步骤、规则与测试判据。"
+    },
+    {
+      "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py\" --project <projectRoot> --group",
+      "when": "macOS/Linux 显示本项目可启用的收尾检查配置，供项目审查；命令只输出配置分组。"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py\" --project <projectRoot> --group",
+      "when": "Windows 显示本项目可启用的收尾检查配置，供项目审查；命令只输出配置分组。"
     }
   ],
   "inputs": [
@@ -32,7 +92,7 @@
     {
       "name": "developmentGoal",
       "required": true,
-      "constraint": "本轮需要集中梳理的玩法选择、复杂变化或阶段依赖及用户结果；明确单点任务直接交原 Operation。区分只读安排与实际实施，不能将后者缩为路由报告"
+      "constraint": "本轮要交付的玩法、制作、试玩、复测或跨岗位结果，或需集中梳理的复杂变化与阶段依赖。明确单点任务直接交原 Operation；要求实施时继续到具体操作和验收。"
     },
     {
       "name": "constraintsAndAcceptance",
@@ -70,6 +130,7 @@
     "当前消费工程、已解析 Framework 身份及需要集中梳理的问题，明确只读安排或实际实施范围",
     "关键未知或方案取舍、最小实验或阶段依赖、下一步及当前可复用入口；日常原则已从共同入口读取，不以选中本 Skill 为前提",
     "所选任务的合同、实际 Adapter 与本轮最低验收要求；本 Router 不证明工具已连接或功能已运行",
-    "用户要求实施时继续原授权任务，最终按完整用户目标报告实际达到的证据、未完成条件和清场；静态选路成功不代替任何所选任务的完成证据"
+    "用户要求实施时继续原授权任务，最终按完整用户目标报告实际达到的证据、未完成条件和清场；静态选路成功不代替任何所选任务的完成证据",
+    "查询手册时保留命中类别、实际条目和位置。核对需求验收时说明当前构建、已失败和缺证据的条件及剩余时长，同版附件需要负责人复核。"
   ]
 }

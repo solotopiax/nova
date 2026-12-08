@@ -414,7 +414,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         }
 
         /// <summary>
-        /// 处理 OnExistingPurchasesFetched：缓存已确认订单票据，PendingOrder 交由购买服务先验单后确认。
+        /// 缓存已确认订单的票据，将待确认订单交给购买服务核对账号归属。
         /// </summary>
         /// <param name="existingOrders">历史订单集合。</param>
         internal void OnExistingPurchasesFetched(Orders existingOrders)
@@ -443,7 +443,6 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
                 }
 
                 LogDebug($"平台已有购买拉取完成：待确认商品={product.definition.id}，等待服务端验单后确认。");
-                // 待确认订单必须走购买服务，先解析票据并完成服务端验单，再确认平台订单。
                 m_Hub.PurchaseService.OnPurchasePending(order);
             }
 

@@ -1,0 +1,7 @@
+# 以下目录没有随包文件。目录开始提供内容时，一并恢复其 Unity 元数据。
+/Core.meta
+/Samples~/MemoryProtectionDemo/Excels/Tracks.meta
+
+# 旧版生成目录可能仍留在本机，当前示例使用描述符登记的 GameDlls 和 AOTMetas。
+/Samples~/MemoryProtectionDemo/Dlls/RunningGameDlls/
+/Samples~/MemoryProtectionDemo/Dlls/RunningGameDlls.meta

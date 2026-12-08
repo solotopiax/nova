@@ -3,6 +3,8 @@
  * All Rights Reserved.
  * -------------------------------------------------------------
  * filename:  TGAPluginConfig.cs
+ * author:    taoye
+ * created:   2026/5/8
  * descrip:   TGA 插件运行期初始化配置；作为 ISDKPluginConfig 由 ConfigMasterSO
  *            静态配置，SDKManager 按 ConfigType 自动注入给
  *            TGAPlugin.OnInitializeAsync。
@@ -11,6 +13,7 @@
 using System;
 using NovaFramework.Runtime;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace NovaFramework.SDK.TGAPlugin.Runtime
 {
@@ -45,8 +48,20 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
     /// 由 Editor 面板直接编辑字段值；Game 层亦可通过带参构造器手工生成。
     /// </summary>
     [Serializable]
-    public sealed class TGAPluginConfig : ISDKPluginConfig
+    public sealed class TGAPluginConfig : ISDKPluginConfig, ISerializationCallbackReceiver
     {
+        /// <summary>旧项目继续使用保存的别名，加载内置指令表后切换为包提供的名称。</summary>
+        private static string SelectCommandName(string standardName, string legacyName)
+        {
+            if (string.IsNullOrWhiteSpace(legacyName) || legacyName == standardName) return standardName;
+            var network = FrameworkManagersGroup.GetManager<INetworkManager>();
+            return network != null && network.GetNetCmd("TbNetworkCmdsBuiltin") == null ? legacyName : standardName;
+        }
+
+        /// <summary>识别已保存独立开关的配置。旧资产可能连指令字段都没有，原先等同于关闭。</summary>
+        [SerializeField, HideInInspector]
+        private bool m_HasExplicitNetworkOptions;
+
         /// <summary>
         /// 应用 ID 序列化字段。
         /// </summary>
@@ -71,17 +86,21 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
         [SerializeField, Tooltip("是否输出 TGA 调试日志。排查问题时开启，正式发布建议关闭。")]
         private bool m_LogEnable;
 
-        /// <summary>
-        /// 上报服务器对应的网络指令名序列化字段（对应 INetworkCmdRow.Name）；为空时跳过 TGA 初始化。
-        /// </summary>
-        [SerializeField, Tooltip("用于获取 TGA 上报埋点的网络指令名。填写 NetworkCmds 表中的名称；留空则不启用 TGA。")]
-        private string m_ServerCmdName;
+        /// <summary>是否初始化数数采集服务。</summary>
+        [SerializeField, Tooltip("是否初始化数数采集服务。")]
+        private bool m_EnableService = true;
 
-        /// <summary>
-        /// 上报 TGA 标识协议 NetCmd 指令名序列化字段与属性。
-        /// </summary>
-        [SerializeField, Tooltip("用于向业务服务器上报 TGA 用户标识的协议名。填写 NetCmd 表中的名称，如 TGAReport。")]
-        private string m_ReportCmdName;
+        /// <summary>只在升级时读取旧指令是否已填写，以保留此前的启用状态。</summary>
+        [FormerlySerializedAs("m_ServerCmdName"), SerializeField, HideInInspector]
+        private string m_LegacyService = string.Empty;
+
+        /// <summary>登录后是否向游戏服上报数数标识。关闭后仍可向数数采集服务发送事件。</summary>
+        [SerializeField, Tooltip("登录后是否向游戏服上报数数标识。关闭后仍可向数数采集服务发送事件。")]
+        private bool m_EnableIdentifierReport = true;
+
+        /// <summary>只在升级时读取旧指令是否已填写，以保留此前的启用状态。</summary>
+        [FormerlySerializedAs("m_ReportCmdName"), SerializeField, HideInInspector]
+        private string m_LegacyIdentifierReport = string.Empty;
 
         /// <summary>
         /// 测试用户标识序列化字段，对应 TGA 字段 nova_test。
@@ -115,15 +134,17 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
         /// </summary>
         public bool LogEnable => m_LogEnable;
 
-        /// <summary>
-        /// 上报服务器对应的网络指令名（对应 INetworkCmdRow.Name）；为空时跳过 TGA 初始化。
-        /// </summary>
-        public string ServerCmdName => m_ServerCmdName;
+        /// <summary>是否初始化数数采集服务。</summary>
+        public bool EnableService => m_EnableService;
 
-        /// <summary>
-        /// 上报 TGA 标识协议 NetCmd 指令名。
-        /// </summary>
-        public string ReportCmdName => m_ReportCmdName;
+        /// <summary>包内网络指令清单登记的固定名称。</summary>
+        public string ServerCmdName => SelectCommandName("TGAServerUrl", m_LegacyService);
+
+        /// <summary>登录后是否向游戏服上报数数标识。关闭后仍可向数数采集服务发送事件。</summary>
+        public bool EnableIdentifierReport => m_EnableIdentifierReport;
+
+        /// <summary>包内网络指令清单登记的固定名称。</summary>
+        public string ReportCmdName => SelectCommandName("TGAReport", m_LegacyIdentifierReport);
 
         /// <summary>
         /// 测试用户标识；用于区分测试用户与正式用户，对应 TGA 字段 nova_test。
@@ -151,19 +172,42 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
         /// <param name="appID">应用 ID。</param>
         /// <param name="mode">TGA SDK 上报模式。</param>
         /// <param name="logEnable">是否开启 SDK 日志。</param>
-        /// <param name="serverCmdName">上报服务器对应的网络指令名（NetworkCmds 表 Name），留空则跳过 TGA 初始化。</param>
+        /// <param name="serverCmdName">兼容旧构造参数，非空启用数数服务，旧指令表沿用该名称。</param>
         /// <param name="isTestUser">测试用户标识，对应 TGA 字段 nova_test。</param>
         /// <param name="assignDeviceIdToDistinctId">是否在 TGA 初始化后将 DeviceId 设置为 DistinctId。</param>
         /// <param name="timeZone">TGA SDK 时区。</param>
         public TGAPluginConfig(string appID, TGAReportMode mode = TGAReportMode.Normal, bool logEnable = false, string serverCmdName = "", bool isTestUser = true, bool assignDeviceIdToDistinctId = false, TGATimeZone timeZone = TGATimeZone.Local)
+            : this(appID, !string.IsNullOrWhiteSpace(serverCmdName), false, mode, logEnable, isTestUser, assignDeviceIdToDistinctId, timeZone)
+        {
+            m_LegacyService = serverCmdName;
+        }
+
+        /// <summary>从应用 ID 创建配置，可分别启用采集服务和登录后的游戏服标识上报。</summary>
+        public TGAPluginConfig(string appID, bool enableService, bool enableIdentifierReport = true, TGAReportMode mode = TGAReportMode.Normal, bool logEnable = false, bool isTestUser = true, bool assignDeviceIdToDistinctId = false, TGATimeZone timeZone = TGATimeZone.Local)
         {
             m_AppID = appID;
             m_Mode = mode;
             m_TimeZone = timeZone;
             m_LogEnable = logEnable;
-            m_ServerCmdName = serverCmdName;
+            m_EnableService = enableService;
+            m_EnableIdentifierReport = enableIdentifierReport;
             m_IsTestUser = isTestUser;
             m_AssignDeviceIdToDistinctId = assignDeviceIdToDistinctId;
+        }
+
+        /// <summary>首次保存新配置时标记独立开关，保留新建配置的默认值和后续修改。</summary>
+        void ISerializationCallbackReceiver.OnBeforeSerialize()
+        {
+            m_HasExplicitNetworkOptions = true;
+        }
+
+        /// <summary>将旧指令的启停意图转换一次，由显式开关管理后续行为。</summary>
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            if (m_HasExplicitNetworkOptions) return;
+            m_EnableService = !string.IsNullOrWhiteSpace(m_LegacyService);
+            m_EnableIdentifierReport = !string.IsNullOrWhiteSpace(m_LegacyIdentifierReport);
+            m_HasExplicitNetworkOptions = true;
         }
     }
 }

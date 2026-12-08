@@ -6,17 +6,17 @@
 
 精确 package id 前缀为 `com.solotopia.nova.framework.`。
 
-| 包后缀 / 用户目标 | 顶层 Config 与真实字段 | INDEX 后按需页面 |
+| 包后缀 / 用户目标 | 启用的配置类型、业务字段或内置指令 | INDEX 后按需页面 |
 |---|---|---|
-| `kit.network.gamelogin` / 游戏账号登录 | `LoginKitConfig`：`LoginCmdName/DeleteCmdName` | [Nova/Docs/Login.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[LoginKitConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
-| `kit.network.gamebind` / 绑定、查询和冲突裁决 | `BindKitConfig`：`BindingQueryCmdName/BindCmdName/BindConflictCmdName/BindResolveCmdName` | [Nova/Docs/Bind.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[BindKitConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[AccountLoginAndThirdPartyBindFlow.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
-| `kit.network.gamesave` / 云进度读取与上传 | `SaveKitConfig`：`GetCmdName/SetCmdName` | [Nova/Docs/Save.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[SaveKitConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
+| `kit.network.gamelogin` / 游戏账号登录 | `LoginKitConfig`；包固定使用 `GameAccountLogin`、`GameAccountDelete` | [Nova/Docs/Login.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[LoginKitConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
+| `kit.network.gamebind` / 绑定、查询和冲突裁决 | `BindKitConfig`；包固定使用 `GameAccountBindingQuery`、`GameAccountBind`、`GameAccountBindConflict`、`GameAccountBindResolve` | [Nova/Docs/Bind.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[BindKitConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[AccountLoginAndThirdPartyBindFlow.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
+| `kit.network.gamesave` / 云进度读取与上传 | `SaveKitConfig`；包固定使用 `GameSaveGet`、`GameSaveSet` | [Nova/Docs/Save.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[SaveKitConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
 | `sdk.googlesignin` / Google 身份 | `GoogleSignInPluginConfig`：`ClientId/RequestEmail/FilterByAuthorizedAccounts/AutoSelectEnabled/AutoRestoreOnInitialize` | [Nova/Docs/GoogleSignInPluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[GoogleSignInPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
 | `sdk.applesignin` / Apple 身份 | `AppleSignInPluginConfig.RequestFullName` | [Nova/Docs/AppleSignInPluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[AppleSignInPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
 | `sdk.facebook` / Facebook 身份及资料 | `FacebookPluginConfig`：`FacebookAppId/FacebookClientToken/AutoDownloadAvatarOnLogin/AvatarSize` | [Nova/Doc/FacebookPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
-| `sdk.wechat.minigame` / 微信身份 | `WeChatMiniGamePluginConfig.VerifyLoginCmdName` 与 `AppId` | [微信平台](wechat-platform.md)，目标包 [RUNTIME_API.md/SERVER_CONTRACT.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
+| `sdk.wechat.minigame` / 微信身份 | `WeChatMiniGamePluginConfig.AppId`；验证身份使用内置指令 `WeChatMiniGameVerifyLogin` | [微信平台](wechat-platform.md)，目标包 [RUNTIME_API.md/SERVER_CONTRACT.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
 
-Kit 的 CmdName 是指令名，Host/Path 从消费项目正式 HostKey/NetCmd 表解析，不能把示例指令名、域名或默认空值当成项目已配置。先复用 Network Operation 核对权威表源、正式数据/访问类型、Config 引用与运行时加载。绑定四条指令属于 BindKitConfig，不向 LoginKitConfig 添加历史字段。
+Config 管理各 Kit 的启用状态。各包代码按上表的固定名称读取项目正式导出的指令行。用 Network Operation 核对项目 HostKey 和指令表中的实际路由，确认加载后的数据再验证接入。调整登录地址时编辑 `GameAccountLogin` 的路由，绑定请求使用 GameBind 提供的独立指令。
 
 Google `ClientId` 是网页客户端编号而非客户端秘密；初始化默认 `RequestEmail/FilterByAuthorizedAccounts/AutoSelectEnabled=true`、`AutoRestoreOnInitialize=false`。Apple `RequestFullName=true`，姓名可能仅首次授权返回。Facebook 头像自动下载默认开启、尺寸默认 100；实际已有值保持不变。平台服务标识、安全凭据与商店物料分别管理，不把证书、私钥或服务端密钥写进配置或测试脚本。
 
@@ -39,7 +39,7 @@ GameLogin 当前成功路径会通知 SDK 账号；核对已有路径后避免�
 
 ## 最小探针与外部条件
 
-- 本地接入：Config/Runtime 坐标、CmdName 解析、编译与现有启动入口中的目标 SDK 状态/Kit 配置读取；不会发业务请求的只读观察优先。
+- 本地接入：Config/Runtime 坐标、包内固定指令的路由解析、编译与现有启动入口中的目标 SDK 状态/Kit 配置读取；不会发业务请求的只读观察优先。
 - 真实身份：已授权测试账号与平台设备上的授权回调、游戏服响应和最终 UID；隐藏 code、身份令牌、OpenID/UID 原值。
 - 云存档：测试 UID 下已确认可重放请求，读/写与回读一致，并核对本地持久化与账号切换隔离。写云数据、删账号、冲突裁决和覆盖本地进度不用于默认接入探针。
 

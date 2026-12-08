@@ -328,6 +328,26 @@ PrefabInstance:
       value: Assets/Samples/MemoryProtectionDemo/Jsons/Tables/tbmap1.json
       objectReference: {fileID: 0}
     - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.size
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].SourcePath
+      value: NetworkCmdsBuiltin.xlsx
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].AssetLocation
+      value: NetworkCmdsBuiltin
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].DatasExportPath
+      value: Assets/Samples/MemoryProtectionDemo/Jsons/NetworkCmdsBuiltin.json
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].ClassesExportPath
+      value: Assets/Samples/MemoryProtectionDemo/Scripts/Runtime/DataTypes/Networks/Cmds
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
       propertyPath: m_Settings.HostKeySettings.SourceDirPath
       value: Assets/Samples/MemoryProtectionDemo/Excels/Networks/HostKeys
       objectReference: {fileID: 0}

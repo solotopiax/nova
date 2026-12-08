@@ -60,13 +60,20 @@ namespace NovaFramework.Editor
             [AgentActionRequired] public string value;
         }
 
+        /// <summary>显式业务开关，省略整个字段时保留原值。</summary>
+        [Serializable]
+        public sealed class BoolValue
+        {
+            [AgentActionRequired] public bool value;
+        }
+
         [Serializable]
         public sealed class AppPatch
         {
             public StringValue AppID;
             public StringValue AppAesKey;
             public StringValue AppAesIV;
-            public StringValue CustomConfigCmdName;
+            public BoolValue EnableRemoteCustomConfig;
             public StringValue CustomName;
         }
 
@@ -456,7 +463,9 @@ namespace NovaFramework.Editor
                     AddEdit(result, coordinate, Patch.Field.AppID, patch.AppConfigs.AppID);
                     AddEdit(result, coordinate, Patch.Field.AppAesKey, patch.AppConfigs.AppAesKey);
                     AddEdit(result, coordinate, Patch.Field.AppAesIV, patch.AppConfigs.AppAesIV);
-                    AddEdit(result, coordinate, Patch.Field.CustomConfigCmdName, patch.AppConfigs.CustomConfigCmdName);
+                    if (patch.AppConfigs.EnableRemoteCustomConfig != null)
+                        result.Add(new Patch.Edit(coordinate, Patch.Field.EnableRemoteCustomConfig,
+                            patch.AppConfigs.EnableRemoteCustomConfig.value ? "true" : "false"));
                     AddEdit(result, coordinate, Patch.Field.CustomName, patch.AppConfigs.CustomName);
                 }
                 if (start == result.Count)

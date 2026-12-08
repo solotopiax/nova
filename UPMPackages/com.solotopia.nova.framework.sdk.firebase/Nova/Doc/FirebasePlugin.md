@@ -69,8 +69,8 @@ if (Nova.SDK.TryGet<FirebasePlugin>(out var firebase) && firebase.IsInitialized)
 
 当前配置类型是 `FirebasePluginConfig`，包含以下框架侧字段：
 
-- `ReportCmdName`：登录后向业务服务器上报 Firebase 标识时使用的 NetCmd 名称
-- `PushCmdName`：批量创建或取消服务端 push task 时使用的 NetCmd 名称
+- `EnableIdentifierReport` 控制登录后是否通过 `FirebaseReport` 向业务服务器上报 Firebase 标识。
+- `EnablePushTasks` 控制是否通过 `FirebasePush` 批量创建或取消服务端推送任务。
 - `PushFlushIntervalSeconds`：push task 本地缓存后的时间发送阈值，默认 `100` 秒；小于等于 `0` 时写入后立即尝试发送
 - `PushFlushBatchSize`：push task 本地缓存达到数量阈值后立即发送，默认 `5` 条；小于 `1` 时运行时按 `1` 处理
 - `AutoRequestNotificationPermission`：SDK 全部插件初始化完成且应用仍在前台后是否自动请求 `Alert | Sound | Badge` 通知权限，默认开启；关闭后不会自动调用 Native 通知权限请求
@@ -86,6 +86,15 @@ if (Nova.SDK.TryGet<FirebasePlugin>(out var firebase) && firebase.IsInitialized)
 - `timezone_offset`：当前设备 UTC 偏移，使用服务端可读格式，例如 `+08:00`、`+05:30`、`-03:30`
 
 `timezone_offset` 的协议格式包含 `+` 和 `:`，不能直接用于 Firebase Topic。默认时区 topic 仍使用 Firebase 安全格式，例如 `top_debug_timezone_utc_plus_08` 或 `top_release_timezone_utc_plus_08`。
+
+### 分析事件与推送分别排查
+
+- **插件 Ready，测试事件未出现。** 先读 `IsInitialized`，再检查目标平台的 Firebase 配置文件、分析采集开关及事件调用。插件通过 `IMonetizeTrackPlugin.TrackEvent` 接收变现事件，也提供推送能力，未实现框架的 `IRemoteConfigPlugin`。[初始化语义](#3-初始化语义)
+- **在 Firebase 核对广告收入。** 使用 Nova 的 MAX 渠道时，在 Android 或 iOS 设备触发展示收益回调，再在 DebugView 查 `ad_impression`。`value` 是该次展示的收益，`currency` 为 `USD`。MAX 的 Banner 也逐次发送此事件，`ad_ilrd` 则按配置的间隔累计。独立 AdMob 的 Nova 适配层通过 `OnAdPaid` 通知收益，没有调用上述 MAX 事件派发；排查独立 AdMob 时应先对照该渠道的收益回调。[Firebase DebugView](https://firebase.google.com/docs/analytics/debugview)
+- **有分析记录，推送仍无 Token。** `FirebaseAnalyticsInstanceId` 标识 Analytics 实例，`FirebasePushToken` 由 FCM 回调发布。登录标识上报使用两者，可按各自的数据槽位判断进度。[标识上报实现](../Scripts/Runtime/FirebasePlugin.Methods.cs)
+- **定时推送已入队。** 入队成功说明任务进入本地缓存；批量提交、设备收到通知和用户打开通知各有各的时点。`nova_firebase_fcm_click` 记录打开动作。[Push Task 缓存与发送](#5-push-task-缓存与发送)
+
+平台统计口径见[RES-007 的包内位置](INDEX.md#平台知识入口)。
 
 ## 5. Push Task 缓存与发送
 
@@ -106,13 +115,13 @@ if (Nova.SDK.TryGet<FirebasePlugin>(out var firebase) && firebase.IsInitialized)
 - 写入后从首条缓存开始计时，达到 `PushFlushIntervalSeconds` 后发送；后续写入不会重置计时。
 - 缓存数量达到 `PushFlushBatchSize` 时立即发送。
 - 应用从后台恢复前台时，会主动请求发送当前所有本地缓存；实际发送仍受 Firebase 初始化和用户身份就绪门槛保护。
-- `PushCmdName` 为空时不会发送协议，本地缓存保留，并记录日志等待下次触发。
+- 推送任务发送关闭时不会发送协议，本地缓存保留，并记录日志等待下次触发。
 
 发送成功后才会删除本地缓存。每次写入都会记录 `int CacheVersion`，发送快照成功后只删除当前缓存仍匹配同一 `TaskKey` 与同一 `CacheVersion` 的条目；如果协议发送过程中业务又写入了相同 `TaskKey`，新版本会保留并在下一轮 flush 中继续发送。
 
 当前 `PbPushTaskResult` 不返回 `task_key`，因此客户端按 `NetResponse<PbNetCreatePushTasksResp>.IsSuccess == true` 视为整批发送成功，不做单条结果删除。
 
-数量阈值只决定何时 flush，每次快照发送全部有效缓存，并不限制为五条。缓存分类没有 UID 隔离，UserReady 也是布尔值；HTTP 头在发送时读取当前身份，跨账号项目须在业务层约束任务归属。同 key 写失败可能已经改变 Persist 内存；发送后删除又会忽略 Save 的布尔结果，取消删除或重启均可能重发，不能承诺恰好一次。CacheVersion 是本进程计数，不恢复历史最大值，服务端仍需稳定 TaskKey 幂等。
+数量阈值只决定何时 flush，每次快照发送全部有效缓存，并不限制为五条。缓存分类没有 UID 隔离，UserReady 也是布尔值；HTTP 头在发送时读取当前身份，跨账号项目须在业务层约束任务归属。同 key 写失败可能已经改变 Persist 内存；发送后删除又会忽略 Save 的布尔结果，取消删除或重启均可能重发，不能承诺恰好一次。CacheVersion 是本进程计数，不恢复历史最大值。
 
 Flush 间隔的 NaN/Infinity 回退 100 秒，非正数为立即尝试；失败路径也复用该间隔，没有独立网络退避。Dispose 不等待旧发送循环结束，旧计时器/循环标志也没有完整代际隔离；外部保留调度器后再次调用可能重建服务。`FirebasePushTaskNetService.SetDebugMode` 当前只存字段，Async 没有消费它，不应据此判断请求已切换环境。
 

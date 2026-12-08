@@ -20,6 +20,8 @@
 
 ## 广告与支付
 
+广告包使用固定指令 `AdRevenueReport`。是否向游戏服上报收益由 `AdPluginConfig.EnableRevenueReport` 控制。代金券测试发放单独使用 `VoucherStoreConfig.TestGrantEnabled`，新配置默认关闭，并受包的开发环境条件约束。
+
 当前 MAX 和独立 AdMob 在各自初始化成功后预加载已配置的激励视频、插屏和开屏。要直接播放，先查 `IAdPlugin.IsReady(format)`，就绪后调用 `ShowAsync`。指定渠道时用 `AdPlugin.IsChannelReady` 和 `ShowChannelAsync`。首次未就绪时按业务需要等待加载事件或主动请求。Banner 通过 `AdPlugin.RequestBannerAsync` 按需加载。 [SDK 广告接口](../../../../Docs/Runtime/Modules/SDK/Plugins/Ad/IAdPlugin.md)
 
 需要在手机上检查广告渠道时，待目标渠道启用并成功初始化，在 Unity 主线程调用 `Nova.SDK.Get<AdPlugin>().TryOpenChannelDebugger(channel, onError)`。MAX 打开 Mediation Debugger，AdMob 在测试设备上打开 Google Ad Inspector。返回值表示是否发出打开请求，AdMob 的异步错误通过 `onError` 返回。调试器独立于当前请求或展示的广告渠道。
@@ -42,7 +44,7 @@
 
 MAX 的 Google 和 Google Ad Manager 两项 iOS adapter 与独立 AdMob 共用原生 Google Mobile Ads SDK。导出时核对实际解析的原生版本。MAX 对 LINE 和 Unity Ads 的 Pod/SPM 处理从已安装适配器的依赖 XML 读取版本。包内 `Nova/Doc/MaxAdPluginBuildProcessor.md` 列有实际核对项。[MAX 包文档定位](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
 
-MAX 配置读 `AppKey/AdMobAppIdAndroid/AdMobAppIdIOS`、启用状态和所需 `RVPlacementGroups/InterPlacementGroups/AppOpenPlacementGroups`、`BannerPlacementIds`；旧 `RVPlacementIds/InterPlacementIds/AppOpenPlacementIds` 是展开后的兼容真实 ID 快照。空广告位列表不靠重试补齐；构建处理器和官方 UPM adapters 自动处理的项复用既有 Player 构建，不复制到业务代码。MAX 保留配置组内串行拓扑，统一 `GroupRetryIntervalsSeconds` 默认 `2、4、8、16、32` 秒；只有整组失败推进下标，任一 ID 成功归零，末项后循环。AdMob 当前将组表达式展开为独立单 ID 组并行调度，不能继承 MAX 的组内串行承诺。广告普通业务统一 `Nova.SDK.Get<IAdPlugin>()`；先 `RequestAsync(format, ..., ct)` 并检查结果/`IsReady`。`ShowAsync` 返回 `UniTask`，结果从事件取得；Banner 预加载后走 `IBannerControl`，MAX 和 AdMob 的插屏、开屏在成功展示与正常关闭时均返回 `RewardGranted=true`、`UserCompleted=false`。激励视频关闭时两个字段取本次渠道奖励回调状态，实际发奖由业务处理。订阅按生命周期释放。
+MAX 配置读 `AppKey/AdMobAppIdAndroid/AdMobAppIdIOS`、启用状态和所需 `RVPlacementGroups/InterPlacementGroups/AppOpenPlacementGroups`、`BannerPlacementIds`；旧 `RVPlacementIds/InterPlacementIds/AppOpenPlacementIds` 是展开后的兼容真实 ID 快照。空广告位列表不靠重试补齐；构建处理器和官方 UPM adapters 自动处理的项复用既有 Player 构建，不复制到业务代码。MAX 保留配置组内串行拓扑，统一 `GroupRetryIntervalsSeconds` 默认 `2、4、8、16、32` 秒；只有整组失败推进下标，任一 ID 成功归零，末项后循环。AdMob 当前将组表达式展开为独立单 ID 组并行调度，不能继承 MAX 的组内串行承诺。普通业务通过 `Nova.SDK.Get<IAdPlugin>()` 取广告插件。已预加载的全屏广告在 `IsReady(format)` 为真时可直接展示。需要主动加载时调用 `RequestAsync(format, customProps, ct)`，展示前再查一次就绪状态。`ShowAsync` 返回 `UniTask`，结果从事件取得；Banner 预加载后走 `IBannerControl`，MAX 和 AdMob 的插屏、开屏在成功展示与正常关闭时均返回 `RewardGranted=true`、`UserCompleted=false`。激励视频关闭时两个字段取本次渠道奖励回调状态，实际发奖由业务处理。订阅按生命周期释放。
 
 广告渠道由 `SDKManager → AdPlugin` 按内嵌配置持有，复用 `IAdPlugin/IBannerControl` 与既有 UI、Event、Procedure、Config Operation，业务不重复 `new`、初始化或释放渠道，不为同一接口创建逐广告格式 Skill。新增渠道沿用 `AdChannelPluginBase` 的槽位、批次、重试、事件与释放链；独立可选 `IAdChannelLifecycle` 保持旧 `IAdInternalPlugin` 实现兼容，初始化须响应取消并实际退出任务。只实现旧内部接口的渠道仍可完成配置、桥接与登记并保持活跃，但不自动初始化。聚合先在主线程失效桥接身份、冻结拥有者快照并清空公开查询列表，随后取消生命周期；逐项等待准备和真实初始化退出，再准确退订七类事件并释放渠道，最后清事件缓冲、配置与令牌，重复释放共享同一完成结果。释放优先调用 `IAdChannelLifecycle.DisposeAsync(CancellationToken.None)`，未实现该接口时才调用 `IDisposable.Dispose()`；兼具二者不重复释放，二者均未实现的旧渠道须自管原厂资源。单项取消、退订或释放异常不跳过后续清理。当前 AdPlugin 聚合与 AdChannelPluginBase 渠道实例释放后不复用；完整释放后，新的 SDKManager 初始化周期重新创建聚合和渠道，业务重新获取插件并建立订阅。这是当前广告实现的生命周期边界，不推广为所有 ISDKPlugin 实现的统一限制。
 
@@ -52,7 +54,7 @@ IAP 商品位于内联 `Products`，通过 ConfigWindow/Inspector 既有 `导出
 
 自然语言导入已有商品工作簿使用[确定性只读转换](inline-products.md)，再复用 Config `patch-panels` 保存完整列表；不要每轮重写解析/导入代码或把转换结果当成已保存。
 
-Mobile 六条 CmdName 使用当前 `MobileStoreConfig` 的 Google/Apple 查询、普通验单、订阅验单字段；ThirdPay 使用 `PaymentConfigCmdName/QueryPendingOrderCmdName/VerifyIapCmdName`；Voucher 使用 `GetVoucherListCmdName/DeductVoucherCmdName/TestGrantVoucherCmdName`。复用 Network Operation 完成正式路由与协议，不把默认指令名当成已部署服务。
+Mobile、ThirdPay 和 Voucher 分别按本包固定的名称查询指令。以 Google 普通验单、第三方普通验单和代金券列表为例，对应的行分别是 `IAPGoogleVerify`、`ThirdVerifyIap`、`ThirdGetVoucherInfo`。要切换服务器或路径，请在本包提供的指令行修改路由并正式导出。实际验单与发货还需核对项目服务端。
 
 支付统一 `IAPPlugin.PayAsync<T>` / `RestorePurchasesAsync<T>`，专属能力用 `TryGetCapability`，避免业务依赖内部 Store 或按商店堆转发。Editor `EnableAlwaysPaySucceed` 只验证模拟路径，正式发货依据服务端验单和幂等订单。支付、补单、Restore 可能改本地与服务端状态，接入探针默认不创建订单。
 
@@ -64,7 +66,7 @@ UID 由 SDKManager 在 IAP 就绪后同步。当前 IAP 不消费登录 `session
 
 ThirdPay 奖励透传使用 `IAPThirdPayRequest.FirstRechargeReward`、`ExtraBonusReward` 和 `IAPThirdPayRewardItem`，只影响本次支付 URL，不替代服务端验单或幂等发货。商品 Proto 的 tag 重排兼容边界以包内 [ThirdPayStore.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) 为准；本地生成类匹配不证明已部署服务端或旧客户端兼容。Mobile 的 Android 前台恢复检查、已有购买验单及确认继续复用包内 Store 生命周期，不在业务 View 再建恢复轮询或重复确认。
 
-Mobile 平台透传编码保留 UID 与 `ReceiptParam` 的输入字母大小写，平台 UUID 回传仍可能规范大小写；本地业务订单匹配继续按既有归一规则，不承诺端到端原样回传。消耗品补单、订阅恢复和非消耗品恢复分别核对 `PaySuccess`、`SubscriptionRestored`、`NonConsumeRestored`，平台确认或本地 `AwaitingConfirm` 不代表项目已发货。Voucher 则使用独立交易 journal，当前不随结果回填 `ReceiptParam`；报价和余额查询不证明服务端已原子扣减，缺少扣减路由也可能进入待恢复而非明确拒绝。差异以各 Store 文档和服务端幂等履约为准。
+Mobile 平台透传编码保留 UID 与 `ReceiptParam` 的输入字母大小写，平台 UUID 回传仍可能规范大小写；本地业务订单匹配继续按既有归一规则，不承诺端到端原样回传。排查 Mobile 待确认订单时，先核对票据中的游戏 UID 与当前登录 UID 是否逐字相同。登录前或 UID 不同时，只向原购买账号的存档合并凭据；原账号登录后沿用 `CheckLocalOrdersAsync`。平台确认仍需该账号下实际收到对应的 `PendingOrder`。缺少有效 UID 时，保留平台待确认状态。消耗品补单、订阅恢复和非消耗品恢复分别核对 `PaySuccess`、`SubscriptionRestored`、`NonConsumeRestored`，平台确认或本地 `AwaitingConfirm` 不代表项目已发货。Voucher 则使用独立交易 journal，当前不随结果回填 `ReceiptParam`；报价和余额查询不证明服务端已原子扣减，缺少扣减路由也可能进入待恢复而非明确拒绝。差异以各 Store 文档和服务端幂等履约为准。
 
 ThirdPay 的 Android 购买前补单、五项线上行为配置及优先级，按 ThirdPay 包内 [Nova/Doc/ThirdPayStore.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) 和 [ThirdPayStoreConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) 查阅与接入。本地持久配置复用现有面板修改与 Runtime 导出，运行时能力通过 `IAPPlugin.TryGetCapability` 获取；协议路由复用 Network Operation 完成配置与导出。服务端行为字段由目标服务实际下发，验收核对查询结果、批次返回、订单事件与幂等履约。
 
@@ -74,13 +76,15 @@ ThirdPay 的 Android 购买前补单、五项线上行为配置及优先级，�
 
 | 包后缀 / 公开能力 | 顶层 Config 的关注项 | INDEX 后按需文档与探针 |
 |---|---|---|
-| `sdk.tga` / `ITrackPlugin`、`IDeviceIdProvider` | `TGAPluginConfig.AppID/ServerCmdName/ReportCmdName/Mode/TimeZone/IsTestUser/AssignDeviceIdToDistinctId` | [Nova/Doc/TGAPlugin.md/TGAPluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；Ready、地址解析与设备/用户标识已发布，仅报告非空状态 |
-| `sdk.appsflyer` / `IAttributionPlugin` | `AppsFlyerPluginConfig.DevKey/AppId/ReportCmdName`、日志与 OneLink 相关项 | [Nova/Doc/AppsFlyerPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；目标 Ready、归因完成/失败信号；Editor mock 不证明真实归因 |
-| `sdk.firebase` / Analytics、`IPushPlugin`、push task | `FirebasePluginConfig.ReportCmdName/PushCmdName/PushFlushIntervalSeconds/PushFlushBatchSize/AutoRequestNotificationPermission` | [Nova/Doc/FirebasePlugin.md/FirebasePluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；依赖就绪与初始化信号，通知权限、Token 和真实送达分别验证 |
-| `sdk.aihelp` / 客服、语言和用户资料 | `AIHelpPluginConfig.ServerCmdName/AppId/InitialLanguage/EnableLogging` | [Nova/Doc/AIHelpPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；初始化信号和非空 SDK 版本；已授权展示才验证 Show/IsShowing |
+| `sdk.tga` / `ITrackPlugin`、`IDeviceIdProvider` | `TGAPluginConfig.AppID/EnableService/EnableIdentifierReport/Mode/TimeZone/IsTestUser/AssignDeviceIdToDistinctId` | [Nova/Doc/TGAPlugin.md/TGAPluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；Ready、地址解析与设备/用户标识已发布，仅报告非空状态 |
+| `sdk.appsflyer` / `IAttributionPlugin` | `AppsFlyerPluginConfig.DevKey/AppId/EnableIdentifierReport`、日志与 OneLink 相关项 | [Nova/Doc/AppsFlyerPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；目标 Ready、归因完成/失败信号；Editor mock 不证明真实归因 |
+| `sdk.firebase` / Analytics、`IPushPlugin`、push task | `FirebasePluginConfig.EnableIdentifierReport/EnablePushTasks/PushFlushIntervalSeconds/PushFlushBatchSize/AutoRequestNotificationPermission` | [Nova/Doc/FirebasePlugin.md/FirebasePluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；依赖就绪与初始化信号，通知权限、Token 和真实送达分别验证 |
+| `sdk.aihelp` / 客服、语言和用户资料 | `AIHelpPluginConfig.EnableService/AppId/InitialLanguage/EnableLogging` | [Nova/Doc/AIHelpPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；初始化信号和非空 SDK 版本；已授权展示才验证 Show/IsShowing |
 | `sdk.datamaster.abtest` / `DataMasterPlugin` | `DataMasterPluginConfig.AppId/AesKey/DefaultConfig` 与六项网络策略 | [Nova/Doc/DataMasterPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；默认配置读取、`WaitForRefreshAsync(ct)` 的结果与账号；真实实验命中需要设备 |
 
-TGA、AIHelp 和各服务上报 CmdName 先从正式 HostKey/NetCmd 解析。AppsFlyer 当前通过 `ISDKInitializationDependencies` 要求 `ITrackPlugin`，还需对应设备/访客数据；不按 Priority 猜顺序、不为了归因包强行装另一项业务包。当前源的配置失败会进入 Failed；包文档若仍写“早退即可用”或“内部吞异常”，应核对匹配版本的 `OnInitializeAsync`，不按旧说明验收。
+TGA 埋点地址使用 `TGAServerUrl`，账号上报使用 `TGAReport`。AIHelp 地址使用 `AIHelpServerUrl`，AppsFlyer 上报使用 `AppsFlyerReport`，Firebase 的账号上报及推送分别使用 `FirebaseReport`、`FirebasePush`。SDK 从正式导出的指令表读取各自路由。全新创建的配置默认开启以上服务、标识上报、广告收益或推送任务，仍须启用对应 SDK 并满足原有业务条件。升级旧资产时，缺少相应旧指令名字段、值为空或全为空白都会保留该功能的关闭状态。
+
+AppsFlyer 当前通过 `ISDKInitializationDependencies` 要求 `ITrackPlugin`，还需对应设备/访客数据；不按 Priority 猜顺序、不为了归因包强行装另一项业务包。当前源的配置失败会进入 Failed；包文档若仍写“早退即可用”或“内部吞异常”，应核对匹配版本的 `OnInitializeAsync`，不按旧说明验收。
 
 Firebase 的真实 Analytics/Messaging 限 Android/iOS，WebGL 不编译插件。默认 push 缓存阈值为 100 秒/5 条，`AutoRequestNotificationPermission=true` 可能在初始化后触发系统权限弹窗；接入前读当前项目策略并冻结是否允许触发。权限、Token 生成和消息送达不同，Token 不回显、不为验收自动订阅主题或发送 push task。原生服务文件与后台配置按目标包和平台文档核对。
 

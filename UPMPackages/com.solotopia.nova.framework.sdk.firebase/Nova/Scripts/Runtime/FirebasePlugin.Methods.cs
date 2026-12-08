@@ -406,13 +406,13 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
         /// 数据槽位由本插件自身发布（FirebasePushToken 在 OnTokenReceived 主线程回调，
         /// FirebaseAnalyticsInstanceId 在 GetAnalyticsInstanceIdAsync 主线程回调）；
         /// Firebase 未就绪或已释放时直接跳过，不创建无法完成的标识等待。
-        /// m_ReportNetService 或 m_RuntimeConfig 为 null（守卫早返回路径）时静默跳过；
+        /// 标识上报关闭或服务、配置缺失时跳过；
         /// CancellationToken 暂用 default；OperationCanceledException 静默吞，其他异常仅记日志不上抛。
         /// </summary>
         /// <returns>UniTaskVoid，专用于 Fire-and-Forget 调用。</returns>
         private async UniTaskVoid ReportOnLoginAsync(long sessionId)
         {
-            if (!m_InitOver || m_IsDisposed || m_RuntimeConfig == null || m_ReportNetService == null)
+            if (!m_InitOver || m_IsDisposed || m_RuntimeConfig == null || !m_RuntimeConfig.EnableIdentifierReport || m_ReportNetService == null)
             {
                 return;
             }

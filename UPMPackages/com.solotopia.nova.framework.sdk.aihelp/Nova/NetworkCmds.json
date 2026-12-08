@@ -1,0 +1,11 @@
+{
+  "commands": [
+    {
+      "Name": "AIHelpServerUrl",
+      "Desc": "AIHelp客服服务器URL",
+      "Way": "HTTP_URL",
+      "HostKey": "AIHelpServer",
+      "Path": ""
+    }
+  ]
+}

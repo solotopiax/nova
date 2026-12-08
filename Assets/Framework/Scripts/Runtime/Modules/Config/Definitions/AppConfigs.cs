@@ -10,6 +10,7 @@
 
 using System;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace NovaFramework.Runtime
 {
@@ -17,7 +18,7 @@ namespace NovaFramework.Runtime
     /// 应用运行时配置；由 Editor 配置中心按当前维度导出为单格快照。
     /// </summary>
     [Serializable]
-    public sealed class AppConfigs
+    public sealed class AppConfigs : ISerializationCallbackReceiver
     {
         /// <summary>
         /// 应用标识符。
@@ -38,15 +39,38 @@ namespace NovaFramework.Runtime
         public string AppAesIV;
 
         /// <summary>
-        /// 启动时拉取应用配置所使用的 NetCmd 名称；为空时关闭自动拉取。
+        /// 是否使用 GM 后台的应用配置和已缓存的远端快照。
         /// </summary>
-        [Tooltip("启动时拉取 GM 后台应用配置所使用的 NetCmd 名称；为空时关闭自动拉取。")]
-        public string CustomConfigCmdName;
+        [Tooltip("启用后，启动时读取缓存并拉取 GM 后台的应用配置。关闭时仅使用项目的本地默认值。")]
+        public bool EnableRemoteCustomConfig = true;
 
         /// <summary>
         /// GM 后台应用配置项名称；作为 PbNetAppCustomConfigReq.key 发送。
         /// </summary>
         [Tooltip("GM 后台 Custom 配置项名称；为空时关闭自动拉取。")]
         public string CustomName;
+
+        // 新对象首次保存后使用业务开关。旧资产缺少指令或指令为空时，沿用原来的关闭状态。
+        [SerializeField, HideInInspector] private bool m_HasRemoteConfigSwitch;
+        [SerializeField, HideInInspector, FormerlySerializedAs("CustomConfigCmdName"), FormerlySerializedAs("GetCustomConfigCmdName")]
+        private string m_LegacyRemoteRoute;
+
+        /// <summary>旧版 ConfigMaster 与运行时快照中的项目指令名。仅供保留单表时沿用原路由。</summary>
+        internal string LegacyRemoteRoute
+        {
+            get => m_LegacyRemoteRoute;
+            set => m_LegacyRemoteRoute = value;
+        }
+
+        /// <summary>标记新建或已升级的应用配置，后续按显式开关读取。</summary>
+        void ISerializationCallbackReceiver.OnBeforeSerialize() => m_HasRemoteConfigSwitch = true;
+
+        /// <summary>把旧指令是否填写转换成一次性的启停状态，同时保留项目的后台配置项名称。</summary>
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            if (m_HasRemoteConfigSwitch) return;
+            EnableRemoteCustomConfig = !string.IsNullOrWhiteSpace(m_LegacyRemoteRoute);
+            m_HasRemoteConfigSwitch = true;
+        }
     }
 }

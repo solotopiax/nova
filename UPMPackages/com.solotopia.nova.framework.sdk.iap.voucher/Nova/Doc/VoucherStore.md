@@ -7,7 +7,7 @@ Voucher 使用服务端礼券和赠币钱包抵扣商品价格。它不拉起现
 ## 接入与验收顺序
 
 1. 按 [包安装说明](../../README.md#安装) 安装 Voucher 及声明依赖，在 `IAPPluginConfig.StoreConfigs` 添加并启用 `VoucherStoreConfig`，在 `Products` 登记允许支付的 `TableId`。Voucher 请求不使用 `MobileProductID` 或 `ThirdProductID`；礼券档位、券码和赠币余额由服务端钱包提供。
-2. 在 Network 配置中登记钱包、扣减及可选测试发放的实际 Host/NetCmd；将命令名写入 `VoucherStoreConfig`。三个名称默认均为空，安装包不会自动补路由或部署后端。
+2. 刷新 Network Inspector 的「指令表格导出」，在 `NetworkCmdsBuiltin.xlsx` 核对钱包、扣减和测试发放三条内置指令的主机键及路径。仅在需要发放礼券或赠币的测试环境开启 Voucher 配置的「允许测试发放」。
 3. 保存 ConfigMaster，正式导出当前平台 Runtime 及修改过的 Network 配置/访问代码，并核对运行时引用。确认 IAP 上下文的 PersistManager 可读写当前账号存档；仅有内存 journal 不足以跨进程恢复。
 4. 通过既有 SDK 登录链同步非空 UID。Store 自动发起本地恢复和钱包刷新，初始化完成不等于钱包已就绪；业务仍按刷新结果和 `Wallet.IsReady` 决定是否报价。接收全局结果时核对 `StoreType`，按稳定订单号幂等处理。
 5. 在目标服务端验收钱包余额、精确报价、扣减成功/拒绝、网络结果未知后的原单重发、进程重启、账号切换与重复事件；同时验证后端原子扣减和业务发货幂等。Editor 模拟成功或本地静态检查不能证明后端已扣减、真实钱包或发货正常。`EnableAlwaysPaySucceed` 在 Editor 会绕过真实钱包、journal 和网络链，不作为这些验收证据。
@@ -52,7 +52,7 @@ IAPResult result = await iap.PayAsync<IAPResult>(request, ct);
 
 ## 2. 测试发放
 
-测试环境通过独立的 `IIAPVoucherTestCapable` 发放礼券和赠币，不会把测试入口混入正式 `IIAPVoucherCapable`：
+在测试环境开启「允许测试发放」并导出配置后，可通过独立的 `IIAPVoucherTestCapable` 发放礼券和赠币。
 
 ```csharp
 if (iap.TryGetCapability<IIAPVoucherTestCapable>(out IIAPVoucherTestCapable testVoucher))
@@ -102,13 +102,13 @@ journal 先修改内存再调用保存，保存异常没有回滚；首次添加
 
 ## 5. 服务端契约
 
-协议源为 [Nova/Protos/pb_net_gift_voucher.proto](../Protos/pb_net_gift_voucher.proto)，生成代码为 [Nova/Scripts/Runtime/Protos/PbNetGiftVoucher.cs](../Scripts/Runtime/Protos/PbNetGiftVoucher.cs)。下列路径是包内协议约定，实际发送地址仍由当前项目 NetCmd 的 Host/Path 决定。
+协议源为 [Nova/Protos/pb_net_gift_voucher.proto](../Protos/pb_net_gift_voucher.proto)，生成代码为 [Nova/Scripts/Runtime/Protos/PbNetGiftVoucher.cs](../Scripts/Runtime/Protos/PbNetGiftVoucher.cs)。下表列出包登记的默认路径。实际发送地址取决于项目导出的主机和指令数据。[包内默认指令](../NetworkCmds.json)
 
-| 配置入口 | 协议约定路径 | 请求/响应作用 |
+| 固定指令名 | 包内默认路径 | 请求/响应作用 |
 |---|---|---|
-| `GetVoucherListCmdName` | `/game_recharge/gift_voucher/list` | 公共 Header 鉴权，返回礼券分组及赠币余额 |
-| `DeductVoucherCmdName` | `/game_recharge/gift_voucher/deduct` | 提交 Header、原 `game_order_id`、`table_id`、精确券码、赠币用量和国家，返回明确状态及扣减后钱包 |
-| `TestGrantVoucherCmdName` | `/game_recharge/gift_voucher/test_grant` | 提交测试发放明细，返回执行结果及发放后钱包；无幂等订单号 |
+| `ThirdGetVoucherInfo` | `/en/game_recharge/gift_voucher/list` | 公共 Header 鉴权，返回礼券分组及赠币余额 |
+| `ThirdGiftVoucherDeduct` | `/en/game_recharge/gift_voucher/deduct` | 提交 Header、原 `game_order_id`、`table_id`、精确券码、赠币用量和国家，返回明确状态及扣减后钱包 |
+| `ThirdGiftVoucherTestGrant` | `/en/game_recharge/gift_voucher/test_grant` | 提交测试发放明细，返回执行结果及发放后钱包；无幂等订单号 |
 
 客户端依赖服务端满足以下现有契约：
 
@@ -120,7 +120,7 @@ journal 先修改内存再调用保存，保存异常没有回滚；首次添加
 
 客户端会在后续恢复时重新发送原命令，资产只扣一次依赖上述服务端幂等和事务契约；客户端静态实现不能证明已部署后端满足这些条件。
 
-网关只在 HTTP 前后检查取消，令牌没有传入实际网络请求。扣减响应的 Success/Shipped 都可映射为可发货成功；坏钱包映为未知，网络/服务器类错误可待恢复，其余明确拒绝按现有分类处理。测试发放优先解释业务响应体，客户端没有独立 DevelopMode 门禁；服务端测试环境限制仍是必需契约，未知结果先对账。
+网关只在 HTTP 前后检查取消，令牌没有传入实际网络请求。扣减响应的 Success/Shipped 都可映射为可发货成功；坏钱包映为未知，网络/服务器类错误可待恢复，其余明确拒绝按现有分类处理。测试发放需要显式启用，客户端开关独立于 DevelopMode。服务端仍需验证测试环境和权限。响应体优先用于解释发放结果，结果未知时先对账。
 
 ## 返回、错误与发货
 
@@ -139,7 +139,7 @@ journal 先修改内存再调用保存，保存异常没有回滚；首次添加
 | `JournalFailure (8)` | 首次写 journal 失败或同订单 payload 冲突；内存可能已留记录，先排查持久化，不能直接假定没有订单 |
 | `ProtocolError (9)` | 钱包或测试响应不完整/资产面额无效；扣减响应无法安全分类时通常转为 `TransactionPending` |
 | `StaleAccount (10)` | 测试发放响应属于旧账号，不发布钱包；普通钱包刷新同类迟到响应当前使用 `StaleQuote` |
-| `TestGrantUnavailable (11)` | 测试发放路由未配置或不可解析；不代表客户端存在独立的正式环境权限门禁 |
+| `TestGrantUnavailable (11)` | 「允许测试发放」已关闭，或已启用但指令地址无法解析 |
 
 预取消的支付入口或等待交易串行权时可抛 `OperationCanceledException`；已进入网关的取消通常保存为待恢复结果。存档和事件异常仍可直接抛出，不能假定每次支付都必定返回上述错误对象。`CheckLocalOrdersAsync` 是有限的本地 journal 扫描，不是商店 RestorePurchases，也不会从服务端找回客户端存档已丢失的任意旧订单。
 

@@ -1,0 +1,46 @@
+{
+  "commands": [
+    {
+      "Name": "IAPAppleQueryPendingOrder",
+      "Desc": "苹果-查询未完成(已支付)订单列表",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/apple/query_pending_order"
+    },
+    {
+      "Name": "IAPAppleVerify",
+      "Desc": "苹果-普通内购验单",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/apple/verify_iap"
+    },
+    {
+      "Name": "IAPAppleVerifySubscription",
+      "Desc": "苹果-订阅内购验单",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/apple/verify_subscribe"
+    },
+    {
+      "Name": "IAPGoogleQueryPendingOrder",
+      "Desc": "谷歌-查询未完成(已支付)订单列表",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/google/query_pending_order"
+    },
+    {
+      "Name": "IAPGoogleVerify",
+      "Desc": "谷歌-普通内购验单",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/google/verify_iap"
+    },
+    {
+      "Name": "IAPGoogleVerifySubscription",
+      "Desc": "谷歌-订阅内购验单",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/google/verify_subscribe"
+    }
+  ]
+}

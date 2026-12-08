@@ -61,8 +61,8 @@ namespace NovaFramework.SDK.AIHelp.Runtime
         public event Action<string> OnUnreadTaskCountChanged;
 
         /// <summary>
-        /// 异步初始化：强转并校验配置，按 ServerCmdName 从 netcmd 表解析域名，开启日志，初始化 vendor SDK，
-        /// 注册 vendor 事件监听并订阅登录事件。配置缺失（ServerCmdName / AppId 为空）或域名解析失败时
+        /// 异步初始化：强转并校验配置，按内置指令 AIHelpServerUrl 从 netcmd 表解析域名，开启日志，初始化 vendor SDK，
+        /// 注册 vendor 事件监听并订阅登录事件。客服服务关闭、缺少 AppId 或域名解析失败时
         /// 记 Warning 并跳过初始化，插件降级为不可用（后续公开方法空操作）。
         /// </summary>
         /// <param name="config">SDKManager 注入的 AIHelpPluginConfig。</param>
@@ -71,10 +71,10 @@ namespace NovaFramework.SDK.AIHelp.Runtime
         protected override UniTask OnInitializeAsync(ISDKPluginConfig config, CancellationToken ct)
         {
             m_Config = config as AIHelpPluginConfig;
-            if (m_Config == null || string.IsNullOrEmpty(m_Config.ServerCmdName) || string.IsNullOrEmpty(m_Config.AppId))
+            if (m_Config == null || !m_Config.EnableService || string.IsNullOrEmpty(m_Config.AppId))
             {
-                Log.Warning(LogTag.SDK, "AIHelp 配置缺失（ServerCmdName / AppId 为空），初始化跳过。");
-                throw new InvalidOperationException("AIHelp 配置缺失。");
+                Log.Warning(LogTag.SDK, "AIHelp 未启用客服服务或缺少 AppId，初始化跳过。");
+                throw new InvalidOperationException("AIHelp 未启用客服服务或缺少 AppId。");
             }
 
             INetworkManager networkManager = FrameworkManagersGroup.GetManager<INetworkManager>();

@@ -270,7 +270,7 @@ namespace NovaFramework.Editor
                         ReadField("AppConfigs.AppID", app.AppID),
                         ReadField("AppConfigs.AppAesKey", app.AppAesKey, true),
                         ReadField("AppConfigs.AppAesIV", app.AppAesIV, true),
-                        ReadField("AppConfigs.CustomConfigCmdName", app.CustomConfigCmdName),
+                        ReadField("AppConfigs.EnableRemoteCustomConfig", app.EnableRemoteCustomConfig ? "true" : "false"),
                         ReadField("AppConfigs.CustomName", app.CustomName),
                     };
             }

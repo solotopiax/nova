@@ -135,6 +135,8 @@ Google Play 发布使用独立 Step `googleplay.upload_aab`，添加在 `build.p
 
 该 Step 读取当前激活且已导出的 `ConfigRuntimeSO`，与 IAP Config 商品列表中的“上传支付表到服务器”按钮共用 IAP 包内的静态上传入口。请求外层由明文 `head` 和 Base64 AES 密文 `body` 组成；Body 使用同一份导出物的 `AppAesKey/AppAesIV` 加密，两个值按 UTF-8 编码必须分别为 16 字节。Debug 上传测试服务器，Release 上传正式服务器；配置校验、取消、超时、网络异常或其他非 2xx 响应会抛错并中断 Batch。仅 HTTP 409 且业务码准确为 `CATALOG_VERSION_CONFLICT` 时，IAP 上传入口记 Warning 并让 Step 继续；该次商品表未生效，须核对表并使用新客户端版本重传。Framework 只提供通用注册和执行能力，不依赖 IAP 包。完整字段与失败条件见 IAP 包的 [按包定位：Nova/Doc/IAPProductCatalogProtocol.md](../../../Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)。
 
+后台脚本接入的会话约定和来源见 [RES-009](../../../../Minds/3-Resources/RES-009-tools-admin-private-api-authentication.md)。当前 Step 的调用方式仍以上述 IAP 包内协议为准。
+
 ### 6. 系统外壳辅助
 
 目标：

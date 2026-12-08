@@ -24,7 +24,7 @@
 | `OneLinkHost` | Android App Link 与 iOS Associated Domains 使用的 Host |
 | `OneLinkFallbackName` | Android/iOS 备用 URL scheme |
 | `OneLinkPathPrefix` | Android OneLink pathPrefix |
-| `ReportCmdName` | 登录后向业务服务器上报 AppsFlyer ID 的 NetCmd 名称 |
+| `EnableIdentifierReport` | 登录后是否通过内置指令 `AppsFlyerReport` 向业务服务器上报 AppsFlyer ID。新配置默认开启，旧指令缺失或留空时保持关闭 |
 
 初始化顺序：
 
@@ -62,6 +62,8 @@ event Action<AttributionData> OnAttributionResolved;
 ```
 
 `GetAttributionAsync` 在已有缓存时立即返回，否则等待平台回调；调用方应通过 `CancellationToken` 提供自己的超时策略。
+
+接入 Nova 的 MAX 广告渠道后，MAX 会通过已就绪的 `IAttributionPlugin` 派发收益事件。`ad_impression` 的 `value` 是该次展示收入，`currency` 为 `USD`；`ad_ilrd` 的 `af_revenue` 是美元金额字符串，Banner 达到配置的累计次数才派发。两类事件描述同一批展示，汇总收入时选择一种口径。AppsFlyer 插件将这些参数转为字符串并调用 `AppsFlyer.sendEvent`。[事件转发实现](../Scripts/Runtime/AppsFlyerPlugin.cs)
 
 ### AppsFlyer 专有方法
 
@@ -106,7 +108,15 @@ attribution.TrackEvent("level_complete", new Dictionary<string, object>
 AttributionData result = await attribution.GetAttributionAsync(cts.Token);
 ```
 
-游戏服确认登录后调用 `Nova.SDK.Login(userId, userProperties)`。使用 GameLogin 的项目已由该流程发出通知。Manager 在插件就绪后通过 `OnSDKLogin` 交付账号，插件在 `ReportCmdName` 有效时把已发布的 AppsFlyer ID 上报到业务服务器。归因事件不补发给晚订阅者，需要最近结果时用 `GetAttributionAsync(ct)`；转换失败只记录 Warning，不产生成功结果，等待必须提供取消/超时。
+游戏服确认登录后调用 `Nova.SDK.Login(userId, userProperties)`。使用 GameLogin 的项目已由该流程发出通知。Manager 在插件就绪后通过 `OnSDKLogin` 交付账号，开启标识上报时，插件通过 `AppsFlyerReport` 上报已发布的 AppsFlyer ID。仍使用普通指令表时，请求沿用旧配置中保存的标识上报指令名。迁移时将原路由填到 `NetworkCmdsBuiltin.xlsx` 的 `AppsFlyerReport` 行，导出并加载内置表后即可切换。归因事件不补发给晚订阅者，需要最近结果时用 `GetAttributionAsync(ct)`；转换失败只记录 Warning，不产生成功结果，等待必须提供取消/超时。
+
+## 首启没有归因或账号对不上
+
+- **启动未完成。** 核对目标 ConfigMaster 的导出配置是否启用本插件，以及 `ITrackPlugin` 是否已发布 `SDKDataKeys.TGADevicesId` 和 `SDKDataKeys.TGADistinctId`。两个槽位都就绪后，AppsFlyer 才能继续启动。[启动流程](#配置与初始化)
+- **已启动，媒体来源为空。** 首值通过 `GetAttributionAsync(ct)` 读取，后续变化用 `OnAttributionResolved`。在转换回调中，只有 `af_status` 忽略大小写等于 `Organic` 才设置 `IsOrganic=true`；字段缺失也会得到 false。对照同次首启回调中的 `media_source`、`campaign` 与 `af_status`。Editor 提供的是模拟值。[归因字段映射](../Scripts/Runtime/AppsFlyerPlugin.Methods.cs)
+- **按游戏 UID 查不到首启。** 用首启时的数数访客 ID 匹配 Customer User ID，再查登录时的游戏 UID。`AppsFlyerReport` 上报 AppsFlyer 自身 ID，启动后才交付的 UID 不会改写首启附加数据。[启动时的归因标识](#启动时的归因标识)
+
+平台统计口径见[RES-007 的包内位置](INDEX.md#平台知识入口)。
 
 ## 构建处理
 

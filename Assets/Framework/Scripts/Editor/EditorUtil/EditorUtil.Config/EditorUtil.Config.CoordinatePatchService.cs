@@ -30,7 +30,7 @@ namespace NovaFramework.Editor
             /// <summary>固定字段的三维配置批量编辑服务；全部预演在工作副本，领域实现可被多个入口复用。</summary>
             internal static class CoordinatePatchService
             {
-                internal enum Field { Namespace, AppID, AppAesKey, AppAesIV, CustomConfigCmdName, CustomName }
+                internal enum Field { Namespace, AppID, AppAesKey, AppAesIV, EnableRemoteCustomConfig, CustomName }
 
                 /// <summary>一个明确坐标、固定字段和字符串值；空字符串表示清空，null 不接受。</summary>
                 internal readonly struct Edit
@@ -104,6 +104,11 @@ namespace NovaFramework.Editor
                     if (edit.Value == null || edit.Value.Length > 4096 || edit.Value.Any(char.IsControl))
                     {
                         error = "字段值必须是不超过 4096 字符、无控制字符的字符串；清空请使用空字符串。";
+                        return false;
+                    }
+                    if (edit.Target == Field.EnableRemoteCustomConfig && edit.Value != "true" && edit.Value != "false")
+                    {
+                        error = "启用远端应用配置只接受布尔值。";
                         return false;
                     }
                     if ((edit.Target == Field.AppAesKey || edit.Target == Field.AppAesIV) &&
@@ -321,7 +326,7 @@ namespace NovaFramework.Editor
                         case Field.AppID: return app.AppID ?? string.Empty;
                         case Field.AppAesKey: return app.AppAesKey ?? string.Empty;
                         case Field.AppAesIV: return app.AppAesIV ?? string.Empty;
-                        case Field.CustomConfigCmdName: return app.CustomConfigCmdName ?? string.Empty;
+                        case Field.EnableRemoteCustomConfig: return app.EnableRemoteCustomConfig ? "true" : "false";
                         case Field.CustomName: return app.CustomName ?? string.Empty;
                         default: throw new InvalidOperationException("未知配置编辑字段。");
                     }
@@ -345,7 +350,7 @@ namespace NovaFramework.Editor
                             case Field.AppID: app.AppID = edit.Value; break;
                             case Field.AppAesKey: app.AppAesKey = edit.Value; break;
                             case Field.AppAesIV: app.AppAesIV = edit.Value; break;
-                            case Field.CustomConfigCmdName: app.CustomConfigCmdName = edit.Value; break;
+                            case Field.EnableRemoteCustomConfig: app.EnableRemoteCustomConfig = edit.Value == "true"; break;
                             case Field.CustomName: app.CustomName = edit.Value; break;
                             default: throw new InvalidOperationException("未知配置编辑字段。");
                         }

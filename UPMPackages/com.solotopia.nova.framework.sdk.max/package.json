@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.sdk.max",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "license": "SEE LICENSE IN LICENSE.md",
   "coreVersion": "8.6.6",
   "displayName": "Nova Framework - SDK - MAX",
@@ -64,6 +64,6 @@
         ]
       }
     ],
-    "releaseTime": "2026-12-03T08:50:23Z"
+    "releaseTime": "2026-12-08T11:19:35Z"
   }
 }

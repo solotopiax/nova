@@ -1,16 +1,20 @@
 # VoucherStoreConfig
 
-`VoucherStoreConfig` 实现 `IIAPStoreConfig`，保存正式运行时协议和可选测试发放协议的 NetCmd 名称。
+在 ConfigMaster 的 `IAPPluginConfig.StoreConfigs` 中添加 Voucher 配置，按需设置以下开关。保存并导出当前平台 Runtime 后，在下次商店初始化时生效。运行中可通过 `IAPPlugin.SetStoreEnabled` 启停商店，持久配置仍由 ConfigMaster 管理。
 
-| 字段 | 默认值 | 说明 |
+| 设置 | 默认值 | 作用 |
 |---|---|---|
-| `Enabled` | `true` | 默认是否启用 Voucher Store；关闭时 IAP 启动流程跳过初始化 |
-| `GetVoucherListCmdName` | 空字符串 | 拉取礼券与赠币钱包的 NetCmd 名称，如 `GetGiftVoucherList` |
-| `DeductVoucherCmdName` | 空字符串 | 提交幂等扣减的 NetCmd 名称，如 `DeductGiftVoucher` |
-| `TestGrantVoucherCmdName` | 空字符串 | 测试发放礼券与赠币的 NetCmd 名称，如 `ThirdGiftVoucherTestGrant` |
+| `Enabled` | 开 | 启用礼券商店 |
+| 允许测试发放（`TestGrantEnabled`） | 关 | 允许已登录账号请求发放测试礼券或赠币。服务端仍须验证环境及权限 |
 
-`TestGrantVoucherCmdName` 为空时 `IIAPVoucherTestCapable.TestGrantAsync` 返回未配置错误且不发送请求。该接口只供测试环境使用，环境权限由服务端裁决。
+刷新 Network Inspector 的「指令表格导出」，在 `NetworkCmdsBuiltin.xlsx` 核对下表指令的主机键及路径，导出指令数据和类型。原有只读属性仍可读取这些固定名称。[包内默认指令](../NetworkCmds.json)
 
-三条命令名都没有自动默认路由；表中的名称是示例，须与当前项目已正式导出的 NetCmd 名一致，并配置正确的 Host/Path。钱包命令为空时刷新返回 `NetworkError`；扣减命令为空时网络层返回 `URL_NOT_FOUND (-4)`，网关将它归入可重试，支付返回 `TransactionPending` 并保留已创建的原单。先修复路由再恢复原单，不要反复新建订单。协议路径与服务端前置见 [VoucherStore](VoucherStore.md#5-服务端契约)。
+| 只读属性 | 固定指令名 | 用途 |
+|---|---|---|
+| `GetVoucherListCmdName` | `ThirdGetVoucherInfo` | 查询礼券及赠币钱包 |
+| `DeductVoucherCmdName` | `ThirdGiftVoucherDeduct` | 提交幂等扣减 |
+| `TestGrantVoucherCmdName` | `ThirdGiftVoucherTestGrant` | 发放测试礼券及赠币 |
 
-配置在 `IAPPluginConfig.StoreConfigs` 的多态条目中维护。保存 ConfigMaster、正式导出当前平台 Runtime 后，在下次 Store 初始化时读入；网关初始化会复制命令名，编辑工作副本或已有配置对象不会实时替换当前网关。运行时启停走 `IAPPlugin.SetStoreEnabled`，不回写持久配置。
+升级旧配置时，原测试发放指令已填写会自动开启「允许测试发放」，原值为空则保持关闭。仍使用普通表时，有自定义名称的钱包、扣减和测试发放请求沿用原路由。加载内置表后使用上表的固定名称。曾填写自定义别名的项目，应将原路由的主机键、路径等差异迁到相应用途的内置行，再导出。
+
+已登录的账号在测试发放关闭时调用 `IIAPVoucherTestCapable.TestGrantAsync` 会立即收到 `TestGrantUnavailable`。钱包地址无法解析时刷新返回 `NetworkError`。扣减地址无法解析时，支付可能返回 `TransactionPending` 并保留已创建的原单，修复路由后恢复原单。[服务端契约](VoucherStore.md#5-服务端契约)

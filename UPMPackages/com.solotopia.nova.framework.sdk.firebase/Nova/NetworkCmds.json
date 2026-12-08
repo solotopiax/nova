@@ -1,0 +1,18 @@
+{
+  "commands": [
+    {
+      "Name": "FirebasePush",
+      "Desc": "firebase通知消息推送",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/push/tasks"
+    },
+    {
+      "Name": "FirebaseReport",
+      "Desc": "Firebase数据上传",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-firebase"
+    }
+  ]
+}

@@ -19,6 +19,13 @@ import openpyxl
 
 
 class ExcelTemplateTests(unittest.TestCase):
+    def test_ordinary_copy_cannot_replace_builtin_workbook(self):
+        """普通模板复制入口拒绝内置表的保留文件名。"""
+        request = {"mode": "copy", "template": "network-cmds", "target": "Assets/Game/Excels/NetworkCmdsBuiltin.xlsx",
+                   "targetHash": None, "sourceRoots": ["Assets/Game/Excels"], "generatedRoots": ["Assets/Game/Jsons"]}
+        with self.assertRaisesRegex(table.TableSourceError, "内置指令"):
+            excel.plan_clone(self.root, request)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="nova-excel-template-test-")
         self.addCleanup(self.temporary.cleanup)

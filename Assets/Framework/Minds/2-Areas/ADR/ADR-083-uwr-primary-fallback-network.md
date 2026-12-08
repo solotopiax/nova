@@ -167,3 +167,5 @@ Framework 去除 DoH 只约束 Nova 自己的 App、Asset、Network 与业务协
 - [Tracks/Tracks.xlsx](../../../Tracks/Tracks.xlsx)
 - [Docs/Runtime/Modules/Network/HttpManager/HttpManager.md](../../../Docs/Runtime/Modules/Network/HttpManager/HttpManager.md)
 - [Docs/Runtime/Modules/Asset/AssetManager/Implements/AssetManager.md](../../../Docs/Runtime/Modules/Asset/AssetManager/Implements/AssetManager.md)
+
+另见 [[RES-012-regional-network-lines-and-ru-playbook|弱网区域七轮优化、CDN 选型与按国家选组的框架缺口]]。

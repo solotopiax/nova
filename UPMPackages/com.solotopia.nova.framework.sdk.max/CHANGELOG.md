@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-08
+
+### Changed
+
+- MAX 的后台收益上报沿用广告聚合包的「上报广告收益」开关和内置指令 `AdRevenueReport`，接入说明已同步更新。
+
+- MAX 手册补充了 Banner 加载、隐藏和销毁的调用示例，也说明了开屏广告尚未就绪时怎样继续原页面。[MAX 手册](Nova/Doc/MaxAdPlugin.md)
+
 ## [0.2.6] - 2026-12-03
 
 ### Changed

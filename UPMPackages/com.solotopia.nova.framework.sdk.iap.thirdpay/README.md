@@ -1,7 +1,7 @@
 # Nova Framework - SDK - IAP - ThirdPay
 
 > 包名：`com.solotopia.nova.framework.sdk.iap.thirdpay`
-> 当前版本：`0.1.6`
+> 当前版本：`0.1.7`
 
 Nova 的应用内第三方支付 Store。客户端生成订单号与加密支付 URL，包内通过自有 iOS 系统浏览器桥或 Android Auth Tab / Custom Tabs 外部支付页承载支付；Android 当前调用 Unity Purchasing 5.4.4 的 `ExternalBillingProgramClient` 外部结算接口。平台计划资格和现行选择、披露及上报要求须另行核对；接入时须核对当前商品协议、支付网页参数和商户映射。
 
@@ -22,7 +22,7 @@ Android 重复点击购买时，默认在首次建单后的 30 分钟内先查�
 ```json
 {
   "dependencies": {
-    "com.solotopia.nova.framework.sdk.iap.thirdpay": "0.1.6"
+    "com.solotopia.nova.framework.sdk.iap.thirdpay": "0.1.7"
   }
 }
 ```
@@ -62,7 +62,7 @@ Android 重复点击购买时，默认在首次建单后的 30 分钟内先查�
 
 面向 Google Play 或 Apple App Store 上架前，先按 [平台支付政策核对](./Nova/Doc/PlatformPaymentPolicy.md) 确认目标商店地区和计划；当前客户端不自动完成所有新计划所需的平台 API、选择/披露或交易上报。
 
-接入时先在 `IAPPluginConfig` 中登记 `ThirdPayStoreConfig` 和带 `ThirdProductID` 的商品，保存 ConfigMaster 并导出当前平台的 Runtime 配置；再核对 `ThirdGetPaymentConfig`、`ThirdQueryPendingOrder`、`ThirdVerifyIap` 三条 NetCmd 的实际路由与后端实现。登录后须取得有效国家码，服务端统一配置须允许支付并提供目标商品及 HTTPS 支付页地址，才能发起新支付。完整步骤与验证边界见 [ThirdPayStore.md](./Nova/Doc/ThirdPayStore.md#接入与验收顺序)。
+接入时先在 `IAPPluginConfig` 中登记 `ThirdPayStoreConfig` 和带 `ThirdProductID` 的商品，保存 ConfigMaster 并导出当前平台的 Runtime 配置；刷新 Network Inspector 的「指令表格导出」，在 `NetworkCmdsBuiltin.xlsx` 核对 `ThirdGetPaymentConfig`、`ThirdQueryPendingOrder`、`ThirdVerifyIap` 三行的主机键及路径，导出指令数据和类型。登录后须取得有效国家码，服务端统一配置须允许支付并提供目标商品及 HTTPS 支付页地址，才能发起新支付。完整步骤与验证边界见 [ThirdPayStore.md](./Nova/Doc/ThirdPayStore.md#接入与验收顺序)。
 
 ## 跨包文档定位
 

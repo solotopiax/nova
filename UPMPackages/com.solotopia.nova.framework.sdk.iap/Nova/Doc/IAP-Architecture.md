@@ -4,6 +4,8 @@
 > 最后更新：2026-09-17
 > 代码入口：[Nova/Scripts/Runtime/**](../Scripts/Runtime/)
 
+从一笔订单追查商店扣款、游戏服验单、平台确认和玩家到账，见[三家 Store 支付联调与逐笔对账](PaymentTroubleshooting.md)。
+
 ## 1. 当前架构
 
 `IAPPlugin` 是 SDK 插件层入口，核心包只负责通用调度与契约，具体支付渠道由子包实现。
@@ -228,6 +230,8 @@ Android ThirdPay 还会在用户重复点击时执行购买前查询。它由 Th
 
 ### 从内存到存档及日志
 
-存档键由当前 StoreType 和当前 UID 即时拼接；UID 为空或缺持久化管理器时 Load/Save 不读写匿名账号。`SetUserId` 忽略 null/空值，传空不是登出或清除旧 UID。Load 在反序列化异常时尝试创建空容器并 `EnsureInitialized`，可能在内存迁移集合；Save 先 `SetObject` 再 `Save(classify)`，并不提供设备级原子写、跨对象回滚或账号 generation 隔离。旧异步任务若读取当前 Hub/Store，可能看到切换后的 UID 与存档；接入方须按实际交易归属安排切号和退场。
+基类的常规存档键由当前 StoreType 和当前 UID 即时拼接；UID 为空或缺持久化管理器时 Load/Save 不读写匿名账号。`SetUserId` 忽略 null/空值，传空不是登出或清除旧 UID。Load 在反序列化异常时尝试创建空容器并 `EnsureInitialized`，可能在内存迁移集合；Save 先 `SetObject` 再 `Save(classify)`，并不提供设备级原子写、跨对象回滚或账号 generation 隔离。旧异步任务若读取当前 Hub/Store，可能看到切换后的 UID 与存档；接入方须按实际交易归属安排切号和退场。
+
+Mobile 处理平台待确认订单时会先核对购买 UID。遇到其他账号的订单或 IAP 尚未取得 UID 时，Mobile 直接更新购买账号的 `iap_mobile / data_{购买UID}`，保留当前账号的存档和票据缓存。此处分流只作用于平台待确认回调。
 
 公共属性合并会覆盖同名已有键；价格打点按支付表 Price 的 InvariantCulture float 解析，失败回 0，该工具本身不拒负数、NaN 或 Infinity，也不读取平台实际结算价。Enum 转 int 未限制底层范围，超出 Int32 可抛错；追踪调用不保证远端接收、去重或重试。IAP 日志总开关会同时关闭 Debug、Warning、Error；存档、协议、票据和回调诊断可能包含原文，不自动脱敏，日志缺失也不能证明流程没有执行。

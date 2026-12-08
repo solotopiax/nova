@@ -98,9 +98,9 @@ MobileStore.InitializeAsync
 4. `MarkReady`、`IAPInitResult.Success`、`m_InitTcs.TrySetResult(true)`
 5. `FetchProducts` 后台拉取商品
 6. `OnProductsFetched` 后清理旧失败 SKU，并按 Controller 状态恢复仍缺失的 pending SKU，再由 RestoreService 标记拉取状态并调用 `FetchPurchases`；启动期不调用平台 `RestoreTransactions`
-7. `OnPurchasesFetched` 路由到 RestoreService，先缓存历史票据并恢复 PendingOrder，再补跑延后的权益刷新或完整补单
+7. `OnPurchasesFetched` 将 `ConfirmedOrder` 票据按商品缓存，将 `PendingOrder` 交给购买服务核对购买 UID，再按登录状态补跑延后的权益刷新或完整补单。
 
-商店连接和商品拉取都不再占用游戏主 Loading。`MobileStore.InitializeAsync` 创建服务后立即把 `MobileInitService.InitializeAsync` 交给 `MobileServiceHub.RunBackgroundTask`；连接成功前 `IsStoreReady` 保持 false，支付由 `PayGuardAsync` 拦截。连接等待通过 `AttachExternalCancellation(runtimeCt)` 接入 Store 生命周期，Dispose 时可退出等待。商品拉取成功或失败不改变已经完成的商店连接结果；`MobileInitService` 只保留初始化生命周期，商品拉取状态、重试、部分成功、迟到失败和不可用 SKU 校正收口在 `Services/Init` 内部 `MobileProductFetchCoordinator`。商品整体拉取失败后会按 `MobileStoreConfig.ProductFetchRetryDelaysMs` 自动重试，默认 2s / 5s / 10s 共 3 次；配置为空或包含非正数时回落默认值并打印中文警告日志。重试发起前会清理上一轮失败 SKU 缓存；任一轮收到 `OnProductsFetched`，或失败数量小于本轮请求数量时，即认为至少有商品信息已可用并停止后续重试。完整成功回调会清理旧失败 SKU，并按 StoreController 状态恢复仍缺失的 pending SKU；失败回调先物化为内部 snapshot，再只把 StoreController 当前仍缺失的 SKU 标记为不可用。因此 14 个商品成功、1 个 SKU 找不到时，只会保留该缺失 SKU 的拦截，不会污染已成功商品。登录补单早于商店连接时，服务端查单和具备凭据的本地订单仍立即执行，平台权益刷新登记为延后请求。商品成功后先异步拉取平台已有购买；拉取完成前权益刷新继续保持延后，成功回调先缓存 receipt / PendingOrder，再补跑权益刷新，避免 `FullyEntitled` 生成缺少 Google token 或 Apple order id 的占位记录。`Entitlement.Order.Info.Receipt` 也会在权益汇总前作为就地兜底写入票据缓存。启动期不会调用 `RestoreTransactions`，该入口仅由用户主动恢复购买调用。`FetchPurchases` 失败回调优先消费已登记的权益刷新；没有延后请求时，已登录账号从统一入口重跑服务端、本地和权益检查。订阅倒计时到期同样经 RestoreService 发起 `FetchPurchases`，票据缓存完成后再执行权益刷新。
+商店连接和商品拉取都不再占用游戏主 Loading。`MobileStore.InitializeAsync` 创建服务后立即把 `MobileInitService.InitializeAsync` 交给 `MobileServiceHub.RunBackgroundTask`；连接成功前 `IsStoreReady` 保持 false，支付由 `PayGuardAsync` 拦截。连接等待通过 `AttachExternalCancellation(runtimeCt)` 接入 Store 生命周期，Dispose 时可退出等待。商品拉取成功或失败不改变已经完成的商店连接结果；`MobileInitService` 只保留初始化生命周期，商品拉取状态、重试、部分成功、迟到失败和不可用 SKU 校正收口在 `Services/Init` 内部 `MobileProductFetchCoordinator`。商品整体拉取失败后会按 `MobileStoreConfig.ProductFetchRetryDelaysMs` 自动重试，默认 2s / 5s / 10s 共 3 次；配置为空或包含非正数时回落默认值并打印中文警告日志。重试发起前会清理上一轮失败 SKU 缓存；任一轮收到 `OnProductsFetched`，或失败数量小于本轮请求数量时，即认为至少有商品信息已可用并停止后续重试。完整成功回调会清理旧失败 SKU，并按 StoreController 状态恢复仍缺失的 pending SKU；失败回调先物化为内部 snapshot，再只把 StoreController 当前仍缺失的 SKU 标记为不可用。因此 14 个商品成功、1 个 SKU 找不到时，只会保留该缺失 SKU 的拦截，不会污染已成功商品。登录补单早于商店连接时，服务端查单和具备凭据的本地订单仍立即执行，平台权益刷新登记为延后请求。商品成功后先异步拉取平台已有购买；拉取完成前权益刷新继续保持延后，成功回调先缓存已确认订单的票据，并按购买 UID 处理待确认订单，再补跑权益刷新，避免 `FullyEntitled` 生成缺少 Google token 或 Apple order id 的占位记录。`Entitlement.Order.Info.Receipt` 也会在权益汇总前作为就地兜底写入票据缓存。启动期不会调用 `RestoreTransactions`，该入口仅由用户主动恢复购买调用。`FetchPurchases` 失败回调优先消费已登记的权益刷新；没有延后请求时，已登录账号从统一入口重跑服务端、本地和权益检查。订阅倒计时到期同样经 RestoreService 发起 `FetchPurchases`，票据缓存完成后再执行权益刷新。
 
 商品拉取与补单的边界如下：
 
@@ -179,7 +179,9 @@ StoreController 事件
 
 UID 切换由 `MobileStore.SetUserId` 触发，重新加载整包存档。
 
-补单扫描只能在登录后执行。登录前平台回调先到达时，只将 PendingOrder 解析出的待验订单暂存在内存中，不读写账号存档，也不发送 QueryPendingOrder / Verify 协议。登录后业务调用 `CheckLocalOrdersAsync` 时，流程先合并登录前暂存订单，再请求服务端 QueryPendingOrder，优先使用返回项里的 `table_id`（long）确定商品行，并结合 `parameter` 解码出的 `ReceiptParam` merge 到本地 `OrderRecordsByKey`，随后扫描本地待验订单；`parameter` 缺失或无法解出 `ReceiptParam` 时按空透传兼容旧协议。完整补单流程使用单次执行保护；扫描中再次触发只标记当前轮结束后补跑一轮，避免服务端查单、存档合并、验单队列和权益刷新并发交错。
+补单扫描只能在登录后执行。平台 `PendingOrder` 的票据 UID 与当前账号一致时沿用现有处理。尚未登录或账号不同时，按票据 UID 将凭据合并到原账号 `data_{uid}` 的同键记录，保留已有的 `AwaitingConfirm`，在原账号登录前不会用这笔回调验单或确认。缺少可解析 UID 时结束本次回调，交易仍由平台保留。支付确认回执 `OnPurchaseConfirmed` 由购买服务处理，启动时取得的 `ConfirmedOrder` 则由恢复服务缓存票据。详见[平台待确认订单的账号归属](./MobileStore.md#平台待确认订单的账号归属)。
+
+原账号登录后，业务调用 `CheckLocalOrdersAsync` 查询服务端未完成订单，优先用响应的 `table_id`（long）确定商品行，结合 `parameter` 解出的 `ReceiptParam` 合并到本地 `OrderRecordsByKey`，随后扫描本地待验订单。`parameter` 缺失或无法解出 `ReceiptParam` 时按空透传兼容旧协议。完整补单流程使用单次执行保护；扫描中再次触发只标记当前轮结束后补跑一轮，避免服务端查单、存档合并、验单队列和权益刷新并发交错。
 
 Google 订单必须具备 purchase token 才会发送验单协议；本地 `Purchasing` 占位记录缺少 token 时保留等待下次平台回调或服务端 QueryPendingOrder 补齐。`OrderRecordsByKey` 是未完成订单仓库，不是订单历史；正常支付在验单和平台确认完成后会删除记录。Restore / 权益刷新准备订单时会用最新 receipt 回填已有记录缺失的 token / orderId，避免 CheckEntitlement 早于 FetchPurchases 到达时把空凭据固化到本地记录。iOS Apple 验单协议必须具备 `order_id`（本地 `TransactionId`），缺失时不能发送空订单验单请求，客户端会删除本地待验订单记录并落盘，避免后续启动重复发送无效协议。验单请求中的 `price` 固定来自支付表 `IAPProductEntry.Price`，不使用 Unity IAP 平台本地化价格，避免 Storefront / 账号地区导致客户端验单金额漂移。`TransactionId` 承载平台订单 ID：Android 运行期可写入 Google `OrderId` 供结果和打点回填，但不写入本地存档；iOS 写入 Apple transaction id 并随本地存档保留。它不作为本地存档合并、验单响应匹配或 PaySuccess 去重判断。每次登录后的补单扫描结束后，还会触发一次 `CheckEntitlement` 权益刷新，刷新订阅和非消耗品权益，确保订阅状态不是只依赖倒计时触发；该刷新不重复触发平台 `RestoreTransactions`。连接尚未完成时，这次权益刷新会登记为延后请求，商品成功回调后自动补跑。订阅倒计时到期会先 `FetchPurchases` 刷新平台已有购买与票据缓存，再执行权益刷新，也不会调用 `RestoreTransactions`。Unity IAP 的 `FullyEntitled` 只说明平台侧仍返回持有记录；订阅权益回调会从 `Entitlement.Order.Info.PurchasedProductInfo[*]` 中筛选与当前 `Entitlement.Product` 匹配的条目，读取匹配项 `subscriptionInfo.GetExpireDate()` 的最晚到期时间。当当前商品到期时间明确已过期时，本次状态按 `NotEntitled` 缓存并跳过 Restore 验单；读取不到当前商品匹配的到期时间时仍交由服务端确认。如果商品信息尚未拉取成功，权益刷新同样会延后，避免把“平台商品未进入 StoreController”误判为“没有待查询项”。
 
@@ -191,7 +193,7 @@ Google 订单必须具备 purchase token 才会发送验单协议；本地 `Purc
 
 | 值 | 名称 | 客户端处理 |
 |---|---|---|
-| 1 | `PendingVerify` | 客户端还未发过校验协议；保留订单等待重试 |
+| 1 | `PendingVerify` | 服务端仍将订单标记为待验，客户端保留记录等待重试 |
 | 2 | `Verified` | 校验完毕；删除订单，按可发货成功处理 |
 | 3 | `Reissued` | 奖励已通过其他渠道补发；删除订单，成功但 `CanDeliver=false` |
 | 4 | `Delivered` | 服务端已处理过订单；删除订单，成功且 `CanDeliver=true`，客户端仍按本地幂等规则补发奖 |

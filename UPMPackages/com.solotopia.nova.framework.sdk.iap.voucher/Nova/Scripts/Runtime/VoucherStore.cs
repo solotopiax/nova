@@ -39,7 +39,7 @@ namespace NovaFramework.SDK.IAP.Voucher.Runtime
             m_Session?.Dispose();
             m_Session = new VoucherWalletSession();
             var netService = new VoucherIapNetService();
-            m_Gateway = new ProtobufVoucherGateway(netService, m_Config?.GetVoucherListCmdName, m_Config?.DeductVoucherCmdName, m_Config?.TestGrantVoucherCmdName);
+            m_Gateway = new ProtobufVoucherGateway(netService, m_Config);
             m_PersistData = (VoucherStorePersistData)CreateEmptyPersistData();
             BuildCoordinator();
         }

@@ -1,7 +1,7 @@
 # Nova Framework - SDK - Firebase
 
 > 包名：`com.solotopia.nova.framework.sdk.firebase`
-> 当前版本：`0.2.1`
+> 当前版本：`0.2.2`
 > Firebase Unity SDK：`13.14.0`
 
 Firebase 聚合插件，统一接入分析、崩溃、FCM 推送、远程配置，并提供 Nova 侧默认 Topic 同步与业务 push task 缓存发送能力。
@@ -12,7 +12,7 @@ Firebase 聚合插件，统一接入分析、崩溃、FCM 推送、远程配置�
 
 ```json
 "dependencies": {
-  "com.solotopia.nova.framework.sdk.firebase": "0.2.1"
+  "com.solotopia.nova.framework.sdk.firebase": "0.2.2"
 }
 ```
 
@@ -27,10 +27,10 @@ Firebase 聚合插件，统一接入分析、崩溃、FCM 推送、远程配置�
 
 ## 运行时配置
 
-`FirebasePluginConfig` 主要配置业务服务器协议名和 push task 发送策略：
+`FirebasePluginConfig` 控制业务标识上报和推送任务发送策略：
 
-- `ReportCmdName`：登录后上报 Firebase 标识使用的 NetCmd 名称。
-- `PushCmdName`：批量创建或取消服务端 push task 使用的 NetCmd 名称；为空时保留本地缓存并等待下次发送。
+- `EnableIdentifierReport` 控制登录后是否使用内置指令 `FirebaseReport` 上报 Firebase 标识。
+- `EnablePushTasks` 控制是否使用内置指令 `FirebasePush` 批量发送推送任务。关闭时保留本地缓存。
 - `PushFlushIntervalSeconds`：push task 本地缓存后的时间阈值，默认 `100` 秒。
 - `PushFlushBatchSize`：push task 缓存数量阈值，默认 `5` 条。
 - `AutoRequestNotificationPermission`：是否在 SDK 全部插件初始化完成且应用仍在前台后自动请求通知权限，默认开启；请求会延迟到启动前景稳定后执行，不阻塞 SDK 初始化任务；如项目希望由业务自行选择交互时机，可关闭后显式调用 Native 模块通知权限 API。

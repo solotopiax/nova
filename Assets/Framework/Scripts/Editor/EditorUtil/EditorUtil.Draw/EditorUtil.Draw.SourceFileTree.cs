@@ -249,6 +249,14 @@ namespace NovaFramework.Editor
                         }
                     }
 
+                    DrawSourceFileTree(directoryPath, allFiles, sourceUnitsSettingsProperty, foldoutState, customDrawSourceFileRow);
+                }
+
+                /// <summary>按调用方确认的完整逻辑源文件集合绘制同一棵树，孤儿清理与每行序列化定位使用同一份清单。</summary>
+                internal static void DrawSourceFileTree(string directoryPath, string[] allFiles,
+                    SerializedProperty sourceUnitsSettingsProperty, Dictionary<string, bool> foldoutState, DrawSourceFileRowDelegate customDrawSourceFileRow)
+                {
+                    if (allFiles.Length == 0) return;
                     string rootPathNorm = directoryPath.TrimEnd('/', '\\');
                     FileFolderTree.TreeNode root = FileFolderTree.BuildTree(rootPathNorm, allFiles);
                     if (root == null)
@@ -367,6 +375,12 @@ namespace NovaFramework.Editor
                 /// <param name="savedIndent">保存的缩进级别。</param>
                 public static void DrawDefaultFileNameRow(string filePath, int seq, float indentSpace, int savedIndent)
                 {
+                    DrawDefaultFileNameRow(filePath, seq, indentSpace, savedIndent, () => EditorUtil.FileSystem.OpenFile(filePath));
+                }
+
+                /// <summary>绘制标准文件行；打开回调可在启动外部编辑器前同步该文件，文件夹仍按实际路径定位。</summary>
+                internal static void DrawDefaultFileNameRow(string filePath, int seq, float indentSpace, int savedIndent, Action openFile)
+                {
                     string fileName = Util.SysIO.Path.GetFileName(filePath);
 
                     EditorUtil.Draw.SetIndentLevel(0);
@@ -374,7 +388,7 @@ namespace NovaFramework.Editor
                     {
                         EditorUtil.Draw.Space(indentSpace);
                         EditorUtil.Draw.Label($"[{seq}] {fileName}", SourceFileNameStyle, false, GUILayout.ExpandWidth(true));
-                        EditorUtil.Draw.Button("打开", false, () => EditorUtil.FileSystem.OpenFile(filePath), GUILayout.Width(c_ButtonWidthSmall));
+                        EditorUtil.Draw.Button("打开", false, openFile, GUILayout.Width(c_ButtonWidthSmall));
                         EditorUtil.Draw.Button("打开文件夹", false, () => EditorUtil.FileSystem.OpenFolder(filePath), GUILayout.Width(c_ButtonWidthMedium));
                     });
                     EditorUtil.Draw.RestoreIndentLevel(savedIndent);

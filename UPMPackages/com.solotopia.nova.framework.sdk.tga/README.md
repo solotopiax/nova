@@ -1,7 +1,7 @@
 # Nova Framework - SDK - TGA
 
 > 包名：`com.solotopia.nova.framework.sdk.tga`
-> 当前版本：`0.2.0`
+> 当前版本：`0.2.1`
 
 TGA 数据埋点插件，提供事件追踪服务
 
@@ -11,7 +11,7 @@ TGA 数据埋点插件，提供事件追踪服务
 - 提供 `ITrackPlugin` 事件上报能力。
 - 提供 `IDeviceIdProvider` 设备标识能力。
 - WebGL 使用 ThinkingAnalytics 内置的持久化随机 GUID 作为逻辑设备 ID，不依赖浏览器硬件标识。
-- 支持通过 `TGAPluginConfig` 配置包内 `TGAReportMode`、`TGATimeZone`、日志开关、上报指令名、测试用户标识；配置 DTO 不直接依赖厂商 API。
+- 支持通过 `TGAPluginConfig` 配置包内 `TGAReportMode`、`TGATimeZone`、日志、采集服务与标识上报开关、测试用户标识；配置 DTO 不直接依赖厂商 API。
 - 支持在初始化后将 TGA `DeviceId` 同步为 `DistinctId`，用于让访客 ID 与设备 ID 保持一致。
 
 ## 安装
@@ -20,7 +20,7 @@ TGA 数据埋点插件，提供事件追踪服务
 
 ```json
 "dependencies": {
-  "com.solotopia.nova.framework.sdk.tga": "0.2.0"
+  "com.solotopia.nova.framework.sdk.tga": "0.2.1"
 }
 ```
 
@@ -34,8 +34,8 @@ TGA 运行时配置由 `TGAPluginConfig` 承载，并由 `SDKManager` 注入到 
 | `Mode` | `TGAReportMode.Normal` | 包内上报模式，初始化时转换后写入 `TDConfig.mode`。 |
 | `TimeZone` | `TGATimeZone.Local` | 包内时区，初始化时转换后写入 `TDConfig.timeZone`。 |
 | `LogEnable` | `false` | 是否开启 TGA SDK 调试日志。 |
-| `ServerCmdName` | 空 | 解析埋点上报 URL 的 `NetworkCmds` 指令名。为空或无法解析时跳过 TGA 初始化。 |
-| `ReportCmdName` | 空 | 登录后向业务服务器上报 TGA 标识时使用的 NetCmd 名称。 |
+| `EnableService` | `true` | 开启数数采集服务，通过 `TGAServerUrl` 获取采集地址。 |
+| `EnableIdentifierReport` | `true` | 开启后通过 `TGAReport` 向游戏服上报账号及访客标识。 |
 | `IsTestUser` | `true` | 是否按测试用户写入 `nova_test`。 |
 | `AssignDeviceIdToDistinctId` | `false` | 开启后在 `TDAnalytics.Init(...)` 后、发布 `TGADistinctId` 前调用 `TDAnalytics.SetDistinctId(TDAnalytics.GetDeviceId())`。 |
 

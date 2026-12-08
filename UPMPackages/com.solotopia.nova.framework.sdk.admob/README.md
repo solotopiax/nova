@@ -7,7 +7,7 @@
 
 Android 和 iOS 的插屏、激励加载成功后，Nova 尝试从本次广告对象读取单次展示美元价格，将它填入 `AdLoadResult.Revenue` 供聚合比价。取不到时填 0，广告仍可展示。筛选 `AD_OBJ_PRICE` 看加载价，筛选 `原厂收益回调` 看 Google 在 `OnAdPaid` 提供的展示金额和精度。Banner 和开屏的加载价均为 0。[单位换算与同次广告对照](Nova/Doc/AdMobAdPlugin.md#插屏和激励的加载价格)
 
-Google 报告展示收益时，Nova 保存当次金额、币种和广告位，并通过 `RevenuePaid` 逐笔通知业务。在渠道仍运行时，销毁 Banner 或重新加载同一广告位，已经收到的收益仍会结算。配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后，非 Banner 收益按笔发往后台，Banner 收益在本渠道统一累计，默认每 5 笔合并一次。当前 AdMob 没有独立的分析事件 `ad_ilrd`。[父包收益文档定位](README.md#跨包文档定位)
+Google 报告展示收益时，Nova 保存当次金额、币种和广告位，并通过 `RevenuePaid` 逐笔通知业务。在渠道仍运行时，销毁 Banner 或重新加载同一广告位，已经收到的收益仍会结算。启用广告配置的「上报广告收益」后，非 Banner 收益按笔发往后台，Banner 收益在本渠道统一累计，默认每 5 笔合并一次。当前 AdMob 没有独立的分析事件 `ad_ilrd`。[父包收益文档定位](README.md#跨包文档定位)
 
 这些实现只在安装匹配官方 SDK 的 Android / iOS Player 中执行，不能据此认定 Unity 编译、原生构建或真机广告已经验收。
 

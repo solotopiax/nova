@@ -1,6 +1,6 @@
 # Config 已有面板字段与维度
 
-固定六字符串字段继续复用 `patch-coordinate`。其它已有面板字段和维度通过 `inspect-panel` / `patch-panels`，不由通用SO编辑入口修改ConfigMaster。
+Namespace 和 AppConfigs 的四个字符串字段及远端应用配置开关继续复用 `patch-coordinate`。其它已有面板字段和维度通过 `inspect-panel` / `patch-panels`，不由通用SO编辑入口修改ConfigMaster。
 
 ## 检查真实目标
 

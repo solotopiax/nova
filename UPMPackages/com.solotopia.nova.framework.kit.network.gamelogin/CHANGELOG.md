@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Added
+
+- 账号登录和删除的默认网络指令现随包提供。项目启用 Framework 的内置指令表后，可在 Network Inspector 打开表格调整路由，然后从内置指令表单独导出数据和类型。GameLoginDemo 已将这部分指令移入 `NetworkCmdsBuiltin.xlsx`。
+
+### Breaking
+
+- 登录和删除账号固定使用 GameAccountLogin 和 GameAccountDelete。配置中心只需启用 Kit 并导出配置。旧项目使用过自定义指令名时，请将对应主机和路径填入 NetworkCmdsBuiltin.xlsx 的内置行，再导出内置表数据。
+
+### Fixed
+
+- 保留旧配置中保存的网络指令别名。选择稍后迁移时可继续使用原普通表，加载内置指令表后自动切换到包内标准名称。
+
 ## [0.2.1] - 2026-12-01
 
 ### Fixed

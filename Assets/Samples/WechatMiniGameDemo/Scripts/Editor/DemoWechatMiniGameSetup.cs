@@ -159,8 +159,8 @@ namespace NovaFramework.Sdk.Wechat.Minigame.Samples.Editor
                 EditorUtil.Config.KitConfigScanner.EnsureInstance(entry, DevelopMode.Release, typeof(LoginKitConfig));
                 EditorUtil.Config.KitConfigScanner.EnsureInstance(entry, DevelopMode.Debug, typeof(BindKitConfig));
                 EditorUtil.Config.KitConfigScanner.EnsureInstance(entry, DevelopMode.Release, typeof(BindKitConfig));
-                ConfigureProtocolNames(entry, DevelopMode.Debug);
-                ConfigureProtocolNames(entry, DevelopMode.Release);
+                ConfigureDemoServices(entry, DevelopMode.Debug);
+                ConfigureDemoServices(entry, DevelopMode.Release);
             }
             EnsureAotMetadata(master);
             master.CurrentChannel = ChannelType.WeChat;
@@ -180,25 +180,16 @@ namespace NovaFramework.Sdk.Wechat.Minigame.Samples.Editor
             enabledTypes.Add(typeName);
         }
 
-        private static void ConfigureProtocolNames(PlatformChannelEntry entry, DevelopMode mode)
+        private static void ConfigureDemoServices(PlatformChannelEntry entry, DevelopMode mode)
         {
             List<ISDKPluginConfig> sdkConfigs = entry.GetSDKConfigs(mode);
             WeChatMiniGamePluginConfig wechatConfig = sdkConfigs.OfType<WeChatMiniGamePluginConfig>().First();
-            SetPrivateString(wechatConfig, "m_AppId", c_WechatAppId);
+            SetConfigField(wechatConfig, "m_AppId", c_WechatAppId);
             DemoWechatMiniGameConfigMaterials.Ensure(wechatConfig);
 
             TGAPluginConfig tgaConfig = sdkConfigs.OfType<TGAPluginConfig>().First();
-            SetPrivateString(tgaConfig, "m_ServerCmdName", "TGAServerUrl");
-            SetPrivateString(tgaConfig, "m_ReportCmdName", "TGAReport");
-
-            List<IKitConfig> kitConfigs = entry.GetKitConfigs(mode);
-            LoginKitConfig loginConfig = kitConfigs.OfType<LoginKitConfig>().First();
-            SetPrivateString(loginConfig, "m_LoginCmdName", "GameAccountLogin");
-
-            BindKitConfig bindConfig = kitConfigs.OfType<BindKitConfig>().First();
-            SetPrivateString(bindConfig, "m_BindCmdName", "GameAccountBind");
-            SetPrivateString(bindConfig, "m_BindConflictCmdName", "GameAccountBindConflict");
-            SetPrivateString(bindConfig, "m_BindResolveCmdName", "GameAccountBindResolve");
+            SetConfigField(tgaConfig, "m_EnableService", true);
+            SetConfigField(tgaConfig, "m_EnableIdentifierReport", true);
         }
 
         /// <summary>
@@ -237,7 +228,7 @@ namespace NovaFramework.Sdk.Wechat.Minigame.Samples.Editor
             if (changed) EditorUtility.SetDirty(settings);
         }
 
-        private static void SetPrivateString(object target, string fieldName, string value)
+        private static void SetConfigField(object target, string fieldName, object value)
         {
             FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
             if (field == null)

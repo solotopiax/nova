@@ -72,7 +72,7 @@ WebGL 下由 ThinkingAnalytics PC/WebGL 实现生成随机 GUID，并通过 Play
 
 - `OnInitializeAsync(...)` 会读取 `TGAPluginConfig`
 - `Mode` 与 `TimeZone` 使用包内枚举保存，初始化时转换为 `TDMode` / `TDTimeZone` 后写入 `TDConfig`
-- `AppID`、`ServerCmdName` 为空或上报地址解析失败时抛出初始化异常，由 SDKManager 隔离该插件失败；整体初始化结束不代表 TGA Ready。
+- 采集服务关闭、`AppID` 为空或上报地址解析失败时抛出初始化异常，由 SDKManager 隔离该插件失败；整体初始化结束不代表 TGA Ready。
 - 初始化成功后会：
   - 按配置将 `DeviceId` 同步到 `DistinctId`
   - 注册框架公共属性
@@ -84,8 +84,8 @@ WebGL 下由 ThinkingAnalytics PC/WebGL 实现生成随机 GUID，并通过 Play
 ### 3.1 初始化顺序
 
 1. 缓存 `TGAPluginConfig` 与 `TGAReportNetService`。
-2. 校验 `AppID` 与 `ServerCmdName`。
-3. 通过 Nova Network 模块将 `ServerCmdName` 解析为真实上报 URL。
+2. 校验 `AppID` 与采集服务开关。
+3. 通过 Nova Network 模块将内置指令 `TGAServerUrl` 解析为真实上报 URL。
 4. 构造 `TDConfig`，写入 `Mode`、`TimeZone`，并调用 `TDAnalytics.Init(...)`。
 5. 按配置同步 `DeviceId` 到 `DistinctId`，再写入框架默认属性。
 6. 创建动态公共属性监听器并启用自动采集。
@@ -101,6 +101,20 @@ WebGL 下由 ThinkingAnalytics PC/WebGL 实现生成随机 GUID，并通过 Play
 首次版本保存会忽略 Save 的布尔返回值，已有空值不修复，因此读到版本不证明已耐久落盘。当前 `OnDisposeAsync` 没有清属性、销毁/解绑动态监听器或关闭原厂 SDK；监听对象依赖 Unity 父节点生命周期，外部保留的监听器仍可能回调旧插件。第三方登录桥接分别等待 OpenId 与 provider，没有默认超时，多个账号可覆盖同名框架属性。
 
 结束业务会话只更新 session 标记，不执行原厂 Logout、取消标识等待或撤回已发 HTTP；上报仅在派发前核对一次 session。标识、OpenID 和原始属性可能进入现有日志，诊断资料应脱敏。`CalibrateTime` 单位为 Unix 毫秒；WebGL NTP 入口只告警跳过。`EnableTracking(false)` 映射 Pause，不等于删除缓存或停止原厂 SDK。
+
+### 采集事件与登录绑定分别排查
+
+| 观察到的记录 | 下一步查哪里 |
+|---|---|
+| 游戏服收到登录标识，数数未见行为事件 | 打开标识上报后，`TGAReport` 发送 `tga_distinct_id` 与 `tga_account_id` 给游戏服。行为事件使用 `TGAServerUrl` 解析的采集 URL。核对导出配置里的 `AppID`、采集地址与 `Mode`，再用同一访客 ID、事件名和时间定位该次上报。 |
+| 数数有首启事件，按登录 UID 没找到 | 启动时发布 `TGADevicesId`、`TGADistinctId`；`OnSDKLogin` 收到游戏 UID 后发布 `TGAAccountId`。先查首启时的访客 ID，再对照登录时的账号绑定。开启 `AssignDeviceIdToDistinctId` 会改变启动访客 ID 的来源。 |
+| 事件存在，但预期属性缺失 | 本次行为的参数查事件记录，玩家当前状态或首次值查 `UserSet` 或 `UserSetOnce` 写入的用户属性。 |
+| MAX 的 Banner 两种收益事件笔数不同 | `ad_impression` 记录每次收益回调；`ad_ilrd` 达到配置的累计次数后记录该批金额。按渠道和时间范围选一种口径汇总，避免重复计算。 |
+| 查到 Mobile 的 `nova_iap_validate_success`，玩家反馈未到账 | 此事件记录游戏服验单结果。核对购买账号和原订单，再查业务发货流水；服务端返回已补发（`Reissued`）也会产生该事件。 |
+
+配置字段见 [TGAPluginConfig](TGAPluginConfig.md)。标识的发布与登录上报见 [TGAPlugin.Methods.cs](../Scripts/Runtime/TGAPlugin.Methods.cs)。
+
+平台统计口径见[RES-007 的包内位置](INDEX.md#平台知识入口)。
 
 ## 4. 使用示例
 
@@ -123,4 +137,4 @@ tga.SetDynamicSuperProperty("session_id", "abc-123");
 
 ## 可选一次性属性能力
 
-`TGAPlugin` 实现框架 `IUserPropertyPlugin`，复用已有 `UserSetOnce(Dictionary<string, object>)`。消费者按能力查询无需依赖 TGA 类型；既有用户属性合并和仅首次写入语义保持不变。微信引力通过该能力自动提交非敏感归因属性，等待 TGA 就绪不会阻塞微信登录或 SDK 初始化。启用该功能需安装含 `IUserPropertyPlugin` 的 Framework 版本；正式发布时须提升依赖下界。
+`TGAPlugin` 实现框架 `IUserPropertyPlugin`，复用已有 `UserSetOnce(Dictionary<string, object>)`。消费者按能力查询无需依赖 TGA 类型；既有用户属性合并和仅首次写入语义保持不变。微信引力通过该能力自动提交非敏感归因属性，等待 TGA 就绪不会阻塞微信登录或 SDK 初始化。启用该功能需安装含 `IUserPropertyPlugin` 的 Framework 版本。

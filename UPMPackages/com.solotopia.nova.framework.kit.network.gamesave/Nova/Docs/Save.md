@@ -18,12 +18,12 @@
 
 ### 前置配置
 
-`Save` 所有接口的 `cmdName` 由 `SaveKitConfig` 统一提供，需在 ConfigWindow「Kit 配置」中填写：
+启用云存档 Kit 后，各接口直接使用下列固定网络指令。项目可在内置指令表中调整主机和路径。
 
 | 配置字段 | 说明 |
 |---|---|
-| `GetCmdName` | 获取存档协议的 NetCmd 指令名（如 `GameSaveGet`），`GetAsync` / `GetFullAsync` 共用 |
-| `SetCmdName` | 上传存档协议的 NetCmd 指令名（如 `GameSaveSet`），`SetAsync` / `SetFullAsync` 共用 |
+| `GetCmdName` | 获取存档协议的 NetCmd 指令名（`GameSaveGet`），`GetAsync` / `GetFullAsync` 共用 |
+| `SetCmdName` | 上传存档协议的 NetCmd 指令名（`GameSaveSet`），`SetAsync` / `SetFullAsync` 共用 |
 
 > 若 `SaveKitConfig` 未在 ConfigWindow 启用，调用任何入口将抛出 `KitConfigMissingException`（开发期 fail-fast）。
 
@@ -82,7 +82,7 @@
 
 ## 3. 使用示例
 
-> **前提：** 在 ConfigWindow「Kit 配置」中启用 `SaveKitConfig`，填写 `GetCmdName`（如 `GameSaveGet`）和 `SetCmdName`（如 `GameSaveSet`）。
+> **前提：** 在 ConfigWindow「Kit 配置」中启用 `SaveKitConfig` 并导出配置和内置指令表。
 
 ```csharp
 // 获取 Save Service 实例
@@ -134,7 +134,7 @@ var setFullResp = await gameSave.SetFullAsync(fullPayload);
 - **配置错误优先暴露**：公开入口先解析 `SaveKitConfig`，再进入业务参数校验；因此缺配置时即使参数也无效，仍先抛 `KitConfigMissingException`。参数错误返回 `PARAM_ERROR`，传输或下层依赖异常则继续传播，调用方需要分别处理。
 - **`full` 由接口决定，禁靠 keys 空判**：是否全量完全由具体接口决定 —— 仅 `GetFullAsync` / `SetFullAsync` 写入 `full=true`；`GetFullAsync` 不携带 keys；`SetFullAsync` 将 `value` 作为整包载荷写入 `datas[0].Value`（`Key` 为空字符串）。其余接口一律 `full=false`。**已废弃旧版"keys 为空 = 全量"的隐式回退**。
 - **非全量入参强校验**：非全量 `GetAsync` / `SetAsync` 在 `cmdRow == null` 之前先校验业务参数 —— `key` / `keys` 不得为 `null`/`""`/长度 0；`values` 不得为 `null`、长度必须与 `keys` 一致、任一元素不得为 `null`（允许空字符串）。任一不通过直接返回 `NetErrorCode.PARAM_ERROR`，不发起网络请求。
-- **`cmdName` 由 `SaveKitConfig` 提供**：所有入口内部通过 `Nova.Config.GetKitConfig<SaveKitConfig>()` 取配置，取不到时抛 `KitConfigMissingException`；未注册的 cmdName 会落到 `null` `INetworkCmdRow`，由下层 `NetService.SendAsync` 统一处理。
+- **`cmdName` 由 `SaveKitConfig` 提供**：所有入口内部通过 `Nova.Config.GetKitConfig<SaveKitConfig>()` 取配置，取不到时抛 `KitConfigMissingException`；内置表缺少对应行时会得到 `null` `INetworkCmdRow`，由下层 `NetService.SendAsync` 统一处理。
 - **value 透传**：`Value` 字段是业务 JSON 序列化后的字符串；框架不解析具体业务 schema，业务侧自行 `Util.Json.Parse<T>(value)`。
 - **key 与数组边界**：key 是存档节点名而非物理路径，只拒绝 null/空串，不拒绝空白。批量请求在同步构造阶段按数组顺序逐项写入协议，调用方应在该阶段保持数组稳定，不把它当作独立的业务快照或事务校验。
 - **resp Head 元数据**：`resp.Data.Head.Uid` / `resp.Data.Head.AppId` 等响应公共头字段由业务侧按需自取，框架不做校验或写回。

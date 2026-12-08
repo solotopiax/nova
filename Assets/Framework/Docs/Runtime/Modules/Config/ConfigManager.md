@@ -39,6 +39,6 @@
 
 缓存仅按固定文件内的 `Name` 与当前 `CustomName` 做 ordinal 精确匹配，不含过期时间、平台或 AppID 隔离。`CustomName` 不参与文件路径拼接。`AppConfigDiskCache` 同步读取完整文本；写入用固定的 `path + ".tmp"`，没有并发文件锁，失败时只尽力删除临时文件。解析、内存替换和磁盘提交各有自己的失败边界，不构成跨进程事务。
 
-对应权威协议为 [pb_net_app_custom_config.proto](../../../../Protos/pb_net_app_custom_config.proto)：请求 `head=1/key=2`，key 取 CustomName；响应 `head=1/value=2`，value 是上述完整 JSON 字符串。CustomConfigCmdName 解析指令行，这两个配置项都非空白才读取缓存或自动刷新；检查只判断形态，不 Trim、不证明 NetCmd 或后台项实际存在。
+应用配置请求固定按名称解析 `AppCustomConfig`。请求 `head=1/key=2`，`key` 取 `CustomName` 原值。响应 `head=1/value=2`，`value` 是完整 JSON 字符串。启用远端应用配置且 `CustomName` 非空白时才会尝试恢复同名缓存，远端刷新还要求应用参数有效并能解析指令行。旧项目使用自定义指令名称时，请先将原路由值填到标准行。[协议定义](../../../../Protos/pb_net_app_custom_config.proto) · [旧路由和配置项的迁移示例](AppConfigs.md#升级曾自定义指令名的项目)
 
 关联文档：[IConfigManager.md](Interfaces/IConfigManager.md)、[ConfigRuntimeSO.md](ConfigRuntimeSO.md)、[ConfigMasterSO.md](../../../Editor/Config/ConfigMasterSO.md)。

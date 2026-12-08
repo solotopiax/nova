@@ -6,6 +6,8 @@
 
 Network 路由管理器加载 HostKey 与 NetCmd 两套 Luban 表，构建运行时缓存，并提供 URL 解析、网络状态和服务器时间能力。
 
+启用内置网络指令后，普通指令表和内置指令表各自登记数据资源。管理器沿 `NetCmdUnits` 逐个加载，通过生成的 `NetworkTables` 取得 `TbNetworkCmds`、`TbNetworkCmdsBuiltin` 并建立现有路由索引。按指令名查询可以跨这两张表；直接取强类型表时，需选择该指令所属的表类型。[指令表设置](../Definitions/NetworkSettings.md)
+
 ## 文件组成
 
 | 文件 | 作用 |

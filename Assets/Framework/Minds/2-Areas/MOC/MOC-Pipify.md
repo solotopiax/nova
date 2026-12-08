@@ -20,6 +20,7 @@ related:
   - "[[PAT-51-sbp-buildcache-vs-lock-reload-incompat|PAT-51]]"
   - "[[PAT-58-pipeline-fail-fast-no-silent-skip|PAT-58]]"
   - "[[PAT-169-google-play-upload-artifact-and-remote-stage-boundary|PAT-169]]"
+  - "[[RES-009-tools-admin-private-api-authentication|RES-009]]"
 ---
 
 # MOC-Pipify：Pipify 构建流水线图谱
@@ -88,6 +89,7 @@ PipifyWindow / CLI
 - 改 HybridCLR 构建顺序：[[ADR-028-hybridclr-copy-aot-after-buildplayer]]
 - 改失败策略：[[PAT-58-pipeline-fail-fast-no-silent-skip]]
 - Google Play 上传与远端结果验收：[[PAT-169-google-play-upload-artifact-and-remote-stage-boundary|PAT-169]]；当前参数与默认值见 [Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.GooglePlay.md](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.GooglePlay.md)
+- IAP 商品目录上传涉及的后台脚本会话约定见 [[RES-009-tools-admin-private-api-authentication|RES-009]]。
 
 ## 关联
 

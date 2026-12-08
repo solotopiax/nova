@@ -39,7 +39,7 @@
 ## 3. 使用示例
 
 ```csharp
-// 前提：ConfigWindow 已配置 LoginKitConfig.CmdName（如 "GameLogin"）
+// 前提：已启用登录 Kit，内置指令表已导出并加载。
 
 // 获取 Login Service 实例
 var login = Nova.Network.Kit<Login>();
@@ -76,7 +76,7 @@ login.Clear();
 - **删号清理条件**：响应 Data 明确为 Locked/Banned/Deleted，且请求目标 UID 仍等于当前 UID 时清空身份；Normal/Unspecified/null Data/目标已变化均不清理。即使业务失败，只要携带上述明确状态 Data 也执行清理。
 - **并发语义**：Login/Delete 与 GameBind 的 Bind/Resolve 共用非排队身份租约；竞争调用返回 `-6`，不会发请求。
 - **协议生成属性硬切换**：`OpenId` 已改为 `Openid`；字段号不变，不提供旧属性别名。
-- **`DeleteAsync` cmdName 取自 `DeleteCmdName`**：`DeleteAsync` 内部取 `LoginKitConfig.DeleteCmdName` 解析为指令行；在 ConfigWindow 中为 `LoginKitConfig.DeleteCmdName` 填入对应 NetCmd 名称并重导出后方可正常调用。
+- `DeleteAsync` 使用内置 `GameAccountDelete`，登录使用 `GameAccountLogin`。服务器和接口路径可在内置指令表中调整。
 - **`LoginKitConfig` 必须配置**：`Async` 内部通过 `Nova.Config.GetKitConfig<LoginKitConfig>()` 取配置，未在 ConfigWindow 配置 `LoginKitConfig` 时抛 `KitConfigMissingException`（开发期 fail-fast，暴露漏配）。
 - **游戏运营渠道来源**：Header 的 `channel` 由 `NetBuilder.BuildHeader()` 从 `Nova.Config.Channel` 自动读取，业务侧无需传入；它只表示包体分发与运营来源，不表示第三方登录提供方。
 - **固定传输加密**：所有登录业务请求均由 `NetService` 使用 `Nova.Config.AppConfigs.AppAesKey/AppAesIV` 进行 AES-128-CBC 加密后发送，并以同一配置解密响应。

@@ -50,7 +50,7 @@ namespace NovaFramework.Runtime
         private IPlayerPrefsManager m_PlayerPrefsManager;
 
         /// <summary>
-        /// 获取 PlayerPrefs 持久化管理器，可直接调用其全部 CRUD 接口。
+        /// 获取供框架内部协作与既有实现使用的 PlayerPrefs 存储接口。
         /// </summary>
         public IPlayerPrefsManager PlayerPrefs => m_PlayerPrefsManager;
 
@@ -84,7 +84,7 @@ namespace NovaFramework.Runtime
         private IFileFragmentManager m_FileFragmentManager;
 
         /// <summary>
-        /// 获取文件片段持久化管理器，可直接调用其全部 CRUD 接口。
+        /// 获取供框架内部协作与既有实现使用的文件片段存储接口。业务字符串存档使用组件读写方法。
         /// </summary>
         public IFileFragmentManager FileFragment => m_FileFragmentManager;
 
@@ -125,7 +125,7 @@ namespace NovaFramework.Runtime
         private ISQLiteManager m_SQLiteManager;
 
         /// <summary>
-        /// 获取 SQLite 持久化管理器，可直接调用其全部 CRUD 接口。
+        /// 获取供框架内部协作与既有实现使用的 SQLite 存储接口。
         /// </summary>
         public ISQLiteManager SQLite => m_SQLiteManager;
     }

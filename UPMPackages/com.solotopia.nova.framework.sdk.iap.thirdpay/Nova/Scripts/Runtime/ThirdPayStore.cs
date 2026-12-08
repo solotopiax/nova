@@ -66,8 +66,8 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
                 LogError("ThirdPayStoreConfig 缺失或类型不正确。");
             }
 
-            // 校验必需配置并缓存 Store 是否可用。
-            m_Hub.ConfigReady = ValidateConfig();
+            // 指令由包固定登记，初始化阶段仅核对商店配置类型。
+            m_Hub.ConfigReady = m_Hub.Config != null;
             // 并行启动三种国家码查询，不等待结果，也不阻塞 Store 初始化。
             ResolveCountryCodesInBackground();
         }

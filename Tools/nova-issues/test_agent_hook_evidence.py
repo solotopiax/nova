@@ -1,8 +1,11 @@
 """验证 Editor 原始钩子取证经 Python 队列原样送达。"""
 
 import json
+import os
 from pathlib import Path
 from subprocess import CompletedProcess
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -24,6 +27,21 @@ class AgentHookEvidenceTest(unittest.TestCase):
         self.evidence = {"config": "ready", "prepare": "current", "review": "not_discovered",
                          **dict.fromkeys(fixtures.agent.HOOK_EVIDENCE_EVENTS, "verified"),
                          "PostToolUse": "missing_entry"}
+
+    def test_hook_receipt_uses_utf8_with_cp936_standard_streams(self):
+        with fixtures.agent.ledger(self.folder) as db:
+            fixtures.agent.save(db, "worker", {"lease": time.time() + 600})
+        event = {"cwd": str(self.root), "hook_event_name": "UserPromptSubmit"}
+        result = subprocess.run(
+            [sys.executable, "-B", str(fixtures.AGENT_FILE), "hook"],
+            input=json.dumps(event, ensure_ascii=False).encode("utf-8"),
+            env=dict(os.environ, PYTHONIOENCODING="cp936"),
+            capture_output=True, check=True, timeout=10,
+        )
+        receipt = json.loads(result.stdout.decode("utf-8"))["hookSpecificOutput"]
+        self.assertEqual(receipt["hookEventName"], "UserPromptSubmit")
+        self.assertIn("当前 Unity 工程已接入 Nova。", receipt["additionalContext"])
+        self.assertIn("当前".encode("utf-8"), result.stdout)
 
     def test_python_probe_only_snapshot_waits_for_capability_and_replays_frozen_reason(self):
         agent = fixtures.agent

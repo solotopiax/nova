@@ -44,9 +44,9 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
                 return;
             }
             Log.Debug(LogTag.AD, $"[{Name}] 收到广告收益：channel={Channel}，format={revenue.Format}，placement={revenue.PlacementId}，price_usd={revenue.Revenue.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}。");
-            if (string.IsNullOrWhiteSpace(m_RevenueReportCmdName))
+            if (!m_EnableRevenueReport)
             {
-                Log.Debug(LogTag.AD, $"[{Name}] 广告收益上报已跳过：未配置收益上报 NetCmd。");
+                Log.Debug(LogTag.AD, $"[{Name}] 广告收益上报已跳过：收益上报开关已关闭。");
                 return;
             }
 
@@ -64,7 +64,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         {
             try
             {
-                NetResponse<PbNetIAAReportResp> response = await m_RevenueReportNetService.Async(m_RevenueReportCmdName, revenue, reportId, channel, cancellationToken);
+                NetResponse<PbNetIAAReportResp> response = await m_RevenueReportNetService.Async(RevenueReportCommand, revenue, reportId, channel, cancellationToken);
                 if (response == null)
                 {
                     Log.Warning(LogTag.AD, $"[{Name}] 广告收益上报未返回网络响应，report_id={reportId}。");

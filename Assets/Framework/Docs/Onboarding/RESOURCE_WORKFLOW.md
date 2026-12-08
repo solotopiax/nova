@@ -42,6 +42,8 @@ Nova 配表的业务内容可以扩展，原有视觉风格和工作簿结构应
 | Tracks | 所属源表与 [Network 视觉模板](../TRACKS.md#network-视觉模板)，复用 Tracks 源编辑及汇总入口 | 合并、分组、事件和属性按 Tracks 专用规则；不套 UI/Sound 模型 |
 | SDK / Kit 专用表、项目自定义表 | 当前已安装包自己的模板或项目已确认同类源，沿已有领域入口复制、定向编辑并验收保真 | 保留各模块 Schema/导入语义；不在 Framework 工具伪造未支持的模板 ID，缺入口时停止相关写入 |
 
+项目新增网络指令时使用普通指令表。调整 Framework 或 SDK 已提供的指令时，使用 Network Inspector 的[内置指令表](../Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令)，项目副本随已安装包刷新。
+
 ### 官方模板原样复制
 
 [nova_excel_template.py](../../Agents/Tools/nova_excel_template.py) 的 `mode=copy` 支持 Framework [Templates/](../../Templates/) 现有全部11个模板和两份 MainDemo UI/Sound 原表。通过 `inspect --mode copy --template <kind>` 读取实际来源 SHA 与完整 Sheet 名；Plan、Execute、Verify 与下文使用同一流程。请求精确为：

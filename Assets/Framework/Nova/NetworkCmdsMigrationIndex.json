@@ -1,0 +1,259 @@
+{
+  "packages": {
+    "com.solotopia.nova.framework.kit.network.gamebind": [
+      {
+        "Name": "GameAccountBind",
+        "Desc": "绑定",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/account/bind"
+      },
+      {
+        "Name": "GameAccountBindConflict",
+        "Desc": "绑定冲突查询",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/account/bind/conflict"
+      },
+      {
+        "Name": "GameAccountBindResolve",
+        "Desc": "绑定裁决",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/account/bind/resolve"
+      },
+      {
+        "Name": "GameAccountBindingQuery",
+        "Desc": "绑定查询",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/account/openid-bound"
+      }
+    ],
+    "com.solotopia.nova.framework.kit.network.gamelogin": [
+      {
+        "Name": "GameAccountDelete",
+        "Desc": "删除账号",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/delete"
+      },
+      {
+        "Name": "GameAccountLogin",
+        "Desc": "游戏登录",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/loginV1"
+      }
+    ],
+    "com.solotopia.nova.framework.kit.network.gamesave": [
+      {
+        "Name": "GameSaveGet",
+        "Desc": "获取游戏云存储数据",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/gamedata"
+      },
+      {
+        "Name": "GameSaveSet",
+        "Desc": "设置游戏云存储数据",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/syncdata"
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.ad": [
+      {
+        "Name": "AdRevenueReport",
+        "Desc": "广告数据上传",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/taijiv2/report"
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.aihelp": [
+      {
+        "Name": "AIHelpServerUrl",
+        "Desc": "AIHelp客服服务器URL",
+        "Way": "HTTP_URL",
+        "HostKey": "AIHelpServer",
+        "Path": ""
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.appsflyer": [
+      {
+        "Name": "AppsFlyerReport",
+        "Desc": "Appsflyer 数据上传",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/report-appsflyer"
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.firebase": [
+      {
+        "Name": "FirebasePush",
+        "Desc": "firebase通知消息推送",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/push/tasks"
+      },
+      {
+        "Name": "FirebaseReport",
+        "Desc": "Firebase数据上传",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/report-firebase"
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.iap.mobile": [
+      {
+        "Name": "IAPAppleQueryPendingOrder",
+        "Desc": "苹果-查询未完成(已支付)订单列表",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/mobile_pay/apple/query_pending_order"
+      },
+      {
+        "Name": "IAPAppleVerify",
+        "Desc": "苹果-普通内购验单",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/mobile_pay/apple/verify_iap"
+      },
+      {
+        "Name": "IAPAppleVerifySubscription",
+        "Desc": "苹果-订阅内购验单",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/mobile_pay/apple/verify_subscribe"
+      },
+      {
+        "Name": "IAPGoogleQueryPendingOrder",
+        "Desc": "谷歌-查询未完成(已支付)订单列表",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/mobile_pay/google/query_pending_order"
+      },
+      {
+        "Name": "IAPGoogleVerify",
+        "Desc": "谷歌-普通内购验单",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/mobile_pay/google/verify_iap"
+      },
+      {
+        "Name": "IAPGoogleVerifySubscription",
+        "Desc": "谷歌-订阅内购验单",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/mobile_pay/google/verify_subscribe"
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.iap.thirdpay": [
+      {
+        "Name": "ThirdGetPaymentConfig",
+        "Desc": "三方支付-获取支付配置信息",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/third_pay/payment_config"
+      },
+      {
+        "Name": "ThirdQueryPendingOrder",
+        "Desc": "三方支付-查询支付成功未校验订单",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/third_pay/query_pending_order"
+      },
+      {
+        "Name": "ThirdVerifyIap",
+        "Desc": "三方支付-校验订单",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/v1/third_pay/verify_iap"
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.iap.voucher": [
+      {
+        "Name": "ThirdGetVoucherInfo",
+        "Desc": "三方支付-获取代金券列表",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/en/game_recharge/gift_voucher/list"
+      },
+      {
+        "Name": "ThirdGiftVoucherDeduct",
+        "Desc": "三方支付-代金券核销",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/en/game_recharge/gift_voucher/deduct"
+      },
+      {
+        "Name": "ThirdGiftVoucherTestGrant",
+        "Desc": "三方支付-代金券测试发放",
+        "Way": "HTTP_POST",
+        "HostKey": "IAPServer",
+        "Path": "/en/game_recharge/gift_voucher/test_grant"
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.tga": [
+      {
+        "Name": "TGAReport",
+        "Desc": "TGA数据上传",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/report-tga"
+      },
+      {
+        "Name": "TGAServerUrl",
+        "Desc": "TGA服务器URL",
+        "Way": "HTTP_URL",
+        "HostKey": "TGAServer",
+        "Path": ""
+      }
+    ],
+    "com.solotopia.nova.framework.sdk.wechat.minigame": [
+      {
+        "Name": "WeChatMiniGameCheckTextContent",
+        "Desc": "由服务端使用微信内容安全接口检查文本。",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/wx/content/text/check"
+      },
+      {
+        "Name": "WeChatMiniGameCreateNotice",
+        "Desc": "在微信模板授权 accept 后创建个人通知任务。",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/wx/notice"
+      },
+      {
+        "Name": "WeChatMiniGameGeneratePaymentSignature",
+        "Desc": "校验道具直购签名原文并返回 pay_sig 与 signature。",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/wx/payment/game-item/sign"
+      },
+      {
+        "Name": "WeChatMiniGameQueryPaymentOrders",
+        "Desc": "只读查询当前认证用户的全部服务端可见订单。",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/wx/payment/orders/query"
+      },
+      {
+        "Name": "WeChatMiniGameVerifyLogin",
+        "Desc": "校验微信一次性登录 code，返回 OpenID 与可选 UnionID。",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/wx/login/verify"
+      },
+      {
+        "Name": "WeChatMiniGameVerifyPaymentOrders",
+        "Desc": "批量校验 1 至 20 笔微信支付订单并返回可信状态。",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/wx/payment/orders/verify"
+      }
+    ]
+  }
+}

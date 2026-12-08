@@ -895,8 +895,23 @@ def inspect_source(root: str | Path, source: str, *, sheet: str | None = None, r
     return result
 
 
+def _require_builtin_edit(request: dict) -> None:
+    """内置指令表只允许按固定 Name 编辑主表业务字段，禁止结构操作或写入备份页。"""
+    if not isinstance(request, dict) or not isinstance(request.get("source"), str):
+        return
+    if Path(request["source"]).name.casefold() != "networkcmdsbuiltin.xlsx":
+        return
+    cells = request.get("cells")
+    if request.get("layout") is not None or not isinstance(cells, list) or not cells or any(
+        not isinstance(cell, dict) or cell.get("sheet") != "NetworkCmdsBuiltin" or cell.get("rowKey") != "Name"
+        or cell.get("column") not in ("#Desc", "Way", "HostKey", "Path") for cell in cells
+    ):
+        raise TableSourceError("内置指令只能按 Name 修改主表的 #Desc、Way、HostKey 或 Path；备份页由 Nova 维护。")
+
+
 def plan_patch(root: str | Path, request: dict) -> dict:
     """只读建立精确单元格计划，绑定实际源摘要、类型、原值与输入/输出边界。"""
+    _require_builtin_edit(request)
     if isinstance(request, dict) and request.get("layout") == TABLE_FIELDS_LAYOUT:
         return _table_fields_plan(_project_root(root), request)
     if isinstance(request, dict) and request.get("layout") == LOCALIZATION_LAYOUT:
@@ -1258,6 +1273,7 @@ def _validate_plan(root: Path, plan: dict) -> dict:
         raise TableSourceError("计划执行状态无效。")
     _relative_path(root, payload["source"])
     _boundaries(root, payload["source"], payload["sourceRoots"], payload["generatedRoots"])
+    _require_builtin_edit(payload)
     if not isinstance(payload["sourceHash"], str) or not re.fullmatch(r"[0-9a-f]{64}", payload["sourceHash"]):
         raise TableSourceError("计划源摘要无效。")
     if payload["format"] not in ("xlsx", "csv") or Path(payload["source"]).suffix.lower() != "." + payload["format"]:

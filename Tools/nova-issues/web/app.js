@@ -58,7 +58,7 @@ const hookPreparationFacts = {
   git_process_error: "Unity 未取得 Git 进程退出结果。请核对 Unity 运行账号能否启动和访问 Git。",
   config_path_conflict: "工程的钩子配置路径被其他文件、目录或链接占用。请核对 .codex/hooks.json。",
   config_tracked: "Git 已跟踪项目钩子配置。请与项目维护者核对该文件的管理方式。",
-  custom_config: "已有配置未通过 Nova 自有配置识别，Unity 已保留原文件。请核对项目自定义钩子。",
+  custom_config: "Unity 已保留原钩子配置。请在该工程的 Unity Console 查看具体原因，例如 Nova 条目被修改、条目重复或配置文件过大。",
   invalid_config: "已有配置无法解析。请检查 .codex/hooks.json 的 JSON 内容。",
   access_denied: "准备反馈文件时被拒绝。请核对 Unity 运行账号对相关目录的权限。",
   io_error: "读写反馈文件时出错。请核对工作区文件状态并查看下一次准备结果。",
@@ -90,15 +90,15 @@ const sortOptions = [["latest", "最新时间"], ["count", "触发次数"]];
 const pageSizes = [10, 50, 100, 200];
 const listPages = new Map();
 const unreadSections = ["projects", "issues", "usage"];
-const unreadUnits = { projects: "个项目", issues: "个问题", usage: "条操作记录" };
+const unreadUnits = { projects: "个项目", issues: "个问题", usage: "组调用" };
 const unreadOnly = new Set();
 const legacyReadStoragePrefix = "nova-issues.read.v1:";
 const readStoragePrefix = "nova-issues.read.v2:";
 const date = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 const usageNumber = new Intl.NumberFormat("zh-CN");
 const usagePercent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
-const usageDimensions = [["module", "模块"], ["project_modules", "项目 × 模块"], ["editor_operations", "Editor 驱动操作"],
-  ["codex_operations", "Codex 驱动操作"], ["entry", "操作类型"]];
+const usageDimensions = [["module", "按模块"], ["project_modules", "按项目和模块"], ["editor_operations", "按 Editor 发起的操作"],
+  ["codex_operations", "按 Codex 发起的操作"], ["entry", "按操作类型"]];
 const operationDrivers = { editor_operations: "editor", codex_operations: "codex" };
 const usageChart = { dimension: "module", search: "", historyOnly: false };
 let session = null;
@@ -106,7 +106,7 @@ let data = null;
 let readProgress = {};
 let unreadRows = {};
 let unreadUsageIds = new Set();
-const displayedUsageCalls = new Map();
+const displayedUsageGroups = new Set();
 let view = "overview";
 let loadCounter = 0;
 let refreshing = false;
@@ -236,32 +236,6 @@ function readKey(section, prefix = readStoragePrefix) {
   return `${prefix}${session.username}:${section}`;
 }
 
-/** 合并同一批调用在多个标签页分别查阅的行。整批读完后沿用上报编号保存进度。 */
-function mergePartialReads(partial, saved, after, viewed) {
-  const batches = new Map();
-  for (const [id, batch] of partial || []) {
-    if (id > after && !viewed.has(id)) batches.set(id, { size: batch.size, indices: new Set(batch.indices) });
-  }
-  for (const entry of Array.isArray(saved) ? saved : []) {
-    if (!Array.isArray(entry)) continue;
-    const [id, size, indices] = entry;
-    if (!Number.isSafeInteger(id) || id <= after || viewed.has(id) ||
-        !Number.isSafeInteger(size) || size < 2 || !Array.isArray(indices)) continue;
-    const batch = batches.get(id) || { size, indices: new Set() };
-    for (const index of indices) {
-      if (Number.isSafeInteger(index) && index >= 1 && index <= batch.size) batch.indices.add(index);
-    }
-    batches.set(id, batch);
-  }
-  for (const [id, batch] of batches) {
-    if (batch.indices.size === batch.size) {
-      viewed.add(id);
-      batches.delete(id);
-    }
-  }
-  return batches;
-}
-
 /** 合并当前页面和其它标签页记录的已读进度。 */
 function currentReadProgress(section) {
   const current = readProgress[section];
@@ -275,8 +249,7 @@ function currentReadProgress(section) {
   if (!current && !saved) return undefined;
   const after = Math.max(current?.after ?? 0, saved?.after ?? 0);
   const viewed = new Set([...(current?.viewed || []), ...(saved?.viewed || []).filter(Number.isSafeInteger)]);
-  const partial = section === "usage" ? mergePartialReads(current?.partial, saved?.partial, after, viewed) : undefined;
-  return { after, viewed, partial };
+  return { after, viewed };
 }
 
 /** 带上本机已有的栏目版本与已读位置，首次使用时沿用旧版进度。 */
@@ -298,61 +271,27 @@ function dashboardQuery() {
   return query;
 }
 
-/** 按操作明细的调用序号计算未读行数。跨过 30 天边界的批次可能只剩几个不连续的区间。 */
-function unreadCallCount(ranges, batch) {
-  if (!ranges) return 1;
-  const seen = batch ? [...batch.indices].sort((a, b) => a - b) : [];
-  let count = 0;
-  let cursor = 0;
-  for (const [first, last] of ranges) {
-    count += last - first + 1;
-    while (cursor < seen.length && seen[cursor] < first) cursor++;
-    while (cursor < seen.length && seen[cursor] <= last) {
-      count--;
-      cursor++;
-    }
-  }
-  return count;
-}
-
 /** 更新侧栏的未读条目数，按需同步已展示的条目红点和次数增量。 */
 function updateUnread({ sidebarOnly = false } = {}) {
   const activity = data?.activity;
   for (const section of unreadSections) {
     const rows = new Map();
-    const ranges = section === "usage" && activity?.sections.usage?.call_ranges;
-    let unreadCalls = 0;
     if (session && activity) {
       const { after, items } = activity.sections[section];
       const progress = currentReadProgress(section) || { after, viewed: new Set() };
       let nextAfter = activity.latest;
       for (const [id, key] of items) {
         if (id <= progress.after || progress.viewed.has(id)) continue;
-        if (ranges) {
-          const remaining = unreadCallCount(ranges[id], progress.partial?.get(id));
-          if (!remaining) {
-            progress.viewed.add(id);
-            progress.partial?.delete(id);
-            continue;
-          }
-          unreadCalls += remaining;
-        }
         if (!rows.has(key)) rows.set(key, []);
         rows.get(key).push(id);
         nextAfter = Math.min(nextAfter, id - 1);
       }
       nextAfter = Math.max(progress.after, nextAfter);
       const viewed = [...progress.viewed].filter((id) => id > nextAfter).sort((a, b) => a - b);
-      const partial = [];
-      for (const [id, batch] of progress.partial || []) {
-        if (id > nextAfter) partial.push([id, batch.size, [...batch.indices].sort((a, b) => a - b)]);
-        else progress.partial.delete(id);
-      }
-      partial.sort((a, b) => a[0] - b[0]);
-      readProgress[section] = { after: nextAfter, viewed: new Set(viewed), partial: progress.partial };
+      readProgress[section] = { after: nextAfter, viewed: new Set(viewed) };
       try {
         const key = readKey(section);
-        const value = JSON.stringify({ after: nextAfter, viewed, partial: partial.length ? partial : undefined });
+        const value = JSON.stringify({ after: nextAfter, viewed });
         if (localStorage.getItem(key) !== value) localStorage.setItem(key, value);
       } catch {
         // 继续使用本页已读进度。
@@ -361,16 +300,18 @@ function updateUnread({ sidebarOnly = false } = {}) {
     unreadRows[section] = rows;
     if (section === "usage") {
       unreadUsageIds = new Set([...rows.values()].flat());
+      for (const id of displayedUsageGroups) {
+        if (!unreadUsageIds.has(id)) displayedUsageGroups.delete(id);
+      }
     }
-    const count = ranges ? unreadCalls : rows.size;
-    const unknownCallCount = section === "usage" && !ranges && count > 0;
+    const count = rows.size;
     const item = byId("nav").querySelector(`[data-view="${section}"]`);
     const badge = item.querySelector(".nav-unread");
-    badge.textContent = unknownCallCount ? "•" : count || "";
+    badge.textContent = count || "";
     badge.hidden = count === 0;
     if (count) {
       const suffix = section === "usage" ? "未读" : "有未读上报";
-      const label = unknownCallCount ? "有未读记录，当前服务未提供批次行数" : `${count} ${unreadUnits[section]}${suffix}`;
+      const label = `${count} ${unreadUnits[section]}${suffix}`;
       item.title = label;
       item.setAttribute("aria-label", `${titles[section]}，${label}`);
     } else {
@@ -492,10 +433,11 @@ function addUnreadIndicator(item, section, key) {
 /** 清除上一会话的页面数据与临时已读进度。 */
 function setSession(value) {
   saveDisplayedUsage();
-  displayedUsageCalls.clear();
+  displayedUsageGroups.clear();
   session = value;
   data = null;
   disk = {};
+  updateCapacityBadge(0);
   readProgress = {};
   unreadRows = {};
   unreadOnly.clear();
@@ -612,19 +554,10 @@ function localListPage(items, page, size) {
 }
 
 /** 分析和列表沿用当前浏览器收到的上报及其已读进度。 */
-function unreadSelection(section, includePartial = false) {
+function unreadSelection(section) {
   const through = data.activity.latest;
-  const { after, viewed, partial } = currentReadProgress(section) || { after: through, viewed: [] };
-  const selection = { after, through, viewed: [...viewed].filter((id) => id > after && id <= through) };
-  if (includePartial && partial?.size) {
-    selection.partial = [];
-    for (const [id, batch] of partial) {
-      if (id > after && id <= through) {
-        for (const index of batch.indices) selection.partial.push([id, index]);
-      }
-    }
-  }
-  return selection;
+  const { after, viewed } = currentReadProgress(section) || { after: through, viewed: [] };
+  return { after, through, viewed: [...viewed].filter(id => id > after && id <= through) };
 }
 
 /** 让服务端在分页前应用筛选。 */
@@ -635,7 +568,7 @@ async function remoteListPage(resource, filters, page, size, onlyUnread = false)
   const timeline = resource === "usage-timeline";
   const section = timeline ? "usage" : resource;
   if (onlyUnread && !unreadRows[section]?.size) return localListPage([], page, size);
-  const selection = onlyUnread ? unreadSelection(section, timeline) : undefined;
+  const selection = onlyUnread ? unreadSelection(section) : undefined;
   const result = await request(`/api/maintainer/${resource}?${query}`, selection);
   return { items: result[resource], ...result.pagination };
 }
@@ -1057,69 +990,69 @@ function usageReporter(record, snapshotAt = record.snapshot_at) {
   return reporter;
 }
 
-/** 标记单次操作时，保留同批其它行及其它页的未读状态。 */
+/** 红点只对应渲染这行时的接收编号。新到达的同组记录有自己的编号。 */
 function updateTimelineReadButton(item) {
-  const id = Number(item.dataset.usageReceipt);
-  const index = Number(item.dataset.callIndex);
-  const ranges = data?.activity?.sections.usage?.call_ranges?.[id];
-  item.hidden = !unreadUsageIds.has(id) || Boolean(readProgress.usage?.partial?.get(id)?.indices.has(index))
-    || Boolean(ranges && !ranges.some(([first, last]) => index >= first && index <= last));
+  item.hidden = !unreadUsageIds.has(Number(item.dataset.usageReceipt));
 }
 
-/** 只登记已挂到使用记录当前页且显示红点的行。切页、改筛选时保留之前展示过的行。 */
-function rememberDisplayedUsage() {
+let visibleUsageGroups;
+
+/** 记录前台可见的组。主动打开栏目时，只确认首批可见且在点击前已收到的红点。 */
+function observeUsageGroups(readOnOpenThrough = 0) {
+  visibleUsageGroups?.disconnect();
   if (view !== "usage" || document.hidden) return;
+  visibleUsageGroups = new IntersectionObserver((entries, observer) => {
+    if (observer !== visibleUsageGroups || view !== "usage" || document.hidden) return;
+    const opened = [];
+    for (const { target, isIntersecting } of entries) {
+      const id = Number(target.dataset.usageReceipt);
+      if (!isIntersecting || !target.isConnected || target.hidden || !unreadUsageIds.has(id)) continue;
+      displayedUsageGroups.add(id);
+      if (id <= readOnOpenThrough) opened.push(id);
+    }
+    if (opened.length) {
+      readOnOpenThrough = 0;
+      if (markUsageGroupsRead(opened)) {
+        updateUnread();
+        refreshUnreadList("usage");
+      }
+    }
+  });
   for (const dot of byId("content").querySelectorAll("button[data-usage-receipt]:not([hidden])")) {
-    const { usageReceipt, callIndex, batchSize } = dot.dataset;
-    displayedUsageCalls.set(`${usageReceipt}:${callIndex}`, [Number(usageReceipt), Number(callIndex), Number(batchSize)]);
+    visibleUsageGroups.observe(dot);
   }
 }
 
-/** 单行点击和主动刷新共用逐次调用的已读进度，跨页批次保留尚未展示的行。 */
-function markUsageCallsRead(calls) {
-  if (!calls.length) return false;
+function markUsageGroupsRead(ids) {
   const progress = currentReadProgress("usage");
   if (!progress) return false;
   let changed = false;
-  for (const [id, index, size] of calls) {
-    displayedUsageCalls.delete(`${id}:${index}`);
-    if (id <= progress.after || progress.viewed.has(id)) continue;
-    if (size === 1) progress.viewed.add(id);
-    else {
-      const batch = progress.partial.get(id) || { size, indices: new Set() };
-      if (batch.indices.has(index)) continue;
-      batch.indices.add(index);
-      progress.partial.set(id, batch);
-    }
+  for (const id of ids) {
+    displayedUsageGroups.delete(id);
+    if (id <= progress.after || progress.viewed.has(id) || !unreadUsageIds.has(id)) continue;
+    progress.viewed.add(id);
     changed = true;
   }
   readProgress.usage = progress;
   return changed;
 }
 
-/** 整页重载或退出账号前，用同一份浏览器已读进度保存已经展示过的行。 */
 function saveDisplayedUsage() {
-  if (markUsageCallsRead([...displayedUsageCalls.values()])) updateUnread();
+  if (markUsageGroupsRead(displayedUsageGroups)) updateUnread();
 }
 
-document.addEventListener("visibilitychange", rememberDisplayedUsage);
+document.addEventListener("visibilitychange", () => observeUsageGroups());
 window.addEventListener("pagehide", saveDisplayedUsage);
 
-function timelineReadButton(record) {
-  const id = record.activity_id;
-  const index = record.call_index;
-  const size = record.batch_size;
+function timelineReadButton(id) {
   const item = button(null, () => {
-    if (item.hidden || !markUsageCallsRead([[id, index, size]])) return;
+    if (item.hidden || !markUsageGroupsRead([id])) return;
     updateUnread();
     refreshUnreadList("usage");
   }, "timeline-read");
-  const label = "将这条操作标为已读";
-  item.title = label;
-  item.setAttribute("aria-label", label);
+  item.title = "将这组调用标为已读";
+  item.setAttribute("aria-label", item.title);
   item.dataset.usageReceipt = id;
-  item.dataset.callIndex = index;
-  item.dataset.batchSize = size;
   item.append(node("span", null, "row-unread"));
   updateTimelineReadButton(item);
   return item;
@@ -1174,25 +1107,25 @@ document.addEventListener("keydown", event => { if (event.key === "Escape") clos
 document.addEventListener("scroll", positionUsageHint, true);
 window.addEventListener("resize", positionUsageHint);
 
-/** 所有调用直接按时间排列；早期批次或场次只注明实际留存的时间。 */
+/** 当前筛选下每项操作及结果共用一行，旧版只记场次时单独标明。 */
 function usageRows(items) {
-  const details = table(["发生时间", "项目", "模块", "操作", "来源", "操作类型", "结果", "上报人", "Framework", "Unity", "操作系统"], items.map((item) => {
-    const time = node("span", preciseStamp(item.observed_at ?? item.batch_observed_at));
-    if (item.time_kind === "batch" || item.time_kind === "session") {
-      time.append(node("small", item.time_kind === "batch" ? "仅知批末时间" : "旧版场次记录", "timeline-time-note"));
-    }
+  const headers = ["最近发生时间", "项目", "模块", "操作", "来源", "操作类型", "结果", "最近上报人", "调用次数"];
+  const details = table(headers, items.map((item) => {
     const name = usageOperationName(item.operation);
     const operation = node(name === item.operation ? "code" : "span", name, "usage-operation");
     operation.tabIndex = 0;
     operation.setAttribute("aria-description", item.description || "暂无该操作的说明。");
     const label = node("span");
-    if (unreadUsageIds.has(item.activity_id)) label.append(timelineReadButton(item));
+    if (unreadUsageIds.has(item.activity_id)) label.append(timelineReadButton(item.activity_id));
     label.append(operation);
-    return [time, projectName(item.project_id), usageCategoryLabel("module", { id: item.module }), label,
-      usageSources[item.source] || "未标注", usageCategoryLabel("entry", { id: item.entry }),
-      statusPill(outcomeNames[item.outcome] || item.outcome, completedOutcomes.has(item.outcome)),
-      usageReporter(item), reportedVersion(item.framework), reportedVersion(item.unity),
-      operatingSystemNames[item.operating_system] || "待上报"];
+    const onlySessions = item.call_count === 0 && item.unmeasured_sessions > 0;
+    const count = node("span", onlySessions ? "—" : usageNumber.format(item.call_count));
+    if (item.unmeasured_sessions) {
+      count.append(node("small", `${usageNumber.format(item.unmeasured_sessions)} 场仅记录场次`, "timeline-time-note"));
+    }
+    return [preciseStamp(item.observed_at), projectName(item.project_id), usageCategoryLabel("module", { id: item.module }),
+      label, usageSources[item.source] || "未标注", usageCategoryLabel("entry", { id: item.entry }),
+      statusPill(outcomeNames[item.outcome] || item.outcome, completedOutcomes.has(item.outcome)), usageReporter(item), count];
   }));
   details.classList.add("usage-details-table");
   details.addEventListener("pointerover", showUsageHint);
@@ -1733,7 +1666,8 @@ function usageFilterPanel(section, fields, primary, extra, presets, onChange) {
     lastWindow = days;
     showError(feedback, "");
     try {
-      pendingOptions = days ? request(`/api/maintainer/usage-timeline-options?${new URLSearchParams({ days, through })}`) : Promise.resolve({ options: {} });
+      const cutoff = section === "usage" ? data.activity.latest : through;
+      pendingOptions = days ? request(`/api/maintainer/usage-timeline-options?${new URLSearchParams({ days, through: cutoff })}`) : Promise.resolve({ options: {} });
       const result = await pendingOptions;
       if (run !== optionRequest || !element.isConnected) return;
       optionsRevision = result.revision;
@@ -1751,30 +1685,48 @@ function usageFilterPanel(section, fields, primary, extra, presets, onChange) {
   return { element, pickers, loadOptions };
 }
 
-/** 所有明细条件在服务端先匹配，再对选中的操作逐次分页。 */
-function usagePage() {
+/** 先筛选再汇总。首次展示可确认本次打开时的未读，后续重绘保留新提醒。 */
+function usagePage(readOnOpenThrough) {
   const heading = node("div", null, "usage-list-heading");
   const caption = node("div", null, "usage-list-title");
-  caption.append(node("h2", "操作明细"));
+  caption.append(node("h2", "调用汇总"));
   const topControls = node("div", null, "usage-list-controls");
   heading.append(caption, topControls);
-  const through = data.activity.latest;
-  const details = paginatedList("usageDetails", "操作明细", 50, async (page, size) => {
+  let requestedVersion;
+  const details = paginatedList("usageDetails", "调用汇总", 50, async (page, size) => {
+    const version = data.versions.usage;
+    requestedVersion = version;
     if (noUsageSelection(timelineFilters)) {
       void controls.loadOptions(null);
       return localListPage([], page, size);
     }
     const query = usageFilterQuery(timelineFilters);
     query.set("match", "exact");
-    query.set("through", through);
-    const result = await remoteListPage("usage-timeline", query, page, size, unreadOnly.has("usage"));
-    if (controls.element.isConnected) void controls.loadOptions(result.revision ?? null, result.as_of);
-    return result;
-  }, usageRows, [...pageSizes, 500], topControls, rememberDisplayedUsage);
+    query.set("through", data.activity.latest);
+    query.set("play", "grouped");
+    try {
+      const result = await remoteListPage("usage-timeline", query, page, size, unreadOnly.has("usage"));
+      if (controls.element.isConnected && version === data.versions.usage) {
+        byId("updated").textContent = `最近刷新 ${stamp(data.server_time)}`;
+        void controls.loadOptions(result.revision ?? null, result.as_of);
+      }
+      return result;
+    } catch (error) {
+      if (requestedVersion === version) requestedVersion = undefined;
+      throw error;
+    }
+  }, usageRows, [...pageSizes, 500], topControls, () => {
+    observeUsageGroups(readOnOpenThrough);
+    readOnOpenThrough = 0;
+  });
   const controls = usageFilterPanel("usage", timelineFilters, ["days", "project", "module", "operation", "outcome"],
     extraTimelineKeys, { days: usagePeriods }, () => details.paint({ reset: true }));
   paintUnreadList = details.paint;
-  paintLists = () => { void controls.loadOptions(); details.paint(); };
+  paintLists = ({ background = false } = {}) => {
+    if (background && requestedVersion === data.versions.usage) return;
+    void controls.loadOptions();
+    details.paint({ background });
+  };
   const records = panel(null, heading, details.element);
   return [controls.element, records];
 }
@@ -1811,6 +1763,94 @@ function diskUsage(stats) {
   ]);
 }
 
+function updateCapacityBadge(count) {
+  const item = byId("nav").querySelector('[data-view="disk"]');
+  let badge = item.querySelector(".nav-unread");
+  if (!badge && !count) return;
+  if (!badge) {
+    badge = node("span", null, "nav-unread");
+    badge.setAttribute("aria-hidden", "true");
+    item.append(badge);
+  }
+  badge.hidden = !count;
+  badge.textContent = count || "";
+  if (count) {
+    item.title = `${count} 条磁盘或备份告警`;
+    item.setAttribute("aria-label", `磁盘清理，${item.title}`);
+  } else {
+    item.removeAttribute("title");
+    item.removeAttribute("aria-label");
+  }
+}
+
+function capacityChange(bytes) {
+  if (!Number.isFinite(bytes)) return "未知";
+  if (!bytes) return "无变化";
+  return `${bytes > 0 ? "增加" : "减少"} ${diskSize(Math.abs(bytes))}`;
+}
+
+function capacityLevel(level) {
+  if (level === "recovered") return pill("已恢复", "success");
+  if (level === "critical") return pill("紧急", "urgent");
+  return pill("预警", "warning");
+}
+
+function capacityPanel(monitor) {
+  const box = panel("容量与备份监控");
+  if (monitor.read_error) {
+    box.append(node("p", `最近一次采样失败（${monitor.read_error}），以下显示上次取得的数据。`, "error"));
+  }
+  for (const alert of monitor.alerts) {
+    const line = node("p");
+    line.append(capacityLevel(alert.level), " ", alert.message);
+    box.append(line);
+  }
+  const status = [
+    ["最近容量采样", monitor.sampled_at ? stamp(monitor.sampled_at) : "等待首次采样"],
+    ["最近成功备份", monitor.last_backup_at ? stamp(monitor.last_backup_at) : "暂无校验成功记录"],
+    ["下次备份预计需要", diskSize(monitor.required_bytes)],
+  ];
+  if (!monitor.alerts.length && monitor.sampled_at && !monitor.read_error) status.push(["当前告警", "无"]);
+  box.append(fields(status));
+  const trend = monitor.trend;
+  if (trend) {
+    const changes = [
+      ["整盘可用空间", capacityChange(trend.free_change_bytes)],
+      ["Nova Issues 文件占用", capacityChange(trend.service_change_bytes)],
+      ...Object.entries({ database_bytes: "数据库", wal_bytes: "数据库辅助文件", backup_bytes: "备份及临时文件", log_bytes: "服务日志" })
+        .map(([key, label]) => [label, capacityChange(trend.component_changes[key])]),
+    ];
+    if (Number.isFinite(trend.days_to_critical) && trend.days_to_critical > 0) {
+      changes.push(["预计降至 10 GiB", `约 ${trend.days_to_critical.toLocaleString("zh-CN", { maximumFractionDigits: 1 })} 天后`]);
+    }
+    box.append(node("h3", "近 7 天变化"), fields(changes));
+  } else {
+    box.append(node("p", "暂缺可比较的 7 天采样记录。采样覆盖完整一周且中途没有超过一天的空档后显示趋势。", "muted"));
+  }
+  if (monitor.events.length) {
+    const list = node("ul");
+    for (const event of monitor.events.slice(0, 5)) {
+      const item = node("li");
+      item.append(stamp(event.at), " ", capacityLevel(event.level), " ", event.message);
+      list.append(item);
+    }
+    box.append(node("h3", "最近告警与恢复"), list);
+  }
+  return box;
+}
+
+function updateDiskSummary(summary) {
+  summary.replaceChildren(panel("磁盘占用", diskUsage(disk.stats)));
+  if (disk.monitor) summary.append(capacityPanel(disk.monitor));
+}
+
+function acceptDiskStatus(stats) {
+  disk.stats = stats;
+  disk.monitor = stats.capacity_monitor;
+  disk.updated = Date.now() / 1000;
+  updateCapacityBadge((disk.monitor?.alerts.length || 0) + Number(Boolean(disk.monitor?.read_error)));
+}
+
 function renderDisk() {
   pageHeading();
   byId("updated").textContent = disk.updated ? `最近刷新 ${stamp(disk.updated)}` : "";
@@ -1841,7 +1881,10 @@ function renderDisk() {
     if (refreshing) content.append(node("p", "正在读取磁盘占用…", "empty"));
     return;
   }
-  content.append(panel("磁盘占用", diskUsage(disk.stats)));
+  const summary = node("div", null, "disk-choices");
+  summary.id = "disk-summary";
+  updateDiskSummary(summary);
+  content.append(summary);
   const choices = node("div", null, "disk-choices");
   for (const [scope, option] of Object.entries(diskScopes)) {
     const preview = button("预览" + option.name, () => previewDisk(scope), scope === "all" ? "danger" : "secondary");
@@ -1868,8 +1911,7 @@ async function loadDisk(run) {
   try {
     const stats = await request(diskCleanupPath);
     if (run !== loadCounter) return;
-    disk.stats = stats;
-    disk.updated = Date.now() / 1000;
+    acceptDiskStatus(stats);
   } catch (error) {
     if (run === loadCounter) disk.error = error.message;
   } finally {
@@ -1877,6 +1919,30 @@ async function loadDisk(run) {
       refreshing = false;
       renderDisk();
     }
+  }
+}
+
+/** 打开磁盘页时更新监控数据，保留正在操作的清理按钮和确认弹窗。 */
+async function pollDisk() {
+  const owner = disk;
+  const previous = owner.stats;
+  if (!previous || refreshing || owner.polling || owner.previewing || owner.running || document.hidden ||
+      byId("details").open || Date.now() / 1000 - (owner.lastPoll || owner.updated) < 60) return;
+  owner.lastPoll = Date.now() / 1000;
+  owner.polling = true;
+  const run = loadCounter;
+  try {
+    const stats = await request(diskCleanupPath);
+    if (run !== loadCounter || view !== "disk" || owner !== disk || previous !== owner.stats ||
+        owner.previewing || owner.running || byId("details").open) return;
+    acceptDiskStatus(stats);
+    byId("updated").textContent = `最近刷新 ${stamp(owner.updated)}`;
+    updateDiskSummary(byId("disk-summary"));
+    showError(byId("page-error"), owner.error);
+  } catch (error) {
+    if (run === loadCounter && session) showError(byId("page-error"), error.message);
+  } finally {
+    owner.polling = false;
   }
 }
 
@@ -1947,8 +2013,8 @@ function confirmDisk(preview, run) {
   openDialog(option.name + "预览", [...parts, actions]);
 }
 
-/** 根据当前栏目更新标题、侧栏、操作按钮和内容。 */
-function render() {
+/** 更新当前栏目，使用记录可在首次显示时确认点击前已收到的记录。 */
+function render(readOnOpenThrough) {
   if (!session || !data || view === "disk") return;
   byId("updated").textContent = `最近刷新 ${stamp(data.server_time)}`;
   pageHeading();
@@ -1963,7 +2029,7 @@ function render() {
     actions.append(markAll);
   }
   if (view === "projects") actions.append(button("添加项目", registerProject, "primary"));
-  const pages = { overview, issues: issuesPage, projects: projectsPage, analysis: analysisPage, usage: usagePage };
+  const pages = { overview, issues: issuesPage, projects: projectsPage, analysis: analysisPage, usage: () => usagePage(readOnOpenThrough) };
   paintUnreadList = null;
   unreadListNeedsPaint = false;
   const content = pages[view]();
@@ -1971,13 +2037,13 @@ function render() {
   paintLists();
 }
 
-/** 定时轮询只同步上报。主动刷新或重新进入使用记录时，才确认此前展示过的行。 */
-async function refresh(refreshPage = false) {
+/** 同步上报与汇总。主动刷新确认之前已展示的记录，打开使用记录还会确认这次看到的记录。 */
+async function refresh(refreshPage = false, readOnOpenThrough = 0) {
   if (!session || (!refreshPage && refreshing)) return;
-  if (view === "disk" && !refreshPage) return;
+  if (view === "disk" && !refreshPage) return pollDisk();
   const run = ++loadCounter;
   if (view === "disk") return loadDisk(run);
-  const displayed = refreshPage && view === "usage" ? [...displayedUsageCalls.values()] : [];
+  const displayed = refreshPage && view === "usage" ? [...displayedUsageGroups] : [];
   refreshing = true;
   try {
     const renderPage = refreshPage || !paintLists;
@@ -1985,6 +2051,7 @@ async function refresh(refreshPage = false) {
     if (renderPage) query.set("view", view);
     const latest = await request(`/api/maintainer/${renderPage ? "page" : "changes"}?${query}`);
     if (run !== loadCounter) return;
+    updateCapacityBadge(latest.capacity_alert_count);
     const oldActivity = data?.activity;
     const changed = latest.activity.sections;
     // 同一份快照只替换实际返回的栏目；保留其它栏的未读明细和项目变化红点。
@@ -1992,13 +2059,15 @@ async function refresh(refreshPage = false) {
     if (!changed.projects) latest.activity.project_changes = oldActivity?.project_changes || {};
     data = renderPage ? latest : { ...data, ...latest };
     // 请求成功后只确认发起主动刷新时已经展示的行。
-    if (displayed.length) markUsageCallsRead(displayed);
+    if (displayed.length) markUsageGroupsRead(displayed);
     if (renderPage || Object.keys(changed).length || latest.activity.latest !== oldActivity?.latest) {
       updateUnread({ sidebarOnly: !renderPage });
     }
     if (renderPage) {
       showError(byId("page-error"), "");
-      render();
+      render(readOnOpenThrough);
+    } else if (view === "usage" && !document.hidden) {
+      paintLists({ background: true });
     }
     void refreshProjectDetail();
   } catch (error) {
@@ -2629,23 +2698,20 @@ function moduleUsagePanel(usage, hasWorkspaceReport, configuredTools, outcomes, 
 /** 汇总项目的工具验证、模块使用和构建记录。 */
 function implementationPanel(result, changes) {
   const workspaceFacts = (result.implementation || []).filter((row) => row.data.stage === "workspace");
-  const workspaces = workspaceFacts.map((row) => row.data);
   const outcomes = result.implementation_outcomes || [];
   const issue = result.upgrade_issues?.[0];
   const usage = new Map((result.project_module_evidence || []).map((row) => [row.module, row]));
   const unityCli = latestUnityCliStatus(result.snapshots);
   const unityMcp = latestUnityMcpStatus(result);
-  const hasWorkspaceReport = workspaces.length > 0;
+  const hasWorkspaceReport = workspaceFacts.length > 0;
   if (!hasWorkspaceReport && !outcomes.length && !usage.size && !issue && !unityCli && !unityMcp && !result.snapshots?.length) {
     return panel("工程实施", node("p", "等待项目首次上报实施记录。", "empty"));
   }
   const configuredTools = Array.isArray(result.configured_tools) ? new Set(result.configured_tools) : null;
-  const scopeName = (item) => [item.platform, item.channel, item.mode].filter(Boolean).join(" · ") || "工程级";
   const latestAt = Math.max(result.archived_play_at || 0, ...[...workspaceFacts, ...outcomes].map((item) => item.observed_at),
     issue?.observed_at || 0);
   const box = panel("工程实施",
-    fields([["最近上报坐标", workspaces.length ? scopeName(workspaces[0]) : "待上报", "coordinate"],
-      ["最近实施记录", stamp(latestAt)],
+    fields([["最近实施记录", stamp(latestAt)],
       ["最近编译或导入异常", issue ? button(`#${issue.issue_id} · ${stamp(issue.observed_at)}`,
         () => openIssue(issue.issue_id), "link") : "暂无记录"]], changes),
     table(["工具", "配置", "验证", "最近结果"], [["config", "Config", ["config-load", "config-export"]],
@@ -2706,6 +2772,8 @@ function snapshotPanel(snapshot) {
   if (!snap.point_in_time) section.append(node("p", "以下为旧版客户端当时提交的内容，无法逐项核实采样时间。", "muted"));
   section.append(fields([["Framework版本", nova, "framework"], ["Unity", unity, "unity"], ["上报人", reporter, "reporter"],
       ["本地工作区", snapshot.workspace.slice(0, 8)],
+      ["上报坐标", [snap.platform, snap.channel, snap.mode].some(Boolean)
+        ? [snap.platform, snap.channel, snap.mode].map(value => value || "—").join(" · ") : missing, "coordinate"],
       ["操作系统", operatingSystemNames[snap.operating_system] || missing, "system"],
       ["游戏包名", gamePackageNames(snap.application_identifiers), "application-identifiers"],
       ["钩子追加", snap.codex_hooks ? hookStatus(snap) : (snap.codex_hook_evidence?.config ? hookConfigFacts[snap.codex_hook_evidence.config] : missing), "hooks"],
@@ -2769,7 +2837,7 @@ function unreadProjectChanges(projectId, ids = unreadRows.projects?.get(projectI
 }
 
 function projectImplementationFields(changes) {
-  return new Set([...changes.values()].flatMap((change) => change.fields));
+  return new Set([...changes.values()].flatMap((change) => change.fields).filter(field => field !== "coordinate"));
 }
 
 function paintProjectChanges(current, result) {
@@ -3037,9 +3105,9 @@ detailDialog.addEventListener("click", (event) => {
   pointerDownOnBackdrop = false;
 });
 
-/** 从侧栏或总览打开栏目，保留各条目的未读状态。 */
+/** 打开栏目时固定使用记录的接收上限，加载期间的新上报继续提醒。 */
 function openView(next) {
-  rememberDisplayedUsage();
+  visibleUsageGroups?.disconnect();
   if (view === "disk") {
     disk.previewing = false;
     if (byId("details").open) byId("details").close();
@@ -3050,7 +3118,7 @@ function openView(next) {
   pageHeading();
   byId("page-actions").replaceChildren();
   byId("content").replaceChildren(node("p", "正在读取…", "empty"));
-  void refresh(true);
+  void refresh(true, next === "usage" ? data?.activity.latest : 0);
 }
 
 byId("nav").addEventListener("click", (event) => {

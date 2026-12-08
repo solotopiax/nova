@@ -34,7 +34,7 @@ Plan 与 Receipt 同时冻结实际加载的 Editor 程序集完整名称和模�
 
 ## 已登记内嵌 Store 引用
 
-`PanelEditing.References` 与 `nova.project.config.ensure-panel-references` 复用上述目标、掩码、完整快照和统一保存；首版仅在已有 `IAPPluginConfig` 的真实 `m_StoreConfigList.m_Items` 中追加缺失 Mobile/ThirdPay/Voucher Store Config。类型全名由已解析包核实，冻结包版本、完整 Runtime 源、asmdef、程序集和 MVID，拒符号链接来源及任意 CLR 类型。当前登记类型的已序列化字段限标量、枚举、字符串与一维数组/列表；复杂新类型须先扩展受控契约。
+`PanelEditing.References` 与 `nova.project.config.ensure-panel-references` 复用上述目标、掩码、完整快照和统一保存；首版仅在已有 `IAPPluginConfig` 的真实 `m_StoreConfigList.m_Items` 中追加缺失 Mobile/ThirdPay/Voucher Store Config。类型全名由已解析包核实，冻结包版本、完整 Runtime 源、asmdef、程序集和 MVID，拒符号链接来源及任意 CLR 类型。当前登记类型的已序列化字段限标量、枚举、字符串与一维数组/列表；复杂新类型须先扩展受控契约。 Voucher 的旧测试发放配置使用序列化回调转换成开关。自动补齐只接受已核对过的该版本回调实现，包文件变化后须重新核对；项目组仍可在 Config 中心手动选择商店。
 
 同掩码逻辑组逐格构造独立实例，保留旧 Store 字段、顺序及请求外状态；已存在项为幂等无写入。Plan 不保存；Execute 复核来源和草稿后只保存目标 Master；Verify 仅核完整状态及稳定来源，不重放。它不启用顶层 SDK、不改变维度、不导出 Runtime，后续字段 patch 和正式导出独立执行。
 

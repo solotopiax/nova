@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-08
+
+### Changed
+
+- IAPDemo 的内置网络指令移至 `NetworkCmdsBuiltin.xlsx`。使用支持内置指令表的 Framework 从 Network Inspector 刷新并导出，项目自定义指令仍填在 `NetworkCmds.xlsx`。
+
+### Added
+
+- 新增跨商店支付对账手册。遇到玩家扣款未到账，可用原交易逐项核对商店扣款、游戏服验单、商店确认和游戏发货，找到中断环节，再按商店和错误码继续排查。[支付排障手册](Nova/Doc/PaymentTroubleshooting.md)
+
 ## [0.2.8] - 2026-11-18
 
 ### Changed

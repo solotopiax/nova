@@ -346,7 +346,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         }
 
         /// <summary>
-        /// 对已验单发货但平台确认失败遗留的 AwaitingConfirm 订单，用平台重新拉取到的 PendingOrder 直接重试确认，
+        /// 对服务端已验单、仍待平台确认的 AwaitingConfirm 订单，用再次收到的 PendingOrder 重试确认，
         /// 跳过重复的服务端验单。命中并发起重试时返回 true。
         /// </summary>
         /// <param name="tableId">商品配置表行 ID。</param>

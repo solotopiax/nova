@@ -499,6 +499,26 @@ PrefabInstance:
       value: Assets/Samples/WechatMiniGameDemo/Scripts/Runtime/DataTypes/UIs
       objectReference: {fileID: 0}
     - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.size
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].SourcePath
+      value: NetworkCmdsBuiltin.xlsx
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].AssetLocation
+      value: NetworkCmdsBuiltin
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].DatasExportPath
+      value: Assets/Samples/WechatMiniGameDemo/Jsons/NetworkCmdsBuiltin.json
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].ClassesExportPath
+      value: Assets/Samples/WechatMiniGameDemo/Scripts/Runtime/DataTypes/Networks/Cmds
+      objectReference: {fileID: 0}
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
       propertyPath: m_ProtoSettings.ProtoSourceDirPath
       value: Assets/Samples/WechatMiniGameDemo/Protos
       objectReference: {fileID: 0}

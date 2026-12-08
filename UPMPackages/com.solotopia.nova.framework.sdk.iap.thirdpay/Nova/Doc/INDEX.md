@@ -14,7 +14,7 @@
 - `IIAPThirdPayProductCapable`：第三方商品快照查询。
 - `IIAPThirdPayCheckoutCapable`：Google 信息页策略与兼容保留的页面文案接口。
 - `IIAPThirdPayOrderRecoveryCapable`：Android 购买前补单查询开关与零至三十分钟窗口。
-- `IAPThirdPayRequest`：支付请求；可选的 `FirstRechargeReward` 与 `ExtraBonusReward` 仅随当前加密支付 URL 传给网页，WebView 展示由 ThirdPay 内部全屏处理。
+- `IAPThirdPayRequest` 发起第三方支付。可选的 `FirstRechargeReward` 与 `ExtraBonusReward` 随当前加密支付 URL 传给网页，用于展示对应奖励。
 - `IAPThirdPayRewardItem`：网页奖励物品；`ItemId` 与 `Quantity` 均要求为正数。
 - `ThirdIapNetService`：统一支付配置、成功未验订单查询和批量验单协议封装；商品与渠道参数随统一配置返回。
 
@@ -39,6 +39,6 @@
 
 网页奖励统一使用 `IAPThirdPayRewardItem`，构造时要求 `itemId > 0` 且 `quantity > 0`；没有对应奖励时保持 `null`，加密 JSON 会省略该节点。
 
-支付 URL 构造、自有 iOS 系统浏览器生命周期、Android Auth Tab / Custom Tabs 外部支付页、支付回调和全屏支付页均由包内实现，业务无需注入支付页打开器。`ThirdPayStore` 仅持有 `ThirdPayServiceHub`，由 Hub 统一装配服务并维护国家码、商品快照、当前账号存档、外部浏览器 session 与后台任务生命周期。
+ThirdPay 构造支付 URL 并处理浏览器回调。iOS 使用系统 `SFSafariViewController`，Android 优先使用 Auth Tab，可回退到 Custom Tabs 和系统浏览器。配置项目回跳、验证已付款订单的步骤见[支付页与升级说明](ThirdPayStore.md#自有系统浏览器与升级说明)。
 
 统一配置中的 `client_config` 转换为包内 `internal ThirdPayClientConfig` 并输出受 IAP 日志开关控制的 Debug 日志；其中五项行为配置支持线上优先、本地回退，按本次支付快照固定使用，详见 [线上客户端行为配置](ThirdPayStore.md#线上客户端行为配置)。上述公开能力接口没有读取它的成员，业务代码不能把 `ClientConfig.AndroidSkipPaymentInformationScreen` 或 `TryGetValue` 当作公开 API。

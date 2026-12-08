@@ -93,6 +93,8 @@ Nova.Network
 - 改 Priority：[[ADR-002-manager-priority-system]]
 - 改接口泄漏边界：[[ADR-012-third-party-info-isolation]]
 - 改 UWR 与主备路由：[[ADR-083-uwr-primary-fallback-network]]
+- 查分地区双线路与俄区专用域名落地：[[RES-012-regional-network-lines-and-ru-playbook]]
+- 查云存档并发裁决、全量替换与回档边界：[[RES-013-gamesave-server-boundaries]]
 
 ## 关联
 

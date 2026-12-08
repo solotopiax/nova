@@ -12,7 +12,7 @@
 ```json
 {
   "dependencies": {
-    "com.solotopia.nova.framework.sdk.ad": "1.2.6"
+    "com.solotopia.nova.framework.sdk.ad": "1.2.7"
   }
 }
 ```
@@ -26,9 +26,9 @@
 - Banner 由页面按需请求。调用 `await Nova.SDK.Get<AdPlugin>().RequestBannerAsync(ct: ct)` 后，MAX 或 AdMob 在加载成功时自动显示一个 Banner。加载期间可隐藏并保留缓存，也可销毁后重新请求。只加载可传 `autoShow: false`。 [调用示例](./Nova/Doc/AdPlugin.md#一次请求并显示-banner)
 - Banner 首次显示重新选择当前就绪渠道，后台重试或取消等待后加载成功仍可显示。显示后固定实例归属，Hide 保留、Destroy 清除；具体类 `AdPlugin.TryShowBanner()` 可查询是否发出调用，无广告或显示失败记录 Warning，不代表曝光。详见 [Banner 控制](./Nova/Doc/AdPlugin.md)。
 
-- 配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后，MAX 在 `TrackMaxAdIlrd` 派发时上报，独立 AdMob 按 Google 的 `OnAdPaid` 回调上报。自定义渠道通过 `AdChannelPluginBase.StartRevenueReport` 发送协议，通过 `RaiseRevenue` 或 `RaiseRevenueImmediately` 逐笔通知业务。
+- 启用广告配置的「上报广告收益」后，MAX 在 `TrackMaxAdIlrd` 派发时上报，独立 AdMob 按 Google 的 `OnAdPaid` 回调上报。自定义渠道通过 `AdChannelPluginBase.StartRevenueReport` 发送协议，通过 `RaiseRevenue` 或 `RaiseRevenueImmediately` 逐笔通知业务。
 - IAA 协议类型为 `PbIAAReportData`、`PbNetIAAReportReq` 和 `PbNetIAAReportResp`，请求通过 `ad_channel` 与 `iaa` 传递数据，由 `Services/AdRevenueReportNetService.cs` 统一校验、构造并调用 `NetService.SendAsync`。
-- `RevenueReportCmdName` 为空时兼容旧资产并跳过自动上报；`RevenuePaid` 仍只是 Unity 主线程业务通知，不代表网络上报已成功。实际发送采用应用 AES 加密的 Protobuf POST，参数和网络结果日志均为 Debug，协议、失败边界和排查顺序见[收益上报说明](./Nova/Doc/INDEX.md#广告收益上报-proto-协议层)。
+- 关闭「上报广告收益」会跳过自动上报。升级时旧指令缺失或留空会保留关闭状态；`RevenuePaid` 仍只是 Unity 主线程业务通知，不代表网络上报已成功。实际发送采用应用 AES 加密的 Protobuf POST，参数和网络结果日志均为 Debug，协议、失败边界和排查顺序见[收益上报说明](./Nova/Doc/INDEX.md#广告收益上报-proto-协议层)。
 - MAX Banner 后台协议与 ad_ilrd 共用一份渠道累计及存档（默认 5 次），在同一次派发中使用相同金额和最后一次回调的广告位。全部打点目标不可用时保留累计，协议同步等待；网络失败只记录警告。AdMob 尚无分析 ad_ilrd，显式复用渠道累计。非 Banner 不受阈值影响，ad_impression 仍逐次派发，详见[收益累计说明](./Nova/Doc/AdChannelPluginBase.md#广告收益上报)。
 - `AdPlugin.RequestAsync` 并行请求已登记的渠道，首个成功就结束本次业务等待。其他渠道已发起的加载、后台重试和其他调用方的等待继续。基类组间并行、组内串行，末项失败后按配置间隔回到首项，成功后重置间隔。
 - 同一条广告再次命中缓存，返回它的加载报价、网络、币种和附加属性副本。展示时按当前创意的加载报价比价，每笔实际收入通过收益事件通知。[请求与展示](Nova/Doc/AdPlugin.md#7-请求展示和渠道所有权)

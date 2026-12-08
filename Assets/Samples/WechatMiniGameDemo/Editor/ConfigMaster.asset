@@ -417,15 +417,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -479,15 +483,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -541,15 +549,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -603,15 +615,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -665,15 +681,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -727,15 +747,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -789,15 +813,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -851,15 +879,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -913,15 +945,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -975,15 +1011,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1037,15 +1077,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1099,15 +1143,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1161,15 +1209,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1223,15 +1275,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1285,15 +1341,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1347,15 +1407,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1409,15 +1473,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1471,15 +1539,19 @@ MonoBehaviour:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     - Mode: 1
       Config:
         AppID: YOUR_APP_ID
         AppAesKey: YOUR_APP_AES_KEY
         AppAesIV: YOUR_APP_AES_IV
-        CustomConfigCmdName: AppCustomConfig
+        EnableRemoteCustomConfig: 1
         CustomName: CustomConfigs
+        m_HasRemoteConfigSwitch: 1
+        m_LegacyRemoteRoute: 
     PrivacyConfigsByMode:
     - Mode: 0
       Config:
@@ -1532,6 +1604,7 @@ MonoBehaviour:
     - rid: 1000
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1035
@@ -1545,9 +1618,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1001
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1036
@@ -1561,9 +1637,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1002
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1037
@@ -1577,9 +1656,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1003
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1038
@@ -1593,9 +1675,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1004
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1039
@@ -1609,9 +1694,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1005
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1040
@@ -1625,9 +1713,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1006
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1041
@@ -1641,9 +1732,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1007
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1042
@@ -1657,9 +1751,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1008
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1043
@@ -1673,9 +1770,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1009
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1044
@@ -1689,9 +1789,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1010
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1045
@@ -1705,9 +1808,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1011
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1046
@@ -1721,9 +1827,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1012
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1047
@@ -1737,9 +1846,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1013
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1048
@@ -1753,9 +1865,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1014
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1049
@@ -1769,9 +1884,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1015
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1050
@@ -1785,9 +1903,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1016
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1051
@@ -1801,9 +1922,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1017
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1052
@@ -1817,9 +1941,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1018
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1053
@@ -1833,9 +1960,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1019
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1054
@@ -1849,9 +1979,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1020
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1055
@@ -1865,9 +1998,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1021
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1056
@@ -1881,9 +2017,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1022
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1057
@@ -1897,9 +2036,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1023
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1058
@@ -1913,9 +2055,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1024
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1059
@@ -1929,9 +2074,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1025
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1060
@@ -1945,9 +2093,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1026
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1061
@@ -1961,9 +2112,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1027
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1062
@@ -1977,9 +2131,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1028
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1063
@@ -1993,9 +2150,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1029
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1064
@@ -2009,9 +2169,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1030
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1065
@@ -2025,9 +2188,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1031
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1066
@@ -2041,9 +2207,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1032
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1067
@@ -2057,9 +2226,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1033
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1068
@@ -2073,9 +2245,12 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1034
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 1069
@@ -2089,6 +2264,8 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 1035
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -2722,7 +2899,6 @@ MonoBehaviour:
     - rid: 1105
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -2732,9 +2908,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -2756,8 +2929,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -2765,7 +2936,6 @@ MonoBehaviour:
     - rid: 1106
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -2775,9 +2945,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -2799,8 +2966,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -2808,7 +2973,6 @@ MonoBehaviour:
     - rid: 1107
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -2818,9 +2982,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -2842,8 +3003,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -2851,7 +3010,6 @@ MonoBehaviour:
     - rid: 1108
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -2861,9 +3019,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -2885,8 +3040,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -2894,7 +3047,6 @@ MonoBehaviour:
     - rid: 1109
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -2904,9 +3056,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -2928,8 +3077,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -2937,7 +3084,6 @@ MonoBehaviour:
     - rid: 1110
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -2947,9 +3093,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -2971,8 +3114,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -2980,7 +3121,6 @@ MonoBehaviour:
     - rid: 1111
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -2990,9 +3130,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3014,8 +3151,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3023,7 +3158,6 @@ MonoBehaviour:
     - rid: 1112
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3033,9 +3167,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3057,8 +3188,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3066,7 +3195,6 @@ MonoBehaviour:
     - rid: 1113
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3076,9 +3204,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3100,8 +3225,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3109,7 +3232,6 @@ MonoBehaviour:
     - rid: 1114
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3119,9 +3241,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3143,8 +3262,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3152,7 +3269,6 @@ MonoBehaviour:
     - rid: 1115
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3162,9 +3278,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3186,8 +3299,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3195,7 +3306,6 @@ MonoBehaviour:
     - rid: 1116
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3205,9 +3315,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3229,8 +3336,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3238,7 +3343,6 @@ MonoBehaviour:
     - rid: 1117
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3248,9 +3352,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3272,8 +3373,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3281,7 +3380,6 @@ MonoBehaviour:
     - rid: 1118
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3291,9 +3389,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3315,8 +3410,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3324,7 +3417,6 @@ MonoBehaviour:
     - rid: 1119
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3334,9 +3426,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3358,8 +3447,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3367,7 +3454,6 @@ MonoBehaviour:
     - rid: 1120
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3377,9 +3463,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3401,8 +3484,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3410,7 +3491,6 @@ MonoBehaviour:
     - rid: 1121
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3420,9 +3500,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3444,8 +3521,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3453,7 +3528,6 @@ MonoBehaviour:
     - rid: 1122
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3463,9 +3537,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3487,8 +3558,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3496,7 +3565,6 @@ MonoBehaviour:
     - rid: 1123
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3506,9 +3574,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3530,8 +3595,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3539,7 +3602,6 @@ MonoBehaviour:
     - rid: 1124
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3549,9 +3611,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3573,8 +3632,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3582,7 +3639,6 @@ MonoBehaviour:
     - rid: 1125
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3592,9 +3648,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3616,8 +3669,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3625,7 +3676,6 @@ MonoBehaviour:
     - rid: 1126
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3635,9 +3685,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3659,8 +3706,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3668,7 +3713,6 @@ MonoBehaviour:
     - rid: 1127
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3678,9 +3722,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3702,8 +3743,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3711,7 +3750,6 @@ MonoBehaviour:
     - rid: 1128
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3721,9 +3759,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3745,8 +3780,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3754,7 +3787,6 @@ MonoBehaviour:
     - rid: 1129
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3764,9 +3796,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3788,8 +3817,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3797,7 +3824,6 @@ MonoBehaviour:
     - rid: 1130
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3807,9 +3833,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3831,8 +3854,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3840,7 +3861,6 @@ MonoBehaviour:
     - rid: 1131
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3850,9 +3870,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3874,8 +3891,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3883,7 +3898,6 @@ MonoBehaviour:
     - rid: 1132
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3893,9 +3907,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3917,8 +3928,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3926,7 +3935,6 @@ MonoBehaviour:
     - rid: 1133
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3936,9 +3944,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -3960,8 +3965,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -3969,7 +3972,6 @@ MonoBehaviour:
     - rid: 1134
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -3979,9 +3981,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -4003,8 +4002,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -4012,7 +4009,6 @@ MonoBehaviour:
     - rid: 1135
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -4022,9 +4018,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -4046,8 +4039,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -4055,7 +4046,6 @@ MonoBehaviour:
     - rid: 1136
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -4065,9 +4055,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -4089,8 +4076,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -4098,7 +4083,6 @@ MonoBehaviour:
     - rid: 1137
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -4108,9 +4092,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -4132,8 +4113,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -4141,7 +4120,6 @@ MonoBehaviour:
     - rid: 1138
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -4151,9 +4129,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -4175,8 +4150,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -4184,7 +4157,6 @@ MonoBehaviour:
     - rid: 1139
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -4194,9 +4166,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 0
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -4218,8 +4187,6 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
@@ -4892,6 +4859,7 @@ MonoBehaviour:
     - rid: 2533177004360728729
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
           - rid: 2533177004360728730
@@ -4905,6 +4873,8 @@ MonoBehaviour:
           - 16
           - 32
         m_CountryCodeWaitTimeoutSeconds: 5
+        m_EnableRevenueReport: 0
+        m_LegacyRevenueReport: 
     - rid: 2533177004360728730
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
@@ -4926,673 +4896,886 @@ MonoBehaviour:
     - rid: 2533177004360728913
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728914
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728915
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728916
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728917
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728918
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728919
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728920
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728921
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728922
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728923
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728924
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728925
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728926
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728927
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728928
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728929
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728930
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728931
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728932
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728933
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728934
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728935
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728936
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728937
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728938
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728939
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728940
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728941
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728942
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728943
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728944
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728945
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728946
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360728947
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 2533177004360729497
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729498
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729499
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729500
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729501
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729502
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729503
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729504
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729505
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729506
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729507
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729508
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729509
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729510
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729511
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729512
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729513
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729514
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729515
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729516
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729517
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729518
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729519
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729520
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729521
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729522
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729523
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729524
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729525
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729526
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729527
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729528
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729529
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729530
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729531
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
     - rid: 2533177004360729532
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
-        m_ReportCmdName: FirebaseReport
-        m_PushCmdName: 
+        m_HasExplicitNetworkOptions: 1
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_EnablePushTasks: 0
+        m_LegacyPushTasks: 
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
@@ -5618,38 +5801,38 @@ MonoBehaviour:
     - rid: 3589942986135568532
       type: {class: AppsFlyerPluginConfig, ns: NovaFramework.SDK.AppsFlyerPlugin.Runtime, asm: NovaFramework.SDK.AppsFlyerPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_DevKey: YOUR_APPSFLYER_DEV_KEY
         m_AppId: YOUR_APPSFLYER_APP_ID
         m_LogEnable: 1
         m_OneLinkHost: your-app.onelink.me
         m_OneLinkFallbackName: YOUR_ONELINK_SUBDOMAIN
         m_OneLinkPathPrefix: /YOUR_ONELINK_PATH
-        m_ReportCmdName: AppsFlyerReport
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
     - rid: 3589942986135568568
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
+        m_HasExplicitNetworkOptions: 1
         m_AppID: YOUR_TGA_APP_ID
         m_Mode: 0
         m_TimeZone: 0
         m_LogEnable: 1
-        m_ServerCmdName: TGAServerUrl
-        m_ReportCmdName: TGAReport
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
     - rid: 3589943518543478928
       type: {class: SaveKitConfig, ns: NovaFramework.Kit.Network.GameSave.Runtime, asm: NovaFramework.Kit.Network.GameSave.Runtime}
-      data:
-        m_GetCmdName: 
-        m_SetCmdName: 
+      data: 
     - rid: 3589943518543478964
       type: {class: LoginKitConfig, ns: NovaFramework.Kit.Network.GameLogin.Runtime, asm: NovaFramework.Kit.Network.GameLogin.Runtime}
-      data:
-        m_LoginCmdName: GameAccountLogin
-        m_DeleteCmdName: 
+      data: 
     - rid: 3752622554880148093
       type: {class: WeChatMiniGamePluginConfig, ns: NovaFramework.SDK.WeChatMiniGame.Runtime, asm: NovaFramework.SDK.WeChatMiniGame.Runtime}
       data:
-        m_VerifyLoginCmdName: WeChatMiniGameVerifyLogin
         m_AdUnits: []
         m_EnableDataNexus: 0
         m_DataNexusUserActionSetId: 0
@@ -5659,9 +5842,6 @@ MonoBehaviour:
         m_GravityChannel: base_channel
         m_GravityDebugMode: 1
         m_GravitySilentPeriodDays: 7
-        m_GeneratePaymentSignatureCmdName: WeChatMiniGameGeneratePaymentSignature
-        m_VerifyPaymentOrdersCmdName: WeChatMiniGameVerifyPaymentOrders
-        m_QueryPaymentOrdersCmdName: WeChatMiniGameQueryPaymentOrders
         m_MidasOfferId: 1450259788
         m_ZoneId: 1
         m_CurrencyType: CNY
@@ -5683,261 +5863,115 @@ MonoBehaviour:
             m_PriceFen: 100
             m_Quantity: 10
             m_EditorNote: "\u4EC5\u6F14\u793A\uFF0C\u4E0EDemo\u6BCF1\u5143\u5151\u636210\u5E01\u914D\u7F6E\u4E00\u81F4"
-        m_CheckTextContentCmdName: WeChatMiniGameCheckTextContent
-        m_CreateNoticeCmdName: WeChatMiniGameCreateNotice
         m_AppId: wxec64551daa21353f
         m_InitializationTimeoutSeconds: 15
         m_ApiTimeoutSeconds: 15
         m_EnableMemoryWarning: 1
     - rid: 3752622554880148200
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148201
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148202
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148203
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148204
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148205
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148206
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148207
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148208
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148209
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148210
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148211
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148212
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148213
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148214
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148215
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148216
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148217
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148218
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148219
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148220
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148221
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148222
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148223
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148224
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148225
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148226
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148227
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148228
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148229
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148230
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148231
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148232
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148233
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148234
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 
     - rid: 3752622554880148235
       type: {class: BindKitConfig, ns: NovaFramework.Kit.Network.GameBind.Runtime, asm: NovaFramework.Kit.Network.GameBind.Runtime}
-      data:
-        m_BindCmdName: GameAccountBind
-        m_BindingQueryCmdName: 
-        m_BindConflictCmdName: GameAccountBindConflict
-        m_BindResolveCmdName: GameAccountBindResolve
+      data: 

@@ -4,7 +4,7 @@
 
 本方法是 Nova 协作体系面向项目研发的方法手册。[日常研发的最小原则](DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)是框架开发与消费端共用的短底线，由[共同入口](../START_HERE.md#日常研发的共同入口)路由；本手册解释需要时如何深入处理，不以某个 Skill 被选中作为这些原则的前提。
 
-具体操作继续复用当前安装版本的 Skill 和工具。[nova-project-development](../../Agents/Skills/nova-project-development/SKILL.md)只在需要比较方案、梳理复杂变化或安排多个依赖阶段时提供轻量引导，不承担整套方法，也不新增操作权限。
+具体操作继续复用当前安装版本的 Skill 和工具。比较方案、组织游戏制作、试玩或跨阶段交接时，从[复杂需求梳理](../../Agents/Skills/nova-project-development/SKILL.md)选用本轮方法。单人可以承担多个岗位，团队按同一份需求和验收条件分工。
 
 本文是可以试用和修正的方法，不宣称已经证明对所有项目最优。原材料的适用范围、研究依据与未证实主张见[来源分析](../../Agents/Skills/nova-project-development/references/source-analysis.md)。
 
@@ -14,6 +14,11 @@
 |---|---|
 | 普通单点修改或明确操作 | [共同原则](DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)与所选 Operation；无需展开本手册 |
 | 玩法、交互或目标未定 | [选择研发路径](#选择研发路径)，再看[开发闭环](#每轮开发的闭环)中的任务约定与实验分支 |
+| 想做一局可玩版本，或让玩家试试再修改 | 从[玩法简报、试玩与复测](../../Agents/Skills/nova-project-development/references/task-templates.md#探索或玩法实验)走一轮。目标是体验判断时，记录试玩者实际选择和遇到的困难。 |
+| 需要关卡、美术、音频、QA 或发布交付 | 在[制作工作流](../../Agents/Skills/nova-project-development/references/studio-workflows.md)按任务定位输入、负责人、项目产物和验收；换人时查[岗位交接](../../Agents/Skills/nova-project-development/references/studio-roles.md)。 |
+| 原型或架构做到一半遇到缺项，或几个岗位对能否继续意见不同 | 在[分步制作手册](../../Agents/Skills/nova-project-development/references/studio-procedures.md)找当前步骤的处理方法，再用[专业评审](../../Agents/Skills/nova-project-development/references/studio-reviews.md)确认谁判断、需要哪些证据。原表和上游范例可从[游戏制作入口](../../Agents/Skills/nova-project-development/SKILL.md)离线查阅。 |
+| 想选适合当前品类的首分钟实验，或补经济、无障碍、本地化制作规格 | 选[玩法品类卡](../../Agents/Skills/nova-project-development/references/studio-genres.md)或[专项填写实例](../../Agents/Skills/nova-project-development/references/studio-templates.md#掉落与保底算例)。在项目原有需求单填入真实目标和观察。 |
+| 想判断某个构建是否满足交付条件 | 用[需求逐条验收](../../Agents/Skills/nova-project-development/references/task-templates.md#需求逐条验收)把原需求和该版结果对上。约定了多份文件时，可[逐件核对](../../Agents/Skills/nova-project-development/references/studio-checks.md#需求验收与放行)。希望收尾时自动检查的项目可[单独启用](NOVA_ISSUES.md#在指定会话收尾时检查交付)。 |
 | 已明确但涉及多个依赖阶段的功能 | [开发闭环](#每轮开发的闭环)中本轮相关的实施与验收分支 |
 | 中途改需求或交接恢复 | [需求变化与中断](#需求变化与中断) |
 | 控制阅读成本、评估常驻或多人并行 | [上下文与常驻策略](#上下文与常驻策略)、[并行协作的条件](#并行协作的条件)中的命中部分 |
@@ -134,7 +139,7 @@ Agent 自行查明技术名词、文件、配置现值和已有用法。玩法�
 | [共同入口](../START_HERE.md#日常研发的共同入口) | 原则入口与当前任务的阅读路径 | 所有匹配的 Nova Project Skill 先读 |
 | 本方法与模板 | 当前分支的详细做法 | 按阅读导航展开相关章节 |
 | 具体任务 Skill | 该任务的输入、操作、授权、恢复与验收 | 真正执行该操作前 |
-| [复杂需求梳理 Skill](../../Agents/Skills/nova-project-development/SKILL.md) | 比较方案、梳理变化和阶段依赖 | 只有这些问题确需集中梳理时 |
+| [复杂需求梳理 Skill](../../Agents/Skills/nova-project-development/SKILL.md) | 玩法取舍、制作分工、试玩与跨阶段交接 | 读当前任务对应的分支 |
 | 来源分析 | 来源差异、研究边界与方法取舍 | 审核方法或评估成本时 |
 | 项目事实 | 当前相关源码、配置、资产和短交接 | 定位后精读，变化时复核 |
 

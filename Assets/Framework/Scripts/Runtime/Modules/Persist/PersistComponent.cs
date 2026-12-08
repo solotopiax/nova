@@ -15,8 +15,7 @@ using UnityEngine;
 namespace NovaFramework.Runtime
 {
     /// <summary>
-    /// Persist 组件。持有三个独立持久化管理器实例，通过属性直接访问。
-    /// <para>访问方式：<c>Nova.Persist.PlayerPrefs.SetInt(...)</c></para>
+    /// Persist 组件。显式初始化三个存储实现，并提供按分类保存和读取 FileFragment 字符串的业务入口。
     /// </summary>
     [DisallowMultipleComponent]
     public sealed partial class PersistComponent : FrameworkComponent
@@ -68,44 +67,31 @@ namespace NovaFramework.Runtime
             return m_LoadTask.Task;
         }
 
-        /// <summary>
-        /// 内部并行调度三个存储实现的 Initialize；任一失败时 Log.Error 并向上抛出。
-        /// </summary>
-        /// <returns>初始化完成的 UniTask。</returns>
-        private async UniTask RunLoadAsync()
+        /// <summary>读取已加载的 FileFragment 分类中的字符串，条目缺失时返回指定默认值。</summary>
+        /// <param name="classify">单个跨平台文件名，不含路径、保留设备名或末尾空格与点。</param>
+        /// <param name="item">分类内的非空条目名。</param>
+        /// <param name="defaultValue">条目缺失时返回的值。</param>
+        /// <returns>当前缓存的值或默认值。读取缓存不能证明上次保存成功。</returns>
+        /// <exception cref="InvalidOperationException">组件尚未成功完成 LoadAsync。</exception>
+        /// <exception cref="ArgumentException">分类或条目名无效。</exception>
+        public string ReadFileFragmentString(string classify, string item, string defaultValue = "")
         {
-            try
-            {
-                if (m_UseAESForPlayerPrefs || m_UseAESForFileFragment || m_UseAESForSQLite)
-                {
-                    // 默认 AES 凭据由 Config 生命周期注入；必须在任一存储实现初始化前阻断，避免懒解密返回空数据或覆盖旧存档。
-                    Util.Encrypt.AES.EnsureDefaultKeyAndIVReady();
-                }
+            RequireFileFragmentEntry(classify, item);
+            return m_FileFragmentManager.GetString(classify, item, defaultValue);
+        }
 
-                await UniTask.WhenAll(
-                    ((PersistManagerBase<PlayerPrefsManagerConfig>)m_PlayerPrefsManager).Initialize(new PlayerPrefsManagerConfig
-                    {
-                        UseAESEncrypt = m_UseAESForPlayerPrefs,
-                        AutoSaveInterval = m_AutoSaveIntervalPlayerPrefs,
-                    }),
-                    ((PersistManagerBase<FileFragmentManagerConfig>)m_FileFragmentManager).Initialize(new FileFragmentManagerConfig
-                    {
-                        UseAESEncrypt = m_UseAESForFileFragment,
-                        AutoSaveInterval = m_AutoSaveIntervalFileFragment,
-                    }),
-                    ((PersistManagerBase<SQLiteManagerConfig>)m_SQLiteManager).Initialize(new SQLiteManagerConfig
-                    {
-                        UseAESEncrypt = m_UseAESForSQLite,
-                        CipherPassword = m_SQLiteCipherPassword,
-                        AutoSaveInterval = m_AutoSaveIntervalSQLite,
-                    })
-                );
-            }
-            catch (System.Exception ex)
-            {
-                Log.Error(LogTag.Persist, "PersistComponent.LoadAsync 初始化失败: {0}", ex.Message);
-                throw;
-            }
+        /// <summary>更新字符串并立即保存其所属的整个 FileFragment 分类；写入失败时原样传播存储异常。</summary>
+        /// <param name="classify">单个跨平台文件名，不含路径、保留设备名或末尾空格与点。</param>
+        /// <param name="item">分类内的非空条目名。</param>
+        /// <param name="value">要保存的字符串，默认存储实现将 null 作为空串保存。</param>
+        /// <returns>分类保存结果。未成功时缓存可能已更新，应重试同一业务快照。</returns>
+        /// <exception cref="InvalidOperationException">组件尚未成功完成 LoadAsync。</exception>
+        /// <exception cref="ArgumentException">分类或条目名无效。</exception>
+        public bool SaveFileFragmentString(string classify, string item, string value)
+        {
+            RequireFileFragmentEntry(classify, item);
+            m_FileFragmentManager.SetString(classify, item, value);
+            return m_FileFragmentManager.Save(classify);
         }
 
         /// <summary>

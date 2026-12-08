@@ -2,7 +2,7 @@
 id: ADR-077
 title: Mobile IAP 未完成订单身份采用 tableId+ReceiptParam
 status: accepted
-summary: Mobile订单键含ReceiptParam
+summary: 待确认单按UID选存档，同账号按订单键合并
 category: arch
 date: 2026-08-11
 aliases:
@@ -46,7 +46,7 @@ Mobile IAP 旧版本地未完成订单仓库使用 `tableId` 作为唯一键。�
 - Mobile IAP 未完成订单身份统一改为 `tableId + ReceiptParam` 组成的订单键。
 - 本地存档新增 `OrderRecordsByKey: Dictionary<string, MobileOrderRecord>`，作为唯一写入仓库；旧 `OrderRecords: Dictionary<long, MobileOrderRecord>` 只保留反序列化和迁移用途。
 - 旧 `OrderRecords` 迁移时按空 `ReceiptParam` 生成订单键，保持未使用 `ReceiptParam` 的旧项目语义不变。
-- `PendingOrder` 内存映射、登录前暂存、验单队列、`AwaitingConfirm` 收尾、平台购买失败清理、`PaySuccess` 去重都按订单键处理。
+- `PendingOrder` 先按票据 UID 确定账号。登录前或切号后收到的待确认单按订单键合并到归属账号存档。`PendingOrder` 内存映射、验单队列、`AwaitingConfirm` 收尾、平台购买失败清理、`PaySuccess` 去重仍按订单键处理。
 - `QueryPendingOrder` 合并时优先使用服务端 `table_id` 确定商品行，再从 `parameter` 解码 `ReceiptParam` 参与订单键；解不出 `ReceiptParam` 时按空透传兼容旧协议。
 - Restore 准备的订阅 / 非消耗品订单使用空 `ReceiptParam`，避免把平台权益刷新误拆成业务消费订单。
 - 当同一验单批次里存在重复 `tableId` 时，客户端拆成单笔验单请求，避免服务端响应仍按 `tableId` 匹配时发生同 SKU 多订单错配。
@@ -64,7 +64,7 @@ Mobile IAP 旧版本地未完成订单仓库使用 `tableId` 作为唯一键。�
 
 - 开发者若希望同一 SKU 区分多个业务商品，必须稳定传入 `ReceiptParam`，且遵循 ADR-072 的平台透传参数槽位约束：空值或 1-16 位十六进制，非空值不能以 `0` 开头。
 - 服务端验单响应仍按 `tableId` 匹配时，重复 `tableId` 批次需要拆单，牺牲部分批量效率换取归属正确性。
-- 平台回调必须尽量保留 ADR-072 的透传 UUID；缺少透传参数的历史单只能按空 `ReceiptParam` 兼容，无法凭空还原业务订单身份。
+- 平台 `PendingOrder` 缺少能确定归属 UID 的透传信息时，不据此发货。服务端按账号返回的历史单仍可按空 `ReceiptParam` 合并。
 
 ## 被排除方案
 
@@ -78,8 +78,8 @@ Mobile IAP 旧版本地未完成订单仓库使用 `tableId` 作为唯一键。�
 ## 验证依据
 
 - Runtime：`MobileOrderKey`、`MobileStorePersistData.OrderRecordsByKey`、`MobileValidationService`、`MobilePurchaseService`。
-- Docs：`com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileStore.md`、[MobileIAP-Architecture.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileIAP-Architecture.md)、[MobileUtils.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileUtils.md)。
-- 测试：`MobileOrderKeyPersistDataTests` 覆盖订单键生成、旧存档迁移和同 `tableId` 多 `ReceiptParam` 共存；`MobileValidationInternalSplitTests` 覆盖重复 `tableId` 验单批次拆单。
+- 文档依据见 `com.solotopia.nova.framework.sdk.iap.mobile` 包内的 `Nova/DOCS/MobileStore.md`、`Nova/DOCS/MobileIAP-Architecture.md` 和 `Nova/DOCS/MobileUtils.md`。[定位已安装的 SDK 包](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
+- 测试：`MobileOrderKeyPersistDataTests` 覆盖订单键生成、旧存档迁移、同 `tableId` 多 `ReceiptParam` 共存，以及登录前或切号后重复 Pending 只合并原账号存档并保留 `AwaitingConfirm`；`MobileValidationInternalSplitTests` 覆盖重复 `tableId` 验单批次拆单。
 
 ## 关联
 

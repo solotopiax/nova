@@ -93,7 +93,7 @@ me/friends?fields=id,name,picture
 
 `FacebookPlugin` implements `IAcquisitionTrackPlugin` for 投放 / 买量转化事件. `TrackEvent` forwards events to Facebook App Events through `FB.LogAppEvent`; empty event names are ignored. Parameter dictionaries may be `null`; empty keys and `null` values are skipped, primitive values are preserved, and unsupported objects are converted with `ToString()`.
 
-上报 `AdImpression` 的本次展示收入时，获取已就绪的具体 `FacebookPlugin`，调用三参数重载：
+项目需要把单次展示收入发到 Meta 时，获取已就绪的 `FacebookPlugin`，显式调用三参数重载。Nova 的 MAX 渠道自动派发 `ad_impression` 时查找变现、归因和通用埋点三个接口；Facebook 提供的是 `IAcquisitionTrackPlugin`。下面的 `AdImpression` 由项目调用产生。
 
 ```csharp
 using System.Collections.Generic;

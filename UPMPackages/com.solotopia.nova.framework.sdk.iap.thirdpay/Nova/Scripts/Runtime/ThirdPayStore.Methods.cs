@@ -100,38 +100,6 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
 #endif
 
         /// <summary>
-        /// 校验第三方支付必需的 Store 配置项是否齐备。
-        /// </summary>
-        /// <returns>统一配置与验单协议均已配置时返回 true。</returns>
-        private bool ValidateConfig()
-        {
-            if (m_Hub.Config == null)
-            {
-                return false;
-            }
-
-            bool ready = true;
-            if (string.IsNullOrEmpty(m_Hub.Config.PaymentConfigCmdName))
-            {
-                LogError("ThirdPayStoreConfig.PaymentConfigCmdName 未配置，无法拉取第三方支付配置。");
-                ready = false;
-            }
-
-            if (string.IsNullOrEmpty(m_Hub.Config.VerifyIapCmdName))
-            {
-                LogError("ThirdPayStoreConfig.VerifyIapCmdName 未配置，无法验单。");
-                ready = false;
-            }
-
-            if (string.IsNullOrEmpty(m_Hub.Config.QueryPendingOrderCmdName))
-            {
-                LogWarning("ThirdPayStoreConfig.QueryPendingOrderCmdName 未配置，将无法查询服务端未校验订单。");
-            }
-
-            return ready;
-        }
-
-        /// <summary>
         /// 创建已初始化的第三方支付空存档。
         /// </summary>
         /// <returns>可直接读写的第三方支付存档。</returns>
@@ -270,12 +238,6 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
                 return false;
             }
 
-            if (string.IsNullOrEmpty(m_Hub.Config?.PaymentConfigCmdName))
-            {
-                LogWarning($"未调度第三方支付配置预取：PaymentConfigCmdName 为空，触发原因={taskName}。");
-                return false;
-            }
-
             string countryCode = GetCountryCode();
             if (string.IsNullOrEmpty(countryCode))
             {
@@ -314,13 +276,6 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
                 return false;
             }
 
-            string cmdName = m_Hub.Config?.PaymentConfigCmdName;
-            if (string.IsNullOrEmpty(cmdName))
-            {
-                LogWarning("获取第三方支付配置失败：PaymentConfigCmdName 为空。");
-                return false;
-            }
-
             string countryCode = GetCountryCode();
             if (string.IsNullOrEmpty(countryCode))
             {
@@ -328,7 +283,7 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
                 return false;
             }
 
-            var context = new ThirdPayPaymentConfigContext(m_GameUID, countryCode, cmdName);
+            var context = new ThirdPayPaymentConfigContext(m_GameUID, countryCode, m_Hub.Config.PaymentConfigCmdName);
             bool succeeded = await paymentConfigService.EnsureAsync(context, ct);
             ThirdPayPaymentConfigSnapshot snapshot = paymentConfigService.Snapshot;
             if (!succeeded || snapshot == null)

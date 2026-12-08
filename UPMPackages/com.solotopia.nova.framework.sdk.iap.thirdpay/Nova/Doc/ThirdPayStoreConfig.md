@@ -7,9 +7,6 @@
 | `AndroidOrderRecoveryWindowMinutes` | 查询窗口分钟数，默认 `30`，限制 `0～30`；`0` 表示不查询，达到窗口上限或时间回拨均不查询 |
 | `AndroidSkipPaymentInformationScreen` | 是否默认跳过当前 Google 外部结算接口的信息页，默认 `false`；服务端未指定或为 null 时使用该本地值；该开关不代表允许跳过目标计划强制的选择、披露或家长控制步骤 |
 | `AndroidExternalBrowserReturnValidateDelaySeconds` | 外部浏览器未收到成功回调时，返回 App 后兜底验单前的等待秒数，非正配置回落为 `2.5` |
-| `PaymentConfigCmdName` | 获取第三方支付配置信息的 NetCmd，默认 `ThirdGetPaymentConfig` |
-| `QueryPendingOrderCmdName` | 查询支付成功但客户端尚未校验订单的 NetCmd，默认 `ThirdQueryPendingOrder`；设为空不回落默认名 |
-| `VerifyIapCmdName` | 批量验证第三方订单的 NetCmd，默认 `ThirdVerifyIap`；设为空不回落默认名 |
 | `AndroidGoogleApiTimeoutSeconds` | Google 外链结算网络类操作的超时秒数，非正配置回落为 `15`；用户信息页不受此超时限制 |
 
 Android 行为配置在本地和线上使用相同字段名。`SetSkipPaymentInformationScreen` / `IsPaymentInformationScreenSkipped` 提供本地信息页开关设置与读取；线上明确配置优先于本地值。
@@ -18,7 +15,17 @@ Android 行为配置在本地和线上使用相同字段名。`SetSkipPaymentInf
 
 第三方支付可用性、商品、`payment_customer_ids` 和 HTTPS 支付页地址统一由 `PaymentConfigCmdName` 对应协议返回。客户端使用一条统一配置 NetCmd 获取商品、渠道参数和支付页地址。
 
-`PaymentConfigCmdName` 为空时仍回落为 `ThirdGetPaymentConfig`，与另外两条命令不同。命令名只用于查找当前 Network 配置，不是已部署服务地址；须完成 Host/NetCmd 的正式导出及当前平台 Runtime 引用。修改持久配置后保存 ConfigMaster 并重新导出，在重新初始化 Store 后核对生效；直接改编辑器工作副本不会更新已运行的 Store。
+三条网络指令由包内登记。原只读属性仍可读取对应指令名。
+
+| 只读属性 | 固定指令名 | 用途 |
+|---|---|---|
+| `PaymentConfigCmdName` | `ThirdGetPaymentConfig` | 获取商品、支付页和渠道配置 |
+| `QueryPendingOrderCmdName` | `ThirdQueryPendingOrder` | 查询成功但尚未验单的订单 |
+| `VerifyIapCmdName` | `ThirdVerifyIap` | 批量验单 |
+
+刷新 Network Inspector 的「指令表格导出」，在 `NetworkCmdsBuiltin.xlsx` 核对三行的主机键和路径，再导出指令数据和类型。仍使用普通表时，旧项目已保存的别名继续生效。迁移时将原路由的差异转到相应内置行，再导出并加载内置表。旧查询和验单字段留空时，升级后也会使用内置指令。需要关闭 Android 重复点击时的补单查询，可使用 `AndroidOrderRecoveryEnabled`。
+
+保存 ConfigMaster 并导出当前平台 Runtime 后，在下次商店初始化时核对配置。
 
 国家码不从 `ThirdPayStoreConfig` 读取。Store 初始化时并发查询 Billing、iOS Storefront 和 AD 国家码，但登录前不会锁定结果或发送用户态配置协议；登录后首次有效自动解析结果会写入 Lock，并在当前 Store 生命周期及重新登录后持续复用。运行时可通过 `SetDebugCountryCode` 显式覆盖当前读取结果，但不会重写既有 Lock。全部来源均无有效值时 `ThirdGetPaymentConfig` 不会发送，网络协议层也会返回 `PARAM_ERROR`。服务端负责白名单、黑名单和国家策略判断，客户端消费 `enabled`、整数 `disabled_reason` 和字符串 `disabled_message`，不保存策略明细。禁用原因码当前为 `0` 无、`1` 未命中任何白名单规则、`2` 用户黑名单；说明缺省为空，非空时随配置诊断日志、购买禁用 Warning 和返回失败说明输出。说明不替代 `enabled` 判断，也不新增公开配置能力属性。
 

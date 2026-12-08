@@ -16,6 +16,8 @@ import time
 from traceback import walk_tb
 from uuid import uuid4
 
+from capacity_monitor import CapacityMonitor
+from compact_usage import maintain_rollups
 from database import (
     ARCHIVE_REPORT_DAYS, CURRENT_USAGE_SELECT, Conflict, DEVELOPMENT_ENTRIES, MODULE_DEVELOPMENT_CALL,
     RECENT_REPORT_DAYS, implementation_events_sql,
@@ -423,6 +425,10 @@ class DatabaseMaintenance:
         self.thread = None
         self.verified_backup = None
         self.last_error = None
+        self.capacity = CapacityMonitor(database.path.parent)
+        self.backup_failure = None
+        self.backup_succeeded = False
+        self.capacity_read_error = None
 
     def start(self):
         self.thread = Thread(target=self.run, name="nova-issues-maintenance", daemon=True)
@@ -509,6 +515,43 @@ class DatabaseMaintenance:
             return {"before": before, "after": after, "reclaimed_bytes": reclaimed,
                     "complete": complete, "notes": notes}
 
+    def capacity_status(self):
+        result = self.capacity.status()
+        result["read_error"] = self.capacity_read_error
+        return result
+
+    def observe_capacity(self):
+        """按同一维护锁读取备份和占用，数据库暂时不可读时仍检查整盘余量。"""
+        with maintenance_lock(self.database.path.parent):
+            disk = self.disk_status()
+            directory = self.database.path.parent / "maintenance-backups"
+            dated, _, _ = backup_files(directory)
+            last_backup_at = None
+            for candidate in sorted(dated, reverse=True):
+                info = dated[candidate]
+                identity = (candidate, backup_identity(info))
+                if self.verified_backup != identity:
+                    try:
+                        check_backup(candidate)
+                    except (OSError, sqlite3.Error, ValueError):
+                        continue
+                    self.verified_backup = identity
+                last_backup_at = int(info.st_mtime)
+                break
+            backup_error = self.backup_failure
+            if dated and last_backup_at is None and not backup_error:
+                backup_error = "现有自动备份均未通过校验"
+            try:
+                with self.database.connect() as db:
+                    required = db.execute("PRAGMA page_count").fetchone()[0] * db.execute("PRAGMA page_size").fetchone()[0]
+            except (sqlite3.Error, OSError):
+                required = None
+            events = self.capacity.update(disk, last_backup_at=last_backup_at, backup_error=backup_error,
+                                          required_bytes=required, backup_verified=self.backup_succeeded)
+            self.backup_succeeded = False
+        for event in events:
+            service_log(event["message"], sys.stdout)
+
     def run(self):
         failures = 0
         missed_error = ""
@@ -534,6 +577,16 @@ class DatabaseMaintenance:
                         message += f"补记曾未能写入错误日志的故障：{missed_error}"
                     service_log(message, sys.stdout)
                     failures, missed_error = 0, ""
+            try:
+                self.observe_capacity()
+                self.capacity_read_error = None
+            except DiskCleanupBusy:
+                pass
+            except Exception as error:
+                code = error_code(error)
+                if self.capacity_read_error != code:
+                    service_log(f"读取容量监控失败（{code}），下轮重试。", sys.stderr)
+                self.capacity_read_error = code
             self.stop.wait(CHECK_INTERVAL)
 
     def record_failure(self, error):
@@ -590,8 +643,22 @@ class DatabaseMaintenance:
 
         succeeded = False
         try:
-            with maintenance_step("准备每日备份"):
-                self._daily_backup(cycle, check_progress)
+            try:
+                with maintenance_step("准备每日备份"):
+                    self._daily_backup(cycle, check_progress)
+            except Exception as error:
+                if not self.stop.is_set():
+                    self.backup_failure = f"{getattr(error, 'maintenance_step', '准备每日备份')}失败（{error_code(error)}）"
+                raise
+            self.backup_failure = None
+            self.backup_succeeded = True
+            while True:
+                with maintenance_step("整理使用统计"), self.database.connect() as db:
+                    check_progress()
+                    db.execute("BEGIN IMMEDIATE")
+                    if not maintain_rollups(db, stamp, BATCH_SIZE):
+                        break
+                self.stop.wait(.02)
             while True:
                 with maintenance_step("归档到期明细"):
                     check_progress()

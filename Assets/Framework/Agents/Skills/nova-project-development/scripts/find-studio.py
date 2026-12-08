@@ -1,0 +1,183 @@
+"""在随包的游戏制作手册中按词定位条目，或按上游路径查阅离线原文。"""
+
+import argparse
+import gzip
+import json
+import re
+import sys
+import zlib
+from pathlib import Path
+from typing import NamedTuple
+
+
+GUIDES = {
+    "workflows": ("工作流", "原工作流"),
+    "roles": ("岗位", "角色与源文件标识"),
+    "templates": ("模板", "用于什么（原文件名）"),
+    "genres": ("品类", "品类与源文件标识"),
+}
+DISPLAY_LIMIT = 8
+IDENTIFIER = re.compile(r"`([A-Za-z0-9_.-]+)`")
+
+
+class Entry(NamedTuple):
+    """原件标识、实际文件行及该行在手册中显示的各列。"""
+
+    kind: str
+    identifier: str
+    path: Path
+    line: int
+    cells: tuple
+
+
+def _identifier(cell, path, line):
+    """只将表中标注的单个原件标识作为条目的精确名称。"""
+    names = IDENTIFIER.findall(cell)
+    if len(names) != 1:
+        raise ValueError(f"{path}:{line} 需要标注唯一的原件名")
+    return names[0]
+
+
+def _read_guide(references, kind):
+    """按约定表头读取正式条目与旧名，忽略同页的示范和填写表格。"""
+    path = references / f"studio-{kind}.md"
+    header = GUIDES[kind][1]
+    entries = {}
+    aliases = {}
+    table = None
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        if not line.startswith("|"):
+            table = None
+            continue
+        cells = tuple(cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|")))
+        first = cells[0]
+        if first == header or (kind == "workflows" and first == "兼容旧名"):
+            table = first
+            width = len(cells)
+            continue
+        if table is None or re.fullmatch(r"[-:\s]+", first):
+            continue
+        if len(cells) != width or len(cells) < 2 or not all(cells):
+            raise ValueError(f"{path}:{number} 条目与表头列数不符或含空列")
+        name = _identifier(first, path, number)
+        key = name.casefold()
+        if key in entries or key in aliases:
+            raise ValueError(f"{path}:{number} 标识重复 {name}")
+        if table == header:
+            entries[key] = Entry(kind, name, path, number, cells)
+        else:
+            aliases[key] = _identifier(cells[1], path, number).casefold()
+    if not entries:
+        raise ValueError(f"{path} 未找到「{header}」表的条目")
+    for alias, target in aliases.items():
+        if target not in entries:
+            raise ValueError(f"{path} 旧名 {alias} 指向的正式条目 {target} 缺失")
+    return entries, aliases
+
+
+def _visible_text(cells):
+    """用于比对可见正文，避免链接地址或 Markdown 标记造成误命中。"""
+    text = " ".join(cells).replace(r"\|", "|")
+    text = re.sub(r"\[([^\]]+)\]\((?:<[^>]+>|[^)]*)\)", r"\1", text)
+    return text.replace("`", "").casefold()
+
+
+def find_entries(references, query, kind=None):
+    """优先返回精确名称及旧名所指的正式行，其次按可见的名称、用途和内容查词。"""
+    query = query.strip().casefold()
+    if re.fullmatch(r"/[a-z0-9_.-]+", query):
+        query = query[1:]
+    if not any(char.isalnum() for char in query):
+        raise ValueError("请输入中文词或原件名")
+    if kind is not None and kind not in GUIDES:
+        raise ValueError(f"未知手册类别 {kind}")
+    exact = []
+    candidates = []
+    terms = query.split()
+    for category in (GUIDES if kind is None else (kind,)):
+        entries, aliases = _read_guide(references, category)
+        target = aliases.get(query, query)
+        if target in entries:
+            exact.append(entries[target])
+        for entry in entries.values():
+            content = _visible_text(entry.cells)
+            if all(term in content for term in terms):
+                # 工作流的用途在第二列。其他手册的中文名称与原件标识同列。
+                first_columns = entry.cells[:2] if category == "workflows" else entry.cells[:1]
+                title = _visible_text(first_columns)
+                prominent = all(term in title for term in terms)
+                candidates.append((prominent, entry))
+    if exact:
+        return exact
+    return [entry for _, entry in sorted(candidates, key=lambda item: item[0], reverse=True)]
+
+
+def _read_sources(references):
+    """仅读取随包资料文件，原文里的命令和配置按普通文本返回。"""
+    with gzip.open(references / "studio-sources.json.gz", "rt", encoding="utf-8") as archive:
+        document = json.load(archive)
+    if not isinstance(document, dict) or document.get("schemaVersion") != 1:
+        raise ValueError("原文资料包格式无法识别")
+    sources = document.get("sources")
+    if not isinstance(sources, dict) or not sources or not all(isinstance(v, str) for v in sources.values()):
+        raise ValueError("原文目录或正文无效")
+    return sources
+
+
+def _show_sources(references, path, query):
+    """按精确路径输出原始 UTF-8 字节，或按不区分大小写的路径关键词列出匹配项。"""
+    sources = _read_sources(references)
+    if path is not None:
+        if not path or "\\" in path or any(part in ("", ".", "..") for part in path.split("/")):
+            raise ValueError("请使用目录中列出的上游相对路径")
+        if path not in sources:
+            print(f"未收录原文「{path}」。可用 --sources 查找。", file=sys.stderr)
+            return 1
+        sys.stdout.buffer.write(sources[path].encode("utf-8"))
+        return 0
+    terms = query.casefold().split()
+    matches = sorted(name for name in sources if all(term in name.casefold() for term in terms))
+    if not matches:
+        print(f"原文目录中未找到「{query}」。", file=sys.stderr)
+        return 1
+    for name in matches:
+        print(name)
+    return 0
+
+
+def main():
+    """只读定位手册。命中、没有匹配和输入或资料无效分别返回 0、1、2。"""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("query", nargs="?", help="中文词或原件名，例如 数值平衡、sprint-plan")
+    parser.add_argument("--kind", choices=GUIDES, help="只查指定类别，默认查全部四类")
+    original = parser.add_mutually_exclusive_group()
+    original.add_argument("--sources", nargs="?", const="", metavar="关键词", help="列出原文路径，可按路径关键词筛选")
+    original.add_argument("--source", metavar="原路径", help="按完整上游相对路径输出一份原文")
+    args = parser.parse_args()
+    use_sources = args.source is not None or args.sources is not None
+    if use_sources and (args.kind is not None or args.query is not None):
+        parser.error("原文查询请单独使用 --source 或 --sources")
+    if not use_sources and args.query is None:
+        parser.error("请输入中文词、原件名或原文查询选项")
+    references = Path(__file__).resolve().parents[1] / "references"
+    try:
+        if use_sources:
+            return _show_sources(references, args.source, args.sources)
+        entries = find_entries(references, args.query, args.kind)
+    except (OSError, ValueError, EOFError, zlib.error) as error:
+        print(f"无法查询手册：{error}", file=sys.stderr)
+        return 2
+    if not entries:
+        print(f"手册中未找到「{args.query}」。可缩短查询词或使用原件名。")
+        return 1
+    print(f"找到 {len(entries)} 条，显示 {min(len(entries), DISPLAY_LIMIT)} 条。")
+    for entry in entries[:DISPLAY_LIMIT]:
+        print(f"【{GUIDES[entry.kind][0]}】{entry.identifier}  {entry.path}:{entry.line}")
+        print(" | ".join(entry.cells))
+    if len(entries) > DISPLAY_LIMIT:
+        print("可用更具体的查询词或 --kind 缩小范围。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

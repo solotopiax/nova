@@ -1,6 +1,6 @@
 ---
 name: nova-project-integrate-network-api
-description: Use when 项目组要正式导出已有 HostKey、NetCmd 或已确认 Proto 的配置和访问代码，或接入 HTTP / WebSocket 业务调用并验证实际响应与退出生命周期时使用。
+description: Use when 项目组需要导出 HostKey、NetCmd 或已确认的 Proto，查询旧网络指令表的迁移预览与恢复方式，或接入 HTTP / WebSocket 并验证实际响应与退出生命周期。
 ---
 
 # Nova 接入业务网络 API
@@ -21,6 +21,14 @@ description: Use when 项目组要正式导出已有 HostKey、NetCmd 或已确�
 先从用户目标选择仅导出或业务接入。业务接入再从现有调用确认HTTP或WebSocket。仅在目标是长连接、推送消息、认证/心跳/重连时读取 [WebSocket业务接入](references/websocket-integration.md)，直接在授权项目业务源中复用`Nova.Network`公开长连接接口；下列HostKey/NetCmd、HTTP方法和主备规则仅适用于HTTP及确实使用这些表的业务。WebSocket按精确`ws/wss`地址、通道类型和消息协议冻结，不套用HTTP路由，不为每个transport新建Skill。
 
 ## 仅导出已有配置和代码
+
+已安装包的标准指令名由各包代码选取。收到“改 SDK 接口地址”时，定位该标准行并修改项目的路由值。旧项目曾使用自定义别名时先核对旧值，按[迁移示例](../../../Docs/Runtime/Modules/Config/AppConfigs.md#升级曾自定义指令名的项目)处理。项目自定义指令维护在 `NetworkCmds.xlsx`。迁移后普通表可能只有表头，新增业务指令可在 Excel 填入第一条数据行。启用内置表的项目通过 Network Inspector 的内置指令区域打开或刷新 `NetworkCmdsBuiltin.xlsx`。只按已有 `Name` 修改主表的备注、通信方式、主机或路径，最后的 `#项目覆盖` 页由 Nova 维护。普通表和内置表各自导出数据、各用独立的运行时资源地址，生成的表类型在同一个代码目录内。普通模板复制工具仅适用于业务表。
+
+核对某条内置指令的来源时，查 Unity 实际解析的包及其 `Nova/NetworkCmds.json`。核对项目修改时，查 Inspector「内置表格目录位置」中的工作簿。安装依赖和 Config 勾选的区别见[使用内置网络指令](../../../Docs/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令)。
+
+项目组问及从旧单表迁移时，先区分继续沿用普通表与迁入内置表两种意图。升级提醒里点「前往 Network 面板」会在 Hierarchy 选中对应对象。也可手动选中 Network 组件，在现有 Inspector 点绿色「迁移预览」。请区分已安装包的有效指令、已知但未安装包的停用指令，以及继续留在普通表的项目或旧包指令。停用指令只保留项目改过的字段，重装并刷新、导出后恢复。点「稍后处理」可继续使用旧表和旧配置中已有的指令别名。切换到内置表前应核对别名指向的项目路由，发布前将改值写入对应标准行并正式导出。分批升级遇到两表同名时，先保留项目改值，再清理普通表重复行。逐字段保留、冲突处理与恢复说明见[旧项目指令迁移](../../../Docs/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#迁移旧项目的网络指令)。协助核对当前包、预览和迁移结果后，由项目组在同一 Inspector 确认所见计划。`nova.project.network.export` 的导出授权只涵盖原导出合同；不要据此移动旧表行、重写业务源码或代点迁移确认。
+
+选择 `netcmd` 且已启用内置表时，Action 的 Plan 同时冻结已解析包提供的默认指令清单、包身份、模板和当前项目工作簿，写入集列出可能更新的内置表及其元文件。Execute 后的 Receipt 保存重组后的工作簿摘要。Excel 正在保存、包集发生变化或项目改值时，以新计划重新核对，Verify 仅读取结果。
 
 用户只要求导出已有网络配置的 `all` / `code` 产物时，选择合同中的 `taskProfiles[id=export-code-data]`，对应 `network.export`。冻结项目根、已保存活动场景、唯一 `Nova` / `NetworkComponent`、现有 `NetworkSettings` / `ProtoSettings`、非空明确的 `targets`（`hostkey`、`netcmd`、`proto`）、对应真实源与正式输出范围；选中 `hostkey` 时另核有效 `ConfigRuntime` 的 `DevelopMode`，未选中时不强制该前置。`proto` 必须已有明确 Schema 与生成工具。不要求业务 Owner、HTTP/WebSocket 运行入口、账号、测试端点或实际响应；`data` 单独导出不属于此 profile。
 

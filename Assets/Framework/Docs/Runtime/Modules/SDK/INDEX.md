@@ -17,6 +17,8 @@
 
 ## SDK / Kit 包文档发现
 
+已安装的 Nova SDK 或 Kit 在自己的包中定义内置指令名。Config 窗口维护包与具体功能的启停和业务参数。对原先由指令名控制的可选功能，旧资产缺少该字段、值为空或全为空白时，升级后仍然关闭。新建配置采用各功能自己的默认值。要改实际地址，在 Network Inspector 打开内置工作簿，调整对应行的主机和路径并正式导出；继续沿用旧单表的项目，也可以在普通表维护标准名称行。[内置网络指令及旧名称处理](../../../Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令)
+
 Agent 遇到厂商名、能力名、包名或类型名等关键字时，按以下顺序查找当前工程的包文档：
 
 1. 结合当前 manifest 依赖、Unity 已注册包和候选包 `package.json` 的 `name`、`displayName`、`keywords` 确定准确包名；不能仅凭开发仓文件夹名判断已安装。
@@ -57,7 +59,7 @@ Agent 遇到厂商名、能力名、包名或类型名等关键字时，按以�
 | 文档 | 说明 |
 |---|---|
 | [Plugins/Tracking/IUserPropertyPlugin.md](./Plugins/Tracking/IUserPropertyPlugin.md) | 一次性用户属性可选能力 |
-| [Plugins/Tracking/ITrackPlugin.md](./Plugins/Tracking/ITrackPlugin.md) | 通用埋点接口 |
+| [Plugins/Tracking/ITrackPlugin.md](./Plugins/Tracking/ITrackPlugin.md) | 通用埋点接口；[同一事件向多个目标派发](Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方) |
 | [Plugins/Tracking/IMonetizeTrackPlugin.md](./Plugins/Tracking/IMonetizeTrackPlugin.md) | 变现分析事件接口 |
 | [Plugins/Tracking/IAcquisitionTrackPlugin.md](./Plugins/Tracking/IAcquisitionTrackPlugin.md) | 投放 / 买量转化事件接口 |
 | [Plugins/Tracking/IAttributionPlugin.md](./Plugins/Tracking/IAttributionPlugin.md) | 归因接口 |
@@ -76,7 +78,8 @@ Agent 遇到厂商名、能力名、包名或类型名等关键字时，按以�
 
 - `IIAPRequest` 只暴露商品表行 `TableId`；`IIAPPlugin` 提供 `SetUserId`、`PayAsync<T>` 和 `RestorePurchasesAsync<T>`。
 - `IIAPResult` 只包含商品、成功状态、错误域/码/描述与订单号；`CanDeliver`、`IsRecoveredOrder`、`ReceiptParam` 和 `StoreType` 等由包内 `IAPResult` 承载，不能假定最小接口具备这些成员。
-- Store 特有能力与补单扫描分别由包内 `IAPPlugin.TryGetCapability<T>`、`CheckLocalOrdersAsync` 提供。按上方包文档发现流程读取当前 IAP、Mobile、ThirdPay 或 Voucher 文档，不把通用接口说明当作具体渠道验收。
+- 查询 Store 专属能力用 `IAPPlugin.TryGetCapability<T>`。玩家主动恢复购买用 `RestorePurchasesAsync<T>`，Mobile 会向商店请求恢复并查询订阅和非消耗品权益。登录后查未完成订单用 `IAPPlugin.CheckLocalOrdersAsync`。Mobile 消耗品补发查 `PaySuccess`，订阅和非消耗品恢复分别查 `SubscriptionRestored`、`NonConsumeRestored`。
+- 排查切号或登录前收到的待确认单，到 Mobile 包 `Nova/DOCS/MobileStore.md` 的「平台待确认订单的账号归属」核对购买账号存档。跨商店逐笔对账见支付父包 `Nova/Doc/PaymentTroubleshooting.md`。[定位已安装的支付包](#sdk--kit-包文档发现)
 
 ### Account / Cloud / Device
 

@@ -12,6 +12,7 @@ using System;
 using NovaFramework.SDK.IAP.Runtime;
 using UnityEngine;
 using UnityEngine.Serialization;
+using NovaFramework.Runtime;
 
 namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
 {
@@ -21,6 +22,14 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
     [Serializable]
     public sealed class ThirdPayStoreConfig : IIAPStoreConfig
     {
+        /// <summary>旧项目继续使用保存的别名，加载内置指令表后切换为包提供的名称。</summary>
+        private static string SelectCommandName(string standardName, string legacyName)
+        {
+            if (string.IsNullOrWhiteSpace(legacyName) || legacyName == standardName) return standardName;
+            var network = FrameworkManagersGroup.GetManager<INetworkManager>();
+            return network != null && network.GetNetCmd("TbNetworkCmdsBuiltin") == null ? legacyName : standardName;
+        }
+
         /// <summary>
         /// 默认是否启用 ThirdPay Store。
         /// </summary>
@@ -52,24 +61,6 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
         [SerializeField, Tooltip("外部浏览器支付返回 App 后自动验单前的等待秒数")]
         [FormerlySerializedAs("m_ExternalBrowserReturnValidateDelaySeconds")]
         private float m_AndroidExternalBrowserReturnValidateDelaySeconds = 2.5f;
-
-        /// <summary>
-        /// 获取统一第三方支付配置的协议名。
-        /// </summary>
-        [SerializeField, Tooltip("获取第三方支付配置的 NetCmd 名称")]
-        private string m_PaymentConfigCmdName = "ThirdGetPaymentConfig";
-
-        /// <summary>
-        /// 查询服务端待验订单的协议名。
-        /// </summary>
-        [SerializeField, Tooltip("查询支付成功但客户端尚未校验订单的 NetCmd 名称")]
-        private string m_QueryPendingOrderCmdName = "ThirdQueryPendingOrder";
-
-        /// <summary>
-        /// 验证第三方支付订单的协议名。
-        /// </summary>
-        [SerializeField, Tooltip("验证第三方订单的 NetCmd 名称")]
-        private string m_VerifyIapCmdName = "ThirdVerifyIap";
 
         /// <summary>
         /// Google 外链结算网络操作的超时秒数。
@@ -108,20 +99,29 @@ namespace NovaFramework.SDK.IAP.ThirdPay.Runtime
         /// </summary>
         public float AndroidExternalBrowserReturnValidateDelaySeconds => m_AndroidExternalBrowserReturnValidateDelaySeconds > 0f ? m_AndroidExternalBrowserReturnValidateDelaySeconds : 2.5f;
 
+        [SerializeField, HideInInspector, FormerlySerializedAs("m_PaymentConfigCmdName")]
+        private string m_LegacyPaymentConfigRoute;
+
         /// <summary>
         /// 获取第三方支付配置协议的 NetCmd 名称。
         /// </summary>
-        public string PaymentConfigCmdName => string.IsNullOrEmpty(m_PaymentConfigCmdName) ? "ThirdGetPaymentConfig" : m_PaymentConfigCmdName;
+        public string PaymentConfigCmdName => SelectCommandName("ThirdGetPaymentConfig", m_LegacyPaymentConfigRoute);
+
+        [SerializeField, HideInInspector, FormerlySerializedAs("m_QueryPendingOrderCmdName")]
+        private string m_LegacyQueryPendingOrderRoute;
 
         /// <summary>
         /// 获取未校验订单查询协议的 NetCmd 名称。
         /// </summary>
-        public string QueryPendingOrderCmdName => m_QueryPendingOrderCmdName;
+        public string QueryPendingOrderCmdName => SelectCommandName("ThirdQueryPendingOrder", m_LegacyQueryPendingOrderRoute);
+
+        [SerializeField, HideInInspector, FormerlySerializedAs("m_VerifyIapCmdName")]
+        private string m_LegacyVerifyIapRoute;
 
         /// <summary>
         /// 获取第三方订单验单协议的 NetCmd 名称。
         /// </summary>
-        public string VerifyIapCmdName => m_VerifyIapCmdName;
+        public string VerifyIapCmdName => SelectCommandName("ThirdVerifyIap", m_LegacyVerifyIapRoute);
 
         /// <summary>
         /// 获取 Google 外链结算网络类操作的超时秒数；非正值时回落为 15 秒。

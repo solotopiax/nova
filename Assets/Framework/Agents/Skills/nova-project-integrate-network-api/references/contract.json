@@ -25,7 +25,7 @@
     {
       "kind": "unity-editor-automation",
       "entry": "NetworkComponentInspector",
-      "when": "需要更新已确认的 NetworkComponent、NetworkSettings 或序列化引用"
+      "when": "需要更新已确认的 NetworkComponent、NetworkSettings 或序列化引用。旧指令表迁移由项目组在 Inspector 预览并确认；此 Adapter 可协助读取结果，不能用普通字段写入或代点确认执行迁移。"
     },
     {
       "kind": "agent-action",
@@ -118,7 +118,7 @@
     {
       "name": "networkExportSettingsSourcesTargetsAndScope",
       "required": false,
-      "description": "仅 export-code-data 分支必需：冻结已保存活动场景、唯一 Nova/NetworkComponent、现有 NetworkSettings/ProtoSettings、scope=all/code、明确 targets 与对应权威源和正式输出；仅选中 hostkey 时核有效 ConfigRuntime.DevelopMode，proto 要求已确认 Schema/生成工具；不要求业务 Owner、HTTP/WebSocket 账号、端点或响应探针"
+      "description": "仅 export-code-data 分支必需：冻结已保存活动场景、唯一 Nova/NetworkComponent、现有 NetworkSettings/ProtoSettings、scope=all/code、明确 targets 与对应权威源和正式输出；netcmd 启用内置表时冻结模板、贡献包与指令默认清单、项目工作簿和元文件、两个单元各自的数据输出及资源地址，完整写集包含实际内置表目录的工作簿，Verify 核对各自产物与重组后的摘要；仅选中 hostkey 时核有效 ConfigRuntime.DevelopMode，proto 要求已确认 Schema/生成工具；不要求业务 Owner、HTTP/WebSocket 账号、端点或响应探针"
     },
     {
       "name": "httpCancellationOwnerManagerSupportAndResponseOwnership",
@@ -144,6 +144,7 @@
   "writeScope": {
     "allow": [
       "confirmed HostKey and NetCmd source rows",
+      "existing editable fields keyed by Name in the NetworkCmdsBuiltin sheet and the confirmed workbook and meta updated by the Network exporter",
       "confirmed NetworkComponent settings through Unity Editor or MCP",
       "confirmed network generated output for the selected route",
       "confirmed business request entry and its local verification probe",
@@ -158,6 +159,7 @@
       "Library/PackageCache/**",
       "handwritten Prefab, Scene or Unity asset YAML",
       "manual edits to generated network output",
+      "manual changes to builtin Name, package-owned defaults or the #项目覆盖 backup sheet, and replacing the builtin workbook using template copy",
       "unconfirmed Proto schema, authentication, endpoint or server contract",
       "internal NetService calls from business code",
       "WebSocket Manager reinitialization, reflection or direct state writes to bypass missing authentication/heartbeat integration",

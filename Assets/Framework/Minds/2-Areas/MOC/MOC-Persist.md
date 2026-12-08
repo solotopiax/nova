@@ -48,7 +48,7 @@ PersistManagerBase<TConfig> : IPersistManager
 
 - `Awake()` 里装配三种存储实现
 - `LoadAsync()` 并行初始化三个 Manager
-- 业务侧随后通过 `Nova.Persist.PlayerPrefs / FileFragment / SQLite` 使用对应存储实现
+- 业务通过组件提交同一业务分类的字符串快照，适合将需要一起恢复的状态保存在一个条目中；实际入口及保存失败后如何重试见[组件文档](../../../Docs/Runtime/Modules/Persist/PersistComponent.md)。三个公开存储接口用于框架内部与现存接线
 
 ## 三种存储实现怎么分
 
@@ -70,7 +70,7 @@ PersistManagerBase<TConfig> : IPersistManager
 ## 当前边界
 
 - `PersistComponent` 负责装配和统一初始化，不负责具体存储算法
-- 参数校验、序列化细节、底层读写都在各自 Manager 内
+- 组件校验业务读写的就绪状态与分类、条目，存储实现继续负责分片、序列化、恢复与落盘
 - `EditorPrefs` 不属于 Nova Framework 的持久化体系
 
 ## 导航提醒
@@ -81,7 +81,7 @@ PersistManagerBase<TConfig> : IPersistManager
 
 ## 常见误区
 
-- 直接持有具体实现类而不是接口入口
+- 普通业务自行持有或包装存储管理器，绕过组件已验证的入口
 - 还没完成加载就开始读值
 - 用 `EditorPrefs` 保存框架长期状态
 - 把“选存储实现”问题写成一长串 API 手册，而不是先判断存储模型

@@ -70,6 +70,7 @@ namespace NovaFramework.Editor
             public int sourceContractVersion;
             public DataModuleExportActionCommon.NamespaceSourceSnapshot namespaceSource;
             public DataModuleExportActionCommon.InputSnapshot inputSnapshot;
+            public string builtinWorkbook;
             public DataModuleExportActionCommon.ConfigurationSnapshot[] configurations;
             public GenerateActionCommon.Artifact[] configurationArtifacts;
             public string compilationToken;
@@ -88,6 +89,7 @@ namespace NovaFramework.Editor
             public Output[] Outputs;
             public DataModuleExportActionCommon.NamespaceSourceSnapshot NamespaceSource;
             public DataModuleExportActionCommon.InputSnapshot InputSnapshot;
+            public string BuiltinWorkbook;
             public DataModuleExportActionCommon.ConfigurationSnapshot[] Configurations;
         }
 
@@ -142,11 +144,13 @@ namespace NovaFramework.Editor
             DataModuleExportActionCommon.ConfigurationSnapshot[] configurations;
             DataModuleExportActionCommon.InputSnapshot inputSnapshot;
             string[] writeSet;
+            string builtinWorkbook;
             try
             {
+                builtinWorkbook = ResolveBuiltinWorkbook(resolved, targets);
                 configurations = BuildConfigurations(resolved.NetworkSettings, outputs, targets, scope);
-                inputSnapshot = CaptureInputSnapshot(resolved, configurations, targets, scope, context);
-                writeSet = BuildCompleteWriteSet(outputs, configurations, resolved.NetworkSettings?.DataFormat ?? LubanDataFormat.Json);
+                inputSnapshot = CaptureInputSnapshot(resolved, configurations, targets, scope, builtinWorkbook, context);
+                writeSet = BuildCompleteWriteSet(outputs, configurations, resolved.NetworkSettings?.DataFormat ?? LubanDataFormat.Json, builtinWorkbook);
                 if ((namespaceSource != null && !DataModuleExportActionCommon.TryVerifyNamespaceSource(namespaceSource, context.CancellationToken, out error)) ||
                     !DataModuleExportActionCommon.TryVerifyInputs(inputSnapshot, context.CancellationToken, out error)) return Blocked(error);
             }
@@ -163,12 +167,14 @@ namespace NovaFramework.Editor
                 ProtoSettings = resolved.ProtoSettings,
                 Outputs = outputs,
                 NamespaceSource = namespaceSource, InputSnapshot = inputSnapshot, Configurations = configurations,
+                BuiltinWorkbook = builtinWorkbook,
             };
             var receipt = CreateReceipt(state, Array.Empty<Output>());
             return Task.FromResult(new AgentActionHandlerPlan
             {
                 Status = "ready",
-                Summary = $"将按 {scope} 范围导出 Network：{string.Join(", ", targets)}。",
+                Summary = $"将按 {scope} 范围导出 Network：{string.Join(", ", targets)}。" +
+                    (builtinWorkbook == null ? string.Empty : $" 导出前将按已安装包更新内置指令表 {GenerateActionCommon.ToProjectRelative(builtinWorkbook)}。"),
                 DataJson = Util.Json.Serialize(receipt),
                 State = state,
                 WriteSet = writeSet,
@@ -204,8 +210,9 @@ namespace NovaFramework.Editor
 
             try
             {
-                if (!DataModuleExportActionCommon.HasExactInputScope(frozen.InputSnapshot,
-                        CaptureInputSnapshot(current, frozen.Configurations, frozen.Targets, frozen.Scope, context)))
+                if (ResolveBuiltinWorkbook(current, frozen.Targets) != frozen.BuiltinWorkbook ||
+                    !DataModuleExportActionCommon.HasExactInputScope(frozen.InputSnapshot,
+                        CaptureInputSnapshot(current, frozen.Configurations, frozen.Targets, frozen.Scope, frozen.BuiltinWorkbook, context)))
                     return Task.FromResult(AgentActionResult.Create(c_ActionId, "blocked", "实际模板、协议或工具输入根已变化，请重新 Plan。"));
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
@@ -250,11 +257,13 @@ namespace NovaFramework.Editor
             try
             {
                 string sourceErrorAfter = null;
+                var publishedInputs = CapturePublishedWorkbook(frozen.InputSnapshot, frozen.BuiltinWorkbook, context.CancellationToken);
                 if ((frozen.NamespaceSource != null && !DataModuleExportActionCommon.TryVerifyNamespaceSource(frozen.NamespaceSource, context.CancellationToken, out sourceErrorAfter)) ||
-                    !DataModuleExportActionCommon.TryVerifyUnchangedInputs(frozen.InputSnapshot, frozen.Configurations, context.CancellationToken, out sourceErrorAfter) ||
+                    !DataModuleExportActionCommon.TryVerifyUnchangedInputs(publishedInputs, frozen.Configurations, context.CancellationToken, out sourceErrorAfter) ||
                     (frozen.Configurations.Length > 0 && !DataModuleExportActionCommon.TryVerifyExportedConfigurations(frozen.NamespaceSource, frozen.Configurations, context.CancellationToken, out sourceErrorAfter)))
                     return Task.FromResult(AgentActionResult.Create(c_ActionId, "partial", sourceErrorAfter));
                 Receipt receipt = CreateReceipt(frozen, captured);
+                receipt.inputSnapshot = publishedInputs;
                 receipt.configurationArtifacts = DataModuleExportActionCommon.CaptureConfigurationArtifacts(frozen.Configurations, context.CancellationToken);
                 receipt.compilationToken = DataModuleExportActionCommon.IncludesCode(frozen.Scope) ? Guid.NewGuid().ToString("N") : null;
                 AgentActionResult result = AgentActionResult.Create(c_ActionId, "partial", "Network 已导出，等待 Verify 核对产物摘要。");
@@ -263,6 +272,7 @@ namespace NovaFramework.Editor
                 if (DataModuleExportActionCommon.IncludesCode(frozen.Scope))
                     GeneratedExportCompilationState.Schedule(receipt.compilationToken, GenerateActionCommon.ComputeTextHash(result.ReceiptJson));
                 result.Artifacts.AddRange(captured.Select(output => output.artifact.path).Distinct(StringComparer.Ordinal));
+                if (frozen.BuiltinWorkbook != null) result.Artifacts.Add(frozen.BuiltinWorkbook);
                 result.Evidence.Add("Execute 仅调用现有 Network HostKey/NetCmd/Proto Exporter，并记录输出 SHA-256。");
                 if (captured.Any(output => output.kind == "code"))
                 {
@@ -328,6 +338,7 @@ namespace NovaFramework.Editor
             if (!sourceContract) success.Warnings.Add("缺命名空间/输入快照，仅历史产物摘要；不证明新契约。");
             success.DataJson = Util.Json.Serialize(receipt.outputs);
             success.Artifacts.AddRange(actual.Select(artifact => artifact.path).Distinct(StringComparer.Ordinal));
+            if (sourceContract && receipt.builtinWorkbook != null) success.Artifacts.Add(receipt.builtinWorkbook);
             success.Evidence.AddRange(receipt.outputs.Select(output =>
                 $"{output.target}/{output.kind}：{output.artifact.fileCount} 个文件，SHA-256={output.artifact.sha256}"));
             success.Evidence.Add("Verify 未调用 Exporter、AssetDatabase.Refresh 或任何恢复写入。");
@@ -487,6 +498,21 @@ namespace NovaFramework.Editor
             }
             var codePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var dataPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string builtinWorkbook = null;
+            if (settings is NetCmdSettings cmdSettings)
+            {
+                try
+                {
+                    bool enabled = NetworkBuiltinLocation.IsEnabled(cmdSettings);
+                    NetworkExporter.ValidateCmdUnits(cmdSettings, enabled);
+                    if (enabled) builtinWorkbook = NetworkBuiltinLocation.GetWorkbookPath(cmdSettings);
+                }
+                catch (Exception exception) when (!(exception is OperationCanceledException))
+                {
+                    error = exception.Message;
+                    return false;
+                }
+            }
             foreach (TUnit unit in units)
             {
                 if (unit == null || string.IsNullOrWhiteSpace(unit.SourcePath))
@@ -494,8 +520,12 @@ namespace NovaFramework.Editor
                     error = target + " 包含空单元或空 SourcePath。";
                     return false;
                 }
-                string sourcePath = IOPath.GetFullPath(IOPath.Combine(sourceRoot, unit.SourcePath));
-                if (!IsBelow(sourceRoot, sourcePath) || !File.Exists(sourcePath))
+                // 已启用的内置单元从其专用目录读取；首次创建时允许工作簿尚不存在。
+                bool isBuiltin = builtinWorkbook != null && NetworkBuiltinLocation.IsReserved(unit.SourcePath);
+                string sourcePath = isBuiltin ? builtinWorkbook : IOPath.GetFullPath(IOPath.Combine(sourceRoot, unit.SourcePath));
+                if (!GenerateActionCommon.TryResolveProjectPath(sourcePath, target + " 源文件", out _, out error))
+                    return false;
+                if ((!isBuiltin && (!IsBelow(sourceRoot, sourcePath) || !File.Exists(sourcePath))) || Directory.Exists(sourcePath))
                 {
                     error = target + " 源文件不存在或越出 SourceDirPath：" + unit.SourcePath;
                     return false;
@@ -623,6 +653,7 @@ namespace NovaFramework.Editor
                 scope = state.Scope, scenePath = state.ScenePath, componentId = state.ComponentId, settingsHash = state.SettingsHash,
                 developMode = state.DevelopMode, targets = state.Targets, outputs = outputs,
                 sourceContractVersion = 1, namespaceSource = state.NamespaceSource, inputSnapshot = state.InputSnapshot,
+                builtinWorkbook = state.BuiltinWorkbook,
                 configurations = state.Configurations,
                 expectedOutputs = state.Outputs.Select(output => new Output
                 {
@@ -647,15 +678,51 @@ namespace NovaFramework.Editor
             return configurations.ToArray();
         }
 
-        /// <summary>冻结网络源表、配置、模板和实际工具；Proto 同时冻结根目录 imports 与 protoc include，仍不解析业务类型。</summary>
+        /// <summary>从当前启用状态确定唯一可更新的项目工作簿，包内默认清单只作为输入。</summary>
+        private static string ResolveBuiltinWorkbook(NetworkSettingsResolver.Resolved resolved, string[] targets)
+        {
+            if (!targets.Contains("netcmd") || !NetworkBuiltinLocation.IsEnabled(resolved.NetworkSettings.NetCmdSettings))
+                return null;
+            string path = NetworkBuiltinLocation.GetWorkbookPath(resolved.NetworkSettings.NetCmdSettings);
+            if (!GenerateActionCommon.TryResolveProjectPath(path, "内置指令表", out string fullPath, out string error))
+                throw new InvalidDataException(error);
+            return fullPath;
+        }
+
+        /// <summary>仅将计划允许组装的工作簿及新建的元文件换为导出后摘要，其他输入仍与执行前的记录比对。</summary>
+        internal static DataModuleExportActionCommon.InputSnapshot CapturePublishedWorkbook(
+            DataModuleExportActionCommon.InputSnapshot frozen, string path, CancellationToken token)
+        {
+            if (path == null) return frozen;
+            var generated = DataModuleExportActionCommon.CaptureInputs(new[] { path, path + ".meta" }, null, token);
+            if (!generated.files.Single(file => file.path == path).exists)
+                throw new InvalidDataException("导出后的内置指令表不存在：" + path);
+            var files = frozen.files.Select(file =>
+            {
+                if (file.path == path || (file.path == path + ".meta" && !file.exists))
+                    return generated.files.Single(updated => updated.path == file.path);
+                return file;
+            }).ToArray();
+            return new DataModuleExportActionCommon.InputSnapshot { files = files, directories = frozen.directories };
+        }
+
+        /// <summary>冻结网络源表、内置指令来源、配置、模板和实际工具；Proto 同时冻结根目录 imports 与 protoc include。</summary>
         private static DataModuleExportActionCommon.InputSnapshot CaptureInputSnapshot(NetworkSettingsResolver.Resolved resolved,
-            DataModuleExportActionCommon.ConfigurationSnapshot[] configurations, string[] targets, string scope, AgentActionExecutionContext context)
+            DataModuleExportActionCommon.ConfigurationSnapshot[] configurations, string[] targets, string scope, string builtinWorkbook,
+            AgentActionExecutionContext context)
         {
             var files = new List<string> { resolved.ScenePath };
+            if (builtinWorkbook != null)
+            {
+                files.Add(builtinWorkbook + ".meta");
+                files.Add("Packages/manifest.json");
+                files.Add("Packages/packages-lock.json");
+                files.AddRange(NetworkBuiltinWorkbook.GetSourceFiles());
+            }
             files.AddRange(configurations.SelectMany(DataModuleExportActionCommon.ConfigurationFiles));
-            files.AddRange(configurations.SelectMany(configuration => configuration.sourcePaths.Select(source => IOPath.Combine(configuration.sourceDirectory, source))));
+            files.AddRange(EnumerateWorkbookInputs(configurations, builtinWorkbook));
             if (scope == "code")
-                foreach (string target in targets.Where(value => value != "proto"))
+                foreach (string target in targets.Where(value => value != "proto" && (value != "netcmd" || builtinWorkbook == null)))
                 {
                     IDataTableSettings settings = target == "hostkey" ? resolved.NetworkSettings.HostKeySettings : resolved.NetworkSettings.NetCmdSettings;
                     files.AddRange(settings.Units.Select(unit => unit.DatasExportPath).Where(path => !string.IsNullOrWhiteSpace(path)));
@@ -679,13 +746,29 @@ namespace NovaFramework.Editor
             return DataModuleExportActionCommon.CaptureInputs(files, directories, context.CancellationToken);
         }
 
+        /// <summary>从每个单元的逻辑表名定位物理输入，NetCmd 内置表只绑定到实际配置的内置目录。</summary>
+        internal static IEnumerable<string> EnumerateWorkbookInputs(
+            IEnumerable<DataModuleExportActionCommon.ConfigurationSnapshot> configurations, string builtinWorkbook)
+        {
+            foreach (var configuration in configurations)
+            {
+                foreach (string source in configuration.sourcePaths)
+                {
+                    bool builtin = builtinWorkbook != null && configuration.profileId == EditorUtil.Luban.LubanExportProfiles.NetworkCmd.Id &&
+                        NetworkBuiltinLocation.IsReserved(source);
+                    yield return builtin ? builtinWorkbook : IOPath.Combine(configuration.sourceDirectory, source);
+                }
+            }
+        }
+
         /// <summary>展示配置/meta 以及数据反格式删除；代码保持现有目录边界，Proto 不增加 Luban 写入。</summary>
         private static string[] BuildCompleteWriteSet(Output[] outputs,
-            DataModuleExportActionCommon.ConfigurationSnapshot[] configurations, LubanDataFormat format) =>
+            DataModuleExportActionCommon.ConfigurationSnapshot[] configurations, LubanDataFormat format, string builtinWorkbook) =>
             DataModuleExportActionCommon.BuildWriteSet(DataModuleExportActionCommon.EnumerateFileWritePaths(outputs.Where(output => output.kind == "data")
                 .SelectMany(output => new[] { output.path, IOPath.ChangeExtension(output.path, format == LubanDataFormat.Json ? ".bytes" : ".json") }))
                 .Concat(DataModuleExportActionCommon.EnumerateDirectoryWritePaths(outputs.Where(output => output.kind == "code").Select(output => output.path)))
-                .Concat(DataModuleExportActionCommon.EnumerateConfigurationWritePaths(configurations)));
+                .Concat(DataModuleExportActionCommon.EnumerateConfigurationWritePaths(configurations))
+                .Concat(DataModuleExportActionCommon.EnumerateFileWritePaths(builtinWorkbook == null ? Array.Empty<string>() : new[] { builtinWorkbook })));
 
         /// <summary>只读将新收据绑定当前 Network 设置、目标与完整输入；Proto 不因这一校验附加 Master 依赖。</summary>
         private static bool TryVerifySourceScope(Receipt receipt, AgentActionExecutionContext context, out string error)
@@ -698,10 +781,12 @@ namespace NovaFramework.Editor
                     !TryBuildOutputs(resolved, receipt.scope, receipt.targets, out Output[] outputs, out string mode, out error) ||
                     mode != receipt.developMode || !TryValidateOutputEvidence(receipt.scope, receipt.targets, outputs, receipt.outputs, out error)) return false;
                 DataModuleExportActionCommon.ConfigurationSnapshot[] configurations = BuildConfigurations(resolved.NetworkSettings, outputs, receipt.targets, receipt.scope);
-                if (!Newtonsoft.Json.Linq.JToken.DeepEquals(Newtonsoft.Json.Linq.JToken.FromObject(configurations),
+                string builtinWorkbook = ResolveBuiltinWorkbook(resolved, receipt.targets);
+                if (builtinWorkbook != receipt.builtinWorkbook ||
+                    !Newtonsoft.Json.Linq.JToken.DeepEquals(Newtonsoft.Json.Linq.JToken.FromObject(configurations),
                         receipt.configurations == null ? null : Newtonsoft.Json.Linq.JToken.FromObject(receipt.configurations)) ||
                     !DataModuleExportActionCommon.HasExactInputScope(receipt.inputSnapshot,
-                        CaptureInputSnapshot(resolved, configurations, receipt.targets, receipt.scope, context)))
+                        CaptureInputSnapshot(resolved, configurations, receipt.targets, receipt.scope, builtinWorkbook, context)))
                 { error = "新 Network 收据的 Profile、输出或完整输入范围与当前领域设置不一致。"; return false; }
                 error = null;
                 return true;

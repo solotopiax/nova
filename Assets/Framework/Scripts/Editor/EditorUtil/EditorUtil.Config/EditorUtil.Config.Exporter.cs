@@ -249,7 +249,8 @@ namespace NovaFramework.Editor
                         AppID = src.AppID,
                         AppAesKey = src.AppAesKey,
                         AppAesIV = src.AppAesIV,
-                        CustomConfigCmdName = src.CustomConfigCmdName,
+                        EnableRemoteCustomConfig = src.EnableRemoteCustomConfig,
+                        LegacyRemoteRoute = src.LegacyRemoteRoute,
                         CustomName = src.CustomName,
                     };
                 }

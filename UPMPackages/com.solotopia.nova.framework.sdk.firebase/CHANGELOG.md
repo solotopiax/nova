@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-08
+
+### Added
+
+- Firebase 推送与上报的默认网络指令现随包提供。项目启用 Framework 的内置指令表后，可在 Network Inspector 打开表格调整路由，然后从内置指令表单独导出数据和类型。FirebaseDemo 已将这部分指令移入 `NetworkCmdsBuiltin.xlsx`。
+
+### Changed
+
+- 标识上报和推送任务发送改用独立开关，分别使用 `FirebaseReport` 和 `FirebasePush`。旧指令缺失或留空的功能保持关闭，暂停发送仍会保留推送任务。自定义路由请转入内置表对应行。
+
+- 分析事件和推送已有各自的排查步骤。可以在 DebugView 核对 MAX 广告展示收入，也可以单独追踪推送 Token 的生成与上报。[Firebase 手册](Nova/Doc/FirebasePlugin.md)
+
+### Fixed
+
+- 保留旧配置中保存的网络指令别名。选择稍后迁移时可继续使用原普通表，加载内置指令表后自动切换到包内标准名称。
+
 ## [0.2.1] - 2026-11-18
 
 ### Changed

@@ -156,7 +156,7 @@ namespace NovaFramework.Editor
             /// <param name="listName">折叠状态唯一标识。</param>
             /// <param name="expanded">新状态。</param>
             /// <returns>新状态。</returns>
-            private static bool SetCachedFoldoutState(string listName, bool expanded)
+            internal static bool SetCachedFoldoutState(string listName, bool expanded)
             {
                 if (expanded)
                 {

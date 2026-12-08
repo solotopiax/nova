@@ -71,7 +71,7 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 
 | Skill | 类型 | 面向的自然语言任务 | 最低证据 |
 |---|---|---|---|
-| `nova-project-development` | Router | 比较玩法方案、梳理复杂变化与阶段依赖；日常原则由共同入口读取，明确任务直接交已有操作 | 静态梳理；实际交付继承所选任务证据 |
+| [`nova-project-development`](Skills/nova-project-development/SKILL.md) | Router | 按中文或原名查玩法、制作步骤和专业评审，离线查完整原表，供单人制作或团队交接 | 可逐件核对目标构建约定的交付物，项目可启用会话收尾检查。试玩和放行由对应人员确认 |
 | `nova-project-router` | Router | 不确定应调用哪个消费端能力时路由任务 | 静态定位 |
 | `nova-project-check-readiness` | Operation | 接手、接入或修改前评估项目就绪条件 | 静态定位 |
 | `nova-project-diagnose-startup` | Operation | 编译失败、Play 门禁、黑屏或启动链故障的只读诊断 | 静态定位 |

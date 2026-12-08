@@ -55,6 +55,19 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
             return $"{raw.Substring(0, 8)}-{raw.Substring(8, 4)}-{raw.Substring(12, 4)}-{raw.Substring(16, 4)}-{raw.Substring(20, 12)}";
         }
 
+        /// <summary>一次拆出平台购买透传的账号、商品表 ID 和业务票据参数，保留字符串槽的原始大小写。</summary>
+        internal static (string Uid, long TableId, string ReceiptParam) DecodePurchaseContext(string guid)
+        {
+            string raw = guid?.Replace("-", string.Empty);
+            if (raw?.Length != 32 || !Guid.TryParseExact(raw, "N", out _))
+            {
+                return default;
+            }
+
+            long.TryParse(raw.Substring(8, 8), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out long tableId);
+            return (DecodeFixedSlot(raw.Substring(0, 8)), tableId, DecodeFixedSlot(raw.Substring(16, 16)));
+        }
+
         /// <summary>
         /// 从 GUID 字符串中解码 tableId（取 hex [8,16)）。解码失败时返回 0。
         /// </summary>
@@ -89,7 +102,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
 
         /// <summary>
         /// 从 GUID 字符串中解码 uid（取 hex [0,8)，去掉左侧补 0）。
-        /// 解码失败或全 0 时返回 null。客户端不依赖此值，主要供服务端按同一布局解析对齐。
+        /// 解码失败或全 0 时返回 null。
         /// </summary>
         /// <param name="guid">Encode 编码生成的 GUID 字符串。</param>
         /// <returns>uid 字符串原文；无值/解码失败时返回 null。</returns>

@@ -768,6 +768,9 @@ def report_editor_environment(root, db, data, stamp, observation_id=None):
         fields.extend((data.get("editor_framework"),
                        str(hook_counts["added"]) if hook_counts else None,
                        str(hook_counts["expected"]) if hook_counts else None))
+    for field in ("platform", "channel", "mode"):
+        if field in data:
+            fields.extend((field, data[field]))
     if "git_user_name" in data:
         fields.extend(("git_user_name", data["git_user_name"]))
     if "gitlab_username" in data:
@@ -2057,6 +2060,9 @@ def editor_snapshot(root, db, payload, *, host_sample=None):
             operating_system = {"darwin": "macos", "win32": "windows", "linux": "linux"}.get(sys.platform)
     result = {"framework": framework, "unity": unity, "packages": packages, "tools": {}, "point_in_time": True,
               "coverage": {"agent": "observed", "editor": "observed"}}
+    for field in ("platform", "channel", "mode"):
+        if identity(payload.get(field)):
+            result[field] = payload[field]
     if operating_system in ("macos", "windows", "linux"):
         result["operating_system"] = operating_system
     # 宿主授权结果与执行观察独立，旧 Editor 的工具链缓存没有本次采集证据。
@@ -2763,4 +2769,7 @@ if __name__ == "__main__":
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     sys.exit(main())

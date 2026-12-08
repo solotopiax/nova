@@ -20,6 +20,12 @@ related:
   - "[[ADR-088-sdk-dependency-and-login-delivery|ADR-088]]"
   - "[[ADR-072-iap-mobile-passthrough-param-layout|ADR-072]]"
   - "[[PAT-33-sdk-plugin-sop|PAT-33]]"
+  - "[[RES-007-acquisition-and-analytics-platforms|RES-007]]"
+  - "[[RES-008-store-billing-and-release|RES-008]]"
+  - "[[RES-010-taiji-v2-server-revenue-reporting|RES-010]]"
+  - "[[PAT-171-payment-fulfillment-reconciliation|PAT-171]]"
+  - "[[ADR-077-mobile-iap-order-key-tableid-receiptparam|ADR-077]]"
+  - "[[PAT-148-ad-revenue-track-callback-boundary|PAT-148]]"
 ---
 
 # MOC-SDK：SDK 第三方接入图谱
@@ -94,7 +100,7 @@ ISDKPlugin
 - 继续按旧认知保留一套业务侧手工配置注入协议
 - 在业务代码里直接 `using` 第三方 SDK 命名空间
 - 把插件写成 `MonoBehaviour` 或挂到场景对象上
-- 跳过 `InitializeTask` 直接 `Get<T>()`
+- 在目标插件进入 Ready 前直接调用 `Get<T>()`。业务可等该插件，或等整体初始化后检查其状态。
 - 让子包之间互相耦合，而不是只依赖核心 SDK 抽象
 
 ## 先往哪看
@@ -102,6 +108,15 @@ ISDKPlugin
 - 改 SDK 架构边界：[[ADR-022-sdk-plugin-architecture]]
 - 改第三方信息隔离：[[ADR-012-third-party-info-isolation]]
 - 接入 SOP：[[PAT-33-sdk-plugin-sop]]
+
+## 归因、数据验收与支付
+
+- 首启归因、数数实时数据、GA4 转化与受众 → [[RES-007-acquisition-and-analytics-platforms|三个平台的记录口径]]。一次曝光如何派发给各接收方，见[通用埋点接口的派发示例](../../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)。
+- 玩家扣款未到账、重复发奖或错单 → [[PAT-171-payment-fulfillment-reconciliation|原单归属与持久发货]]。三家 Store 的恢复与对账见支付父包 `com.solotopia.nova.framework.sdk.iap` 内的 `Nova/Doc/PaymentTroubleshooting.md`（[按包定位](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)）。
+- 切换游戏账号后收到商店的待确认单 → [[ADR-077-mobile-iap-order-key-tableid-receiptparam|按购买 UID 找存档、按商品表 ID 和透传值找订单]]。
+- 广告有加载报价，如何核对曝光收入或判断激励发奖 → [[PAT-148-ad-revenue-track-callback-boundary|加载报价、收益回调与奖励资格]]。
+- 商店确认期限、沙盒查货与上架 → [[RES-008-store-billing-and-release|Google Play 与 App Store 验收]]。
+- 广告或内购收入已记录，目标平台仍查不到 → [[RES-010-taiji-v2-server-revenue-reporting|太极收入规则、区间取值与打点流水]]。
 
 ## 关联
 

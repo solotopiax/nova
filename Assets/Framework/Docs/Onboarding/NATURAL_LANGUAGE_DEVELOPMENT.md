@@ -32,7 +32,7 @@ python3 -B Assets/Framework/Agents/Tools/nova_capabilities.py --root . describe 
 
 ## 每个业务任务的执行闭环
 
-所有 Nova 研发任务先从[共同入口](../START_HERE.md#日常研发的共同入口)读取[最小原则](DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)，不依赖研发 Skill 被选中。详细做法按[手册导航](AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)读取；仅比较方案、梳理复杂变化或阶段依赖时使用[复杂需求梳理](../../Agents/Skills/nova-project-development/SKILL.md)。明确单点操作继续直接执行既有任务。
+所有 Nova 研发任务先从[共同入口](../START_HERE.md#日常研发的共同入口)读取[最小原则](DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)。项目组可以说“把这个想法做成可玩的版本”或“把这轮试玩交给下一位成员复测”，从[复杂需求梳理](../../Agents/Skills/nova-project-development/SKILL.md)选择所需材料。其他方法按[手册导航](AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)读取；明确单点操作直接执行已有任务。
 
 业务调用、状态与副作用的判断依据见 [开发与 Agent 执行约束](DEVELOPMENT_CONSTRAINTS.md)。以下“公开领域 API”须先符合其中的消费边界；旧示例、可见接口或 Component 返回的 Manager 不单独构成许可，能力缺口只阻断依赖它的分支。
 

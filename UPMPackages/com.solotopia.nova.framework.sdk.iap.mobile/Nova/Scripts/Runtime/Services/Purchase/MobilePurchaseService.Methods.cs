@@ -331,7 +331,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
             var customData = isCurrentPayOrder ? m_CurrentCustomData : null;
             if (isCurrentPayOrder)
             {
-                // 只允许当前点击的商品消费活跃支付状态；历史 PendingOrder 按补单处理。
+                // 只有匹配当前购买请求的确认回调才结束这次主动支付。
                 InPayTableId = 0;
                 m_CurrentCustomData = null;
                 m_CurrentReceiptParam = null;
@@ -369,31 +369,46 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         }
 
         /// <summary>
-        /// 处理 PendingOrder：缓存票据、解析 tableId、登记待确认平台订单，并入队服务端验单。
+        /// 按购买 UID 分流待确认订单，只有当前账号的订单进入票据缓存、确认和验单流程。
         /// </summary>
         /// <param name="order">平台待确认订单。</param>
         /// <param name="product">订单内第一个商品。</param>
         private void HandlePendingOrder(PendingOrder order, Product product)
         {
-            m_Hub.ProductService.CacheReceipt(product.definition.id, order.Info.Receipt);
-
             string encodedUuid = order.Info.Google?.ObfuscatedAccountId ?? order.Info.Apple?.AppAccountToken?.ToString();
-            string receiptParam = MobileStoreParameterCodec.DecodeReceiptParam(encodedUuid);
-            bool hasPurchaseContext = TryParseTableId(encodedUuid, out long tableId);
-            if (!hasPurchaseContext)
+            var (ownerUid, tableId, receiptParam) = MobileStoreParameterCodec.DecodePurchaseContext(encodedUuid);
+            if (string.IsNullOrEmpty(ownerUid))
             {
-                tableId = ResolveTableIdFromTable(product.definition.id);
-                if (tableId == 0L)
-                {
-                    LogWarning($"平台待确认购买回调无法解析商品表ID，商品ID={product.definition.id}");
-                    CompleteActivePayFailure(InPayTableId, IAPMobileErrorCode.ProductNotFound, $"平台待确认回调无法解析 tableId，productId={product.definition.id}", m_CurrentCustomData, true);
-                    return;
-                }
+                LogWarning($"平台待确认订单无法解析购买 UID，保留平台待确认状态，商品ID={product.definition.id}");
+                return;
             }
 
+            bool isCurrentUser = string.Equals(ownerUid, m_Hub.Store.GameUID, StringComparison.Ordinal);
+            if (tableId <= 0L)
+            {
+                tableId = ResolveTableIdFromTable(product.definition.id);
+            }
+            if (tableId == 0L)
+            {
+                LogWarning($"平台待确认购买回调无法解析商品表ID，商品ID={product.definition.id}");
+                if (isCurrentUser)
+                {
+                    CompleteActivePayFailure(InPayTableId, IAPMobileErrorCode.ProductNotFound, $"平台待确认回调无法解析 tableId，productId={product.definition.id}", m_CurrentCustomData, true);
+                }
+                return;
+            }
+
+            if (!isCurrentUser)
+            {
+                m_Hub.Store.SavePendingOrderForUser(ownerUid, tableId, receiptParam, order.Info);
+                LogDebug($"非当前用户待确认订单，保存并返回，商品表ID={tableId}，商品ID={product.definition.id}，ownerUid={ownerUid}");
+                return;
+            }
+
+            m_Hub.ProductService.CacheReceipt(product.definition.id, order.Info.Receipt);
             if (m_Hub.ValidationService.TryReconfirmAwaitingOrder(tableId, receiptParam, order))
             {
-                // 已验单发货但上次平台确认失败的订单：直接重试确认，跳过重复验单。
+                // 服务端已验单，使用本次 PendingOrder 重试平台确认。
                 LogDebug($"检测到待确认补单记录，直接重试平台确认并跳过重复验单，商品表ID={tableId}，商品ID={product.definition.id}");
                 return;
             }

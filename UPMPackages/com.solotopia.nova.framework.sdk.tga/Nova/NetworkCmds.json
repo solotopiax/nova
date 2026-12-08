@@ -1,0 +1,18 @@
+{
+  "commands": [
+    {
+      "Name": "TGAReport",
+      "Desc": "TGA数据上传",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-tga"
+    },
+    {
+      "Name": "TGAServerUrl",
+      "Desc": "TGA服务器URL",
+      "Way": "HTTP_URL",
+      "HostKey": "TGAServer",
+      "Path": ""
+    }
+  ]
+}

@@ -87,8 +87,8 @@ def source_gitlab_ssh_host():
 def runtime_revision(assets=None, descriptions=None, modules=None):
     """用服务端源码和实际加载的 Web 内容生成可核对的版本标识。"""
     digest = hashlib.sha256()
-    for name in ("serve.py", "database.py", "maintenance.py", "project_diagnostics.py", "diagnostic_export.py",
-                 "protocol.py", "snapshot_reasons.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py"):
+    for name in ("serve.py", "database.py", "maintenance.py", "capacity_monitor.py", "project_diagnostics.py", "diagnostic_export.py",
+                 "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py"):
         digest.update(hashlib.sha256((ROOT / name).read_bytes()).digest())
     if assets is None:
         assets = load_web_assets()
@@ -608,7 +608,7 @@ class Handler(BaseHTTPRequestHandler):
         maintenance = self.server.maintenance
         try:
             if method == "GET" and not preview:
-                return maintenance.disk_status()
+                return {**maintenance.disk_status(), "capacity_monitor": maintenance.capacity_status()}
             if method != "POST":
                 raise HttpError(405, "此入口不支持该请求方式。")
             fields = ("scope",) if preview else ("scope", "token", "confirmation")
@@ -665,6 +665,8 @@ class Handler(BaseHTTPRequestHandler):
             known = {key: query.get(key + "_version", [""])[0] for key in ACTIVITY_SECTIONS}
             result = db.dashboard_page(view, int_range(int(period), 1, RECENT_REPORT_DAYS),
                                        activity_positions(query, "after"), activity_positions(query, "seen"), known)
+            maintenance = self.server.maintenance
+            result["capacity_alert_count"] = maintenance.capacity.active_alert_count() + int(bool(maintenance.capacity_read_error))
             if view == "issues":
                 result["assignees"] = sorted(self.server.accounts)
             self.reply(200, result)
@@ -694,9 +696,13 @@ class Handler(BaseHTTPRequestHandler):
                     fields = usage_query_scope(query)
                     for name in ("operation", "framework", "unity", "reporter", "outcome", "os"):
                         fields[name] = label(query.get(name, [""])[0], 255, empty=True)
+                play_view = enum(query.get("play", [""])[0], ("", "grouped", "details"))
+                if play_view == "details":
+                    fields.update(play_project=key(query.get("play_project", [""])[0]),
+                                  play_module=key(query.get("play_module", [""])[0]))
                 unread = unread_filter(self.body(), timeline=True) if method == "POST" else None
                 page = requested_page(query, sizes=("10", "50", "100", "200", "500")) or (1, 50)
-                rows, pagination = db.list_usage_timeline(days, page=page, unread=unread, through=through, **fields)
+                rows, pagination = db.list_usage_timeline(days, page=page, unread=unread, through=through, play_view=play_view, **fields)
                 for row in rows:
                     row["description"] = usage_description(row, self.server.usage_descriptions)
                 self.reply(200, {"usage-timeline": rows, "pagination": pagination})
@@ -713,8 +719,8 @@ class Handler(BaseHTTPRequestHandler):
                 activity_key = query.get("key", [""])[0]
                 if not activity_key or len(activity_key) > 1400:
                     raise InvalidInput("操作标识无效。")
-                occurrences, pagination = db.list_usage_occurrences(days, activity_key, requested_page(query) or (1, 50))
-                self.reply(200, {"usage-occurrences": occurrences, "pagination": pagination})
+                occurrences, pagination, summary = db.list_usage_occurrences(days, activity_key, requested_page(query) or (1, 50))
+                self.reply(200, {"usage-occurrences": occurrences, "pagination": pagination, "summary": summary})
                 return
             else:
                 unread = unread_filter(self.body()) if method == "POST" else None

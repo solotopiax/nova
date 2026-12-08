@@ -25,6 +25,9 @@ namespace NovaFramework.Runtime
     /// </summary>
     internal sealed partial class ConfigManager : ConfigManagerBase
     {
+        // 名称由 Framework 包的 Nova/NetworkCmds.json 登记，项目可在指令表调整实际路由。
+        private const string c_AppCustomConfigCommand = "AppCustomConfig";
+
         /// <summary>
         /// 构造器；无参，供反射创建。
         /// </summary>
@@ -484,10 +487,11 @@ namespace NovaFramework.Runtime
                 return false;
             }
 
-            INetworkCmdRow cmdRow = networkManager.ResolveNetCmdRow(appConfigs.CustomConfigCmdName);
+            string commandName = GetAppCustomConfigCommand(networkManager, appConfigs);
+            INetworkCmdRow cmdRow = networkManager.ResolveNetCmdRow(commandName);
             if (cmdRow == null)
             {
-                Log.Warning(LogTag.Config, "Custom 配置刷新失败：未找到 NetCmd [{0}]。", appConfigs.CustomConfigCmdName);
+                Log.Warning(LogTag.Config, "Custom 配置刷新失败：未找到 NetCmd [{0}]。", commandName);
                 return false;
             }
 
@@ -611,13 +615,20 @@ namespace NovaFramework.Runtime
             WaitNetworkAndRefreshAppConfigAsync(completion, m_LifecycleCts).Forget();
         }
 
+        /// <summary>保留旧单表时使用该坐标原指令，内置表加载后由 Framework 接管命名。</summary>
+        internal static string GetAppCustomConfigCommand(INetworkManager network, AppConfigs app)
+        {
+            return !string.IsNullOrWhiteSpace(app.LegacyRemoteRoute) && network.GetNetCmd("TbNetworkCmdsBuiltin") == null
+                ? app.LegacyRemoteRoute : c_AppCustomConfigCommand;
+        }
+
         /// <summary>
-        /// 保留本地缓存的既有名称配置条件，不要求远端请求凭据。
+        /// 仅在启用远端配置且后台配置项名称有效时读取缓存。
         /// </summary>
         private static bool HasAppConfigCacheSettings(AppConfigs appConfigs)
         {
             return appConfigs != null &&
-                   !string.IsNullOrWhiteSpace(appConfigs.CustomConfigCmdName) &&
+                   appConfigs.EnableRemoteCustomConfig &&
                    !string.IsNullOrWhiteSpace(appConfigs.CustomName);
         }
 

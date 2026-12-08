@@ -1,0 +1,25 @@
+{
+  "commands": [
+    {
+      "Name": "ThirdGetVoucherInfo",
+      "Desc": "三方支付-获取代金券列表",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/en/game_recharge/gift_voucher/list"
+    },
+    {
+      "Name": "ThirdGiftVoucherDeduct",
+      "Desc": "三方支付-代金券核销",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/en/game_recharge/gift_voucher/deduct"
+    },
+    {
+      "Name": "ThirdGiftVoucherTestGrant",
+      "Desc": "三方支付-代金券测试发放",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/en/game_recharge/gift_voucher/test_grant"
+    }
+  ]
+}

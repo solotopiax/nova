@@ -40,7 +40,7 @@ AdPlugin 事件容器，持有 7 个 ObservableEvent 字段，汇聚当前聚合
 
 AdLoaded和AdLoadFailed描述已接受的单个广告ID加载结果。A1失败会发布AdLoadFailed，但同组仍可尝试A2；其他组也继续运行。RequestAsync的await结果由独立批次观察决定：任意可播成功即完成，全体观察轮失败后返回最近实际失败一次。后台新轮可以继续发布新事件，不能再次完成已经失败或取消的旧观察者。Sticky补发是历史最后一条事件，不能用它代替IsReady的原厂真实Ready查询。
 
-基类渠道的加载、展示、关闭、收益状态写和业务事件通知在Unity主线程串行执行；MAX的ad_impression及非Banner ad_ilrd纯上报可在收益回调原线程即时执行。配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后，渠道在收益派发处显式调用 `StartRevenueReport`，由 `AdRevenueReportNetService` 发送 `PbNetIAAReportReq`；MAX Banner 与 ad_ilrd 共用同一累计批次和存档，协议发送切回主线程。RevenuePaid 仍逐次通知原始收益，不自动触发协议，不代表网络成功，也不用于推导激励奖励资格。
+基类渠道的加载、展示、关闭、收益状态写和业务事件通知在Unity主线程串行执行；MAX的ad_impression及非Banner ad_ilrd纯上报可在收益回调原线程即时执行。启用广告配置的「上报广告收益」后，渠道在收益派发处显式调用 `StartRevenueReport`，由 `AdRevenueReportNetService` 发送 `PbNetIAAReportReq`；MAX Banner 与 ad_ilrd 共用同一累计批次和存档，协议发送切回主线程。RevenuePaid 仍逐次通知原始收益，不自动触发协议，不代表网络成功，也不用于推导激励奖励资格。
 
 聚合 Request 的 ct 结束本次业务等待，不清已经发出的原厂 Loading；基类渠道的 Show 同样只取消外层等待，原生展示占用保留。IsAdPlaying 读取基类渠道的占用，在 Show 发出后保持对应全屏格式为 true，直到匹配 hidden / displayFailed 或渠道释放。基类重复终态只收口一次；Busy 失败不会结束正在播放的原广告。ShowCompleted 只表示 displayed，不能把它当作关闭或激励完成。
 

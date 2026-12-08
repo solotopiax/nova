@@ -62,7 +62,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         internal void OnProductsFetchFailed(ProductFetchFailed failure) => m_Hub.InitService.OnProductsFetchFailed(failure);
 
         /// <summary>
-        /// 历史购买拉取完成：路由给 RestoreService 处理缓存和自动确认 PendingOrder。
+        /// 将平台已有购买交给恢复服务，由其缓存已确认订单票据、转交待确认订单。
         /// </summary>
         /// <param name="existingOrders">历史订单集合（已确认、待处理、已延期）。</param>
         internal void OnExistingPurchasesFetched(Orders existingOrders) => m_Hub.RestoreService.OnExistingPurchasesFetched(existingOrders);
@@ -74,7 +74,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         internal void OnExistingPurchasesFetchFailed(PurchasesFetchFailureDescription failure) => m_Hub.RestoreService.OnExistingPurchasesFetchFailed(failure);
 
         /// <summary>
-        /// 购买进入待确认状态：路由给 PurchaseService，验单成功后再确认平台订单。
+        /// 将待确认订单交给购买服务核对账号归属。
         /// </summary>
         /// <param name="order">待确认订单。</param>
         internal void OnPurchasePending(PendingOrder order) => m_Hub.PurchaseService.OnPurchasePending(order);

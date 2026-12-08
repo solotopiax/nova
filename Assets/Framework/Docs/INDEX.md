@@ -52,7 +52,7 @@
 | **安装或升级后自动补齐 AI 开发工具** | [Nova Skills 与 AI 工具链安装](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)包含自动安装、绑定、重检和连接说明。新项目接着做[入口场景交接](Onboarding/PROJECT_STRUCTURE.md#首装后的入口场景交接)。 |
 | **自动反馈项目中的 Nova 问题** | [Nova 问题自动反馈](Onboarding/NOVA_ISSUES.md)说明 Codex 任务开始时的审查检查、Editor 的发现入口及本地补发。 |
 | **Inspector GUI 绘制工具** | [EditorUtil.Draw.md · 全方法签名](Editor/EditorUtil/EditorUtil.Draw/EditorUtil.Draw.md) |
-| **持久化存储（读写数据）** | [PersistComponent.md · 直接访问属性](Runtime/Modules/Persist/PersistComponent.md) → [PlayerPrefsManager.md](Runtime/Modules/Persist/PlayerPrefsManager.md) / [FileFragmentManager.md](Runtime/Modules/Persist/FileFragmentManager.md) / [SQLiteManager.md](Runtime/Modules/Persist/SQLiteManager.md) |
+| **持久化存储（读写数据）** | [PersistComponent.md · 业务字符串存档与初始化](Runtime/Modules/Persist/PersistComponent.md) → [PlayerPrefsManager.md](Runtime/Modules/Persist/PlayerPrefsManager.md) / [FileFragmentManager.md](Runtime/Modules/Persist/FileFragmentManager.md) / [SQLiteManager.md](Runtime/Modules/Persist/SQLiteManager.md) |
 | 理解 UIGroup 深度 / 遮挡排序 | [UIGroupHelper.md](Runtime/Modules/UI/UIGroupHelper/UIGroupHelper.md) → [UIManager.md · UIGroup.Refresh 算法](Runtime/Modules/UI/UIManager/UIManager.md) |
 | **新增游戏流程**（Procedure） | [ProcedureBase.md · 继承模板+GetNextProcedureType](Runtime/Modules/Procedure/ProcedureBase.md) → [ProcedureComponent.md · 自动发现+初始化时序](Runtime/Modules/Procedure/ProcedureComponent.md) → [ProcedureManager.md · FSM 驱动](Runtime/Modules/Procedure/ProcedureManager.md)（具体 Procedure 实现由 Game 层提供，Bootstrap 分发） |
 | **HybridCLR 业务 DLL 加载**（DLL 加载流程） | [ProcedureLoadDll.md · AOT metadata + DLL 加载 + 延迟注册](Runtime/Modules/Procedure/Procedures/ProcedureLoadDll.md) → [HybridConfigs.md · Runtime 加载配置](Runtime/Modules/Config/Definitions/HybridConfigs.md) → [DllAssetEntry.md · Runtime 单字段条目](Runtime/Modules/Config/Definitions/DllAssetEntry.md) → [HybridEditorConfigs.md · Editor 构建配置](Editor/Config/Definitions/HybridEditorConfigs.md) → [DllMasterAssetEntry.md · Editor 三字段条目](Editor/Config/Definitions/DllMasterAssetEntry.md) → [Util.HybridCLR.md · LoadAotMetadataAsync/LoadGameAssemblyAsync](Runtime/Utils/Util.HybridCLR.md) |
@@ -74,9 +74,12 @@
 | **编辑器 CDN 部署与缓存清理** | [ConfigWindow.md · CDN 内容分发网络部署](Editor/Windows/ConfigWindow.md) → [EditorUtil.CDN.md · OSS 上传+Cloudflare 清理传输引擎](Editor/EditorUtil/EditorUtil.CDN/EditorUtil.CDN.md) → [ConfigMasterSO.md · Editor-only 配置](Editor/Config/ConfigMasterSO.md) → [CDNEditorConfigs.md · 12 字段定义](Editor/Config/Definitions/CDNEditorConfigs.md) → Alibaba Cloud OSS C# SDK v2 包文档（包 `com.solotopia.alibabacloud.oss`，包内 [按包定位：Nova/Docs/INDEX.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） |
 | **WebSocket 长连接（认证/心跳/重连）** | [NetworkComponent.md · ConnectServer/SendMessage](Runtime/Modules/Network/NetworkComponent.md) → [WebSocketManager.md · 状态机+协程链](Runtime/Modules/Network/WebSocketManager/WebSocketManager.md) |
 | **NetCmd URL 路由配置（Host+Path）** | [NetworkManager.md · Luban 加载+URL 路由算法](Runtime/Modules/Network/NetworkManager/NetworkManager.md) → [NetworkSettings.md · HostKeySettings/NetCmdSettings](Runtime/Modules/Network/Definitions/NetworkSettings.md) |
+| **随 SDK 安装、卸载更新内置网络指令，保留项目修改** | [Network Inspector · 使用内置网络指令](Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令) |
+| **把旧项目已有的包指令移入内置表** | [Network Inspector · 迁移预览、备份及项目改值](Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#迁移旧项目的网络指令) |
 | **新增 SDK 插件**（UPM 拔插式） | [SDK/INDEX.md · 模块入口与目录导航](Runtime/Modules/SDK/INDEX.md) → [ARCHITECTURE.md · 当前结构与分层](Runtime/Modules/SDK/ARCHITECTURE.md) → [Definitions/SDKPluginBase.md · 纯C#抽象基类+模板方法](Runtime/Modules/SDK/Definitions/SDKPluginBase.md) → [SDKComponent.md · InitializeAsync+使用示例](Runtime/Modules/SDK/SDKComponent.md) → [Definitions/ISDKPlugin.md · 接口契约](Runtime/Modules/SDK/Definitions/ISDKPlugin.md) |
 | **接入第三方支付**（ThirdPay） | ThirdPay 包文档入口（包 `com.solotopia.nova.framework.sdk.iap.thirdpay`，包内 [按包定位：Nova/Doc/INDEX.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） → 接入与验收顺序（包 `com.solotopia.nova.framework.sdk.iap.thirdpay`，包内 [按包定位：Nova/Doc/ThirdPayStore.md#接入与验收顺序](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） → 购买前补单与升级说明（包 `com.solotopia.nova.framework.sdk.iap.thirdpay`，包内 [按包定位：Nova/Doc/ThirdPayStore.md#android-重复点击补单查询](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） → Store 配置（包 `com.solotopia.nova.framework.sdk.iap.thirdpay`，包内 [按包定位：Nova/Doc/ThirdPayStoreConfig.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） |
 | **支付、多商店恢复与发货判断** | IAP 核心入口（包 `com.solotopia.nova.framework.sdk.iap`，包内 [按包定位：Nova/Doc/INDEX.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） → 结果与发货资格（包 `com.solotopia.nova.framework.sdk.iap`，包内 [按包定位：Nova/Doc/IAPPlugin.md#支付返回值与发货资格](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)）；官方内购与金券分别查 Mobile（包 `com.solotopia.nova.framework.sdk.iap.mobile`，包内 [按包定位：Nova/DOCS/INDEX.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)）、Voucher（包 `com.solotopia.nova.framework.sdk.iap.voucher`，包内 [按包定位：Nova/Doc/INDEX.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） |
+| **已扣款未到账、切号后待确认、重复发货** | 在 `com.solotopia.nova.framework.sdk.iap` 包读 `Nova/Doc/PaymentTroubleshooting.md`，按原交易核对商店扣款、游戏服验单、商店确认和玩家到账。Mobile 的账号归属与补单见 `com.solotopia.nova.framework.sdk.iap.mobile` 包 `Nova/DOCS/MobileStore.md` 的「平台待确认订单的账号归属」。[定位已安装的支付包](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
 | **广告预加载、展示、Banner 与收益上报** | [启动预加载、就绪查询与奖励资格](Runtime/Modules/SDK/Plugins/Ad/IAdPlugin.md) · [加载报价与缓存](Runtime/Modules/SDK/Plugins/Ad/AdLoadEvent.md) · [Banner 按需请求与控制](Runtime/Modules/SDK/Plugins/Ad/IBannerControl.md)。`com.solotopia.nova.framework.sdk.ad` 的 `Nova/Doc/AdPluginEvents.md` 列出各格式的 `RewardGranted` 取值。`com.solotopia.nova.framework.sdk.admob` 的 `Nova/Doc/AdMobAdPlugin.md` 说明加载报价、展示收益和 iOS App ID。`com.solotopia.nova.framework.sdk.max` 的 `Nova/Doc/MaxAdPlugin.md` 说明如何关联同次曝光。[定位已安装的广告包](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) |
 | **触觉振动反馈**（NiceVibrations） | [VibrateComponent.md · Play/StopAll/LoadAsync](Runtime/Modules/Vibrate/VibrateComponent.md) → [VibrateManager.md · 链式播放+CTS](Runtime/Modules/Vibrate/VibrateManager.md) |
 | **播放声音 / 管理声音组**（Sound） | [SoundComponent.md · PlaySound+LoadAsync](Runtime/Modules/Sound/SoundComponent.md) → [SoundManager.md · 优先级抢占+按name查表算法](Runtime/Modules/Sound/SoundManager.md) → [PlaySoundParams.md · 参数池化](Runtime/Modules/Sound/PlaySoundParams.md) |
@@ -420,7 +423,7 @@
 
 | 文档 | 说明 |
 |------|------|
-| [PersistComponent.md](Runtime/Modules/Persist/PersistComponent.md) | 持久化 Component（三独立 Manager，`Awake` 只创建，`LoadAsync()` 显式并行初始化） |
+| [PersistComponent.md](Runtime/Modules/Persist/PersistComponent.md) | 持久化组件，显式初始化三个存储实现，按分类读写 FileFragment 字符串 |
 | [PersistManagerBase.md](Runtime/Modules/Persist/PersistManagerBase.md) | 持久化 Manager 泛型基类（Priority=0，InitializeBase，TickAutoSave，Validate*，virtual 扩展类型） |
 | [PersistManagerConfigBase.md](Runtime/Modules/Persist/PersistManagerConfigBase.md) | 持久化 Manager 配置公共基类（UseAESEncrypt + AutoSaveInterval） |
 | [PlayerPrefsManager.md](Runtime/Modules/Persist/PlayerPrefsManager.md) | PlayerPrefs Manager（全平台，async Initialize，脏标记延迟落盘，ValidateClassifyName） |
@@ -460,7 +463,8 @@
 | 文档 | 说明 |
 |------|------|
 | [Runtime/Modules/SDK/ARCHITECTURE.md](Runtime/Modules/SDK/ARCHITECTURE.md) | SDK 模块架构总览 / ADR / 目录骨架 |
-| [SDKComponent.md](Runtime/Modules/SDK/SDKComponent.md) | SDK Component（GetComponentsInChildren 收集插件 + 异步初始化入口） |
+| [ITrackPlugin.md](Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方) | 通用、变现和归因事件的派发与对账 |
+| [SDKComponent.md](Runtime/Modules/SDK/SDKComponent.md) | SDK Component（配置 Manager、按需启动初始化、查询可用插件） |
 | [Definitions/ISDKPlugin.md](Runtime/Modules/SDK/Definitions/ISDKPlugin.md) | SDK 插件基接口（Name / Priority / IsAvailable / InitializeAsync / DisposeAsync） |
 | [Definitions/SDKPluginBase.md](Runtime/Modules/SDK/Definitions/SDKPluginBase.md) | SDK 插件通用抽象基类（纯 C#，非 MonoBehaviour，模板方法 + IsAvailable 管理） |
 | [Definitions/PluginBase.md](Runtime/Modules/SDK/Definitions/PluginBase.md) | SDK 插件泛型基类（IPluginBaseMarker + PluginBase<TConfig>，自动 config 注入分支） |
@@ -639,7 +643,7 @@
 | [LocalizationExcelPreFilter.md](Editor/DataPipeline/Implements/Localizations/LocalizationExcelPreFilter.md) | Localization 模块：Excel 预过滤器（多语言列拆分为按语言 Name+Value 临时 Excel） |
 | [LocalizationTextExporter.md](Editor/DataPipeline/Implements/Localizations/LocalizationTextExporter.md) | Localization 模块：数据、代码、Map 与语言列表的内部导出编排 |
 | [UIExporter.md](Editor/DataPipeline/Implements/UIs/UIExporter.md) | UI 模块：Excel 契约校验、Luban 暂存导出与发布编排 |
-| [NetworkExcelPreFilter.md](Editor/DataPipeline/Implements/Networks/NetworkExcelPreFilter.md) | Network Excel 输入投影（HostKeys Debug/Release 配对与选择，NetCmds 原样） |
+| [NetworkExcelPreFilter.md](Editor/DataPipeline/Implements/Networks/NetworkExcelPreFilter.md) | Network Excel 输入投影（HostKeys 模式配对与选择，NetCmds 独立单元与跨表重名校验） |
 | [NetworkExporter.md](Editor/DataPipeline/Implements/Networks/NetworkExporter.md) | Network 模块：预处理、Luban 暂存生成、验证与事务发布编排 |
 
 ## Editor — Menus / Tools

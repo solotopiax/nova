@@ -1,0 +1,25 @@
+{
+  "commands": [
+    {
+      "Name": "ThirdGetPaymentConfig",
+      "Desc": "三方支付-获取支付配置信息",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/third_pay/payment_config"
+    },
+    {
+      "Name": "ThirdQueryPendingOrder",
+      "Desc": "三方支付-查询支付成功未校验订单",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/third_pay/query_pending_order"
+    },
+    {
+      "Name": "ThirdVerifyIap",
+      "Desc": "三方支付-校验订单",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/third_pay/verify_iap"
+    }
+  ]
+}

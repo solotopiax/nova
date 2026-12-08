@@ -48,7 +48,7 @@ related:
 10. 后台入口委托固定为 `Func<CancellationToken, UniTask>`；返回 `UniTask<T>` 的方法必须通过 lambda 或无返回包装方法显式 `await` 并丢弃结果，不能直接作为方法组传入。
 11. `StoreController.Connect()` 的等待必须通过 `AttachExternalCancellation` 接入 Store 运行期取消令牌，避免 Dispose 后连接等待继续悬挂。
 12. 登录补单可以先执行不依赖平台连接的服务端查单与本地验单；商店尚未连接或商品尚未就绪时，平台权益刷新必须登记延后请求，并在商品成功态后补跑，不能把提前返回当作完成。
-13. `FetchPurchases` 成功后先合并平台票据再触发统一补单；失败时优先消费已登记的权益刷新，否则已登录账号通过统一入口执行服务端、本地和权益兜底。缺少 `PendingOrder` 引用的订单继续等待后续平台拉取。
+13. `FetchPurchases` 成功后先合并平台票据再触发统一补单；失败时优先消费已登记的权益刷新，否则已登录账号通过统一入口执行服务端、本地和权益兜底。登录前或切号后收到的 `PendingOrder` 按[未完成订单归属规则](../ADR/ADR-077-mobile-iap-order-key-tableid-receiptparam.md)处理。原账号登录后可扫描已保存的凭据，平台确认仍须该账号下收到对应的 `PendingOrder`。
 
 ## 为什么这样做
 
@@ -98,15 +98,10 @@ Unity IAP 的连接成功、商品拉取成功、商品拉取失败和已有购�
 
 ## 来源与验证依据
 
-- 代码事实：
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/Scripts/Runtime/Services/Init/MobileProductFetchCoordinator.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/Scripts/Runtime/Services/Init/MobileProductFetchCoordinator.cs)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/Scripts/Runtime/Services/MobileServiceHub.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/Scripts/Runtime/Services/MobileServiceHub.cs)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/Scripts/Runtime/Services/Restore/MobileRestoreService.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/Scripts/Runtime/Services/Restore/MobileRestoreService.cs)
-- 文档事实：
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileIAP-Architecture.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileIAP-Architecture.md)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileStore.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileStore.md)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileInitService.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.mobile/Nova/DOCS/MobileInitService.md)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap/Nova/Doc/IAPPlugin.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap/Nova/Doc/IAPPlugin.md)
+[定位已安装的 SDK 包](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)后，在对应包根打开下列文件。
+
+- `com.solotopia.nova.framework.sdk.iap.mobile` 包内收录`Nova/Scripts/Runtime/Services/Init/MobileProductFetchCoordinator.cs`、`Nova/Scripts/Runtime/Services/MobileServiceHub.cs`、`Nova/Scripts/Runtime/Services/Restore/MobileRestoreService.cs`、`Nova/DOCS/MobileIAP-Architecture.md`、`Nova/DOCS/MobileStore.md`、`Nova/DOCS/MobileInitService.md`。
+- `com.solotopia.nova.framework.sdk.iap` 包内收录`Nova/Doc/IAPPlugin.md`。
 - 回归依据：
   - `Assets/Tests/Editor/IAP/MobileProductFetchCoordinatorTests.cs`
   - `Assets/Tests/Editor/IAP/MobileProductFetchRetryConfigTests.cs`

@@ -63,6 +63,65 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
             SavePersistData(m_PersistData);
         }
 
+        /// <summary>按购买 UID 和业务订单键补存异号 Pending。原账号的业务参数、已验待确认状态及其他存档内容均保留。</summary>
+        internal void SavePendingOrderForUser(string ownerUid, long tableId, string receiptParam, IOrderInfo info)
+        {
+            var persist = Context?.PersistManager;
+            if (persist == null)
+            {
+                LogWarning($"无法保存购买账号的待确认订单，存储服务未就绪，商品表ID={tableId}");
+                return;
+            }
+
+            // 与父类 PersistItemKey 共用 data_{uid} 格式，此处只访问购买账号的完整存档。
+            string item = "data_" + ownerUid;
+            try
+            {
+                var data = persist.HasItem(PersistClassify, item)
+                    ? persist.GetObject<MobileStorePersistData>(PersistClassify, item, null)
+                    : new MobileStorePersistData();
+                if (data == null)
+                {
+                    LogWarning($"购买账号存档读取失败，保留原存档及平台待确认订单，商品表ID={tableId}");
+                    return;
+                }
+
+                data.EnsureInitialized();
+                string key = MobileOrderKey.Build(tableId, receiptParam);
+                if (!data.OrderRecordsByKey.TryGetValue(key, out var record) || record == null)
+                {
+                    record = new MobileOrderRecord { TableId = tableId, ReceiptParam = receiptParam };
+                    data.OrderRecordsByKey[key] = record;
+                }
+                else if (record.Status == MobileOrderStatus.AwaitingConfirm)
+                {
+                    return;
+                }
+
+                record.Status = MobileOrderStatus.PendingValidate;
+                record.IsReplenish = true;
+                string orderId = info.Google != null ? info.Google.OrderId : info.TransactionID;
+                if (!string.IsNullOrEmpty(orderId))
+                {
+                    record.TransactionId = orderId;
+                }
+                if (!string.IsNullOrEmpty(info.Google?.PurchaseToken))
+                {
+                    record.GoogleToken = info.Google.PurchaseToken;
+                }
+
+                persist.SetObject(PersistClassify, item, data);
+                if (!persist.Save(PersistClassify))
+                {
+                    LogWarning($"购买账号的待确认订单保存失败，保留平台待确认状态，商品表ID={tableId}");
+                }
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"购买账号的待确认订单存储异常，商品表ID={tableId}，异常类型={ex.GetType().Name}");
+            }
+        }
+
         /// <summary>
         /// Mobile 的 guard 失败不在基类直接上报；PayGuardAsync 返回失败结果后由 PayAsync 返回边界统一上报。
         /// </summary>

@@ -26,12 +26,11 @@ TGA 同时有“埋点上报地址”和“账号绑定上报协议名”两条�
 
 ## 决策
 
-- `ServerUrl` 重命名为 `ServerCmdName`，由网络指令名解析真实 URL。
-- `ReportCmdName` 保持独立，不和 `ServerCmdName` 合并。
-- 不保留旧字段兼容壳。
+- 埋点地址按包内固定指令 `TGAServerUrl` 解析，账号绑定上报使用另一条指令 `TGAReport`。最初的 `ServerCmdName`、`ReportCmdName` 可填写名称已经收敛为包代码中的固定值。
+- 项目通过 Network 指令表分别维护两个目的地。
 
 ## 影响
 
 - 埋点上报和账号绑定彻底分流。
 - 命名更贴近实际调用链。
-- 旧序列化值需要在配置面板里重填。
+- 曾用自定义指令名的项目应按原字段区分用途，把旧路由值分别填到两条标准指令并正式导出。[内置指令与旧名称迁移](../../../Docs/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令)

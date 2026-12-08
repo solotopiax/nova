@@ -47,7 +47,19 @@ namespace NovaFramework.Editor
             // NetCmd 属性绑定
             SerializedProperty netCmdSetting = m_Settings?.FindPropertyRelative("NetCmdSettings");
             m_NetCmdSourceDirPath = netCmdSetting?.FindPropertyRelative("SourceDirPath");
+            m_BuiltinSourceDirPath = netCmdSetting?.FindPropertyRelative(nameof(NetCmdSettings.BuiltinSourceDirPath));
             m_NetCmdUnitsSettings = netCmdSetting?.FindPropertyRelative("NetCmdUnits");
+            ReadBuiltinWorkbookState(((NetworkComponent)target).NetworkSettings?.NetCmdSettings);
+            if (m_BuiltinWorkbookExists)
+            {
+                string backup = SessionState.GetString(MigrationBackupKey, "");
+                if (System.IO.File.Exists(System.IO.Path.Combine(backup, "manifest.json"))) m_MigrationBackup = backup;
+            }
+            m_NetCmdExpanded = true;
+            UnityEditor.PackageManager.Events.registeredPackages += OnRegisteredPackages;
+            EditorApplication.playModeStateChanged += OnBuiltinPlayModeChanged;
+            Undo.undoRedoPerformed += QueueBuiltinRefresh;
+            QueueBuiltinRefresh();
 
             // HostKey FileWatcher
             string hostKeyBasePath = m_HostKeySourceDirPath?.stringValue;
@@ -98,6 +110,12 @@ namespace NovaFramework.Editor
         /// </summary>
         private void OnDisable()
         {
+            UnityEditor.PackageManager.Events.registeredPackages -= OnRegisteredPackages;
+            EditorApplication.playModeStateChanged -= OnBuiltinPlayModeChanged;
+            Undo.undoRedoPerformed -= QueueBuiltinRefresh;
+            EditorApplication.delayCall -= RefreshEnabledBuiltin;
+            m_BuiltinRefreshQueued = false;
+
             // HostKey
             if (m_HostKeyLubanFileWatcherCallback != null && !string.IsNullOrEmpty(m_WatchedHostKeyConfigDirPath))
             {

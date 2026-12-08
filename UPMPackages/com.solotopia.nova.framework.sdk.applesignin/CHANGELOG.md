@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-08
+
+### Changed
+
+- AppleSigninDemo 的内置网络指令移至 `NetworkCmdsBuiltin.xlsx`。使用支持内置指令表的 Framework 从 Network Inspector 刷新并导出，项目自定义指令仍填在 `NetworkCmds.xlsx`。
+
 ## [0.1.3] - 2026-11-13
 
 ### Fixed

@@ -94,6 +94,14 @@ METR 的 2026-02-24 后续更新指出，新的观察受到参与选择和并行
 
 短的日常原则维护在[共用约束](../../../../Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)，由所有 Nova 任务的[共同入口](../../../../Docs/START_HERE.md#日常研发的共同入口)路由；详细做法只维护在[方法手册](../../../../Docs/Onboarding/AI_DEVELOPMENT_WORKFLOW.md)。复杂需求 Skill 只集中处理方案比较、复杂变化和阶段依赖，已有[项目任务路由](../../nova-project-router/SKILL.md)继续寻找具体领域能力。它采用只读 Router 契约，避免把尚未确定的研发过程伪装成已冻结的 Operation DAG。上述共同入口以实际读取为生效前提，不声称宿主已自动常驻或强制注入这些内容。
 
+## 游戏制作方法的版本与来源
+
+游戏制作部分以 [Donchitos 1.3.0](https://github.com/Donchitos/Claude-Code-Game-Studios/tree/abc0de79d6ceb0b5d7aa693945849b3937afbe6a) 与 [JuckZ 的 Codex 适配](https://github.com/JuckZ/Claude-Code-Game-Studios/tree/55aeb5bfa115beaa9a8dafac68d9abafeeaca4af) 为移植基线。[制作工作流](studio-workflows.md)、[岗位与交付](studio-roles.md)和[模板](studio-templates.md)沿用可追溯的原名称，以 Nova 项目中的输入、交付和验收重写。[hongyuanc 的协作实现](https://github.com/hongyuanc/codex-game-studios/tree/9ee0fe3f6cd3da20589193ad27d914389b53008a)补充了单人承担多种职责、写入范围相互独立时的并行以及[显式检查](studio-checks.md)。两份固定源码附带的[MIT 许可](studio-license.txt)随包保留。项目成员按自己的规则使用模型、Unity 与发布工具。
+
+[玩法品类卡](studio-genres.md)把固定版的品类建议改写为可做的小实验。各卡的来源、默认假设和可以放弃该假设的条件一起保留。[需求验收与放行](studio-checks.md#需求验收与放行)采用原作 QA 计划的空范围处理和基于证据的阶段判断，按 Nova 的构建号、需求编号和项目已有记录实现成本机检查。试玩、素材内容和上线决定仍由项目成员确认。[原作 QA 计划](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/abc0de79d6ceb0b5d7aa693945849b3937afbe6a/.claude/skills/qa-plan/SKILL.md)
+
+核对移植深度时，项目成员可以在[分步制作手册](studio-procedures.md)和[专业评审](studio-reviews.md)逐项对照固定版本，也可以从[离线查询入口](../SKILL.md)读取原版的工作流、岗位、填写指南和行为用例。源码资料只在请求时输出；模型选择、工程修改与外部发布按项目当前合同执行。原版用例写的是判断标准，每次验证需另记实际执行的题目和结果。
+
 ## 仍需由真实使用回答的问题
 
 需要继续观察：它是否减少返工、是否容易误触发小改长流程、探索是否真的产生了有用决策、所读上下文是否与任务相称、兼容与退出验收是否更完整，以及是否值得把少量入口提示常驻。

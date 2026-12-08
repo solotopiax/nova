@@ -1,6 +1,7 @@
 """从维护台 HTTP 入口验证磁盘清理、确认范围、登录状态和后续上报。"""
 
 from datetime import datetime, timedelta
+import errno
 import io
 import unittest
 from unittest.mock import patch
@@ -30,6 +31,48 @@ class DiskCleanupHttpTest(unittest.TestCase):
     def submit(self, scope, token, confirmation="", session=None):
         payload = {"scope": scope, "token": token, "confirmation": confirmation}
         return self.service.http(self.route, payload, session or self.session)[:2]
+
+    def test_capacity_sampling_alerts_reach_the_maintainer_and_recover(self):
+        worker = self.service.server.maintenance
+        self.assertTrue(worker.run_due())
+        disk = worker.disk_status()
+        with patch.object(worker, "disk_status", return_value={**disk, "volume_free_bytes": 8 * 1024**3}):
+            worker.observe_capacity()
+        code, payload, _ = self.service.http(self.route, headers=self.session)
+        self.assertEqual(code, 200)
+        monitor = payload["capacity_monitor"]
+        self.assertEqual([(item["kind"], item["level"]) for item in monitor["alerts"]], [("disk", "critical")])
+        self.assertGreater(monitor["last_backup_at"], 0)
+        self.assertGreater(monitor["required_bytes"], 0)
+        self.assertEqual(monitor["sample_count"], 1)
+        changes = "/api/maintainer/changes"
+        self.assertEqual(self.service.http(changes, headers=self.session)[1]["capacity_alert_count"], 1)
+        with patch.object(worker, "disk_status", return_value={**disk, "volume_free_bytes": 40 * 1024**3}):
+            worker.observe_capacity()
+        self.assertEqual(self.service.http(changes, headers=self.session)[1]["capacity_alert_count"], 0)
+        monitor = self.service.http(self.route, headers=self.session)[1]["capacity_monitor"]
+        self.assertEqual(monitor["events"][0]["level"], "recovered")
+        self.assertEqual(worker.disk_status()["backup_count"], 1)
+
+    def test_backup_alert_clears_once_a_verified_backup_exists_even_if_archiving_fails(self):
+        worker = self.service.server.maintenance
+        with patch("maintenance.backup", side_effect=OSError(errno.ENOSPC, "disk full")):
+            with self.assertRaises(OSError):
+                worker.run_due()
+        worker.observe_capacity()
+        monitor = self.service.http(self.route, headers=self.session)[1]["capacity_monitor"]
+        failure = next(item for item in monitor["alerts"] if item["kind"] == "backup")
+        self.assertIn("ENOSPC", failure["message"])
+        self.assertIsNone(monitor["last_backup_at"])
+
+        with patch("maintenance.archive_batch", side_effect=OSError("archive unavailable")):
+            with self.assertRaises(OSError):
+                worker.run_due()
+        worker.observe_capacity()
+        monitor = self.service.http(self.route, headers=self.session)[1]["capacity_monitor"]
+        self.assertFalse(any(item["kind"] == "backup" for item in monitor["alerts"]))
+        self.assertGreater(monitor["last_backup_at"], 0)
+        self.assertTrue(any(item["kind"] == "backup" and item["level"] == "recovered" for item in monitor["events"]))
 
     def test_cleanup_is_bound_to_signed_in_session_scope_and_one_confirmation(self):
         self.assertEqual(self.service.http(self.route)[0], 401)

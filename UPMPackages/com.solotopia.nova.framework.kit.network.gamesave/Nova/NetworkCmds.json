@@ -1,0 +1,18 @@
+{
+  "commands": [
+    {
+      "Name": "GameSaveGet",
+      "Desc": "获取游戏云存储数据",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/gamedata"
+    },
+    {
+      "Name": "GameSaveSet",
+      "Desc": "设置游戏云存储数据",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/syncdata"
+    }
+  ]
+}

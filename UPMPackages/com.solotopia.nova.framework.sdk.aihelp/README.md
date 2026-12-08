@@ -1,7 +1,7 @@
 # Nova Framework - SDK - AIHelp
 
 > 包名：`com.solotopia.nova.framework.sdk.aihelp`
-> 当前版本：`0.1.3`
+> 当前版本：`0.1.4`
 
 Nova Framework 的 AIHelp 智能客服 / 帮助中心对接层，封装 `AIHelpPlugin`（继承 `SDKPluginBase`，由 `SDKManager` 统一编排），提供智能客服会话、帮助中心 FAQ、未读消息 / 工单数、用户信息同步等能力。
 
@@ -14,7 +14,7 @@ Nova Framework 的 AIHelp 智能客服 / 帮助中心对接层，封装 `AIHelpP
 
 ## 快速上手
 
-初始化由 `SDKManager` 在启动流程中读取 `AIHelpPluginConfig`（ServerCmdName / AppId 在 ConfigMaster 中配置；ServerCmdName 为 netcmd 指令名，运行时由框架 `INetworkManager` 解析出完整 URL 并取域名传给 AIHelp，AppId 从 AIHelp 后台获取）后自动完成，业务无需也不能手动调用 `Initialize`：
+初始化由 `SDKManager` 在启动流程中读取 `AIHelpPluginConfig`（启用客服服务并填写 AIHelp 后台提供的 AppId。客服域名由内置指令 `AIHelpServerUrl` 解析）后自动完成，业务无需也不能手动调用 `Initialize`：
 
 ```csharp
 // 打开某个入口的智能客服会话

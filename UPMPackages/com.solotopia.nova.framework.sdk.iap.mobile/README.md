@@ -1,7 +1,7 @@
 ﻿# Nova Framework - SDK - IAP - Mobile
 
 > 包名：`com.solotopia.nova.framework.sdk.iap.mobile`
-> 当前版本：`0.2.4`
+> 当前版本：`0.2.5`
 
 Google Play + iOS App Store 官方内购 Store，实现 Unity IAP 5.x 初始化、购买、Restore、服务端验单、补单、订阅到期与非消耗品持有状态。
 
@@ -11,7 +11,7 @@ Google Play + iOS App Store 官方内购 Store，实现 Unity IAP 5.x 初始化�
 
 ```json
 "dependencies": {
-  "com.solotopia.nova.framework.sdk.iap.mobile": "0.2.4"
+  "com.solotopia.nova.framework.sdk.iap.mobile": "0.2.5"
 }
 ```
 
@@ -28,16 +28,18 @@ Google Play + iOS App Store 官方内购 Store，实现 Unity IAP 5.x 初始化�
 
 - `MobileStore`：通过父包 `IAPPlugin` 反射发现，不直接手动 new。
 - `IAPMobileRequest`：Mobile 渠道支付请求；`ReceiptParam` 必须为 1-16 位十六进制且不能以 `0` 开头，空值表示不透传。编码保留 UID / `ReceiptParam` 原字母大小写；订单匹配仍把 `ReceiptParam` 转大写，iOS UUID 往返不保证保留原大小写。
-- `MobileStoreConfig`：Google / Apple 查单与验单 NetCmd 名配置。
+- `MobileStoreConfig`：控制商店启用状态和商品拉取重试间隔。Google 和 Apple 各有三条内置指令，分别用于查单、普通验单和订阅验单。
 - `IIAPMobileQueryCapable`：平台商品信息查询能力。
 - `IIAPMobileSubscriptionCapable`：订阅到期与非消耗品持有查询能力。
 - `MobileIapNetService`：移动内购查单、批量验单协议封装。
 
 ## 接入顺序
 
-在 ConfigMaster 启用 IAP、添加 `MobileStoreConfig` 并配置平台商品 `ProductID`；将所用平台的查单、普通验单及订阅验单命令配置到 Network 的 NetCmd/Host，随后正式导出当前坐标的 `ConfigRuntimeSO`。商店后台商品、测试账号、支付资格与服务端验单支持需由项目实际准备，包安装不会创建它们。
+在 ConfigMaster 启用 IAP、添加 `MobileStoreConfig` 并配置平台商品 `ProductID`；刷新 Network Inspector 的「指令表格导出」，在 `NetworkCmdsBuiltin.xlsx` 核对所用平台的主机键和路径，导出指令数据和类型。保存 ConfigMaster 并导出当前坐标的 `ConfigRuntimeSO`。商店后台商品、测试账号、支付资格与服务端验单支持需由项目实际准备，包安装不会创建它们。
 
 后端登录成功时调用 `Nova.SDK.Login(uid, userProperties)`，框架会在 IAP 插件就绪后补交 UID；再按业务时机调用统一补单入口。真实购买还要求非空 UID 为 1-8 位十六进制且不以 `0` 开头，`TableId` 不超过 `99,999,999`。完整配置、事件及恢复要求见 [MobileStore.md](./Nova/DOCS/MobileStore.md#接入与验收顺序)。
+
+同一台设备切换游戏账号后，商店可能再次返回上一账号已付款、尚待确认的订单。能从票据读出购买 UID 时，Mobile 会将这笔订单留给对应账号。玩家切回后，业务调用 `CheckLocalOrdersAsync` 补单。登录前回调、旧单合并和平台确认的条件见[平台待确认订单的账号归属](./Nova/DOCS/MobileStore.md#平台待确认订单的账号归属)。
 
 消耗品补单通过 `PaySuccess` 通知，订阅与非消耗品恢复分别通过 `SubscriptionRestored` / `NonConsumeRestored` 通知。三种事件、支付返回值与恢复返回列表共用业务幂等处理；发货需检查 `IsSuccess && CanDeliver`。Editor 模拟成功、商店连接成功或商品拉取成功均不代表真机购买、服务端验单及实际发货已通过。
 

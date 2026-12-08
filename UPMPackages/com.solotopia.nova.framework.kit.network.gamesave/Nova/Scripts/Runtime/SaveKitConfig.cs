@@ -3,45 +3,39 @@
  * All Rights Reserved.
  * -------------------------------------------------------------
  * filename:  SaveKitConfig.cs
- * descrip:   游戏存档 Kit 固有配置；作为 IKitConfig 由 ConfigWindow「Kit 配置」
- *            按 Platform×Channel×DevelopMode 三维矩阵存储，Save 各接口方法内按需拉取 Get/Set 指令名。
+ * descrip:   云存档 Kit 的启用标记与内置网络指令的只读名称
  ***************************************************************/
 
 using System;
 using NovaFramework.Runtime;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace NovaFramework.Kit.Network.GameSave.Runtime
 {
-    /// <summary>
-    /// 游戏存档 Kit 固有配置。
-    /// 标注 [Serializable] 以便被 ConfigWindow KitConfigScanner 扫描到，并可作为 PlatformChannelEntry.KitConfigsByMode 的 [SerializeReference] 条目持久化。
-    /// Get 系接口（GetAsync / GetFullAsync）共用 GetCmdName；Set 系接口（SetAsync / SetFullAsync）共用 SetCmdName。
-    /// </summary>
+    /// <summary>云存档 Kit 的配置类型。配置中心按此类型记录启用状态，协议调用使用包登记的固定指令名。</summary>
     [Serializable]
     public sealed class SaveKitConfig : IKitConfig
     {
-        /// <summary>
-        /// 获取存档协议 NetCmd 指令名序列化字段。
-        /// </summary>
-        [SerializeField, Tooltip("用于读取云存档的协议名。填写 NetCmd 表中的名称，如 GameSaveGet。")]
-        private string m_GetCmdName;
+        /// <summary>旧项目继续使用保存的别名，加载内置指令表后切换为包提供的名称。</summary>
+        private static string SelectCommandName(string standardName, string legacyName)
+        {
+            if (string.IsNullOrWhiteSpace(legacyName) || legacyName == standardName) return standardName;
+            var network = FrameworkManagersGroup.GetManager<INetworkManager>();
+            return network != null && network.GetNetCmd("TbNetworkCmdsBuiltin") == null ? legacyName : standardName;
+        }
 
-        /// <summary>
-        /// 上传存档协议 NetCmd 指令名序列化字段。
-        /// </summary>
-        [SerializeField, Tooltip("用于写入云存档的协议名。填写 NetCmd 表中的名称，如 GameSaveSet。")]
-        private string m_SetCmdName;
+        [SerializeField, HideInInspector, FormerlySerializedAs("m_GetCmdName")]
+        private string m_LegacyGetRoute;
 
-        /// <summary>
-        /// 获取存档协议 NetCmd 指令名。
-        /// </summary>
-        public string GetCmdName => m_GetCmdName;
+        /// <summary>读取云存档使用的内置网络指令名。</summary>
+        public string GetCmdName => SelectCommandName("GameSaveGet", m_LegacyGetRoute);
 
-        /// <summary>
-        /// 上传存档协议 NetCmd 指令名。
-        /// </summary>
-        public string SetCmdName => m_SetCmdName;
+        [SerializeField, HideInInspector, FormerlySerializedAs("m_SetCmdName")]
+        private string m_LegacySetRoute;
+
+        /// <summary>保存云存档使用的内置网络指令名。</summary>
+        public string SetCmdName => SelectCommandName("GameSaveSet", m_LegacySetRoute);
 
         /// <summary>
         /// ConfigWindow 左树展示的名称。
@@ -49,7 +43,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         public string DisplayName => "Save 云存储";
 
         /// <summary>
-        /// 无参构造器；供 ConfigWindow KitConfigScanner 通过 Activator 创建空实例使用。
+        /// 无参构造器；供 ConfigWindow KitConfigScanner 创建当前配置格的 Kit 实例。
         /// </summary>
         public SaveKitConfig() { }
     }

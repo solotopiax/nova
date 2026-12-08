@@ -35,7 +35,11 @@ NetworkHostKeys-Release --DevelopMode.Release--> _temp/NetworkHostKeys/NetworkHo
 
 ## NetCmds 规则
 
-NetCmds 没有环境维度定制。预处理只跳过 `#` 开头的 Sheet、少于 5 行的无效 Sheet、`_configs`、`_temp` 与 `~$` 临时文件，其余 Sheet 名称和内容保持不变。
+普通 NetCmd 表沿用自身的 Sheet 名称和字段。启用内置表时，`NetworkCmdsBuiltin.xlsx` 的主表单独投影到 `_temp/NetworkCmdsBuiltin/NetworkCmdsBuiltin.csv`。不同单元各自保留正式数据和表类型，普通指令表只剩四行有效表头时导出空集合。内置指令之间、内置指令与已登记的项目指令之间按忽略大小写的 `Name` 判重。不同项目表之间仍可通过表名和指令名组成的复合键区分同名指令。末页 `#项目覆盖` 保存项目字段覆盖及对应默认值，导出时跳过该页。
+
+Framework 与提供内置指令的每个扩展包分别在包根目录的 `Nova/NetworkCmds.json` 声明默认值。包名取自该包的 `package.json`。消费项目只读取 Unity 当前已解析的包；磁盘上另存的包目录不会使指令生效。每条指令在 `commands` 数组中提供稳定的 `Name` 和四项文本 `Desc`、`Way`、`HostKey`、`Path`。例如 [Framework 的默认指令](../../../../../Nova/NetworkCmds.json) 声明了 `AppCustomConfig`；项目中的修改保存于工作簿，包升级时可以逐字段保留。
+
+旧表迁移还会读取随包的[未安装包指令索引](../../../../../Nova/NetworkCmdsMigrationIndex.json)，以包名、指令名及四个默认字段识别历史行和项目改值。索引由框架维护者从各包声明生成。日常组装和导出只采用当前已安装包提供的有效行。
 
 `Path` 可以为空；非空时必须以 `/` 开头。这样 HostKey 基础地址与 Path 可以直接且唯一地拼接。
 
@@ -43,10 +47,10 @@ NetCmds 没有环境维度定制。预处理只跳过 `#` 开头的 Sheet、少�
 
 ```csharp
 internal static void FilterHostKeys(string sourceDirPath, string tempDirPath, DevelopMode mode);
-internal static void FilterNetCmds(string sourceDirPath, string tempDirPath);
+internal static void FilterNetCmds(NetCmdSettings settings, string tempDirPath, string builtinPath);
 ```
 
-`FilterHostKeyFile`、`FilterNetCmdFile` 及可替换 reader/writer 的重载仅用于内部投影和定向测试，不是公共 API。
+`FilterHostKeyFile`、`FilterNetCmdFile` 及可替换 reader/writer 的重载仅用于内部投影和定向测试。
 
 ## 职责边界
 
@@ -63,6 +67,6 @@ internal static void FilterNetCmds(string sourceDirPath, string tempDirPath);
 
 ## 发现与字段解析的精度
 
-目录入口递归发现全部 xlsx，不只 Settings.Units，排 _temp/_configs 与锁文件但备份仍参与；以 workbook basename 建临时目录，不保源子目录，同名 stem 可碰撞。单文件入口不套目录排除。先验证所有投影，再顺序写 CSV，写中失败可留部分临时文件。
+普通表按源目录递归发现，排除 `_temp`、`_configs` 和 Excel 锁文件。内置表按实际配置的工作簿位置读取一次，单独指定目录时也能导出。其他改名的备份工作簿仍可能被发现，备份文件应放在源目录外。临时目录根据工作簿名建立。
 
 第2行关键列精确匹配首项，不 Trim/#兼容；HostKey Value 必需、FallbackValue 可缺，Name 存在且空则跳行，#Name 未专门跳。所有有效 Debug/Release Sheet 在选择前都校 URL，非 Debug 枚举走 Release。URL 不完整禁止 userinfo/query/fragment/path；NetCmd 缺 Path 列跳校验，空 Path 合法，非空只要求 / 开头，不限制 //、空白或查询语义。错误辅助标签可能仍显示 HostKeys，须结合真实源位置判断。

@@ -22,6 +22,7 @@ DAEMON_DIR = Path("/Library/LaunchDaemons")
 LAUNCHCTL = "/bin/launchctl"
 SUDO = "/usr/bin/sudo"
 LSOF = "/usr/sbin/lsof"
+MAX_PROBE_BYTES = 64 * 1024
 DEFAULT_SEARCH_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
 
@@ -116,7 +117,9 @@ def probe_json(host, port, path, protocol="http"):
         connection.request("GET", path)
         with connection.getresponse() as response:
             if response.status == 200:
-                return json.loads(response.read(1024))
+                body = response.read(MAX_PROBE_BYTES + 1)
+                if len(body) <= MAX_PROBE_BYTES:
+                    return json.loads(body)
     except (HTTPException, OSError, ValueError):
         pass
     finally:

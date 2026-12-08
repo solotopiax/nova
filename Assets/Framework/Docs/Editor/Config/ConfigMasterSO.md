@@ -50,7 +50,7 @@ SDK / Kit 配置 DTO 会跨平台保留，以便同一份 ConfigMaster 安全编
 
 实现边界见 [DimensionProjector](../EditorUtil/EditorUtil.Config/EditorUtil.Config.DimensionProjector.md)，密钥配置与导出见 [资源加解密](../../Runtime/Modules/Asset/ResourceEncryption.md)。
 
-ConfigWindow 与 `nova.project.config.patch-coordinate` 复用 [设计态共享保存](../EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md)。原批量请求编辑 Namespace 和 AppConfigs 五个固定字符串字段，按现有掩码展开逻辑组；同 Action 的互斥 `operation=coordinate-switch` 只保存明确的 `CurrentChannel/CurrentDevelopMode`，Platform 须匹配并冻结 Active BuildTarget。两分支均不编辑掩码、不隐式修复其他结构、不生成 Runtime，完整状态和真实叶子写集必须在 Plan/Execute 一致，窗口草稿会阻止覆盖；坐标外归一变化须先独立整理。
+ConfigWindow 与 `nova.project.config.patch-coordinate` 复用 [设计态共享保存](../EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md)。原批量请求编辑 Namespace 和 AppConfigs 的四个字符串字段及远端应用配置开关，按现有掩码展开逻辑组；同 Action 的互斥 `operation=coordinate-switch` 只保存明确的 `CurrentChannel/CurrentDevelopMode`，Platform 须匹配并冻结 Active BuildTarget。两分支均不编辑掩码、不隐式修复其他结构、不生成 Runtime，完整状态和真实叶子写集必须在 Plan/Execute 一致，窗口草稿会阻止覆盖；坐标外归一变化须先独立整理。
 
 Config 矩阵只生成非 `None` 的 Platform × Channel 组合。`PlatformType.None` 与 `ChannelType.None` 仅供框架表示未识别或尚未加载状态，不能通过 `GetAppConfigs`、`GetPrivacyConfigs`、`TryGetEntry` 或 `EditorAddEntry` 作为实际配置坐标使用。旧资产中的 Platform None 行会删除；Channel None 行在同平台尚无 Official 行时迁移为 Official，否则作为重复行删除；旧的当前渠道 None 同样归一为 `Official`。
 

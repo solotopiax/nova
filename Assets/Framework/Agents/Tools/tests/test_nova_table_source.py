@@ -18,6 +18,28 @@ import openpyxl
 
 
 class TableSourceTests(unittest.TestCase):
+    def test_builtin_edits_use_existing_name_and_preserve_backup(self):
+        """在实际 Sample 副本上修改主表字段，拒绝换行键写 Name 或编辑备份页。"""
+        source = "Assets/Tables/NetworkCmdsBuiltin.xlsx"
+        path = self.root / source
+        sample = TOOLS.parents[3] / "Assets/Samples/MainDemo/Excels/Networks/Cmds/NetworkCmdsBuiltin.xlsx"
+        shutil.copyfile(sample, path)
+        original = path.read_bytes()
+        with zipfile.ZipFile(path) as book:
+            backup = book.read("xl/worksheets/sheet2.xml")
+        request = self.request(source, sheet="NetworkCmdsBuiltin", rowKey="Name", rowKeyType="string",
+                               key="AppCustomConfig", column="Path", type="string",
+                               beforeValue="/v1/common/app-config", value="/project/config")
+        planned = table.plan_patch(self.root, request)
+        table._atomic_write(self.root, self.plan_path, table._canonical(planned), state=True, replace=False)
+        table.execute_plan(self.root, self.plan_path, planned["planId"], self.receipt_path)
+        self.assertNotEqual(path.read_bytes(), original)
+        with zipfile.ZipFile(path) as book:
+            self.assertEqual(backup, book.read("xl/worksheets/sheet2.xml"))
+        for changes in ({"rowKey": "Path", "column": "Name"}, {"sheet": "#项目覆盖"}):
+            with self.subTest(changes=changes), self.assertRaisesRegex(table.TableSourceError, "内置指令"):
+                table.plan_patch(self.root, {**request, "cells": [{**request["cells"][0], **changes}]})
+
     def test_huge_numeric_request_is_structured_block_and_secret_aliases_are_hidden(self):
         """超大 JSON 整数不能使浮点转换溢出退出；SDK 常见密钥别名不进入查询或计划值。"""
         for kind in ("float", "double"):

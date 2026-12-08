@@ -1,6 +1,6 @@
 # Nova Framework - SDK - Facebook
 
-> 当前版本：`0.2.3`
+> 当前版本：`0.2.4`
 
 Package name: `com.solotopia.nova.framework.sdk.facebook`
 

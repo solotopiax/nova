@@ -10,7 +10,7 @@
 
 进入任意 Nova 研发任务并定位当前 Framework 后，先读取[日常研发的最小原则](Onboarding/DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)，再按任务选择相关 NA 条目和具体操作；在展开模块合同、业务日志或源码前完成这一步。相同工程、同一会话中已读取且未变化的共同上下文可以复用。这些原则覆盖所有 Nova 项目 Skill，不需要先触发 `nova-project-development`。
 
-完整方法按[阅读导航](Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)选择章节；明确的单点任务直接进入已有 Operation。只有需要比较玩法方案、梳理变化中的复杂需求或组织多个依赖阶段时，才使用[复杂需求梳理入口](../Agents/Skills/nova-project-development/SKILL.md)。
+完整方法按[阅读导航](Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)选择章节。要把一个想法做成能玩的一局、整理试玩、交接给下一位成员，或组织复杂需求的多个阶段时，使用[玩法制作、试玩与复杂需求梳理](../Agents/Skills/nova-project-development/SKILL.md)。明确的界面、文本、配置等单点修改直接进入已有 Operation。
 
 ## 设计依据与历史知识
 

@@ -106,6 +106,30 @@ namespace NovaFramework.Editor
         /// </summary>
         private SerializedProperty m_NetCmdSourceDirPath;
 
+        /// <summary>内置指令表的独立目录；空值沿用普通指令表目录。</summary>
+        private SerializedProperty m_BuiltinSourceDirPath;
+
+        /// <summary>当前安装的框架提供的内置模板路径，在刷新时解析。</summary>
+        private string m_BuiltinTemplatePath;
+
+        /// <summary>最近一次发现的内置工作簿是否存在，供绘制按钮状态使用。</summary>
+        private bool m_BuiltinWorkbookExists;
+
+        /// <summary>内置工作簿实际路径，独立于普通表根目录中的单元标识。</summary>
+        private string m_BuiltinWorkbookPath;
+
+        /// <summary>已按当前输入核对内置导出单元，普通重绘不再重复写入。</summary>
+        private bool m_BuiltinUnitReady;
+
+        /// <summary>刷新或移动内置工作簿时需要项目组处理的问题。</summary>
+        private string m_BuiltinWorkbookError;
+
+        /// <summary>记录指令导出区的展开状态，只在重新展开时调度一次同步。</summary>
+        private bool m_NetCmdExpanded;
+
+        /// <summary>当前面板已有待执行的内置表刷新，后续同帧请求复用该回调。</summary>
+        private bool m_BuiltinRefreshQueued;
+
         /// <summary>
         /// NetCmdSettings.NetCmdUnits 列表属性。
         /// </summary>

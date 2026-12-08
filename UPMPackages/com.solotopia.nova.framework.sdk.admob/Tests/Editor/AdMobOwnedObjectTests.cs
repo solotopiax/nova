@@ -1,3 +1,13 @@
+/***************************************************************
+ * (c) copyright 2026 - 2030, Solotopia
+ * All Rights Reserved.
+ * -------------------------------------------------------------
+ * filename:  AdMobOwnedObjectTests.cs
+ * author:    taoye
+ * created:   2026/10/14
+ * descrip:   AdMob 广告实例生命周期与渠道回调测试
+ ***************************************************************/
+
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -269,7 +279,10 @@ public sealed class AdMobOwnedObjectTests
             Call(plugin, "RegisterPlacements", AdFormat.Banner, new[] { id });
             var config = new AdChannelConfigList();
             Write(config, "m_BannerIlrdInterval", 2);
-            plugin.ApplyGlobalConfig(config, "__AdMobTestMissingCmd__");
+            // 本测试只验证原厂回调，执行前确认没有可发送的业务路由。
+            var network = FrameworkManagersGroup.GetManager<INetworkManager>();
+            Assert.That(network?.ResolveNetCmdRow(new AdPluginConfig().RevenueReportCmdName), Is.Null);
+            plugin.ApplyGlobalConfig(config, true);
             typeof(AdChannelPluginBase).GetField("m_BannerIlrdPersistManager", Flags).SetValue(plugin, CreateMemoryStorage(storage));
             plugin.OnAdRevenuePaid += payments.Add;
 

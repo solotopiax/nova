@@ -23,7 +23,7 @@ Nova 只把 Table 模块的表格导出定义为通用表格导出。Localizatio
 | `LocalizationExcelPreFilter` | `LocalizationTextExporter` | 只加载 Settings 配置的 xlsx，一次完成校验并投影按语言的 Name/Value 临时 CSV |
 | `LocalizationTextExporter` | `EditorUtil.Localization.TextExporter` | fail-fast 编排数据、代码、Map 与语言列表，验证后统一应用 |
 | `UIExporter` | `EditorUtil.UI.Exporter` | 校验 UI 表格与路径，编排全量/单文件 Luban 暂存导出 |
-| `NetworkExcelPreFilter` | `NetworkExporter` | HostKeys 校验 Debug/Release 配对并选择当前模式；NetCmds 原样投影有效 Sheet |
+| `NetworkExcelPreFilter` | `NetworkExporter` | HostKeys 校验并选择当前模式；普通与内置 NetCmds 分别投影，并核对指令名称 |
 | `NetworkExporter` | Network 公共门面与 Inspector | 编排全量/单文件 Luban 暂存导出，并通过通用 OutputApplier 发布 |
 | `EditorUtil.Sound.Exporter` | Sound Inspector 与 Pipify | 保持 Sound API，编排全量/单文件暂存生成、验证和发布 |
 | `EditorUtil.Vibrate` 导出方法 | Vibrate Inspector 与 Pipify | 保持 Emphasis/Custom 双轨，分别暂存并发布各区域产物 |
@@ -63,7 +63,8 @@ UI 的 `_temp` 同样位于 Excel 源目录下，只在单次导出期间存在�
 
 ```text
 HostKeys: ConfigRuntime.DevelopMode -> 校验 xxxxx-Debug/Release 配对 -> 选择并去掉后缀
-NetCmds:  跳过注释/无效 Sheet -> 保持名称和内容
+NetCmds:  已启用内置表时刷新包默认值与项目修改 -> 各单元分别生成自身输入和产物
+          仅有普通表的项目沿用原投影
   -> _temp/{工作簿名}/{Sheet名}.csv
   -> Luban Pipeline 输出到 _temp/_publish
   -> NetworkExporter 验证当前格式数据 / C# / SchemaManifest

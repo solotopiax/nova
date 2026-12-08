@@ -108,6 +108,11 @@ namespace NovaFramework.Runtime
         string IDataTableSettings.SourceDirPath => SourceDirPath ?? "";
 
         /// <summary>
+        /// 内置指令工作簿的项目目录；留空时沿用指令表目录，旧项目在首次创建内置表前仍使用原指令表。
+        /// </summary>
+        public string BuiltinSourceDirPath;
+
+        /// <summary>
         /// 导出数据位置。
         /// </summary>
         public string DatasExportPath;

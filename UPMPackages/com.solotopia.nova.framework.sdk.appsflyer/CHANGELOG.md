@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-08
+
+### Added
+
+- AppsFlyer 上报的默认网络指令现随包提供。项目启用 Framework 的内置指令表后，可在 Network Inspector 打开表格调整路由，然后从内置指令表单独导出数据和类型。AppsflyerDemo 已将这部分指令移入 `NetworkCmdsBuiltin.xlsx`。
+
+### Changed
+
+- 登录标识上报改用业务开关和内置指令 `AppsFlyerReport`。旧指令缺失或留空时保持关闭，自定义路由请转入内置表同名行。
+
+- 首启查不到归因或对不上登录账号时，可按手册核对启动条件、媒体来源和首启访客 ID。核算 MAX 广告收入时，手册也说明了逐次展示与累计上报两种口径，方便去重。[AppsFlyer 手册](Nova/Doc/AppsFlyerPlugin.md)
+
+### Fixed
+
+- 保留旧配置中保存的网络指令别名。选择稍后迁移时可继续使用原普通表，加载内置指令表后自动切换到包内标准名称。
+
 ## [0.2.2] - 2026-12-02
 
 ### Changed

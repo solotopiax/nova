@@ -1,21 +1,22 @@
 ---
 id: RES-004
 title: 登录与三方绑定服务端业务契约
-summary: Header 身份、绑定目标、裁决切号与顶号契约
+summary: 登录绑定、顶号、裁决验证码与两种删号的数据去向
 category: network
 status: active
 type: resource
-date: 2026-07-31
-source: cloud-server-flow-document
+date: 2026-12-08
+source: 云端服务器团队 2026-07-31 流程文档及 2026-12-07 至 08 确认
 author: Nova cloud server team
 aliases:
   - RES-004-login-third-party-bind-server-contract
   - 登录绑定服务端流程
 tags: [resource, nova, network, login, bind, openid, uid, device]
-keywords: [GameLogin, GameBind, OpenID, UID, device_id, Header, 10400, 10402, 10407, final_uid, abandoned_uid]
+keywords: [GameLogin, GameBind, OpenID, UID, device_id, Header, 10400, 10402, 10404, 10407, final_uid, abandoned_uid, verify_code, DeleteAsync, 注销, 软删, 存档找回]
 related:
   - "[[ADR-067-login-bind-save-separation|ADR-067]]"
   - "[[ADR-068-netresponse-fail-carries-data|ADR-068]]"
+  - "[[RES-013-gamesave-server-boundaries|RES-013]]"
 ---
 
 # RES-004：登录与三方绑定服务端业务契约
@@ -75,3 +76,25 @@ related:
 
 - 架构职责：[[ADR-067-login-bind-save-separation|ADR-067]]
 - 失败响应业务体：[[ADR-068-netresponse-fail-carries-data|ADR-068]]
+
+## 2026-12-08 · 裁决验证码与注销后的数据
+
+**绑定裁决。** 云端服务器团队确认，`PbNetBindResolveReq.verify_code` 属于预留字段，当前尚未启用二次验证码。现有接入没有发码通道、有效期或缺码、错码专用错误码，业务界面无需提供收码与重发流程。GameBind 的 `Bind.Methods.cs` 将可选值透传；`Bind.Track.cs` 只记录是否填写。
+
+| 入口 | 数据处置 | 玩家或客服会看到什么 |
+|---|---|---|
+| 客户端注销 | `DeleteAsync` 以当前确认 UID 发起请求。服务端软删 OpenID 与 UID 的绑定，原 UID 的云存档和订单、支付流水按当前策略持续保留，没有定期物理清理。 | 同一 OpenID 再登录返回 `10404`（三方号未注册）。以新游客绑定后取得新 UID；旧 UID 不会自动恢复。找回原号须由服务端人工修复绑定，当前没有自助入口或冷静期恢复。 |
+| GM 后台删号 | 存档物理删除，账号绑定关系软删。 | 客户端注销后的人工恢复方式无法找回已物理删除的存档。 |
+
+服务端处置和保留期限由云端服务器团队于 2026-12-07 确认，验证码状态于 12-08 确认。客户端身份约束可核对 GameLogin 的 `Login.DeleteAsync`。客服还应区分账号绑定恢复和历史版本回滚。[[RES-013-gamesave-server-boundaries|云存档写入与回档边界]]
+
+## 2026-12-08 · 登录后何时发现换设备、锁定和封禁
+
+据服务端同事确认，当前公司游戏的玩家登录不签发游戏服会话令牌，也没有按这种令牌维护会话表或有效期。游戏服结合请求中的 UID、OpenID、设备标识与数据库记录识别当前玩家。登录流程依据数据库记录是否存在区分新老账号，没有独立的账号归属核验步骤。三方登录仍沿用上文的绑定契约：未绑定的 OpenID 返回 `10404`。第三方授权凭据与游戏服会话是两个不同环节。
+
+| 玩家操作 | 下一次受保护请求会发生什么 |
+|---|---|
+| 同一账号换设备登录 | 除登录本身外，大部分玩家协议先经过公共中间件。它比较本次设备标识（协议字段 `devid`）与数据库记录的当前设备，不一致便返回 `10400`，请求在进入业务逻辑前结束。 |
+| 在线时账号被锁定或封禁 | 同一中间件逐请求检查最新账号状态。锁定返回 `10007`，封禁返回 `10008`；在线玩家在下一个受保护请求即可收到结果，无需重新登录。 |
+
+以上中间件行为来自服务端确认。客户端能核对的是请求头字段及返回码。协议 AES 用于保护报文内容；账号归属要依据登录、绑定及数据库检查另行判断。[公共请求头](../../Protos/pb_net_header.proto) · [业务网络协议收发](../../Docs/Runtime/Modules/Network/NetService.md)

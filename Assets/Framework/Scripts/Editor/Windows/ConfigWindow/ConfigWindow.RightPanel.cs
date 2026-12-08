@@ -455,7 +455,7 @@ namespace NovaFramework.Editor
                     bool enterChildren = true;
                     while (child.NextVisible(enterChildren) && !SerializedProperty.EqualContents(child, end))
                     {
-                        DrawIndentedPropertyFieldWithTooltip(child);
+                        DrawIndentedPropertyFieldWithTooltip(child, child.name == nameof(AppConfigs.EnableRemoteCustomConfig) ? "启用远端应用配置" : null);
                         enterChildren = false;
                     }
                 }
@@ -631,12 +631,12 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 绘制带左右缩进的序列化字段及其说明；标签宽度按显示文本扩展，避免长字段名被截断。
         /// </summary>
-        private static void DrawIndentedPropertyFieldWithTooltip(SerializedProperty property)
+        private static void DrawIndentedPropertyFieldWithTooltip(SerializedProperty property, string labelText = null)
         {
             EditorUtil.Draw.Layout.Horizontal(() =>
             {
                 EditorUtil.Draw.Space(16f);
-                GUIContent label = new GUIContent(property.displayName);
+                GUIContent label = new GUIContent(labelText ?? property.displayName);
                 float previousLabelWidth = EditorGUIUtility.labelWidth;
                 try
                 {
@@ -999,26 +999,12 @@ namespace NovaFramework.Editor
             string kitTypeName = m_SelectedPluginType?.FullName;
             DrawPanelTitleWithMask(kitName, workingSrc, EditorUtil.Config.DimensionProjector.PanelKind.Kit, kitTypeName);
 
-            EditorUtil.Draw.Layout.Horizontal(() =>
-            {
-                EditorUtil.Draw.Space(16f);
-                EditorUtil.Draw.HelpBox(MessageType.Info, new[]
-                {
-                    "(1) 热更红线：IKitConfig 实现类必须落在 NovaFramework.Runtime（AOT 程序集），禁定义在业务 DLL（Game.Runtime）",
-                    "(2) Kit 配置按 Platform×Channel×DevelopMode 三维存储，当前显示的是当前坐标格的配置",
-                    "(3) 运行时通过 Nova.Config.GetKitConfig<T>() 按类型取用当前格导出的配置",
-                    "(4) 新增 Kit 配置类型须同客户端发版（更新 AOT 程序集），不能纯热更 ConfigRuntimeSO",
-                }, false, GUILayout.ExpandWidth(true));
-                EditorUtil.Draw.Space(16f);
-            });
-            EditorUtil.Draw.Space(4f);
-
             if (idx < 0)
             {
                 EditorUtil.Draw.Layout.Horizontal(() =>
                 {
                     EditorUtil.Draw.Space(16f);
-                    EditorUtil.Draw.HelpBox(MessageType.Info, new[] { "当前组合未启用该 Kit Config；勾选左树节点后会自动补 Instance。" }, false, GUILayout.ExpandWidth(true));
+                    EditorUtil.Draw.HelpBox(MessageType.Info, new[] { "在左侧勾选此 Kit 后即可使用。" }, false, GUILayout.ExpandWidth(true));
                     EditorUtil.Draw.Space(16f);
                 });
                 return;
@@ -1103,6 +1089,11 @@ namespace NovaFramework.Editor
             }
 
             SerializedProperty target = configsProp.GetArrayElementAtIndex(idx);
+            if (!target.hasVisibleChildren)
+            {
+                EditorUtil.Draw.HelpBox(MessageType.Info, new[] { "此 Kit 无需填写参数。" }, false);
+                return;
+            }
             SerializedProperty child = target.Copy();
             SerializedProperty end = target.GetEndProperty();
             bool enterChildren = true;

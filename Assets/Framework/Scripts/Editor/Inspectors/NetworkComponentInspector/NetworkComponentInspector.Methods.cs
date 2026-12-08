@@ -8,7 +8,10 @@
  * descrip:   Network组件编辑器面板定制 —— 私有方法
  ***************************************************************/
 
+using System;
 using System.Collections.Generic;
+using System.IO;
+using IOPath = System.IO.Path;
 using System.Linq;
 using NovaFramework.Runtime;
 using UnityEditor;
@@ -114,22 +117,40 @@ namespace NovaFramework.Editor
                 return;
             }
 
-            if (m_NetCmdUnitsSettings == null)
+            if (m_NetCmdUnitsSettings == null || m_BuiltinSourceDirPath == null)
             {
                 return;
             }
 
-            if (!EditorUtil.Draw.Foldout("指令表格导出", "NetworkNetCmdExport", true))
+            if (!EditorUtil.Draw.Foldout("指令表格导出", NetworkCmdMigrationPrompt.FoldoutKey, true))
             {
+                m_NetCmdExpanded = false;
                 EditorUtil.Draw.Line();
                 return;
             }
 
-            EditorUtil.Draw.IncreaseIndentLevel();
-            string dirPath = m_NetCmdSourceDirPath.stringValue;
-            DrawTemplatePathHintReadOnly(c_NetCmdTemplateFileName, "模板文件位置：", dirPath, 102);
+            if (!m_NetCmdExpanded)
+            {
+                m_NetCmdExpanded = true;
+                QueueBuiltinRefresh();
+            }
 
-            DrawSourceDirRow(m_NetCmdSourceDirPath, "表格目录位置：", "选择指令表目录位置");
+            EditorUtil.Draw.IncreaseIndentLevel();
+            if (m_MigrationPlan != null)
+            {
+                DrawMigrationPreview();
+                EditorUtil.Draw.DecreaseIndentLevel();
+                EditorUtil.Draw.Line();
+                return;
+            }
+            string dirPath = m_NetCmdSourceDirPath.stringValue;
+            const float labelWidth = 135f;
+            DrawTemplatePathHintReadOnly(c_NetCmdTemplateFileName, "模板文件位置：", dirPath, labelWidth);
+
+            DrawSourceDirRow(m_NetCmdSourceDirPath, "表格目录位置：", "选择指令表目录位置", labelWidth,
+                () => OnNetCmdDirectoryChanged(dirPath));
+            DrawBuiltinWorkbook(labelWidth);
+            DrawMigrationStatus();
             if (!string.IsNullOrEmpty(dirPath) && Util.SysIO.Directory.Exists(dirPath))
             {
                 if (!m_IsNetCmdLubanConfigExists)
@@ -154,20 +175,241 @@ namespace NovaFramework.Editor
         /// <param name="sourceDirPath">数据源目录路径属性。</param>
         /// <param name="label">行首标签文本。</param>
         /// <param name="dialogTitle">选择对话框标题。</param>
-        private void DrawSourceDirRow(SerializedProperty sourceDirPath, string label, string dialogTitle)
+        /// <param name="labelWidth">标签宽度，同一区域的路径首列保持对齐。</param>
+        /// <param name="onChanged">成功切换目录后同步依赖该目录的表格入口。</param>
+        private void DrawSourceDirRow(SerializedProperty sourceDirPath, string label, string dialogTitle,
+            float labelWidth = c_LabelWidth, Action onChanged = null)
         {
             if (sourceDirPath == null) return;
 
             EditorUtil.Draw.Layout.Horizontal(() =>
             {
-                EditorUtil.Draw.Label(label, false, GUILayout.Width(c_LabelWidth));
-                EditorUtil.Draw.TextField(sourceDirPath, true);
+                EditorUtil.Draw.Label(label, false, GUILayout.Width(labelWidth));
+                EditorUtil.Draw.TextField(sourceDirPath, true, onChanged);
                 EditorUtil.Draw.Button("选择", true, () => EditorUtil.Draw.Panel.SelectFolderDelay(dialogTitle, "", "", sourceDirPath, onComplete: () =>
                 {
+                    onChanged?.Invoke();
                     EditorUtil.FileSystem.RefreshDelayed();
                 }), GUILayout.Width(EditorUtil.Draw.SourceFileTree.c_ButtonWidthSmall));
                 EditorUtil.Draw.Button("打开文件夹", false, () => EditorUtil.FileSystem.OpenFolder(sourceDirPath.stringValue), GUILayout.Width(EditorUtil.Draw.SourceFileTree.c_ButtonWidthLarge));
             });
+        }
+
+        /// <summary>绘制内置模板及工作簿目录；数据、类型与资源地址统一在下方文件树编辑。</summary>
+        private void DrawBuiltinWorkbook(float labelWidth)
+        {
+            bool hasSource = !string.IsNullOrWhiteSpace(m_NetCmdSourceDirPath.stringValue);
+            string directory = string.IsNullOrWhiteSpace(m_BuiltinSourceDirPath.stringValue)
+                ? m_NetCmdSourceDirPath.stringValue : m_BuiltinSourceDirPath.stringValue;
+            DrawTemplatePathRow(EditorUtil.FileSystem.GetProjectRelativePath(m_BuiltinTemplatePath), "内置模板文件位置：", labelWidth,
+                m_IsMigrationCandidate ? "迁移预览" : m_BuiltinWorkbookExists ? "刷新" : "创建",
+                !hasSource, () => RefreshBuiltinWorkbook(create: true),
+                () => EditorUtil.FileSystem.OpenFolder(IOPath.GetDirectoryName(m_BuiltinTemplatePath)), highlightAction: m_IsMigrationCandidate);
+            EditorUtil.Draw.Layout.Horizontal(() =>
+            {
+                EditorUtil.Draw.Label("内置表格目录位置：", false, GUILayout.Width(labelWidth));
+                EditorUtil.Draw.DisabledGroup(!hasSource || m_IsMigrationCandidate, () =>
+                {
+                    string edited = EditorUtil.Draw.DelayedTextField(directory ?? "", true, GUILayout.ExpandWidth(true));
+                    if (edited != (directory ?? "")) ChangeBuiltinDirectory(edited);
+                });
+                EditorUtil.Draw.DisabledGroup(!hasSource || m_IsMigrationCandidate, () => EditorUtil.Draw.Button("选择", true,
+                    SelectBuiltinDirectory, GUILayout.Width(EditorUtil.Draw.SourceFileTree.c_ButtonWidthSmall)));
+                EditorUtil.Draw.DisabledGroup(string.IsNullOrEmpty(directory), () => EditorUtil.Draw.Button("打开文件夹", false,
+                    () => EditorUtil.FileSystem.OpenFolder(directory), GUILayout.Width(EditorUtil.Draw.SourceFileTree.c_ButtonWidthLarge)));
+            });
+            if (!string.IsNullOrEmpty(m_BuiltinWorkbookError))
+            {
+                EditorUtil.Draw.HelpBox(MessageType.Warning, new[] { m_BuiltinWorkbookError }, false);
+            }
+        }
+
+        /// <summary>指令表目录改变时保留原内置表的位置，以便继续读取已有项目覆盖。</summary>
+        private void OnNetCmdDirectoryChanged(string previousDir)
+        {
+            if (m_NetCmdSourceDirPath.stringValue == previousDir) return;
+            if (string.IsNullOrWhiteSpace(m_BuiltinSourceDirPath.stringValue) &&
+                !string.IsNullOrWhiteSpace(previousDir) && File.Exists(IOPath.Combine(previousDir, NetworkBuiltinLocation.FileName)))
+            {
+                m_BuiltinSourceDirPath.stringValue = previousDir;
+                serializedObject.ApplyModifiedProperties();
+            }
+            QueueBuiltinRefresh();
+        }
+
+        /// <summary>Unity 完成包注册后重新收集已安装包，避免在重绘期间持续扫描。</summary>
+        private void OnRegisteredPackages(UnityEditor.PackageManager.PackageRegistrationEventArgs changes)
+        {
+            QueueBuiltinRefresh();
+        }
+
+        /// <summary>回到编辑态时补做播放期间跳过的内置表刷新，兼容禁用域重载的项目。</summary>
+        private void OnBuiltinPlayModeChanged(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.EnteredEditMode) QueueBuiltinRefresh();
+        }
+
+        /// <summary>合并 Inspector 首次进入、重新展开及包变更产生的重复刷新。</summary>
+        private void QueueBuiltinRefresh()
+        {
+            if (m_BuiltinRefreshQueued) return;
+            m_BuiltinRefreshQueued = true;
+            EditorApplication.delayCall += RefreshEnabledBuiltin;
+        }
+
+        /// <summary>刷新已启用的内置表，保留旧单表项目原有的工作方式。</summary>
+        private void RefreshEnabledBuiltin()
+        {
+            m_BuiltinRefreshQueued = false;
+            if (this == null || target == null || m_MigrationPlan != null || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            RefreshBuiltinWorkbook();
+        }
+
+        /// <summary>按现有项目设置登记真正的内置指令单元；仅在字段有实质变化时记录 Prefab 或场景修改。</summary>
+        private void RegisterBuiltinUnit()
+        {
+            serializedObject.ApplyModifiedProperties();
+            var settings = ((NetworkComponent)target).NetworkSettings?.NetCmdSettings;
+            if (NetworkBuiltinLocation.EnsureUnit(settings))
+            {
+                PrefabUtility.RecordPrefabInstancePropertyModifications(target);
+                EditorUtility.SetDirty(target);
+                var scene = ((NetworkComponent)target).gameObject.scene;
+                if (scene.IsValid()) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
+                serializedObject.Update();
+            }
+            m_BuiltinUnitReady = true;
+        }
+
+        /// <summary>只读取得本次 Inspector 展示的模板和工作簿状态，首次绘制无需等待延迟组装。</summary>
+        private string ReadBuiltinWorkbookState(NetCmdSettings settings)
+        {
+            m_BuiltinWorkbookExists = false;
+            m_BuiltinUnitReady = false;
+            m_BuiltinWorkbookPath = null;
+            m_BuiltinWorkbookError = null;
+            try
+            {
+                m_BuiltinTemplatePath = NetworkBuiltinWorkbook.TemplatePath;
+                m_BuiltinWorkbookPath = NetworkBuiltinLocation.GetWorkbookPath(settings);
+                m_BuiltinWorkbookExists = File.Exists(m_BuiltinWorkbookPath);
+                m_IsMigrationCandidate = NetworkCmdMigration.IsCandidate((NetworkComponent)target);
+                return m_BuiltinWorkbookPath;
+            }
+            catch (Exception e)
+            {
+                m_BuiltinWorkbookError = e.Message;
+                return null;
+            }
+        }
+
+        /// <summary>在打开或刷新前重组工作簿，发生占用或配置冲突时在面板中显示原因。</summary>
+        /// <param name="create">用户明确使用创建或刷新按钮，允许首次生成。</param>
+        /// <param name="open">重组成功后用系统关联的表格程序打开。</param>
+        private void RefreshBuiltinWorkbook(bool create = false, bool open = false)
+        {
+            try
+            {
+                var settings = ((NetworkComponent)target).NetworkSettings?.NetCmdSettings;
+                string path = ReadBuiltinWorkbookState(settings);
+                if (m_MigrationPlan != null) return;
+                if (m_IsMigrationCandidate)
+                {
+                    if (create || open) PreviewMigration();
+                    return;
+                }
+                if (string.IsNullOrEmpty(path) || (!create && !NetworkBuiltinLocation.IsEnabled(settings))) return;
+                if (!m_BuiltinWorkbookExists && create && string.IsNullOrWhiteSpace(settings.BuiltinSourceDirPath))
+                {
+                    // 从空配置主动创建也遵循显式目录规则，避免在 _temp 或包缓存中生成工作簿。
+                    path = NetworkBuiltinLocation.GetWorkbookPath(new NetCmdSettings
+                    {
+                        SourceDirPath = settings.SourceDirPath, BuiltinSourceDirPath = settings.SourceDirPath
+                    });
+                }
+                bool changed = NetworkBuiltinWorkbook.Ensure(path);
+                m_BuiltinWorkbookExists = true;
+                RegisterBuiltinUnit();
+                if (changed && EditorUtil.FileSystem.TryGetProjectAssetPath(path, out string assetPath))
+                {
+                    AssetDatabase.ImportAsset(assetPath);
+                }
+                if (open) EditorUtil.FileSystem.OpenFile(path);
+            }
+            catch (Exception e)
+            {
+                m_BuiltinWorkbookError = e.Message;
+            }
+            finally
+            {
+                Repaint();
+            }
+        }
+
+        /// <summary>先核对新目录，再把已有内置表连同 Unity 引用和项目覆盖迁移过去；冲突时保留原配置。</summary>
+        private void SelectBuiltinDirectory()
+        {
+            var settings = ((NetworkComponent)target).NetworkSettings?.NetCmdSettings;
+            if (settings == null) return;
+            string selected = EditorUtil.Draw.Panel.SelectFolder("选择内置指令表目录",
+                string.IsNullOrWhiteSpace(settings.BuiltinSourceDirPath) ? settings.SourceDirPath : settings.BuiltinSourceDirPath);
+            if (string.IsNullOrEmpty(selected)) return;
+            ChangeBuiltinDirectory(selected);
+        }
+
+        /// <summary>目录输入确认或选择后迁移内置表；清空显式路径恢复跟随普通指令表目录。</summary>
+        private void ChangeBuiltinDirectory(string selected)
+        {
+            var settings = ((NetworkComponent)target).NetworkSettings?.NetCmdSettings;
+            if (settings == null) return;
+            try
+            {
+                if (m_MigrationPlan != null) return;
+                if (NetworkCmdMigration.IsCandidate((NetworkComponent)target))
+                {
+                    m_IsMigrationCandidate = true;
+                    PreviewMigration();
+                    return;
+                }
+                string directory = string.IsNullOrWhiteSpace(selected) ? settings.SourceDirPath : selected.Trim();
+                var proposed = new NetCmdSettings { SourceDirPath = settings.SourceDirPath, BuiltinSourceDirPath = directory };
+                string newPath = NetworkBuiltinLocation.GetWorkbookPath(proposed);
+                if (!Directory.Exists(IOPath.GetDirectoryName(newPath)))
+                    throw new DirectoryNotFoundException("请先创建目标文件夹，再选择内置指令表目录。");
+                string oldDirectory = string.IsNullOrWhiteSpace(settings.BuiltinSourceDirPath)
+                    ? settings.SourceDirPath : settings.BuiltinSourceDirPath;
+                string oldPath = IOPath.Combine(oldDirectory, NetworkBuiltinLocation.FileName);
+                if (File.Exists(oldPath) && !string.Equals(IOPath.GetFullPath(oldPath), newPath, StringComparison.Ordinal))
+                {
+                    if (File.Exists(newPath) || File.Exists(newPath + ".meta"))
+                        throw new IOException("目标目录已有同名内置表或资产标识。请选择空目录，以保留现有工作簿里的项目修改。");
+                    if (!EditorUtil.FileSystem.TryGetProjectAssetPath(oldPath, out string sourceAsset) ||
+                        !EditorUtil.FileSystem.TryGetProjectAssetPath(newPath, out string targetAsset))
+                        throw new IOException("请将原内置表和它的 .meta 一同移入项目 Assets 目录后再选择位置。");
+                    NetworkBuiltinWorkbook.Ensure(oldPath);
+                    AssetDatabase.ImportAsset(sourceAsset);
+                    string error = AssetDatabase.MoveAsset(sourceAsset, targetAsset);
+                    if (!string.IsNullOrEmpty(error)) throw new IOException(error);
+                }
+                else
+                {
+                    if (NetworkBuiltinWorkbook.Ensure(newPath) && EditorUtil.FileSystem.TryGetProjectAssetPath(newPath, out string assetPath))
+                    {
+                        AssetDatabase.ImportAsset(assetPath);
+                    }
+                }
+                m_BuiltinSourceDirPath.stringValue = string.IsNullOrWhiteSpace(selected) ? "" : EditorUtil.FileSystem.GetProjectRelativePath(directory);
+                // 工作簿移动不进入 Unity Undo，目录记录与磁盘迁移在同一操作内提交。
+                serializedObject.ApplyModifiedPropertiesWithoutUndo();
+                m_BuiltinWorkbookExists = true;
+                m_BuiltinWorkbookPath = newPath;
+                RegisterBuiltinUnit();
+                m_BuiltinWorkbookError = null;
+            }
+            catch (Exception e)
+            {
+                m_BuiltinWorkbookError = e.Message;
+            }
         }
 
         /// <summary>
@@ -183,22 +425,53 @@ namespace NovaFramework.Editor
             string configsDirPrefix = (rootPathNorm + "/_configs/").Replace('\\', '/');
             string tempDirPrefix = (rootPathNorm + "/_temp/").Replace('\\', '/');
 
-            EditorUtil.Draw.SourceFileTree.DrawSourceFilesListWithFolders(directoryPath, unitsSettingsProp, foldoutState, 5, files =>
+            bool isCmd = settingsPropertyName == "NetCmdSettings";
+            string[] files = EditorUtil.FileSystem.GetFiles(directoryPath, EditorUtil.Excel.c_SearchPattern, EditorUtil.Excel.c_ExcludePrefix) ?? Array.Empty<string>();
+            var sourceFiles = files.Where(file =>
             {
-                return files.Where(f =>
+                string norm = file.Replace('\\', '/');
+                return !norm.StartsWith(configsDirPrefix) && !norm.StartsWith(tempDirPrefix) &&
+                       (!isCmd || !NetworkBuiltinLocation.IsReserved(norm));
+            }).ToList();
+            var settings = ((NetworkComponent)target).NetworkSettings?.NetCmdSettings;
+            if (isCmd && settings != null &&
+                (m_BuiltinWorkbookExists || !string.IsNullOrWhiteSpace(settings.BuiltinSourceDirPath) ||
+                 settings.NetCmdUnits?.Any(unit => NetworkBuiltinLocation.IsReserved(unit?.SourcePath)) == true))
+            {
+                try
                 {
-                    string norm = f.Replace('\\', '/');
-                    return !norm.StartsWith(configsDirPrefix) && !norm.StartsWith(tempDirPrefix);
-                }).ToArray();
-            }, (filePath, capturedRelativePath, seq, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty) =>
+                    // 数组末尾若恰是内置表，Unity 新增行会复制其导出路径和资源地址；先为普通新文件分配干净的单元。
+                    var known = new HashSet<string>((settings.NetCmdUnits ?? new List<NetCmdUnitSetting>())
+                        .Where(unit => unit != null).Select(unit => unit.SourcePath), StringComparer.Ordinal);
+                    bool added = false;
+                    foreach (string file in sourceFiles)
+                    {
+                        string key = Util.SysIO.Path.GetRelativePath(rootPathNorm, file);
+                        if (!known.Add(key)) continue;
+                        int index = unitsSettingsProp.arraySize++;
+                        unitsSettingsProp.GetArrayElementAtIndex(index).boxedValue = new NetCmdUnitSetting { SourcePath = key };
+                        added = true;
+                    }
+                    if (added || !m_BuiltinUnitReady) RegisterBuiltinUnit();
+                    // 单元标识恒定。行内的打开、文件夹使用实际物理路径；孤儿清理与导出按逻辑标识定位。
+                    sourceFiles.Add(IOPath.Combine(directoryPath, NetworkBuiltinLocation.FileName));
+                }
+                catch (Exception e)
+                {
+                    m_BuiltinWorkbookError = e.Message;
+                    return;
+                }
+            }
+            EditorUtil.Draw.SourceFileTree.DrawSourceFileTree(directoryPath, sourceFiles.ToArray(), unitsSettingsProp, foldoutState,
+                (filePath, capturedRelativePath, seq, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty) =>
             {
-                DrawNetworkSourceFileRow(filePath, capturedRelativePath, seq, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty, rootPathNorm, settingsPropertyName);
+                DrawNetworkSourceFileRow(filePath, capturedRelativePath, seq, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty, settingsPropertyName);
             });
         }
 
         /// <summary>
         /// 绘制单个数据源文件的所有行：文件名行、数据导出行、类型导出行、Asset 地址行。
-        /// 通过闭包捕获 Network 多套导出上下文（rootPathNorm / settingsPropertyName）。
+        /// 通过闭包捕获 Network 多套导出上下文（表格所属的配置与单元路径）。
         /// </summary>
         /// <param name="filePath">文件完整路径。</param>
         /// <param name="capturedRelativePath">文件相对路径。</param>
@@ -207,24 +480,30 @@ namespace NovaFramework.Editor
         /// <param name="savedIndent">保存的缩进级别。</param>
         /// <param name="detailProp">当前文件的单元设置属性。</param>
         /// <param name="sourceUnitsSettingsProperty">全部单元设置列表属性。</param>
-        /// <param name="rootPathNorm">数据源根目录规范化路径。</param>
         /// <param name="settingsPropertyName">Settings 内属性名称。</param>
-        private void DrawNetworkSourceFileRow(string filePath, string capturedRelativePath, int seq, float indentSpace, int savedIndent, SerializedProperty detailProp, SerializedProperty sourceUnitsSettingsProperty, string rootPathNorm, string settingsPropertyName)
+        private void DrawNetworkSourceFileRow(string filePath, string capturedRelativePath, int seq, float indentSpace, int savedIndent, SerializedProperty detailProp, SerializedProperty sourceUnitsSettingsProperty, string settingsPropertyName)
         {
-            EditorUtil.Draw.SourceFileTree.DrawDefaultFileNameRow(filePath, seq, indentSpace, savedIndent);
-            EditorUtil.Draw.SourceFileTree.DrawDataExportRow(filePath, capturedRelativePath, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty, (fp, dep, dp) => DoExportDataForFile(fp, dep, rootPathNorm, settingsPropertyName));
-            EditorUtil.Draw.SourceFileTree.DrawClassExportRow(filePath, capturedRelativePath, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty, (fp, cep, dp) => DoExportClassForFile(fp, cep, rootPathNorm, settingsPropertyName));
+            if (settingsPropertyName == "NetCmdSettings" && NetworkBuiltinLocation.IsReserved(capturedRelativePath))
+            {
+                filePath = m_BuiltinWorkbookPath ?? filePath;
+                EditorUtil.Draw.SourceFileTree.DrawDefaultFileNameRow(filePath, seq, indentSpace, savedIndent, () => RefreshBuiltinWorkbook(open: true));
+            }
+            else
+            {
+                EditorUtil.Draw.SourceFileTree.DrawDefaultFileNameRow(filePath, seq, indentSpace, savedIndent);
+            }
+            EditorUtil.Draw.SourceFileTree.DrawDataExportRow(filePath, capturedRelativePath, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty, (fp, dep, dp) => DoExportDataForFile(capturedRelativePath, dep, settingsPropertyName));
+            EditorUtil.Draw.SourceFileTree.DrawClassExportRow(filePath, capturedRelativePath, indentSpace, savedIndent, detailProp, sourceUnitsSettingsProperty, (fp, cep, dp) => DoExportClassForFile(capturedRelativePath, cep, settingsPropertyName));
             EditorUtil.Draw.SourceFileTree.DrawAssetLocationRow(detailProp, indentSpace, savedIndent);
         }
 
         /// <summary>
         /// 对单个数据源文件执行数据导出：定位 Network 单元后交给统一暂存发布编排。
         /// </summary>
-        /// <param name="filePath">数据源文件的完整路径。</param>
+        /// <param name="relativePath">列表中该导出单元的逻辑源路径。</param>
         /// <param name="dataExportPath">导出数据的目标路径。</param>
-        /// <param name="regionDirPath">数据源目录路径。</param>
         /// <param name="settingsPropertyName">Settings 内属性名称。</param>
-        private void DoExportDataForFile(string filePath, string dataExportPath, string regionDirPath, string settingsPropertyName)
+        private void DoExportDataForFile(string relativePath, string dataExportPath, string settingsPropertyName)
         {
             if (string.IsNullOrEmpty(dataExportPath))
             {
@@ -237,7 +516,6 @@ namespace NovaFramework.Editor
                 return;
             }
 
-            string relativePath = Util.SysIO.Path.GetRelativePath(regionDirPath.TrimEnd('/', '\\'), filePath);
             if (settings is HostKeySettings hostKeySettings)
             {
                 HostKeyUnitSetting unitSetting = hostKeySettings.HostKeyUnits.Find(unit => unit.SourcePath == relativePath);
@@ -267,11 +545,10 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 对单个数据源文件执行类型导出：定位 Network 单元后交给统一暂存发布编排。
         /// </summary>
-        /// <param name="filePath">数据源文件的完整路径。</param>
+        /// <param name="relativePath">列表中该导出单元的逻辑源路径。</param>
         /// <param name="classExportPath">类型导出目标目录。</param>
-        /// <param name="regionDirPath">数据源目录路径。</param>
         /// <param name="settingsPropertyName">Settings 内属性名称。</param>
-        private void DoExportClassForFile(string filePath, string classExportPath, string regionDirPath, string settingsPropertyName)
+        private void DoExportClassForFile(string relativePath, string classExportPath, string settingsPropertyName)
         {
             if (string.IsNullOrEmpty(classExportPath))
             {
@@ -284,7 +561,6 @@ namespace NovaFramework.Editor
                 return;
             }
 
-            string relativePath = Util.SysIO.Path.GetRelativePath(regionDirPath.TrimEnd('/', '\\'), filePath);
             if (settings is HostKeySettings hostKeySettings)
             {
                 HostKeyUnitSetting unitSetting = hostKeySettings.HostKeyUnits.Find(unit => unit.SourcePath == relativePath);

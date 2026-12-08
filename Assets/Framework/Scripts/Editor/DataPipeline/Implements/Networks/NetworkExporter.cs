@@ -38,11 +38,14 @@ namespace NovaFramework.Editor
         {
             internal Func<DevelopMode?> GetDevelopMode = GetCurrentDevelopMode;
             internal Action<string, string, DevelopMode> FilterHostKeys = NetworkExcelPreFilter.FilterHostKeys;
-            internal Action<string, string> FilterNetCmds = NetworkExcelPreFilter.FilterNetCmds;
+            internal Func<string, bool> EnsureBuiltin = NetworkBuiltinWorkbook.Ensure;
+            internal Action<NetCmdSettings, string, string> FilterNetCmds = NetworkExcelPreFilter.FilterNetCmds;
             internal Func<EditorUtil.Luban.LubanExportContext, bool> ExportAll = EditorUtil.Luban.Pipeline.ExportAll;
             internal Func<EditorUtil.Luban.LubanExportContext, bool> ExportCode = EditorUtil.Luban.Pipeline.ExportCode;
             internal Func<EditorUtil.Luban.LubanExportContext, bool> ExportData = EditorUtil.Luban.Pipeline.ExportData;
             internal Action RefreshAssetDatabase = AssetDatabase.Refresh;
+            // 一键迁移需在正式发布前核对实际目标与用户已预览、备份的范围。
+            internal Action<IEnumerable<string>> BeforeCmdPublish;
         }
 
         /// <summary>
@@ -112,6 +115,35 @@ namespace NovaFramework.Editor
             }
 
             return ExecuteNetCmds(settings, mode, dataFormat, targetUnit, classExportPath, operations);
+        }
+
+        /// <summary>校验各指令单元的独立数据文件与运行时地址；启用内置表时要求唯一标准内置单元。</summary>
+        internal static void ValidateCmdUnits(NetCmdSettings settings, bool builtinEnabled)
+        {
+            var dataFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var locations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int builtinCount = 0;
+            foreach (var unit in settings.NetCmdUnits)
+            {
+                if (unit == null) throw new InvalidDataException("指令表单元为空，请刷新指令表目录。");
+                if (NetworkBuiltinLocation.IsReserved(unit.SourcePath))
+                {
+                    if (!string.Equals(unit.SourcePath, NetworkBuiltinLocation.FileName, StringComparison.Ordinal))
+                        throw new InvalidDataException($"内置指令表的单元名称须为 {NetworkBuiltinLocation.FileName}；实际目录请在内置表格目录位置设置。");
+                    builtinCount++;
+                }
+
+                // 发布时会清理同名的另一种数据格式，两单元也不能共用仅扩展名不同的目标。
+                if (!string.IsNullOrWhiteSpace(unit.DatasExportPath) &&
+                    !dataFiles.Add(IOPath.ChangeExtension(IOPath.GetFullPath(unit.DatasExportPath), null)))
+                    throw new InvalidDataException($"指令表 '{unit.SourcePath}' 的数据导出位置与其他表重复：{unit.DatasExportPath}。请为每张表设置独立文件。");
+                if (!string.IsNullOrWhiteSpace(unit.AssetLocation) && !locations.Add(unit.AssetLocation))
+                    throw new InvalidDataException($"指令表 '{unit.SourcePath}' 的 Asset 地址与其他表重复：{unit.AssetLocation}。请为每张表设置独立地址。");
+                if (builtinEnabled && string.IsNullOrWhiteSpace(unit.AssetLocation))
+                    throw new InvalidDataException($"请为指令表 '{unit.SourcePath}' 设置运行时 Asset 地址。");
+            }
+            if (builtinEnabled && builtinCount != 1)
+                throw new InvalidDataException($"请在 Network Inspector 刷新内置表目录，登记一个独立的 {NetworkBuiltinLocation.FileName} 单元后重试。");
         }
 
         /// <summary>按有效开发模式生成 HostKeys；仅租约持有者清场，刷新结束后释放工作区。</summary>
@@ -194,7 +226,7 @@ namespace NovaFramework.Editor
             }
         }
 
-        /// <summary>保持 NetCmds 原表结构生成；仅租约持有者清场，刷新结束后释放工作区。</summary>
+        /// <summary>为普通表与内置表分别生成运行时产物，刷新结束后释放工作区。</summary>
         private static bool ExecuteNetCmds(
             NetCmdSettings settings,
             ExportMode mode,
@@ -217,12 +249,20 @@ namespace NovaFramework.Editor
                     stagedCodeDir,
                     dataFormat,
                     out Dictionary<NetCmdUnitSetting, NetCmdUnitSetting> stagedUnits);
-                if (mode == ExportMode.Code)
+                string builtinPath = null;
+                bool builtinEnabled = NetworkBuiltinLocation.IsEnabled(settings);
+                ValidateCmdUnits(settings, builtinEnabled);
+                if (builtinEnabled)
+                {
+                    builtinPath = NetworkBuiltinLocation.GetWorkbookPath(settings);
+                    operations.EnsureBuiltin(builtinPath);
+                }
+                if (mode == ExportMode.Code && builtinPath == null)
                 {
                     SeedStagedData(settings.NetCmdUnits, stagedUnits);
                 }
 
-                operations.FilterNetCmds(settings.SourceDirPath, tempRoot);
+                operations.FilterNetCmds(settings, tempRoot, builtinPath);
                 NetCmdUnitSetting stagedTarget = targetUnit == null ? null : stagedUnits[targetUnit];
                 var context = EditorUtil.Luban.ExportHelper.BuildExportContext(
                     settings.SourceDirPath,
@@ -237,11 +277,19 @@ namespace NovaFramework.Editor
                     context.OutputCodeDir = stagedCodeDir;
                 }
 
+                // JSON 的 Map 属性从数据读取；仅导类型也必须反映本次安装/卸载结果，数据只写暂存区。
+                if (mode == ExportMode.Code && builtinPath != null && dataFormat == LubanDataFormat.Json &&
+                    !operations.ExportData(context))
+                {
+                    return false;
+                }
                 if (!RunPipeline(context, mode, operations))
                 {
                     return false;
                 }
 
+                if (targetUnit != null && mode != ExportMode.Data)
+                    ValidateOtherCmdTypes(context, formalClassExportPath);
                 RegisterOutputs(
                     applier,
                     context,
@@ -251,6 +299,7 @@ namespace NovaFramework.Editor
                     formalClassExportPath,
                     stagedCodeDir,
                     mode);
+                operations.BeforeCmdPublish?.Invoke(applier.Targets);
                 applier.Apply();
                 return true;
             }
@@ -269,6 +318,22 @@ namespace NovaFramework.Editor
                 finally
                 {
                     workspace?.Dispose();
+                }
+            }
+        }
+
+        /// <summary>共享 NetworkTables 引用全部登记表，单表发布时要求其他单元的类型已正式生成。</summary>
+        private static void ValidateOtherCmdTypes(EditorUtil.Luban.LubanExportContext context, string codeDir)
+        {
+            foreach (var unit in context.SchemaManifest.Units)
+            {
+                if (string.Equals(unit.SourcePath, context.TargetUnit.SourcePath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (var table in unit.Tables)
+                {
+                    if (!File.Exists(IOPath.Combine(codeDir, table.Name + ".cs")) ||
+                        !File.Exists(IOPath.Combine(codeDir, table.ValueType + ".cs")))
+                        throw new InvalidDataException($"共享指令类型引用 '{unit.SourcePath}'，其类型尚未生成。请先执行「导出所有指令表数据及类型」，再单独导出。");
                 }
             }
         }

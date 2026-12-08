@@ -216,7 +216,7 @@ def rpc(process, method, params=None, request_id=None):
         if len(line) > limit:
             break
         try:
-            response = json.loads(line)
+            response = json.loads(line.decode("utf-8"))
         except ValueError:
             break
         if isinstance(response, dict) and response.get("id") == request_id:

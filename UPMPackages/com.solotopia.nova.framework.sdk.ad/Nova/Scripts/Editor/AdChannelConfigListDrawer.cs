@@ -47,9 +47,9 @@ namespace NovaFramework.SDK.AdPlugin.Editor
         private const string c_CountryCodeWaitTimeoutFieldName = "m_CountryCodeWaitTimeoutSeconds";
 
         /// <summary>
-        /// AdPluginConfig 中 广告收益上报 NetCmd 字段名。
+        /// AdPluginConfig 中广告收益上报开关字段名。
         /// </summary>
-        private const string c_RevenueReportCmdNameFieldName = "m_RevenueReportCmdName";
+        private const string c_EnableRevenueReportFieldName = "m_EnableRevenueReport";
 
         /// <inheritdoc/>
         protected override string HeaderTitle => "渠道列表";
@@ -93,16 +93,16 @@ namespace NovaFramework.SDK.AdPlugin.Editor
                 typeof(AdPluginConfig),
                 c_CountryCodeWaitTimeoutFieldName,
                 "国家码等待超时(秒)");
-            SerializedProperty revenueReportCmdName = FindSiblingProperty(property, c_RevenueReportCmdNameFieldName);
+            SerializedProperty enableRevenueReport = FindSiblingProperty(property, c_EnableRevenueReportFieldName);
             y = DrawFieldWithHelp(
                 position,
                 y,
                 lineH,
                 lineStep,
-                revenueReportCmdName,
+                enableRevenueReport,
                 typeof(AdPluginConfig),
-                c_RevenueReportCmdNameFieldName,
-                "广告收益上报NetCmd");
+                c_EnableRevenueReportFieldName,
+                "上报广告收益");
 
             y += c_GlobalSectionSpacing;
             return y - startY;
@@ -115,9 +115,9 @@ namespace NovaFramework.SDK.AdPlugin.Editor
         {
             float lineStep = EditorGUIUtility.singleLineHeight + 2f;
             bool hasCountryCodeWaitTimeout = FindCountryCodeWaitTimeoutProperty(property) != null;
-            bool hasRevenueReportCmdName = FindSiblingProperty(property, c_RevenueReportCmdNameFieldName) != null;
+            bool hasEnableRevenueReport = FindSiblingProperty(property, c_EnableRevenueReportFieldName) != null;
             SerializedProperty retryIntervals = property.FindPropertyRelative("m_GroupRetryIntervalsSeconds");
-            float h = lineStep * (3f + (hasCountryCodeWaitTimeout ? 1f : 0f) + (hasRevenueReportCmdName ? 1f : 0f)) + c_GlobalSectionSpacing;
+            float h = lineStep * (3f + (hasCountryCodeWaitTimeout ? 1f : 0f) + (hasEnableRevenueReport ? 1f : 0f)) + c_GlobalSectionSpacing;
             if (retryIntervals != null)
             {
                 h += EditorGUI.GetPropertyHeight(retryIntervals, true) + 2f;
@@ -133,9 +133,9 @@ namespace NovaFramework.SDK.AdPlugin.Editor
             {
                 h += CalcTooltipHeight(typeof(AdPluginConfig), c_CountryCodeWaitTimeoutFieldName, availableWidth);
             }
-            if (hasRevenueReportCmdName)
+            if (hasEnableRevenueReport)
             {
-                h += CalcTooltipHeight(typeof(AdPluginConfig), c_RevenueReportCmdNameFieldName, availableWidth);
+                h += CalcTooltipHeight(typeof(AdPluginConfig), c_EnableRevenueReportFieldName, availableWidth);
             }
             return h;
         }

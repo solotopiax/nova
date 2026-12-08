@@ -25,9 +25,11 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         private IReadOnlyList<ITrackPlugin> m_TrackPlugins;
 
         /// <summary>
-        /// 广告收益上报使用的 NetCmd 名称；为空时保持旧配置兼容并跳过网络上报。
+        /// 渠道是否向业务服务器发送广告收益。
         /// </summary>
-        private string m_RevenueReportCmdName = string.Empty;
+        private bool m_EnableRevenueReport;
+        private string m_LegacyRevenueRoute;
+        private string RevenueReportCommand => AdPluginConfig.SelectCommandName(AdPluginConfig.BuiltinRevenueReportCmdName, m_LegacyRevenueRoute);
 
         /// <summary>
         /// 广告收益上报网络 Service；请求参数由基类按渠道和收益事件传入。

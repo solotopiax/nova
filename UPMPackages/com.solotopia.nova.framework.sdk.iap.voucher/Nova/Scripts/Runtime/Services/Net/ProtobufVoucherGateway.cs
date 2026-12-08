@@ -27,16 +27,12 @@ namespace NovaFramework.SDK.IAP.Voucher.Runtime
         /// 创建 Voucher protobuf 网关。
         /// </summary>
         /// <param name="netService">Voucher 网络发送服务。</param>
-        /// <param name="listCommand">查询钱包的网络命令名。</param>
-        /// <param name="deductCommand">扣减资产的网络命令名。</param>
-        /// <param name="testGrantCommand">测试发放资产的网络命令名。</param>
+        /// <param name="config">当前环境的礼券配置。</param>
         /// <exception cref="ArgumentNullException">网络发送服务为空时抛出。</exception>
-        internal ProtobufVoucherGateway(VoucherIapNetService netService, string listCommand, string deductCommand, string testGrantCommand)
+        internal ProtobufVoucherGateway(VoucherIapNetService netService, VoucherStoreConfig config)
         {
             m_NetService = netService ?? throw new ArgumentNullException(nameof(netService));
-            m_ListCommand = listCommand ?? string.Empty;
-            m_DeductCommand = deductCommand ?? string.Empty;
-            m_TestGrantCommand = testGrantCommand ?? string.Empty;
+            m_Config = config;
         }
 
         /// <summary>
@@ -48,7 +44,7 @@ namespace NovaFramework.SDK.IAP.Voucher.Runtime
         {
             ct.ThrowIfCancellationRequested();
             var request = new PbNetGiftVoucherListReq { Head = NetBuilder.BuildHeader() };
-            NetResponse<PbNetGiftVoucherListResp> response = await m_NetService.GetVoucherListAsync(m_ListCommand, request);
+            NetResponse<PbNetGiftVoucherListResp> response = await m_NetService.GetVoucherListAsync(m_Config?.GetVoucherListCmdName, request);
             ct.ThrowIfCancellationRequested();
 
             if (response == null || !response.IsSuccess || response.Data == null)
@@ -74,7 +70,7 @@ namespace NovaFramework.SDK.IAP.Voucher.Runtime
         {
             ct.ThrowIfCancellationRequested();
             PbNetGiftVoucherDeductReq request = BuildDeductRequest(command, NetBuilder.BuildHeader());
-            NetResponse<PbNetGiftVoucherDeductResp> response = await m_NetService.DeductVoucherAsync(m_DeductCommand, request);
+            NetResponse<PbNetGiftVoucherDeductResp> response = await m_NetService.DeductVoucherAsync(m_Config?.DeductVoucherCmdName, request);
             ct.ThrowIfCancellationRequested();
             return Classify(response);
         }
@@ -89,7 +85,7 @@ namespace NovaFramework.SDK.IAP.Voucher.Runtime
         {
             ct.ThrowIfCancellationRequested();
             PbNetGiftVoucherTestGrantReq protocolRequest = BuildTestGrantRequest(request, NetBuilder.BuildHeader());
-            NetResponse<PbNetGiftVoucherTestGrantResp> response = await m_NetService.TestGrantVoucherAsync(m_TestGrantCommand, protocolRequest);
+            NetResponse<PbNetGiftVoucherTestGrantResp> response = await m_NetService.TestGrantVoucherAsync(m_Config?.TestGrantVoucherCmdName, protocolRequest);
             ct.ThrowIfCancellationRequested();
             return ClassifyTestGrant(response);
         }

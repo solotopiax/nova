@@ -14,7 +14,7 @@ public static bool ExportNetCmdCode(NetCmdSettings settings);
 public static bool ExportNetCmdData(NetCmdSettings settings);
 ```
 
-NetCmds 不按 DevelopMode 选择 Sheet，也不要求 Debug/Release 配对。预处理仅跳过注释或无效 Sheet；Luban 按 `NetworkSettings.DataFormat` 生成 JSON 或 Binary 数据及对应 C#，先写入 `_temp/_publish`，验证后再由 `FileSystem.OutputApplier` 替换正式产物并删除反格式文件及其 `.meta`。HostKey 与 NetCmd 共用同一个格式选项。
+NetCmds 导出无需选择 DevelopMode。启用内置表的项目会先刷新当前安装包的指令及项目覆盖，再按登记的单元分别生成普通表与内置表。两份表中的同名冲突需在表源处理。未启用内置表的工程按普通表导出。带 `LubanDataFormat` 参数的重载支持按所选格式生成 JSON 或 Binary；无格式参数的重载使用 JSON。Luban 输出暂存于 `_temp/_publish`，验证后再由 `FileSystem.OutputApplier` 替换正式产物并删除反格式文件及其 `.meta`。
 
 ## 使用示例
 

@@ -41,9 +41,9 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 解析获取存档指令行：从 ConfigWindow 配置的 SaveKitConfig.GetCmdName 解析为 INetworkCmdRow。
+        /// 解析获取存档指令行：按内置名称 GameSaveGet 取得 INetworkCmdRow。
         /// </summary>
-        /// <returns>解析得到的指令行；cmdName 非法时由下层 NetService 处理。</returns>
+        /// <returns>解析得到的指令行；内置行缺失时由下层 NetService 处理。</returns>
         private static INetworkCmdRow ResolveGetCmdRow()
         {
             SaveKitConfig config = Nova.Config.GetKitConfig<SaveKitConfig>();
@@ -55,9 +55,9 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 解析上传存档指令行：从 ConfigWindow 配置的 SaveKitConfig.SetCmdName 解析为 INetworkCmdRow。
+        /// 解析上传存档指令行：按内置名称 GameSaveSet 取得 INetworkCmdRow。
         /// </summary>
-        /// <returns>解析得到的指令行；cmdName 非法时由下层 NetService 处理。</returns>
+        /// <returns>解析得到的指令行；内置行缺失时由下层 NetService 处理。</returns>
         private static INetworkCmdRow ResolveSetCmdRow()
         {
             SaveKitConfig config = Nova.Config.GetKitConfig<SaveKitConfig>();
@@ -69,7 +69,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 获取存档（非全量，单 key）。cmdName 取自 ConfigWindow 配置的 SaveKitConfig.GetCmdName。
+        /// 获取存档（非全量，单 key）。使用内置指令 GameSaveGet。
         /// </summary>
         /// <param name="key">要获取的存档节点 key（小表名称）。</param>
         /// <returns>包含响应数据或错误信息的 NetResponse。</returns>
@@ -79,7 +79,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 获取存档（非全量，批量 key）。cmdName 取自 ConfigWindow 配置的 SaveKitConfig.GetCmdName。
+        /// 获取存档（非全量，批量 key）。使用内置指令 GameSaveGet。
         /// </summary>
         /// <param name="keys">要获取的存档节点 key 列表。</param>
         /// <returns>包含响应数据或错误信息的 NetResponse。</returns>
@@ -89,7 +89,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 获取存档（全量）。cmdName 取自 ConfigWindow 配置的 SaveKitConfig.GetCmdName；走全量分支（full=true）。
+        /// 获取存档（全量）。使用内置指令 GameSaveGet；走全量分支（full=true）。
         /// 拉取当前登录用户（Header.Uid）自身的全部存档。
         /// </summary>
         /// <returns>包含响应数据或错误信息的 NetResponse。</returns>
@@ -99,7 +99,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 获取指定用户存档（全量）。cmdName 取自 ConfigWindow 配置的 SaveKitConfig.GetCmdName；走全量分支（full=true），并携带 target_uid。
+        /// 获取指定用户存档（全量）。使用内置指令 GameSaveGet；走全量分支（full=true），并携带 target_uid。
         /// target_uid 为空时等价于 <see cref="GetFullAsync()"/>（拉自身）；有值时拉取该 uid 的全部存档。
         /// 跨用户查询由服务端做权限校验，客户端仅负责透传目标 uid。
         /// </summary>
@@ -111,7 +111,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 上传存档（非全量，单条）。cmdName 取自 ConfigWindow 配置的 SaveKitConfig.SetCmdName。
+        /// 上传存档（非全量，单条）。使用内置指令 GameSaveSet。
         /// </summary>
         /// <param name="key">存档节点 key（小表名称）。</param>
         /// <param name="value">存档节点 value（业务 JSON 序列化后的字符串）。</param>
@@ -122,7 +122,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 上传存档（非全量，批量）。cmdName 取自 ConfigWindow 配置的 SaveKitConfig.SetCmdName。
+        /// 上传存档（非全量，批量）。使用内置指令 GameSaveSet。
         /// </summary>
         /// <param name="keys">存档节点 key 数组。</param>
         /// <param name="values">存档节点 value 数组，与 keys 一一对应。</param>
@@ -133,7 +133,7 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
         }
 
         /// <summary>
-        /// 上传存档（全量）。cmdName 取自 ConfigWindow 配置的 SaveKitConfig.SetCmdName；value 作为整包载荷写入 datas[0]。
+        /// 上传存档（全量）。使用内置指令 GameSaveSet；value 作为整包载荷写入 datas[0]。
         /// </summary>
         /// <param name="value">全量存档载荷（业务整体 JSON 序列化后的字符串）。</param>
         /// <returns>包含响应数据或错误信息的 NetResponse。</returns>

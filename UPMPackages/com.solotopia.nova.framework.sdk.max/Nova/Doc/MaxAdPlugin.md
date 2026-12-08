@@ -8,7 +8,7 @@
 
 AppLovin MAX 广告渠道插件，负责 MAX SDK 初始化、激励视频/插屏/Banner/开屏的加载与展示，以及收入回调上报。
 
-收益网络协议由父包 `AdChannelPluginBase.StartRevenueReport` 统一发送。当 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 时，MAX 在 `TrackMaxAdIlrd` 已向至少一个打点目标尝试派发后调用，直接传入该次 ILRD 的金额和广告位；Banner 共用原累计及存档，未派发 ILRD 不触发协议。`RaiseRevenue` / `RaiseRevenueImmediately` 仅负责逐次业务通知。协议字段及 `RevenuePaid` 与网络成功的边界见 [Ad 基础包收益上报文档](../../README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/INDEX.md#广告收益上报-proto-协议层`）。
+收益网络协议由父包 `AdChannelPluginBase.StartRevenueReport` 统一发送。启用广告配置的「上报广告收益」后，MAX 在 `TrackMaxAdIlrd` 已向至少一个打点目标尝试派发后调用，直接传入该次 ILRD 的金额和广告位；Banner 共用原累计及存档，未派发 ILRD 不触发协议。`RaiseRevenue` / `RaiseRevenueImmediately` 仅负责逐次业务通知。协议字段及 `RevenuePaid` 与网络成功的边界见 [Ad 基础包收益上报文档](../../README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/INDEX.md#广告收益上报-proto-协议层`）。
 
 ---
 
@@ -530,11 +530,15 @@ adPlugin.Events.ShowFailed.Subscribe(result =>
 
 try
 {
-    // 单个广告位失败事件不等于本次请求失败；观察 RequestAsync 的汇总结果。
-    var load = await adPlugin.RequestAsync(AdFormat.Rewarded, ct: ct);
-    if (!load.Success || !adPlugin.IsReady(AdFormat.Rewarded)) return;
+    const AdChannelType channel = AdChannelType.MAX;
+    const AdFormat format = AdFormat.Rewarded;
+    if (!adPlugin.IsChannelReady(channel, format))
+    {
+        var load = await adPlugin.RequestChannelAsync(channel, format, ct: ct);
+        if (!load.Success || !adPlugin.IsChannelReady(channel, format)) return;
+    }
     waitingForThisShow = true;
-    await adPlugin.ShowAsync(AdFormat.Rewarded, ct: ct);
+    await adPlugin.ShowChannelAsync(channel, format, ct: ct);
 }
 finally
 {
@@ -557,9 +561,10 @@ adPlugin.Events.ShowFailed.Subscribe(result =>
 
 try
 {
-    var load = await adPlugin.RequestAsync(AdFormat.Interstitial, ct: ct);
-    if (load.Success && adPlugin.IsReady(AdFormat.Interstitial))
-        await adPlugin.ShowAsync(AdFormat.Interstitial, ct: ct);
+    const AdChannelType channel = AdChannelType.MAX;
+    const AdFormat format = AdFormat.Interstitial;
+    if (adPlugin.IsChannelReady(channel, format))
+        await adPlugin.ShowChannelAsync(channel, format, ct: ct);
 }
 finally
 {
@@ -570,14 +575,12 @@ finally
 ### Banner 控制
 
 ```csharp
-var adPlugin = Nova.SDK.Get<IAdPlugin>();
+var adPlugin = Nova.SDK.Get<AdPlugin>();
 
-// 创建 Banner，默认位置为 BottomCenter。
-var load = await adPlugin.RequestAsync(AdFormat.Banner, ct: ct);
+// 加载 MAX 的首个 Banner 广告位，成功时自动显示。
+const AdChannelType channel = AdChannelType.MAX;
+var load = await adPlugin.RequestBannerAsync(channel, ct: ct);
 if (!load.Success) return;
-
-// 显示
-adPlugin.ShowBanner();
 
 // 按当前屏幕的逻辑宽度查询高度，Android 返回 dp，iOS 返回 points。
 // 接入 UI 前须核对目标平台密度、单位与实际布局。
@@ -587,15 +590,15 @@ float bannerHeight = adPlugin.GetAdaptiveBannerHeight();
 adPlugin.UpdateBannerPosition(BannerPosition.Top);
 
 // 隐藏（不销毁）
-adPlugin.HideBanner();
+adPlugin.HideChannelBanner(channel);
 
-// 销毁（需要重新 RequestAsync 才能再次显示）
-adPlugin.DestroyBanner();
+// 页面结束时销毁，再次使用需要重新请求。
+adPlugin.DestroyChannelBanner(channel);
 ```
 
 ### 开屏广告
 
-开屏也由业务显式请求和展示；当前适配层不监听应用前后台切换来自动弹出广告，项目须自行确定合适的展示时机，并遵守同一全屏占用检查。
+配置有效的开屏广告位后，MAX 初始化成功会在后台开始加载。启动页或回到前台时由业务决定是否展示。下面的示例只在 MAX 已就绪时播放，未就绪就继续原页面；激励示例展示了需要等待加载时的定向请求写法。
 
 ```csharp
 var adPlugin = Nova.SDK.Get<AdPlugin>();
@@ -609,9 +612,10 @@ adPlugin.Events.ShowFailed.Subscribe(result =>
 
 try
 {
-    var load = await adPlugin.RequestAsync(AdFormat.AppOpen, ct: ct);
-    if (load.Success && adPlugin.IsReady(AdFormat.AppOpen))
-        await adPlugin.ShowAsync(AdFormat.AppOpen, ct: ct);
+    const AdChannelType channel = AdChannelType.MAX;
+    const AdFormat format = AdFormat.AppOpen;
+    if (adPlugin.IsChannelReady(channel, format))
+        await adPlugin.ShowChannelAsync(channel, format, ct: ct);
 }
 finally
 {

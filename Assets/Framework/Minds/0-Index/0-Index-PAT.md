@@ -108,13 +108,14 @@ auto_generated: true
 - [PAT-141 封装第三方 SDK 时源目录只读，文件完整搬入不增删改](../2-Areas/Patterns/PAT-141-vendor-source-readonly.md) — 第三方源码默认只读，确需修改时必须先取得用户明确授权
 - [PAT-143 厂商 SDK 缺公开 API 时，接入层用现有 public 方法在 Nova 层补口](../2-Areas/Patterns/PAT-143-vendor-sdk-missing-api-nova-layer-fill.md) — 源只读下用现有 public API 组合补厂商缺失能力
 - [PAT-144 反射调厂商私有方法是源只读约束下的最后手段，须标注版本升级复核](../2-Areas/Patterns/PAT-144-reflection-private-vendor-method.md) — 反射调私有厂商方法属权宜，须注释标版本复核点
-- [PAT-148 广告收益打点与展示回调边界](../2-Areas/Patterns/PAT-148-ad-revenue-track-callback-boundary.md) — 加载报价按创意保存，展示收益逐笔通知，打点与协议共用累计批次
+- [PAT-148 广告收益打点与展示回调边界](../2-Areas/Patterns/PAT-148-ad-revenue-track-callback-boundary.md) — 广告报价、展示收益、累计批次与激励发奖的判断依据
 - [PAT-158 SDK UPM 包必须自带官方 Console 与 Readme 菜单入口](../2-Areas/Patterns/PAT-158-sdk-package-official-url-menu-entry.md) — SDK 包自带官方后台与文档菜单入口
 - [PAT-160 Mobile IAP 商店连接、商品拉取与后台任务边界](../2-Areas/Patterns/PAT-160-mobile-iap-product-fetch-background-task-boundary.md) — 连接不阻塞启动，商品成功态单向收敛，后台任务仅管取消与异常
 - [PAT-164 Firebase 默认 Topic 分层同步与差异存档](../2-Areas/Patterns/PAT-164-firebase-default-topic-sync.md) — 默认Topic分层同步并存档差异
 - [PAT-165 Mobile IAP 支付失败打点边界](../2-Areas/Patterns/PAT-165-mobile-iap-pay-failure-track-boundary.md) — PayAsync统一失败打点，无返回链路的回调兜底
 - [PAT-167 ThirdPay 支付页终态与验单打点分层](../2-Areas/Patterns/PAT-167-thirdpay-payment-terminal-and-validation-tracking.md) — 成功 callback 与关闭终态互斥，验单和删单独立记录
 - [PAT-168 Tracks 集中归属与统一格式维护](../2-Areas/Patterns/PAT-168-tracks-workbook-ownership-and-format.md) — 集中归属与目标不变，源表生成器统一单色样式
+- [PAT-171 支付原单归属、持久发货与断点对账](../2-Areas/Patterns/PAT-171-payment-fulfillment-reconciliation.md) — 按原交易对照扣款、验单、商店确认与权益变更
 - [PAT-33 新增 SDK Plugin 的 6 步 SOP](../2-Areas/Patterns/PAT-33-sdk-plugin-sop.md) — SDK Plugin SOP UPM包加ISDKPlugin
 - [PAT-69 UGUI 等比铺满父宽的零脚本配置法](../2-Areas/Patterns/PAT-69-ugui-aspect-fit-fill-width.md) — ARF+水平 stretch 实现等比满宽零脚本
 
@@ -193,4 +194,4 @@ auto_generated: true
 
 
 ---
-_共 128 条，分布于 18 个 category。_
+_共 129 条，分布于 18 个 category。_

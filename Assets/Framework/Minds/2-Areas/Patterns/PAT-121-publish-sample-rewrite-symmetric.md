@@ -31,7 +31,7 @@ related:
 
 ## 核心做法（What & How）
 
-发版脚本里凡是涉及 sample 内"配置/资产路径重写"的逻辑，**主框架专属代码与子包通用代码必须保持参数集一一对齐**：
+主框架和子包现由 `process_pkg_samples_for_publish` 处理 Sample。下表记录两套发布实现并存时需要对齐的历史检查点，仍可用于审查共享流程的变更。
 
 | 维度 | 主框架代码 | 子包代码 | 对齐铁律 |
 |---|---|---|---|
@@ -48,10 +48,11 @@ related:
 3. 新增字段到 manifest 时，主/子包扫描入口必须在同一个 PR 内同步改
 4. 改变 YooAssetSettings 等构建期资产的生命周期时，发布链主包与子包必须同步采用同一策略；当前统一遵循 [[ADR-060-yooasset-settings-global-resources-copy|ADR-060]] 的构建期 staging，不得在任一发布分支恢复永久复制
 5. 修改 Sample 内共享的 Editor 基础脚本时，必须先全量枚举同名副本，再同步修改并校验关键方法一致；不得只修 MainDemo 后便结束。
+6. 一个 Sample 包含多个可独立启动的入口时，通过描述符的 `additionalEntryScenes` 显式指定附加场景。主包和子包共用同一份 Nova.prefab 路径缓存和导入清单。验收时核对每个入口实例上的实际覆写，再从全新工程导入，逐项比对重定位后的值。只在清单中找到场景文件，仍无法证明该场景拥有启动所需的路径。
 
 ## 为什么这么做（Why）
 
-发版脚本的主/子包流水**写法上是两条路径**，但**语义上是同一个动作**——把"开发工程绝对路径"重写为"Sample 相对路径"。一旦单边演进：
+过去主包和子包各自实现路径重写。在两条发布路径上只改一处，会出现下列问题。
 
 - 主包扫 `.json` 子包不扫 → MainDemo 没事，子包 Luban 导出的 `Jsons/UIs.json` 在外部工程里仍指向 `Assets/Samples/MainDemo/...` 旧前缀，运行时 LoadAsync 直接找不到资源
 - 任一发布分支重新生成 `Resources/YooAssetSettings.asset` → 导入消费工程后出现常驻副本，与当前 ConfigMaster 三维解析结果漂移，并在多 Sample 共存时重新引入 `Resources.Load` 歧义

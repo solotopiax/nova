@@ -29,7 +29,7 @@ related:
 
 ## 背景
 
-Network 源表删掉平台 / 渠道等维度列后，Kit 的 `cmdName` 也开始依赖三维组合，不再适合继续做全局单份。
+最初 Network 源表移除平台、渠道列时，Kit 指令名随其他参数进入三维配置。当前的三维矩阵继续管理 Kit 配置实例和业务参数，内置指令名称已经固定在提供它的包中，项目通过 Network 表调整路由。详见 [[ADR-055-excel-source-into-demo-copies|内置指令归属]]。
 
 ## 决策
 

@@ -34,6 +34,9 @@ namespace NovaFramework.Editor
                 internal const string IapConfigType = "NovaFramework.SDK.IAP.Runtime.IAPPluginConfig";
                 internal const string IapStoreCollection = "m_StoreConfigList.m_Items";
                 private const string IapStoreContract = "NovaFramework.SDK.IAP.Runtime.IIAPStoreConfig";
+                // 此版本的两个回调只将旧测试发放配置转换为本实例的布尔值。其他序列化回调仍需单独审查。
+                private const string VoucherMigrationSource = "Packages/com.solotopia.nova.framework.sdk.iap.voucher/Nova/Scripts/Runtime/VoucherStoreConfig.cs";
+                private const string VoucherMigrationSha256 = "2d8d6dcf538be77d5515b0473530864b783f1c87ca964f75f0b3b6ba674b8c65";
 
                 /// <summary>固定领域登记不接受任意类型、程序集或源路径；新增领域须经源码审查后登记。</summary>
                 private sealed class ReferenceRegistration
@@ -120,8 +123,6 @@ namespace NovaFramework.Editor
                     {
                         token.ThrowIfCancellationRequested();
                         Type type = ResolveRegisteredType(registration);
-                        if (registration != parent && (!contract.IsAssignableFrom(type) || !type.IsSealed || !IsLeafStoreShape(type)))
-                            throw new InvalidOperationException("已登记 Store 类型不再满足叶子配置契约。");
                         PackageInfo package = PackageInfo.FindForAssetPath("Packages/" + registration.PackageId + "/package.json");
                         if (package == null || package.name != registration.PackageId || string.IsNullOrEmpty(package.resolvedPath))
                             throw new InvalidOperationException("Store 所属包尚未解析，不能补实例。");
@@ -132,13 +133,17 @@ namespace NovaFramework.Editor
                         string[] paths = assembly.sourceFiles.Select(path => NormalizePackageSource(path, package)).Concat(new[]
                             { NormalizePackageSource(definition, package), prefix + "package.json" }).Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal).ToArray();
                         if (paths.Length < 3) throw new InvalidOperationException("已登记类型缺少完整来源。");
-                        identities.Add(new ReferenceTypeIdentity
+                        var identity = new ReferenceTypeIdentity
                         {
                             typeFullName = type.FullName, assemblyIdentity = type.Assembly.FullName,
                             moduleVersionId = type.Module.ModuleVersionId.ToString("D"), packageId = package.name, packageVersion = package.version,
                             sources = paths.Select(path => new ReferenceSource { packageId = package.name, path = path,
                                 sha256 = GenerateActionCommon.ComputeFileHash(ResolvePackageSource(path, package), token) }).ToArray(),
-                        });
+                        };
+                        if (registration != parent && (!contract.IsAssignableFrom(type) || !type.IsSealed ||
+                            !IsLeafStoreShape(type, identity.sources)))
+                            throw new InvalidOperationException("已登记 Store 类型不再满足叶子配置契约。");
+                        identities.Add(identity);
                     }
                     return identities.ToArray();
                 }
@@ -273,10 +278,13 @@ namespace NovaFramework.Editor
                     return matches[0];
                 }
 
-                /// <summary>首版 Store 只允许真实已登记的标量/枚举及其一维数组或 List，不接受藏在包装内的新多态或回调结构。</summary>
-                private static bool IsLeafStoreShape(Type type)
+                /// <summary>仅允许标量及一维集合。Voucher 旧配置迁移回调须匹配已审核的包源码，其余回调仍阻止自动补齐。</summary>
+                private static bool IsLeafStoreShape(Type type, ReferenceSource[] sources)
                 {
-                    if (typeof(ISerializationCallbackReceiver).IsAssignableFrom(type)) return false;
+                    if (typeof(ISerializationCallbackReceiver).IsAssignableFrom(type) &&
+                        !(type.FullName == "NovaFramework.SDK.IAP.Voucher.Runtime.VoucherStoreConfig" &&
+                          sources.Any(s => s.path == VoucherMigrationSource && s.sha256 == VoucherMigrationSha256)))
+                        return false;
                     foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
                     {
                         if (field.IsStatic || field.IsNotSerialized || (!field.IsPublic && !field.IsDefined(typeof(SerializeField), false) && !field.IsDefined(typeof(SerializeReference), false))) continue;

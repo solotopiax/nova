@@ -323,13 +323,13 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
         /// 直接拿 fetch 返回值作为协议参数，与 AppsFlyerPlugin.ReportOnLoginAsync 同构。
         /// 把"初始化结果"与"登录结果"统一为"先 await 拿值、再用值"的可等待过程。
         /// 数据槽位由本插件自身发布（TGADistinctId 在 PublishTGAIdentifiers，TGAAccountId 在 OnSDKLogin）；
-        /// m_ReportNetService 或 m_RuntimeConfig 为 null（守卫早返回路径）时静默跳过；
+        /// 标识上报关闭或服务、配置缺失时跳过；
         /// CancellationToken 暂用 default；OperationCanceledException 静默吞，其他异常仅记日志不上抛。
         /// </summary>
         /// <returns>UniTaskVoid，专用于 Fire-and-Forget 调用。</returns>
         private async UniTaskVoid ReportOnLoginAsync(string userId, long sessionId)
         {
-            if (m_ReportNetService == null || m_RuntimeConfig == null)
+            if (m_ReportNetService == null || m_RuntimeConfig == null || !m_RuntimeConfig.EnableIdentifierReport)
             {
                 return;
             }

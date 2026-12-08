@@ -84,25 +84,35 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         /// </summary>
         /// <param name="globals">广告全局配置；为空或渠道已释放时忽略。</param>
         public void ApplyGlobalConfig(AdChannelConfigList globals)
-            => ApplyGlobalConfig(globals, m_RevenueReportCmdName);
+            => ApplyGlobalConfig(globals, m_EnableRevenueReport, m_LegacyRevenueRoute);
 
         /// <summary>
-        /// 创建渠道后应用全局开关及广告收益上报路由配置，并记录实际路由或未启用状态。
+        /// 兼容旧渠道调用，以旧参数是否填写判断收益上报开关。
         /// </summary>
         /// <param name="globals">广告全局配置；为空或渠道已释放时忽略全局开关。</param>
-        /// <param name="revenueReportCmdName">广告收益上报 NetCmd 名称；为空时禁用基类自动上报。</param>
+        /// <param name="revenueReportCmdName">旧路由参数，非空启用上报。单表项目沿用此名称。</param>
         public void ApplyGlobalConfig(AdChannelConfigList globals, string revenueReportCmdName)
+            => ApplyGlobalConfig(globals, !string.IsNullOrWhiteSpace(revenueReportCmdName), revenueReportCmdName);
+
+        /// <summary>应用渠道全局配置与收益上报开关。</summary>
+        /// <param name="globals">广告全局配置，空值仅更新上报开关。</param>
+        /// <param name="enableRevenueReport">是否通过内置指令上报广告收益。</param>
+        public void ApplyGlobalConfig(AdChannelConfigList globals, bool enableRevenueReport)
+            => ApplyGlobalConfig(globals, enableRevenueReport, null);
+
+        internal void ApplyGlobalConfig(AdChannelConfigList globals, bool enableRevenueReport, string legacyRoute)
         {
             RequireAdMainThread();
             if (m_IsDisposed)
             {
                 return;
             }
-            m_RevenueReportCmdName = revenueReportCmdName?.Trim() ?? string.Empty;
-            if (string.IsNullOrEmpty(m_RevenueReportCmdName))
-                Log.Info(LogTag.AD, $"[{Name}] 广告收益上报未启用：channel={Channel}，未配置收益上报 NetCmd。");
+            m_EnableRevenueReport = enableRevenueReport;
+            m_LegacyRevenueRoute = legacyRoute;
+            if (!m_EnableRevenueReport)
+                Log.Info(LogTag.AD, $"[{Name}] 广告收益上报未启用：channel={Channel}。");
             else
-                Log.Info(LogTag.AD, $"[{Name}] 广告收益上报配置：channel={Channel}，cmd={m_RevenueReportCmdName}。");
+                Log.Info(LogTag.AD, $"[{Name}] 广告收益上报配置：channel={Channel}，cmd={RevenueReportCommand}。");
             if (globals == null)
             {
                 return;

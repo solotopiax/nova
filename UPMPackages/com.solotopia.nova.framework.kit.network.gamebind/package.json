@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.kit.network.gamebind",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "license": "MIT",
   "coreVersion": "1.0.0",
   "displayName": "Nova Framework - Kit - Network - GameBind",
@@ -26,6 +26,6 @@
     "com.solotopia.nova.framework.kit.network.gamesave": "0.1.15"
   },
   "nova": {
-    "releaseTime": "2026-12-01T06:28:10Z"
+    "releaseTime": "2026-12-08T11:15:01Z"
   }
 }

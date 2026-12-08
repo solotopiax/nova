@@ -4,7 +4,7 @@
 **命名空间**：`NovaFramework.Runtime`
 **全局访问**：`Nova.SDK.Get<IAdPlugin>()`
 
-广告聚合调度层唯一业务接口，内部持多个渠道。RequestAsync 并行广播并观察各渠道本轮结果；基类渠道使用广告组调度。ShowAsync 对当前基类渠道按 EnableBidding 选择最高真实 Ready 收益，关闭比价时选择配置序首个可播渠道；非基类自定义渠道边界见下文。广告收益上报不是 IAdPlugin 的独立业务调用入口，配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后由渠道在收益派发处显式调用基类 `StartRevenueReport`；MAX 与 ad_ilrd 共用同一批次，原始收益业务通知不自动发送协议。
+广告聚合调度层唯一业务接口，内部持多个渠道。RequestAsync 并行广播并观察各渠道本轮结果；基类渠道使用广告组调度。ShowAsync 对当前基类渠道按 EnableBidding 选择最高真实 Ready 收益，关闭比价时选择配置序首个可播渠道；非基类自定义渠道边界见下文。广告收益上报不是 IAdPlugin 的独立业务调用入口，启用广告配置的「上报广告收益」后由渠道在收益派发处显式调用基类 `StartRevenueReport`；MAX 与 ad_ilrd 共用同一批次，原始收益业务通知不自动发送协议。
 
 ---
 

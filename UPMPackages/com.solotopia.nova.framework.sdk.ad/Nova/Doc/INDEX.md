@@ -30,7 +30,9 @@ Banner 由页面按需请求。[`AdPlugin.RequestBannerAsync`](./AdPlugin.md#一
 
 广告包提供 [Nova/Protos/pb_net_iaa_report.proto](../Protos/pb_net_iaa_report.proto) 作为 广告收益上报的唯一协议源，并由 [Nova/Scripts/Runtime/Protos/PbNetIaaReport.cs](../Scripts/Runtime/Protos/PbNetIaaReport.cs) 提供生成类型。协议包含 `PbIAAReportData`、`PbNetIAAReportReq` 和 `PbNetIAAReportResp`，接口注释为 `POST /v1/taijiv2/report`；请求通过 `ad_channel` 记录渠道，IAA 业务数据放在 `iaa` 嵌套消息中，响应 `iaa_report_id` 回显业务 ID，`error_code` 保留字段号 `100`。请求和响应复用框架公共 `pb_net_header.proto` 的 `PbNetReqHeader` / `PbNetRespHeader`，不在本包重复定义 Header。
 
-配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后，渠道通过 `AdChannelPluginBase.StartRevenueReport` 上报。MAX 在 `TrackMaxAdIlrd` 派发时调用，Banner 共用 ILRD 的累计金额和存档。独立 AdMob 接收 Google `OnAdPaid` 的有效 USD 收益，全屏按笔派发，Banner 在本渠道累计。`RaiseRevenue` / `RaiseRevenueImmediately` 逐笔通知业务。基类通过收益服务构造并发送 `PbNetIAAReportReq`。NetCmd/Host 由消费项目配置，旧资产字段为空时跳过上报，自定义渠道须显式接入协议入口。[收益服务源码](../Scripts/Runtime/Services/AdRevenueReportNetService.cs)
+启用「上报广告收益」后，MAX 在派发 `ad_ilrd` 时上报，Banner 共用该次派发的累计金额。独立 AdMob 在 Google `OnAdPaid` 返回有效美元收益后上报，全屏按笔发送，Banner 在本渠道累计。业务仍逐笔收到收益事件。自定义渠道通过 `AdChannelPluginBase.StartRevenueReport` 接入后台协议。[收益服务源码](../Scripts/Runtime/Services/AdRevenueReportNetService.cs)
+
+内置网络指令为 `AdRevenueReport`，项目可以在 `NetworkCmdsBuiltin.xlsx` 修改目标 Host 和 Path。升级旧项目时，收益指令缺失或为空会保留关闭状态；只加载普通指令表的项目沿用已保存的自定义名称。切换到内置表前，将原路由迁入标准名称对应的行。[配置与旧指令迁移](./AdPluginConfig.md#11-使用示例)
 
 ### 收益回调、打点与后台请求的分工
 
@@ -45,7 +47,7 @@ Banner 由页面按需请求。[`AdPlugin.RequestBannerAsync`](./AdPlugin.md#一
 
 Banner 分析载荷使用最后一次回调的广告位与网络信息；后台协议只传最后一次广告位及累计 `price_usd`，不携带网络信息或这批真实曝光次数。批次清理按“已尝试派发”执行，不等待分析平台或收益服务器确认。网络失败只记录警告，不创建第二份累计或持久网络补发队列；完整存储与失败语义见 [渠道基类](./AdChannelPluginBase.md#广告收益上报)。
 
-`RevenueReportCmdName` 为空只停用后台协议，不停用 MAX 的分析事件或原始收益通知，也不会冻结 Banner 批次。AdMob 的 Banner 累计回调在调用 `StartRevenueReport` 后即返回已派发，即使路由为空或网络失败也按该入口的规则清批；不能依赖稍后补填路由来补报旧收益。MAX 同样在 ILRD 已尝试派发后清批，不等待后台协议启用或成功。
+关闭「上报广告收益」仅停用后台协议，不停用 MAX 的分析事件或原始收益通知，也不会冻结 Banner 批次。AdMob 的 Banner 累计回调在调用 `StartRevenueReport` 后即返回已派发，即使关闭上报或网络失败也按该入口的规则清批；不能依赖稍后开启上报来补报旧收益。MAX 同样在 ILRD 已尝试派发后清批，不等待后台协议启用或成功。
 
 ### Service 入口与失败边界
 

@@ -329,7 +329,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
                 initializationToken.ThrowIfCancellationRequested();
                 if (m_ChannelsDisposed || !registration.Active) return;
                 if (channel is AdChannelPluginBase channelBase)
-                    channelBase.ApplyGlobalConfig(adConfig.ChannelConfigs, adConfig.RevenueReportCmdName);
+                    channelBase.ApplyGlobalConfig(adConfig.ChannelConfigs, adConfig.EnableRevenueReport, adConfig.LegacyRevenueRoute);
                 initializationToken.ThrowIfCancellationRequested();
                 if (m_ChannelsDisposed || !registration.Active) return;
                 WireChannelEvents(channel, registration);

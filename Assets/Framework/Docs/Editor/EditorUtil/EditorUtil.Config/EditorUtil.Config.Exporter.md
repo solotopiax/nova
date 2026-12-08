@@ -90,7 +90,7 @@ Export(master, platform, channel, mode, savePath):
 
 ### CloneAppConfigs — 深拷贝 AppConfigs
 
-逐字段拷贝 `AppID / AppAesKey / AppAesIV / CustomConfigCmdName / CustomName`，返回新 `AppConfigs` 实例。`src` 为 null 时直接返回 null。（Namespace 不在 AppConfigs 中，在 Export 流程中单独解析后写入 `target.Namespace`。）
+逐字段拷贝 `AppID / AppAesKey / AppAesIV / EnableRemoteCustomConfig / CustomName`，返回新 `AppConfigs` 实例。`src` 为 null 时直接返回 null。（Namespace 不在 AppConfigs 中，在 Export 流程中单独解析后写入 `target.Namespace`。）
 
 ### CloneCustomConfigData — 深拷贝本地路径默认值
 

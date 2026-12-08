@@ -7,7 +7,7 @@ Android 第三方支付现支持重复点击补单查询，默认开启且窗口
 ## 接入与复用
 
 - 保留 IAP Core 与 GameLogin 等 Sample 依赖，按业务需要安装 `com.solotopia.nova.framework.sdk.iap.mobile`、`com.solotopia.nova.framework.sdk.iap.thirdpay` 或 `com.solotopia.nova.framework.sdk.iap.voucher`。可选模块由各自程序集的包版本宏控制；Mobile 与 ThirdPay 不在 WebGL 编译。未安装的商店不会被发现，全部缺失时页面显示占位提示。
-- 在 ConfigWindow 配置 `IAPPluginConfig.Products/StoreConfigs`，保存 Master 并导出目标 Runtime。商品维护使用 IAP 的 SKU Excel 模板与导入，不走 Luban Table 导出；网络指令、验单与商户配置按各支付包的 [Nova/Doc](README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.iap` 包内 `Nova/Doc`） 或 `Nova/Docs` 核对。
+- 在 ConfigWindow 配置 `IAPPluginConfig.Products/StoreConfigs`，保存 Master 并导出目标 Runtime。商品维护使用 IAP 的 SKU Excel 模板与导入；网络指令、验单与商户配置请按[对应商店的文档入口](#跨包文档定位)核对。
 - 通过 Codex 接入时复用 `nova-project-onboard-sdk-kit` 的支付 reference、配置和网络操作；页面绑定复用已有 UI 操作。各商店统一调用 `IAPPlugin.PayAsync<T>`，专属查询通过 `TryGetCapability` 获取，不为每个 Demo 按钮新增 Skill 或直接反射调用私有方法。
 - ThirdPay Panel 只展示消耗品 `1、2`，不会生成非消耗品 `5` 或订阅 `3、4` 的 Demo 支付卡；该约束只作用于示例展示，不限制 ThirdPay Runtime。额外的 `ID1 [首充+额外赠送]` 测试卡会携带首充物品 `1001 × 1` 和额外赠送物品 `1002 × 2`，普通支付卡不携带奖励参数。
 
@@ -31,7 +31,21 @@ GameLogin 当前没有页面取消参数，关闭页面不会取消其身份请�
 
 各模块的 Refresh 含义不同：Mobile 更新平台商品信息，ThirdPay 查询当前支付快照，Voucher 拉取远端钱包，不能把统一按钮当作统一商店就绪证明。Bridge 展示的 InitResult、PaySuccess、PayFailed、SubscriptionRestored、NonConsumeRestored 是可重放事件，订阅时可能立即收到缓存；展示回调不负责给玩家发货。错误应同时保留 ErrorSource 与 ErrorCode，避免把不同域的同值错误码混为一类。
 
-Mobile 消耗品补单使用 `PaySuccess`，订阅和非消耗品恢复分别使用 `SubscriptionRestored`、`NonConsumeRestored`；平台确认或本地确认中状态不等于项目奖励已经发放。UID 与 Receipt 参数编码保留输入大小写，平台 UUID 回传仍可能规范大小写，订单匹配沿用既有规则。Voucher 的恢复来源和发货资格另看其交易 journal 与服务端结果，当前结果不回填 `ReceiptParam`；不要把各商店的透传或确认行为视为统一契约。
+Demo 在 GameLogin 成功后主动调用 `CheckLocalOrdersAsync`。接入支持切号的项目时，每次换到已登录账号后也要调用一次。官方内购收到可识别的待确认订单时，如果购买人是其他账号，或 IAP 尚未收到登录 UID，就把订单保存到购买人的本地存档。购买人重新登录后，扫描会继续处理还需验单的订单。
+
+### 启动后看哪条恢复反馈
+
+| Mobile 商品 | 查看 Demo 反馈 |
+|---|---|
+| 消耗品 | 有待办订单、验单允许发货且本轮尚未通知该单时，查看 `PaySuccess`。已消费并处理完的商品不会在每次启动时再返回。 |
+| 有效订阅 | 查看 `SubscriptionRestored` 及逐笔结果。平台持有记录还需结合订阅到期时间和服务端验单判断。 |
+| 非消耗品 | 查看 `NonConsumeRestored` 及逐笔结果。部分已补发订单也会列出，发货前检查 `IsSuccess && CanDeliver`。 |
+
+登录后的补单扫描会刷新订阅和非消耗品权益；面板上的「恢复订阅」按钮还会请求平台恢复交易，并返回这两类商品的结果。一次权益刷新结束时两类事件各有一条汇总，`count=0` 表示该次事件没有收集到该类结果。页面没有出现对应事件时，先确认已登录并订阅事件，再核对本次启动日志中的「平台已有购买拉取完成」、权益刷新延后原因和「权益查询回调」。重新打开页面时可能先看到重放的历史反馈。[反馈区事件实现](Scripts/Runtime/UIs/DemoIAPView/DemoIAPBridge/DemoIAPBridge.Event.cs)
+
+正式业务按真实订单号幂等发货。Mobile 的 UID 与 Receipt 参数编码保留输入大小写，平台 UUID 往返可能规范大小写。Voucher 按当前账号的交易日志和服务端结果恢复，结果不回填 `ReceiptParam`。
+
+### 请求与测试环境
 
 自定义 Receipt 参数原样交给编码链，输入框的占位文字不构成校验或可信订单信息；订单号、回执参数和钱包调试输出应脱敏。模块只从当前已加载程序集发现实现，缺失模板或模块实例创建失败可能留下部分面板，不提供安装、资源加载或跨模块初始化的事务保证。
 
@@ -56,5 +70,7 @@ ThirdPay 无需安装 UniWebView。iOS Safe Browsing 使用系统 `SFSafariViewC
 | 包名 | 包内文档入口 | 本文引用的包内位置 |
 |---|---|---|
 | `com.solotopia.nova.framework` | `Docs/INDEX.md` | `Agents/INDEX.md`<br>`Docs/Onboarding/PROJECT_STRUCTURE.md`<br>`Docs/START_HERE.md` |
-| `com.solotopia.nova.framework.sdk.iap` | `Nova/Doc/INDEX.md` | `Nova/Doc` |
+| `com.solotopia.nova.framework.sdk.iap` | `Nova/Doc/INDEX.md` | `Nova/Doc/PaymentTroubleshooting.md` |
+| `com.solotopia.nova.framework.sdk.iap.mobile` | `Nova/DOCS/INDEX.md` | `Nova/DOCS/MobileStore.md#平台待确认订单的账号归属` |
 | `com.solotopia.nova.framework.sdk.iap.thirdpay` | `Nova/Doc/INDEX.md` | `Nova/Doc/ThirdPayStore.md#android-重复点击补单查询`<br>`Nova/Doc/ThirdPayStore.md#购买前补单的返回与失败处理`<br>`Nova/Doc/ThirdPayStoreConfig.md#运行时调整购买前查询`<br>`Nova/Doc/ThirdPayStore.md#自有系统浏览器与升级说明` |
+| `com.solotopia.nova.framework.sdk.iap.voucher` | `Nova/Doc/INDEX.md` | `Nova/Doc/VoucherStore.md#4-journal-与恢复` |

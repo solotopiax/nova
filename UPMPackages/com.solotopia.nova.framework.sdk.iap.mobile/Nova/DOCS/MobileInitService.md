@@ -177,7 +177,7 @@ MobileProductFetchState 重入规则：
 
 该规则避免两类问题：旧失败 SKU 在重试成功后继续拦截购买；Unity IAP 迟到失败回调把已进入 Controller 的商品重新标记为不可买。
 
-商品成功后的后续流程先由 RestoreService 标记拉取状态并调用 `FetchPurchases`。商店、商品或平台已有购买尚未就绪时，权益刷新只登记延后请求；成功回调先缓存 receipt / PendingOrder，再补跑权益刷新，避免 `FullyEntitled` 记录缺少验单凭据。`FetchPurchases` 失败时优先补跑已登记权益；没有延后请求时，已登录账号执行服务端、本地和权益兜底。`RefreshEntitlementsAsync` 返回 `UniTask<IReadOnlyList<IAPResult>>`；作为后台动作时使用 lambda 显式等待并丢弃返回列表。
+商品成功后的后续流程先由 RestoreService 标记拉取状态并调用 `FetchPurchases`。商店、商品或平台已有购买尚未就绪时，权益刷新只登记延后请求；成功回调缓存已确认订单的票据，将待确认订单交给购买服务核对 UID，然后补跑权益刷新。待确认订单的处理条件见[平台待确认订单的账号归属](./MobileStore.md#平台待确认订单的账号归属)。`FetchPurchases` 失败时优先补跑已登记权益；没有延后请求时，已登录账号执行服务端、本地和权益兜底。`RefreshEntitlementsAsync` 返回 `UniTask<IReadOnlyList<IAPResult>>`；作为后台动作时使用 lambda 显式等待并丢弃返回列表。
 
 ### 商品与已有购买回调诊断日志
 
@@ -215,7 +215,7 @@ MobileStore.InitializeAsync
         │               MobileProductFetchCoordinator.StartFetchIfAllowed()
         │               → OnProductsFetched 清理旧失败 SKU，并按 Controller 状态恢复仍缺失的 pending SKU，标记 ProductFetchState=Succeeded 后调用 RequestExistingPurchasesFetch()
         │               → OnProductsFetchFailed 先物化失败快照，只记录 StoreController 当前仍缺失的 SKU；整体失败时按 MobileStoreConfig.ProductFetchRetryDelaysMs 自动重试，默认 2s/5s/10s；任一成功回调会取消后续重试
-        │               → OnPurchasesFetched 路由到 RestoreService，缓存票据后补跑延迟权益刷新或完整补单
+        │               → OnPurchasesFetched 缓存 Confirmed 票据，Pending 按购买 UID 分流，再补跑延迟权益刷新或完整补单
         │     → Connect 抛出异常 → FailInitialization(StoreConnectException)
         │     → Store Dispose 取消运行期令牌 → FailInitialization(InitializationCanceled)
         │

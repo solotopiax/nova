@@ -4,7 +4,7 @@
 **命名空间**：`NovaFramework.SDK.AdPlugin.Runtime`
 **全局访问**：`Nova.SDK.Get<AdPlugin>()` / `Nova.SDK.Get<IAdPlugin>()`
 
-广告聚合调度层；初始化时按配置反射创建渠道实例，RequestAsync 并行广播给所有渠道，ShowAsync 按 EnableBidding 选择最高收益或配置序首个就绪渠道执行，渠道事件统一桥接到 Events 容器。配置 `AdPluginConfig.RevenueReportCmdName`（建议 `AdRevenueReport`）后，MAX / AdMob 在各自收益派发处显式调用基类 `StartRevenueReport`；原始收益业务通知不触发协议，自定义渠道也须显式接入。派发不表示服务端已接收，完整边界见[收益上报说明](./INDEX.md#广告收益上报-proto-协议层)。
+广告聚合调度层；初始化时按配置反射创建渠道实例，RequestAsync 并行广播给所有渠道，ShowAsync 按 EnableBidding 选择最高收益或配置序首个就绪渠道执行，渠道事件统一桥接到 Events 容器。启用广告配置的「上报广告收益」后，MAX / AdMob 在各自收益派发处显式调用基类 `StartRevenueReport`；原始收益业务通知不触发协议，自定义渠道也须显式接入。派发不表示服务端已接收，完整边界见[收益上报说明](./INDEX.md#广告收益上报-proto-协议层)。
 
 ---
 

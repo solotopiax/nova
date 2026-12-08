@@ -1,6 +1,7 @@
 """使用分析页与单项目下载共用的操作分类、目录和统计。"""
 
 import json
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from database import Database, DEVELOPMENT_ENTRIES, MODULE_ALIASES, RECENT_REPORT_DAYS
@@ -86,6 +87,38 @@ def add_project_module(groups, module, report):
     group["last_used"] = max(group["last_used"], report["last_used"])
 
 
+def operation_highlights(rows):
+    """用同一筛选下的开发执行结果找出重复操作。各项目独立计数。"""
+    manual = defaultdict(Counter)
+    problems = defaultdict(Counter)
+    codex = defaultdict(Counter)
+    for report in rows:
+        if not report["development_calls"] or report["entry"] == "skill":
+            continue
+        project = report["project_id"]
+        module = MODULE_ALIASES.get(report["module"], report["module"])
+        key = project, module, report["operation"]
+        success = report["success_calls"]
+        failed = report["failed_calls"]
+        blocked = report["blocked_calls"]
+        # 专项工具也能随流水线执行。只有 Inspector 上报直接对应手动操作。
+        if success and report["entry"] == "inspector" and report["source"] == "editor":
+            manual[key]["success"] += success
+        if failed or blocked:
+            problems[key].update(failed=failed, blocked=blocked)
+        if report["source"] == "codex" and (success or failed or blocked):
+            codex[key].update(success=success, failed=failed, blocked=blocked)
+
+    def ranked(groups, minimum):
+        ordered = sorted(groups.items(), key=lambda item: (-sum(item[1].values()), item[0]))
+        return [{"project_id": project, "module": module, "operation": operation, "success": counts["success"],
+                 "failed": counts["failed"], "blocked": counts["blocked"]}
+                for (project, module, operation), counts in ordered if sum(counts.values()) >= minimum]
+
+    return {"repeated_manual": ranked(manual, 2), "repeated_problems": ranked(problems, 2),
+            "codex_results": ranked(codex, 1)}
+
+
 def usage_breakdown(rows, descriptions, module_names, selected_modules, excluded_modules):
     """按操作明细的上报条数及调用次数汇总各维度。"""
     def category(identifier, **metadata):
@@ -167,6 +200,7 @@ def usage_breakdown(rows, descriptions, module_names, selected_modules, excluded
         return -row["count"], -row["skill_calls"], row["module"], row["project_id"]
 
     return {
+        "operation_highlights": operation_highlights(rows),
         "total": sum(row["count"] for row in operations.values()),
         "calls": sum(row["count"] for row in modules.values()),
         "development_calls": sum(row["development_calls"] for row in modules.values()),

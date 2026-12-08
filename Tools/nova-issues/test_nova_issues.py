@@ -318,7 +318,8 @@ class IssuesTest(unittest.TestCase):
             self.assertEqual((status, receipt["accepted"], receipt["id"]), (200, True, event["id"]))
 
         with self.database.connect() as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT SUM(unmeasured_sessions) FROM usage_rollups").fetchone()[0], 2)
             for event in retired:
                 db.execute("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            ("project-a", event["id"], workspace, "implementation", "historical",
@@ -331,7 +332,7 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(detail["implementation"], [])
         self.assertEqual([row["data"]["stage"] for row in detail["implementation_outcomes"]], ["editor-module"])
         with self.database.connect() as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 2 + len(retired))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], len(retired))
 
     def test_tracks_generation_pairs_latest_verification_without_counting_it_as_a_call(self):
         start = int(time.time()) - 100
@@ -533,6 +534,7 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(self.http("/api/maintainer/overview", headers=session)[0], 401)
         self.assertEqual(self.http("/api/session", headers=other_session)[0], 200)
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_daily_maintenance_archives_details_without_losing_history_or_receipts(self):
         stamp = int(time.time())
         day = 86400
@@ -719,6 +721,7 @@ class IssuesTest(unittest.TestCase):
         self.assertIn("status_write_error", status["last_error"])
         self.assertNotIn(str(self.base), str(health))
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_daily_maintenance_retries_without_archiving_after_backup_failure(self):
         stamp = int(time.time())
         age = stamp - 45 * 86400
@@ -756,6 +759,7 @@ class IssuesTest(unittest.TestCase):
                 self.assertEqual(self.http(f"{route}?days=31{query}", headers=session)[0], 400)
         self.assertEqual(self.http("/health")[1]["database_maintenance"]["recent_days"], 30)
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_usage_timeline_filters_calls_at_the_time_including_partial_reads_and_retries(self):
         session = self.login()
         stamp = int(time.time()) - 10
@@ -794,10 +798,18 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(timeline(operation="%"), [])
         receipt = rows[0]["activity_id"]
         unread = {"after": 0, "through": receipt, "viewed": [], "partial": [[receipt, rows[0]["call_index"]]]}
-        self.assertEqual(timeline(unread), rows[1:])
+        self.assertEqual(timeline(unread), [])
         self.assertEqual(timeline(unread | {"viewed": [receipt]}), [])
         report("implementation", stamp + 1, **play, calls=1, call_times=[stamp + 1])
         self.assertEqual(timeline(through=receipt), rows)
+        group, = timeline(through=receipt, play="grouped", reporter="beta")
+        self.assertEqual(group["git_user_name"], "beta")
+        all_group, = timeline(through=receipt, play="grouped")
+        self.assertEqual((all_group["git_user_name"], all_group["call_count"]), ("beta", 3))
+        self.assertEqual((group["time_kind"], group["module"], group["call_count"], group["observed_at"]),
+                         ("usage_group", "table", 2, stamp))
+        self.assertEqual(timeline(through=receipt, play="details", play_project="project-a", play_module="table",
+                                  reporter="beta"), rows[:2])
         self.assertEqual(len(timeline()), 4)
         status, choices, _ = self.http(f"{route}-options?days=1&through={receipt}", headers=session)
         self.assertEqual(status, 200, choices)
@@ -835,6 +847,7 @@ class IssuesTest(unittest.TestCase):
                 self.assertEqual(self.ingest(invalid)[0], 400)
         self.assertEqual(self.http(route, unread | {"partial": [[receipt, 0]]}, session)[0], 400)
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_timeline_multiselect_matches_before_count_pagination_and_unread(self):
         session = self.login()
         route = "/api/maintainer/usage-timeline"
@@ -896,7 +909,11 @@ class IssuesTest(unittest.TestCase):
         unread = {"after": 0, "through": baseline, "viewed": [second[-1]["activity_id"]],
                   "partial": [[first[0]["activity_id"], first[0]["call_index"]]]}
         remaining, unread_total = timeline(2, unread)
-        self.assertEqual((remaining, unread_total), (second[1:2], 11))
+        self.assertEqual((remaining, unread_total), ([], 0))
+        grouped, total = timeline(1, play="grouped")
+        self.assertEqual(total, 2)
+        self.assertEqual([(r["call_count"], r["observed_at"]) for r in grouped], [(12, stamp), (1, stamp - 1)])
+        self.assertEqual(timeline(1, play="details", play_project="project-b", play_module="table"), ([], 0))
 
         route = "/api/maintainer/usage-analysis?"
         def analysis(unread=None, **filters):
@@ -920,6 +937,7 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(analysis(exclude_outcome=["success", "executed"])["total"], 0)
         self.assertEqual(analysis(unity=["6000.4"])["total"], 0)
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_timeline_reuses_counts_and_options_until_mutation_or_window_expiry(self):
         """翻页复用统计，固定接收位置忽略后到流水，删除和自然过期立即校正末页与候选项。"""
         stamp = int(time.time())
@@ -970,6 +988,7 @@ class IssuesTest(unittest.TestCase):
             self.assertEqual((after_delete["pagination"]["page"], after_delete["pagination"]["total"]), (1, 10))
             self.assertNotEqual(after_delete["pagination"]["revision"], first["pagination"]["revision"])
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_usage_timeline_pages_large_legacy_batches_without_inventing_times(self):
         session = self.login()
         stamp = int(time.time())
@@ -997,6 +1016,13 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(len(last["usage-timeline"]), 4)
         self.assertTrue(all(r["time_kind"] == "batch" for r in last["usage-timeline"]))
         self.assertEqual(len({r["call_index"] for r in rows[1:] + last["usage-timeline"]}), 503)
+        grouped = self.http(route + "&play=grouped", headers=session)[1]
+        self.assertEqual(grouped["pagination"]["total"], 1)
+        group, = grouped["usage-timeline"]
+        self.assertEqual((group["project_id"], group["module"], group["time_kind"], group["call_count"],
+                          group["observed_at"], group["unmeasured_sessions"]), ("project-a", "table", "usage_group", count, stamp, 1))
+        expanded = self.http(route + "&play=details&play_project=project-a&play_module=table&page=4001", headers=session)[1]
+        self.assertEqual(expanded["usage-timeline"], last["usage-timeline"])
         self.assertEqual(self.http("/api/maintainer/usage-timeline?page_size=501", headers=session)[0], 400)
         self.assertEqual(self.http("/api/maintainer/usage?page_size=500", headers=session)[0], 400)
         analysis = "/api/maintainer/usage-analysis?reporter=&os="
@@ -1006,6 +1032,7 @@ class IssuesTest(unittest.TestCase):
             group, = analytics["project_modules"]
             self.assertEqual((group["count"], group["play_calls"]), (totals[0], totals[1] or None))
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_usage_occurrences_use_environment_from_the_same_workspace_at_the_time(self):
         stamp = int(time.time())
         workspace, other, missing = (uuid.uuid4().hex for _ in range(3))
@@ -1122,6 +1149,7 @@ class IssuesTest(unittest.TestCase):
             self.assertIsNotNone(db.execute("SELECT id FROM reports WHERE id=?", (latest,)).fetchone())
         self.assertEqual(snapshots(), first)
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_dashboard_poll_and_scoped_pages_track_writes_and_time(self):
         """轮询只返回变化栏目，覆盖并发维护、重送、项目登记、旧未读迁移和到期移除。"""
         session = self.login()
@@ -1239,7 +1267,7 @@ class IssuesTest(unittest.TestCase):
         with patch("database.now", return_value=stamp):
             for age, module, operation in (
                 (1, "table", "editor.table.export-all"),
-                (30, "localization", "editor.localization.export-text"),
+                (29, "localization", "editor.localization.export-text"),
                 (31, "table", "editor.table.export-all"),
             ):
                 event = {
@@ -1264,8 +1292,8 @@ class IssuesTest(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual([item["module"] for item in listing["usage"]], ["localization"])
 
-    def test_usage_unread_matches_visible_call_ranges_and_expires_without_a_write(self):
-        """同一操作的多条记录和跨窗的原始调用序号分别保留，大批次只返回区间。"""
+    def test_new_usage_groups_keep_counts_latest_and_quiet_successful_play(self):
+        """验证新入库汇总、重复上报、跨 UTC 日批次、独立的原始历史接口与组级未读。"""
         session = self.login()
         stamp = int(time.time())
         cutoff = stamp - 30 * 86400
@@ -1299,34 +1327,57 @@ class IssuesTest(unittest.TestCase):
             event = post("implementation", max(times), play | {"calls": len(times), "call_times": times})
             post("implementation", cutoff + 30, play | {"calls": 3, "call_times": [cutoff, cutoff, cutoff + 30]})
             post("implementation", cutoff - 1, play | {"step": "asset", "calls": 2})
+            config = {"framework": "0.7.20", "unity": "6000.4.2f1", "stage": "config-load"}
+            post("implementation", stamp, config | {"outcome": "success"})
+            post("implementation", stamp, config | {"outcome": "failed"})
             first = read("changes?usage_after=0")
             usage = first["activity"]["sections"]["usage"]
             items = usage["items"]
-            self.assertEqual(len(items), 7)
-            self.assertTrue(all(len(item) == 2 for item in items))
-            self.assertEqual(items[0][1], items[1][1])
-            self.assertNotEqual(items[0][0], items[1][0])
-            legacy, unsorted, end_only = (item[0] for item in items[-3:])
-            self.assertEqual(usage["call_ranges"], {str(legacy): [[1, 2_000_003]],
-                             str(unsorted): [[2, 2], [4, 6]], str(end_only): [[1, 3]]})
-            self.assertEqual(read(f"changes?usage_after={unsorted}")["activity"]["sections"]["usage"]["call_ranges"],
-                             {str(end_only): [[1, 3]]})
-            self.assertEqual(read(f"page?view=usage&usage_after={end_only}")["activity"]["sections"]["usage"]["call_ranges"], {})
-            self.assertEqual(read("overview?lists=0&activity=1&usage_after=0")["activity"]["sections"]["usage"], usage)
+            self.assertEqual(len(items), 2)
+            self.assertEqual({json.loads(key)[-1] for _, key in items}, {"success", "failed"})
+            self.assertEqual(usage["call_ranges"], {})
+            overview = read("overview?lists=0&activity=1&usage_after=0")
+            self.assertEqual(overview["activity"]["sections"]["usage"], usage)
+            self.assertEqual(overview["activity_totals"]["usage"], 2)
+            selected = {"after": 0, "through": first["activity"]["latest"], "viewed": []}
+            self.assertEqual(read("usage-analysis?days=30&entry=play", selected)["total"], 1)
+            self.assertEqual(read("usage-timeline?days=30&play=grouped", selected)["pagination"]["total"], 2)
+            groups = read("usage-timeline?days=30&play=grouped")["usage-timeline"]
+            by_key = {(r["module"], r["operation"], r["outcome"]): r for r in groups}
+            table = by_key["table", "editor-module", "success"]
+            self.assertEqual((table["observed_at"], table["unmeasured_sessions"], table["call_count"]), (stamp, 1, 1))
+            self.assertEqual(by_key["asset", "editor-module", "success"]["call_count"], 2_000_003)
+            self.assertEqual(by_key["config", "config-load", "success"]["call_count"], 1)
+            self.assertEqual(by_key["table", ordinary["operation"], "success"]["call_count"], 2)
             self.assertEqual(self.ingest(event)[0], 200)
             self.assertEqual(read("changes?usage_after=0&" + versions(first))["activity"]["sections"], {})
-        with patch("database.now", return_value=stamp + 1):
-            later = read("changes?usage_after=0&" + versions(first))
-            self.assertEqual(later["revision"], first["revision"])
-            self.assertEqual(set(later["activity"]["sections"]), {"usage"})
-            ranges = later["activity"]["sections"]["usage"]["call_ranges"]
-            self.assertEqual(ranges[str(unsorted)], [[2, 2], [5, 6]])
-            self.assertEqual(ranges[str(end_only)], [[3, 3]])
-            selected = {"after": 0, "through": first["activity"]["latest"],
-                        "viewed": [i for i, _ in items if i != unsorted], "partial": [[unsorted, 1], [unsorted, 5]]}
-            timeline = read("usage-timeline?days=30", selected)
-            self.assertEqual(timeline["pagination"]["total"], 2)
-            self.assertEqual({r["call_index"] for r in timeline["usage-timeline"]}, {2, 6})
+            # 单独一次正常 Play 应推动轮询和筛选结果的版本，接收序号及红点仍不变。
+            quiet_cutoff = first["activity"]["latest"]
+            options_path = f"usage-timeline-options?days=30&through={quiet_cutoff}"
+            old_options = read(options_path)
+            post("implementation", stamp, play | {"step": "sound", "calls": 5})
+            quiet = read("changes?usage_after=0&" + versions(first))
+            self.assertNotEqual(quiet["versions"]["usage"], first["versions"]["usage"])
+            self.assertEqual(quiet["activity"]["latest"], quiet_cutoff)
+            self.assertEqual(quiet["activity"]["sections"]["usage"], usage)
+            new_options = read(options_path)
+            self.assertNotEqual(new_options["revision"], old_options["revision"])
+            self.assertIn("sound", new_options["options"]["module"])
+            sound, = read(f"usage-timeline?play=grouped&module=sound&through={quiet_cutoff}")["usage-timeline"]
+            self.assertEqual((sound["call_count"], sound["activity_id"]), (5, None))
+            old_id = by_key["config", "config-load", "failed"]["activity_id"]
+            post("implementation", stamp - 1, config | {"outcome": "failed"})
+            refreshed = read("changes?usage_after=0&" + versions(first))
+            self.assertNotEqual(refreshed["versions"]["usage"], first["versions"]["usage"])
+            latest = refreshed["activity"]["latest"]
+            rows = read("usage-timeline?days=30&play=grouped&outcome=failed",
+                        {"after": old_id, "through": latest, "viewed": [old_id]})["usage-timeline"]
+            self.assertEqual([(r["call_count"], r["observed_at"], r["activity_id"]) for r in rows], [(2, stamp, latest)])
+            self.assertEqual(read("usage-timeline?days=30&play=details&play_project=project-a&play_module=table")["usage-timeline"], [])
+            with self.database.connect() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM play_call_spans").fetchone()[0], 0)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM activity_receipts WHERE kind='usage-group'").fetchone()[0], 2)
 
     def test_idempotent_delivery_concurrent_projects_and_backup(self):
         """重复上报只保留一份，快速处理保护旧备注与其他维护者的修改。"""
@@ -2274,9 +2325,8 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(usage["unity-cli"]["calls"], 1)
         project = overview["codex_modules"][0]["project_id"]
         scope = urlencode({"project": project, "entry": "skill", "module": "event"})
-        rows = self.http(f"/api/maintainer/usage-timeline?{scope}", headers=session)[1]["usage-timeline"]
-        self.assertEqual([r["operation"] for r in rows], [skill.name, skill.name])
-        self.assertEqual(len({r["activity_id"] for r in rows}), 2)
+        rows = self.http(f"/api/maintainer/usage-timeline?play=grouped&{scope}", headers=session)[1]["usage-timeline"]
+        self.assertEqual([(r["operation"], r["call_count"]) for r in rows], [(skill.name, 2)])
         analysis = self.http(f"/api/maintainer/usage-analysis?{scope}", headers=session)[1]
         self.assertEqual((analysis["total"], analysis["development_calls"], analysis["skill_calls"]), (2, 2, 2))
         detail = self.http(f"/api/maintainer/projects/{project}", headers=session)[1]
@@ -2352,7 +2402,7 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(self.ingest(events[0])[0], 200)
         with self.database.connect() as db:
             original = db.execute("SELECT payload FROM reports WHERE id=?", (events[0]["id"],)).fetchone()
-        self.assertEqual(json.loads(original["payload"]), receipt)
+        self.assertIsNone(original)
 
     def test_module_evidence_keeps_manual_table_export_and_play_separate(self):
         stamp = int(time.time())
@@ -2627,7 +2677,8 @@ class IssuesTest(unittest.TestCase):
         query = urlencode({"key": usage["activity_key"], "page_size": 10})
         status, occurrences, _ = self.http(f"/api/maintainer/usage-occurrences?{query}", headers=header)
         self.assertEqual(status, 200)
-        self.assertEqual([item["observed_at"] for item in occurrences["usage-occurrences"]], [editor["observed_at"]])
+        self.assertEqual(occurrences["usage-occurrences"], [])
+        self.assertEqual((occurrences["summary"]["last_used"], occurrences["summary"]["reports"]), (editor["observed_at"], 1))
         self.assertFalse(any("received_at" in item for item in occurrences["usage-occurrences"]))
         self.assertEqual(result["codex_modules"][0]["problems"], 1)
         modules = self.http("/api/maintainer/projects/project-a", headers=header)[1]["project_module_evidence"]
@@ -2651,7 +2702,7 @@ class IssuesTest(unittest.TestCase):
         send(receipt | {"outcome": "blocked"}, id=key, observed_at=stamp - 60)
         send(receipt | {"driver": "codex", "action_operation": key}, observed_at=stamp - 10)
         header = self.login()
-        query = "/api/maintainer/usage-timeline?operation=" + action
+        query = "/api/maintainer/usage-timeline?play=grouped&operation=" + action
         rows = self.http(query, headers=header)[1]["usage-timeline"]
         self.assertEqual([(r["source"], r["outcome"], r["observed_at"]) for r in rows],
                          [("codex", "success", stamp - 10)])
@@ -2689,6 +2740,7 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual([(r["operation"], r["source"], r["count"]) for r in records if r["count"]],
                          [(known, "editor", 1)])
 
+    @patch("compact_usage.record_usage", lambda *args: False)  # 生成升级前保有的原始报告
     def test_tool_driver_follows_exact_parent_and_post_archive_observation(self):
         stamp = int(time.time())
         key, workspace = uuid.uuid4().hex, uuid.uuid4().hex
@@ -2839,10 +2891,9 @@ class IssuesTest(unittest.TestCase):
         play = next(row for row in all_details if row["entry"] == "play")
         query = urlencode({"key": play["activity_key"], "page_size": 10})
         occurrences = self.http(f"/api/maintainer/usage-occurrences?{query}", headers=session)[1]
-        self.assertEqual(occurrences["usage-occurrences"], [{
-            "observed_at": stamp, "play_calls": 4, "framework": "0.7.18", "unity": "6000.4.2f1",
-            "git_user_name": None, "gitlab_username": None, "operating_system": None, "snapshot_at": None,
-        }])
+        self.assertEqual(occurrences["usage-occurrences"], [])
+        self.assertEqual((occurrences["summary"]["reports"], occurrences["summary"]["play_calls"],
+                          occurrences["summary"]["last_used"]), (1, 4, stamp))
 
         scope = "days=14&project=project-a&module=table&source=editor"
         status, filtered, _ = self.http(f"{route}?{scope}", headers=session)
@@ -2920,13 +2971,14 @@ class IssuesTest(unittest.TestCase):
                          [("bundle-build", "success", 2, 2), ("bundle-build", "failed", 1, 1)])
         query = urlencode({"key": rows[0]["activity_key"], "days": 14})
         occurrences = self.http(f"/api/maintainer/usage-occurrences?{query}", headers=session)[1]
-        self.assertEqual([row["observed_at"] for row in occurrences["usage-occurrences"]], [stamp - 20, stamp - 30])
+        self.assertEqual([row["observed_at"] for row in occurrences["usage-occurrences"]], [stamp - 30])
+        self.assertEqual((occurrences["summary"]["reports"], occurrences["summary"]["last_used"]), (1, stamp - 20))
 
         after = first["activity"]["latest"]
         activity = self.http(f"/api/maintainer/overview?activity=1&usage_after={after}", headers=session)[1]["activity"]
-        items = {key: record_id for record_id, key in activity["sections"]["usage"]["items"]}
-        self.assertEqual(set(items), {row["activity_key"] for row in rows})
-        selection = {"after": after, "through": activity["latest"], "viewed": [items[rows[1]["activity_key"]]]}
+        items = {json.loads(key)[-1]: record_id for record_id, key in activity["sections"]["usage"]["items"]}
+        self.assertEqual(set(items), {row["outcome"] for row in rows})
+        selection = {"after": after, "through": activity["latest"], "viewed": [items[rows[1]["outcome"]]]}
         self.assertEqual(self.http(list_url, selection, session)[1]["usage"], [rows[0]])
         unread = self.http(analysis_url, selection, session)[1]
         self.assertEqual((unread["total"], unread["development_calls"]), (2, 2))
@@ -2987,9 +3039,7 @@ class IssuesTest(unittest.TestCase):
         viewed = [record_id for record_id, group in activity["sections"]["usage"]["items"] if group != key]
         selection = {"after": after, "through": activity["latest"], "viewed": viewed}
         unread = self.http(f"{base}&play=grouped&page_size=10", selection, session)[1]["usage"]
-        self.assertEqual(len(unread), 1)
-        self.assertEqual(unread[0]["play_summary"], {"module_count": 1, "activity_keys": [key]})
-        self.assertEqual(unread[0]["play_calls"], 3)
+        self.assertEqual(unread, [])
 
         # 第一页填满后，两个项目的 Play 汇总分别处在正确的页上。
         for patch in range(10, 18):
@@ -3421,6 +3471,20 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in snapshots], [row["id"] for row in reversed(queued)])
         self.assertTrue(all("reporter" in item["changed_fields"] for item in snapshots[:-1]))
 
+    def test_snapshot_coordinate_change_is_preserved_and_highlighted(self):
+        root, folder = self.fixture_project()
+        start = int(time.time()) - 4 * 3600
+        sample = {"event": "snapshot", "packages": [], "tools": {}, "point_in_time": True,
+                  "platform": "Android", "channel": "Google", "mode": "Debug"}
+        with agent.ledger(folder) as db:
+            for index, mode in enumerate(("Debug", "Release", "Release")):
+                agent.editor_event(root, db, sample | {"observed_at": start + index * 3600, "mode": mode})
+        with patch.object(agent, "REPORT_SERVER", self.url):
+            agent.work(root, folder, "", single=True)
+        snapshots = self.database.project_detail("auto-1234567890abcdef1234567890abcdef")["snapshots"]
+        self.assertEqual([row["data"]["mode"] for row in snapshots], ["Release", "Debug"])
+        self.assertEqual(snapshots[0]["changed_fields"], ["coordinate"])
+
     def test_environment_reports_reporting_machine_os_and_preserves_legacy_snapshots(self):
         root, folder = self.fixture_project()
         snapshot = {"event": "snapshot", "packages": [], "tools": {}, "platform": "Android"}
@@ -3509,7 +3573,8 @@ class IssuesTest(unittest.TestCase):
             waiting = db.execute("SELECT id,payload FROM outbox ORDER BY rowid").fetchall()
         current = json.loads(waiting[0]["payload"])["data"]
         self.assertEqual(set(current), {"framework", "unity", "packages", "tools", "coverage", "enabled", "point_in_time",
-                                       "application_identifiers", "codex_hooks", "git_user_name", "operating_system"})
+                                       "application_identifiers", "codex_hooks", "git_user_name", "operating_system",
+                                       "platform", "channel", "mode"})
         self.assertEqual(current["packages"], snapshot["packages"])
         self.assertEqual(set(current["tools"]), {"unity-cli"})
         self.assertEqual(current["application_identifiers"], snapshot["application_identifiers"])

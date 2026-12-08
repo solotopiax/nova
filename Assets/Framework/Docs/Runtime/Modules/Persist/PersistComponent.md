@@ -1,14 +1,16 @@
 # PersistComponent
 
-`PersistComponent` 是 `Persist` 模块的场景入口。
+业务可通过 `Nova.Persist` 把一份字符串或已序列化的业务快照存进指定 FileFragment 分类。先由启动流程完成 `await Nova.Config.LoadAsync()` 和 `await Nova.Persist.LoadAsync()`，再读写同一对分类名、条目名。
 
-它不直接做读写，而是在 `Awake` 时反射创建三种存储实现，在 `LoadAsync()` 里并行初始化，然后把访问入口统一暴露为：
+```csharp
+string saved = Nova.Persist.ReadFileFragmentString("Round", "snapshot", "");
+bool committed = Nova.Persist.SaveFileFragmentString("Round", "snapshot", snapshotJson);
+```
 
-- `Nova.Persist.PlayerPrefs`
-- `Nova.Persist.FileFragment`
-- `Nova.Persist.SQLite`
-
-这里描述的是现有实现事实。三个属性分别直接返回 `IPlayerPrefsManager`、`IFileFragmentManager`、`ISQLiteManager`，当前 `PersistComponent` 没有对应的业务 CRUD/保存转发面；按 [NA-001：正常业务通过 Component 使用框架](../../../Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-001正常业务通过-component-使用框架) 与 [NA-002：先核对当前能力，再选择接口或提出补充](../../../Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-002先核对当前能力再选择接口或提出补充)，这属于普通业务消费入口缺口，不能因属性公开或从 Component 取得就认定合规。新增或修改业务存储调用时先核对当前版本是否已补齐 Component 入口；未补齐则记录所需读写、保存、删除和耐久语义，暂停依赖该入口的接入，不自建第二套存储或注入 Manager 绕行。现有调用只作事实诊断，未经授权不批量迁移；框架内部、隔离测试和受控维护仍按各自职责与合同判断。
+- 读取时，条目不存在会返回传入的默认值。已有空串按空串读出。默认实现将写入的 `null` 存为空串。分类使用单个跨平台文件名，支持普通中文名，禁止路径分隔符、系统保留字符和设备名、末尾的点或空格。条目名不能为空。
+- 保存先更新缓存，再通过现有 FileFragment 存储实现同步提交该分类的全部内容，包括同分类此前待保存的改动。默认实现沿用当前 AES 设置、临时文件校验和备份替换。返回 `true` 才确认此次分类保存成功；返回 `false` 或抛出存储异常时，缓存可能已有新值，应保留待提交的业务快照并重试。同一缓存的读回不能证明保存成功。WebGL 的浏览器存储同步沿用平台机制，跨进程或设备耐久性需在目标平台重开验证。
+- 未加载、加载中或加载失败时读写都会抛出 `InvalidOperationException`。非法分类或条目会抛出 `ArgumentException`。文件读取错误、写入错误或加密失败沿存储实现传出，业务应保留失败状态。
+- `PlayerPrefs`、`FileFragment` 和 `SQLite` 属性仍分别返回现有管理器，供既有实现和框架内协作使用。普通业务只有上述 FileFragment 字符串读写入口。使用其他类型、删除或跨分类提交时，先核对项目实际解析版本的 Component 能力。[业务消费边界](../../../Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-001正常业务通过-component-使用框架)
 
 ## 什么时候先看这页
 
@@ -122,6 +124,7 @@ SQLite 还多一个数据库级 `CipherPassword`。
 关键源码：
 
 - [PersistComponent.cs](../../../../Scripts/Runtime/Modules/Persist/PersistComponent.cs)
+- [PersistComponent.Methods.cs](../../../../Scripts/Runtime/Modules/Persist/PersistComponent.Methods.cs)
 - [PersistComponent.Visitors.cs](../../../../Scripts/Runtime/Modules/Persist/PersistComponent.Visitors.cs)
 
 相关文档：

@@ -12,7 +12,7 @@ Android 和 iOS 共用示例内的 `GoogleMobileAds/Resources/GoogleMobileAdsSet
 
 登录成功后开放页面广告操作。已启用的 MAX 和独立 AdMob 会在各自初始化成功后后台预加载已配置的全屏广告，预加载可能早于登录按钮出现。 [业务调用与参数](#业务调用与参数)
 
-导入 AdDemo 前，打开 **Nova → Open PlugPals**。按原样使用示例时，在外网仓库的「SDK」分类安装 MAX（`com.solotopia.nova.framework.sdk.max`）、TGA（`com.solotopia.nova.framework.sdk.tga`）、AppsFlyer（`com.solotopia.nova.framework.sdk.appsflyer`）和 Firebase（`com.solotopia.nova.framework.sdk.firebase`），在「业务核心」分类安装 GameLogin（`com.solotopia.nova.framework.kit.network.gamelogin`）。示例的默认配置启用了这四个 SDK，GameLogin 用于页面登录；正式构建还会按示例清单复制 MAX、TGA 和 GameLogin 的 AOT 元数据。`ConfigMaster` / `ConfigRuntime` 的 `LoginKitConfig.LoginCmdName` 使用 `GameAccountLogin`，对应 NetworkCmd 表源、正式 JSON 和生成访问属性中的 `HTTP_POST /v1/user/loginV1`；沿用现有 `GameServer`。Prefab 的 `m_LoginButton` 已绑定 `LoginButton`，广告交互区默认隐藏。广告 SDK 初始化仍由现有预加载流程负责。维护预制体时，登录按钮须正确赋给 `m_LoginButton`，且为 `m_InteractionRoot` 的直接子节点；代码以这个关系互斥显示登录按钮和其他广告控件，不能只新增脚本字段而漏掉 Prefab 绑定。
+导入 AdDemo 前，打开 **Nova → Open PlugPals**。按原样使用示例时，在外网仓库的「SDK」分类安装 MAX（`com.solotopia.nova.framework.sdk.max`）、TGA（`com.solotopia.nova.framework.sdk.tga`）、AppsFlyer（`com.solotopia.nova.framework.sdk.appsflyer`）和 Firebase（`com.solotopia.nova.framework.sdk.firebase`），在「业务核心」分类安装 GameLogin（`com.solotopia.nova.framework.kit.network.gamelogin`）。示例的默认配置启用了这四个 SDK，GameLogin 用于页面登录；正式构建还会按示例清单复制 MAX、TGA 和 GameLogin 的 AOT 元数据。GameLogin 固定使用内置指令 `GameAccountLogin`。示例通过 `GameServer` 向 `/v1/user/loginV1` 发送 POST 请求，项目可以在 `NetworkCmdsBuiltin.xlsx` 调整该指令的路由。Prefab 的 `m_LoginButton` 已绑定 `LoginButton`，广告交互区默认隐藏。广告 SDK 初始化仍由现有预加载流程负责。维护预制体时，登录按钮须正确赋给 `m_LoginButton`，且为 `m_InteractionRoot` 的直接子节点；代码以这个关系互斥显示登录按钮和其他广告控件，不能只新增脚本字段而漏掉 Prefab 绑定。
 
 ## 广告组配置
 
@@ -24,11 +24,25 @@ Android 和 iOS 共用示例内的 `GoogleMobileAds/Resources/GoogleMobileAdsSet
 
 配置源为 [Editor/ConfigMaster.asset](./Editor/ConfigMaster.asset)，正式 Config 导出物为 [Configs/ConfigRuntime.asset](./Configs/ConfigRuntime.asset)。旧序列化字段由 `FormerlySerializedAs` 迁移。编辑时选择目标 Platform / Channel / DevelopMode 坐标，保存 Master，再正式导出该坐标的 Runtime 配置，核对原始组串、展开真实 ID 与全局间隔秒数；配置导出受 Unity Active BuildTarget 门禁约束。
 
-示例默认启用 MAX。Android、iOS 的 AdMob 渠道配置保留，默认关闭。导入公开示例后，先在当前平台填写自己项目的应用 ID、SDK Key 和广告位，再从 Config 导出运行配置。
+示例默认启用 MAX。Android、iOS 的独立 AdMob 渠道配置保留，默认关闭。导入后先在目标平台填写自己项目的应用 ID、SDK Key 和广告位，再从 Config 导出运行配置。
+
+在 Android 上查应用 ID 时，先核对本次导出的运行配置。构建预处理会把已启用的 MAX 配置写入 AppLovin Settings；启用独立 AdMob 后，它的处理器还会把 `AppIdAndroid` 写入 Google Settings。仅启用 MAX 时，独立 AdMob 处理器跳过这项写入，因此导入的两份 Settings 中可以保留先前的值。[运行配置](Configs/ConfigRuntime.asset) · [AppLovin Settings](Resources/AppLovinSettings.asset) · [Google Settings](GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset)
 
 要测试独立 AdMob，先安装下文说明的渠道包，在 Config 的「广告聚合」中启用该平台的 AdMob 并填写 ID。使用 HybridCLR 补充该程序集元数据时，在 Config 的 HybridCLR 面板添加 `NovaFramework.SDK.AdMobAdPlugin.Runtime.dll`，源为 `HybridCLRData/AssembliesPostIl2CppStrip/{ActiveBuildTarget}/NovaFramework.SDK.AdMobAdPlugin.Runtime.dll`，目标为导入后示例的 `Dlls/AOTMetas/NovaFramework.SDK.AdMobAdPlugin.Runtime.dll.bytes`，资源地址为 DLL 文件名。保存配置并重新导出该平台的 Runtime 后，再生成并复制 AOT 元数据、构建资源并测试广告。[示例 Runtime 配置](Configs/ConfigRuntime.asset)
 
 iOS 同时测试这两个渠道时，在独立 AdMob 填写 `AppIdIOS`。MAX 如也填写 `AdMobAppIdIOS`，两者须相同。重新导出该坐标的配置并构建后，可在 Xcode 工程的 `Info.plist` 中核对 `GADApplicationIdentifier`。[构建配置说明](#跨包文档定位)
+
+## 查询 AdMob 应用和广告位
+
+在 Google Cloud 项目启用 **AdMob API** 并创建 OAuth 客户端。用可访问目标 AdMob 账号的 Google 用户授权 `https://www.googleapis.com/auth/admob.readonly`，将授权码换成 Access Token。只查一次可使用 Google OAuth Playground，在配置中选择自有的 Web OAuth 客户端，并将 `https://developers.google.com/oauthplayground` 加入该客户端的授权重定向 URI。本机脚本可用桌面应用 OAuth 客户端，首次浏览器授权后用加密保存的 Refresh Token 换取新的 Access Token。 [AdMob API 接入](https://developers.google.com/admob/api/v1/getting-started) · [OAuth Playground](https://developers.google.com/oauthplayground/) · [桌面应用授权](https://developers.google.com/identity/protocols/oauth2/native-app)
+
+使用 `Authorization: Bearer <access_token>` 请求 `https://admob.googleapis.com`。
+
+1. `GET /v1/accounts` 获取授权账号的资源名，格式为 `accounts/pub-…`。 [账号列表](https://developers.google.com/admob/api/reference/rest/v1/accounts/list)
+2. `GET /v1/{账号资源名}/apps` 结合 `platform` 和 `linkedAppInfo.displayName` 或 `manualAppInfo.displayName` 找到 `appId`，格式为 `ca-app-pub-…~…`。 [应用列表](https://developers.google.com/admob/api/reference/rest/v1/accounts.apps/list)
+3. `GET /v1/{账号资源名}/adUnits` 列出该账号的广告位。在返回的 `adUnits` 列表中按上一步的 `appId` 筛选，读取 `displayName`、`adFormat` 和 `adUnitId`。广告位 ID 格式为 `ca-app-pub-…/…`。三个列表接口返回 `nextPageToken` 时，用 `pageToken` 继续读取下一页。 [广告位列表](https://developers.google.com/admob/api/reference/rest/v1/accounts.adUnits/list)
+
+维护 AdDemo 的 Android 配置时，在 Config 的「广告聚合」中把后台查到的 Android 应用 ID 同步到 MAX 和独立 AdMob 的 Android App ID 字段。将查到的广告位 ID 按格式填入独立 AdMob 的对应广告位配置。保存后重新导出目标坐标的 Runtime，并核对导出值。 [配置源](Editor/ConfigMaster.asset) · [运行配置](Configs/ConfigRuntime.asset)
 
 ## 广告收益上报
 
@@ -36,21 +50,15 @@ iOS 同时测试这两个渠道时，在独立 AdMob 填写 `AppIdIOS`。MAX 如
 
 MAX Banner 的 `ad_ilrd` 和后台收益协议共用一份累计。当前阈值为 5，前四笔保存，第五笔在 ILRD 派发时用同一批总金额及最后一笔的广告位上报。打点目标全部不可用时保留累计，恢复后随一次 ILRD 派发。派发后清批，网络失败会记录警告。独立 AdMob 收到 Google `OnAdPaid` 后，在本渠道累计 Banner 收益，全屏收益按笔上报。`RevenuePaid` 逐笔通知业务，协议条数按发送批次计算。
 
-当前 [Editor/ConfigMaster.asset](Editor/ConfigMaster.asset) 的广告全局配置已将 `m_RevenueReportCmdName` 设置为 `AdRevenueReport`。渠道在自己的收益派发入口显式调用基类 `StartRevenueReport`：MAX 为 `TrackMaxAdIlrd`，AdMob 为 `TrackAdMobRevenue`。基类生成稳定的 `report_id`，由 `Services/AdRevenueReportNetService.cs` 发送 `PbNetIAAReportReq`；业务页面无需直接调用网络接口。`RaiseRevenue` / `RaiseRevenueImmediately` 只通知原始收益。
+示例已在广告全局配置中启用收益上报，固定使用内置指令 `AdRevenueReport`。渠道在自己的收益派发入口显式调用基类 `StartRevenueReport`：MAX 为 `TrackMaxAdIlrd`，AdMob 为 `TrackAdMobRevenue`。基类生成稳定的 `report_id`，由 `Services/AdRevenueReportNetService.cs` 发送 `PbNetIAAReportReq`；业务页面无需直接调用网络接口。`RaiseRevenue` / `RaiseRevenueImmediately` 只通知原始收益。
 
-请求中的字段映射为：`AdFormat.ToString()` → `iaa.ad_type`，`AdChannelType.ToString()` → `ad_channel`，真实广告位 → `iaa.ad_id`，美元收益 → `iaa.price_usd`。协议类型固定为 `PbIAAReportData`、`PbNetIAAReportReq` 和 `PbNetIAAReportResp`，客户端命令名使用 `AdRevenueReport`，不改写为太极 V2 类型名；服务端路由仍以协议源注释的 `POST /v1/taijiv2/report` 为准。
+请求的 `iaa.ad_type` 和 `ad_channel` 分别记录广告格式和渠道名，`iaa.ad_id` 记录实际广告位，`iaa.price_usd` 记录本次上报的美元金额。示例导出的 `AdRevenueReport` 路径是 `/v1/taijiv2/report`。项目调整服务端地址时，在内置网络指令表修改对应行并重新导出，再核对设备加载的路由。[示例指令表](Excels/Networks/Cmds/NetworkCmdsBuiltin.xlsx) · [已导出的路由](Jsons/NetworkCmdsBuiltin.json)
 
-`AdPlugin.Events.RevenuePaid` 只是 Unity 主线程收益业务通知，表示收益事件已经进入广告聚合层，不表示网络请求已成功或服务端已经计入。网络失败、业务 `error_code`、`duplicate` 等结果以收益上报 Service 日志和响应为准；旧资产将 `m_RevenueReportCmdName` 留空时保持兼容并跳过自动上报。
+`AdPlugin.Events.RevenuePaid` 只是 Unity 主线程收益业务通知，表示收益事件已经进入广告聚合层，不表示网络请求已成功或服务端已经计入。网络失败、业务 `error_code`、`duplicate` 等结果以收益上报 Service 日志和响应为准。升级前未填写收益上报指令的项目会保留关闭状态，需要上报时可在广告全局配置中开启。
 
 安装包按实际日志顺序核对：“广告收益上报配置 / 未启用”（Info）→“收到广告收益 / 已跳过”（Debug）→“广告收益上报参数”（Debug）→“广告收益上报网络结果”（Debug）。当前没有单独的 Info“准备发送”日志；关闭 Debug 时只看到初始化 Info 和异常 Warning，并不意味着协议一定没有发出。响应 JSON 可能省略 false / 0，外层状态和 `data.iaa_report_id / utc_day / duplicate / error_code` 需分开核对。MAX 原厂日志开关不能替代 Nova Debug 与 Player 日志配置。旧字段自动迁移；更新 Runtime 后还须更新设备实际使用的配置 Bundle、首包或热更新版本。完整发送与错误边界见[收益协议与日志](README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/INDEX.md#广告收益上报-proto-协议层`）。
 
-## 独立协议测试页
-
-主仓根目录的 `AdRevenueReportTest.html` 与 `AdRevenueReportTestServer.cjs` 是维护者本地协议工具，不属于 Sample 或 UPM 包的运行依赖。页面固定测试身份与应用 AES 参数，广告类型绑定生成时 `ConfigRuntime` 中的真实 ID；这是配置快照，修改运行时配置后不会自动刷新 HTML。每次点击发送都是新 report_id，没有自动重试；页面参数预览是 JSON，实际发送与客户端一致的加密 Protobuf，并解密解析统一外层及收益响应。
-
-浏览器页面通过同源本地服务原样转发请求字节和客户端业务头；本地文件会跳转到测试服务。部署到网站时须部署同源转发，或由收益接口允许对应域名及 `POST / OPTIONS` 和业务请求头，不能仅靠移动 HTML 或 `no-cors` 解决。Key / IV 写在源码中不代表浏览器不可读取；测试页不要作为公开配置或正式账号入口。维护者工具的固定身份、端口和本地服务运行状态不属于广告模块契约。
-
-独立页面能检查路由、加密和收益协议响应，不能证明 MAX 原厂 ILRD 已触发、Banner 的五次累计已执行、Demo 登录或真机广告链路已通过。原始日志、客户端发包、业务响应和服务端计入仍需按各自阶段核对。
+要对账一笔收益，从设备的“广告收益上报参数”取出 `report_id`，用同一 ID 查“广告收益上报网络结果”，核对响应回显的 `iaa_report_id`、业务码和重复标记，再对照服务端记录。MAX Banner 达到阈值后按这一批的 ID 和累计金额对账。[收益协议与日志](#跨包文档定位)
 
 ## 入口与依赖
 

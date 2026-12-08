@@ -33,9 +33,15 @@ class DiskDatabaseTest(unittest.TestCase):
         issue = dict(snapshot("issue"), kind="issue", data={"code": "missing", "area": "tool",
                      "title": "旧问题", "source": "editor", "evidence": []})
         _, old_issue, _ = self.store.ingest("project", issue, self.token)
+        usage = dict(snapshot("abcd" * 8), kind="usage",
+                     data={"module": "table", "operation": "editor.table.export-data",
+                           "source": "editor", "entry": "inspector", "outcome": "failed", "framework": "0.7.24"})
+        self.store.ingest("project", usage, self.token)
         self.store.ingest("automatic", snapshot("auto-old"), "bound", automatic_name="自动登记",
                           allow_registration=lambda: True)
         with self.store.connect() as db:
+            self.assertEqual(db.execute("SELECT SUM(reports) FROM usage_rollups").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage_rollup_receipts").fetchone()[0], 1)
             db.execute("""INSERT INTO report_archives(project_id,month,expires_at,payload)
                           VALUES ('project','2026-12',1,zeroblob(5242880))""")
             db.execute("INSERT INTO archived_report_receipts VALUES ('project','archived',1,'digest',2)")
@@ -57,7 +63,8 @@ class DiskDatabaseTest(unittest.TestCase):
             self.assertEqual(tuple(db.execute("SELECT name,team,last_seen FROM projects WHERE id='project'").fetchone()),
                              ("游戏", "测试组", None))
             for table in ("reports", "issues", "history", "report_archives", "archived_report_receipts",
-                          "archived_module_history", "activity_receipts"):
+                          "archived_module_history", "activity_receipts", "usage_rollups", "usage_rollup_receipts",
+                          "usage_rollup_members"):
                 self.assertEqual(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0, table)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 1)
             self.assertEqual(db.execute("PRAGMA quick_check").fetchone()[0], "ok")

@@ -1,6 +1,6 @@
 # AdPluginConfig
 
-**类签名**：`[Serializable] public sealed class AdPluginConfig : ISDKPluginConfig`
+**类签名**：`[Serializable] public sealed class AdPluginConfig : ISDKPluginConfig, ISerializationCallbackReceiver`
 **命名空间**：`NovaFramework.SDK.AdPlugin.Runtime`
 
 AdPlugin 配置，由 SDKManager 注入 AdPlugin 初始化；持有所有渠道的配置实例列表。
@@ -21,9 +21,9 @@ AdPlugin 配置，由 SDKManager 注入 AdPlugin 初始化；持有所有渠道�
 |---|---|---|---|
 | `m_ChannelConfigs` | `AdChannelConfigList` | `new AdChannelConfigList()` | Inspector 渠道配置列表，由 `AdChannelConfigListDrawer` 绘制；同时承载广告全局参数 |
 | `m_CountryCodeWaitTimeoutSeconds` | `float` | `5f` | `IAdPlugin.GetCountryCodeAsync` 等待广告 SDK 返回国家码的超时时间（秒）；超时后返回空字符串 |
-| `m_RevenueReportCmdName` | `string` | `string.Empty` | 广告收益上报使用的 NetworkCmd 名称；建议填写 `AdRevenueReport`，为空时兼容旧资产并跳过自动上报 |
+| `m_EnableRevenueReport` | `bool` | `true` | 是否通过内置指令 `AdRevenueReport` 上报广告收益。旧配置的收益指令缺失或为空时，升级后保持关闭 |
 
-面板显示顺序上，m_CountryCodeWaitTimeoutSeconds 与 m_RevenueReportCmdName 仍序列化在 AdPluginConfig，但通过 AdChannelConfigListDrawer 绘制在“广告组重试间隔（秒）”下方。绘制器按数组展开状态计算高度并显示 Tooltip，Banner ILRD 间隔用 0～10 的整数滑条；运行时并未将外部配置值强制限于该范围。
+面板显示顺序上，m_CountryCodeWaitTimeoutSeconds 与 m_EnableRevenueReport 仍序列化在 AdPluginConfig，但通过 AdChannelConfigListDrawer 绘制在“广告组重试间隔（秒）”下方。绘制器按数组展开状态计算高度并显示 Tooltip，Banner ILRD 间隔用 0～10 的整数滑条；运行时并未将外部配置值强制限于该范围。
 
 展开 MAX、AdMob 等渠道项时，通用列表绘制器按该项同层可见字段的最长显示名统一标签列，并为右侧输入框保留至少 80 像素；窄窗口下标签仍可能截断，可拉宽配置窗口查看。这只是编辑界面的排版调整，不改变序列化字段、广告位解析、默认值或正式导出内容；不要与广告的自适应 Banner 高度混淆。
 
@@ -47,20 +47,23 @@ AdPlugin 配置，由 SDKManager 注入 AdPlugin 初始化；持有所有渠道�
 
 ```csharp
 [Serializable]
-public sealed class AdPluginConfig : ISDKPluginConfig
+public sealed class AdPluginConfig : ISDKPluginConfig, ISerializationCallbackReceiver
 {
     /// 配置项在 ConfigWindow 左树中展示的中文名称。
     public string DisplayName => "广告聚合";
 
     /// 渠道配置列表包装；通过 .Items 遍历渠道实例，通过 .EnableBidding / .BannerIlrdInterval /
     /// .MuteAd / .GroupRetryIntervalsSeconds 读取全局开关。
-    /// AdPlugin 调用 ApplyGlobalConfig(ChannelConfigs, RevenueReportCmdName) 将全局开关与 收益上报路由一次性写入各渠道实例。
+    /// 聚合初始化渠道时传入这些设置、收益上报开关和旧配置保存的路由别名。
     public AdChannelConfigList ChannelConfigs { get; }
 
     /// 等待广告 SDK 返回国家码的超时时间，单位秒。
     public float CountryCodeWaitTimeoutSeconds { get; }
 
-    /// 广告收益上报使用的 NetworkCmd 名称；为空时不自动发送收益协议。
+    /// 是否上报广告收益。
+    public bool EnableRevenueReport { get; }
+
+    /// 广告收益上报实际使用的 NetworkCmd 名称。旧单表项目可返回原别名。
     public string RevenueReportCmdName { get; }
 
     /// 无参构造器；供 ConfigWindow SDKPluginScanner 通过 Activator 创建空实例使用。
@@ -81,9 +84,9 @@ MAX.InterPlacementGroups: ["I1|I2", "J1"]
 MAX.AppOpenPlacementGroups: ["O1,O2"]
 ~~~
 
-广告收益上报建议将 `RevenueReportCmdName` 配置为 `AdRevenueReport`。MAX 在 `TrackMaxAdIlrd` 已派发时调用 `StartRevenueReport`，Banner 使用同一批累计金额。独立 AdMob 处理 Google `OnAdPaid` 回调时，对有效 USD 收益按配置派发。基类在 Unity 主线程交由 `AdRevenueReportNetService` 构造 `PbNetIAAReportReq`（`ad_channel` + `iaa`），并调用 `NetService.SendAsync`。`RaiseRevenue` / `RaiseRevenueImmediately` 逐笔通知业务。旧资产未配置该字段时跳过协议上报。
+在广告配置中开启「上报广告收益」后，渠道按当前生效的路由发送收益，标准指令名是 `AdRevenueReport`。MAX 在 `TrackMaxAdIlrd` 已派发时调用 `StartRevenueReport`，Banner 使用同一批累计金额。独立 AdMob 处理 Google `OnAdPaid` 回调时，对有效 USD 收益按配置派发。基类在 Unity 主线程交由 `AdRevenueReportNetService` 构造 `PbNetIAAReportReq`（`ad_channel` + `iaa`），并调用 `NetService.SendAsync`。`RaiseRevenue` / `RaiseRevenueImmediately` 逐笔通知业务。
 
-序列化字段改为 `m_RevenueReportCmdName`，使用 `FormerlySerializedAs("m_IaaReportCmdName")` 读取已有资产，Unity 保存后写入新名称。旧 public 属性 `IaaReportCmdName` 已移除，业务引用应改为 `RevenueReportCmdName`。初始化会记录实际生效的路由或未启用状态；修改配置后须正式导出 Runtime 并更新对应配置 Bundle，不能仅以本地资产有值判断 APK 已获得新配置。发送还依赖应用配置中的 `AppAesKey / AppAesIV`（UTF-8 各 16 字节）、有效 NetCmd / Host 和业务登录身份；不得拿隐私 AES 配置代替。协议与日志见[收益上报入口](./INDEX.md#广告收益上报-proto-协议层)。
+升级时，旧收益指令缺失或为空会关闭上报，非空会开启上报。曾使用自定义名称的项目需把对应行的 HostKey、Path 等路由设置转到内置表的 `AdRevenueReport`。运行时只有普通表时，收益请求沿用旧配置的自定义名称；加载内置表后使用 `AdRevenueReport`。初始化会记录实际生效的路由或未启用状态；修改配置后须正式导出 Runtime 并更新对应配置 Bundle，不能仅以本地资产有值判断 APK 已获得新配置。发送还依赖应用配置中的 `AppAesKey / AppAesIV`（UTF-8 各 16 字节）、有效 NetCmd / Host 和业务登录身份；不得拿隐私 AES 配置代替。协议与日志见[收益上报入口](./INDEX.md#广告收益上报-proto-协议层)。
 
 List每项是一组，英文逗号和竖线是同义组内分隔符，可混用。每组从首ID开始，失败立即尝试下一项，成功停止本组并将间隔下标归零。仅末项失败时取本组当前间隔，推进一次下标并等待后回组首；默认连续整组失败等待2、4、8、16、32、2秒，持续循环。旧单ID列表自然为多个单ID组，首次并发保持。Banner 每项填写单个真实 ID，多项并行；主动加载失败使用组间隔，原厂自动刷新间隔独立。
 

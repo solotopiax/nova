@@ -370,32 +370,34 @@ namespace NovaFramework.Editor
         /// <param name="labelWidthOverride">标签宽度覆盖值，null 时使用 TemplateLabelWidth。</param>
         protected void DrawTemplatePathHintReadOnly(string templateFileName, string label, string targetDir, float? labelWidthOverride = null)
         {
+            string templatePath = EditorUtil.FileSystem.ResolveTemplatePath(templateFileName);
+            DrawTemplatePathRow(templatePath, label, labelWidthOverride ?? TemplateLabelWidth, "创建", string.IsNullOrEmpty(targetDir), () =>
+            {
+                Util.SysIO.Directory.CreateIfNotExist(targetDir);
+                GenerateTemplateToDirectory(targetDir, templatePath);
+            }, () => EditorUtil.FileSystem.OpenFolder(Util.SysIO.Path.GetDirectoryName(ResolveTemplateFullPath(templatePath))));
+        }
+
+        /// <summary>绘制统一的只读模板路径、创建或刷新按钮以及模板文件夹入口。</summary>
+        internal static void DrawTemplatePathRow(string templatePath, string label, float labelWidth, string actionLabel,
+            bool disableAction, System.Action action, System.Action openFolder, bool highlightAction = false)
+        {
             if (s_GreyLabelStyle == null)
             {
                 s_GreyLabelStyle = new GUIStyle(EditorStyles.label) { normal = { textColor = Color.grey } };
             }
 
-            string templatePath = EditorUtil.FileSystem.ResolveTemplatePath(templateFileName);
-            bool targetEmpty = string.IsNullOrEmpty(targetDir);
-            float labelWidth = labelWidthOverride ?? TemplateLabelWidth;
-
             EditorUtil.Draw.Layout.Horizontal(() =>
             {
                 EditorUtil.Draw.Label(label, s_GreyLabelStyle, false, GUILayout.Width(labelWidth));
                 EditorUtil.Draw.Label(templatePath, s_GreyLabelStyle, false, GUILayout.ExpandWidth(true));
-                EditorUtil.Draw.DisabledGroup(targetEmpty, () =>
+                EditorUtil.Draw.DisabledGroup(disableAction, () =>
                 {
-                    EditorUtil.Draw.Button("创建", true, () =>
-                    {
-                        Util.SysIO.Directory.CreateIfNotExist(targetDir);
-                        GenerateTemplateToDirectory(targetDir, templatePath);
-                    }, GUILayout.Width(60));
+                    if (highlightAction) EditorUtil.Draw.SuccessButton(actionLabel, 78f, true, action);
+                    else EditorUtil.Draw.Button(actionLabel, true, action, GUILayout.Width(60));
                 });
-                EditorUtil.Draw.Button("打开文件夹", false, () =>
-                {
-                    string fullPath = ResolveTemplateFullPath(templatePath);
-                    EditorUtil.FileSystem.OpenFolder(Util.SysIO.Path.GetDirectoryName(fullPath));
-                }, GUILayout.Width(163));
+                EditorUtil.Draw.DisabledGroup(string.IsNullOrEmpty(templatePath), () =>
+                    EditorUtil.Draw.Button("打开文件夹", false, openFolder, GUILayout.Width(163)));
             });
         }
 

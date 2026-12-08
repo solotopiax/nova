@@ -231,6 +231,8 @@ def _build(project: Path, request: dict, *, check_target: bool = True) -> tuple[
     else:
         table._keys(request, REQUEST_KEYS | {"mode"}, REQUEST_KEYS - {"title"}, "模板克隆请求")
     target = table._relative_path(project, request["target"], exists=False)
+    if target.name.casefold() == "networkcmdsbuiltin.xlsx":
+        raise table.TableSourceError("请在 Network Inspector 的内置指令区域生成此表，以保留包来源及项目修改。")
     if not request["target"].startswith("Assets/") or target.suffix != ".xlsx":
         raise table.TableSourceError("目标必须是 Assets 内的 .xlsx 表源。")
     table._boundaries(project, request["target"], request["sourceRoots"], request["generatedRoots"])

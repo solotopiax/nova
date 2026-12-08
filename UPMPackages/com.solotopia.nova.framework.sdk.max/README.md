@@ -1,7 +1,7 @@
 # Nova Framework - SDK - MAX
 
 > 包名：`com.solotopia.nova.framework.sdk.max`
-> 当前版本：`0.2.6`
+> 当前版本：`0.2.7`
 
 MAX 广告聚合插件，提供广告展示服务。
 
@@ -20,7 +20,7 @@ Android 构建不再由 Nova 额外改写 SafeDK launcher manifest；Quality Ser
 ```json
 {
   "dependencies": {
-    "com.solotopia.nova.framework.sdk.max": "0.2.6"
+    "com.solotopia.nova.framework.sdk.max": "0.2.7"
   }
 }
 ```
@@ -52,7 +52,7 @@ Nova PlugPals 会把本包 `nova.scopedRegistries` 写到工程顶层 manifest�
 
 实际原生广告支持 Android 和 iOS。Editor 和其他平台使用 MAX 的 Editor 门面，真实填充与收益需在真机确认。Nova 将 MAX 返回的未知或负收益占位值记为 `0`，保留 Android 和 iOS Player 的正常正收益。配置 `AdPluginConfig.ChannelConfigs.Items` 中的 MAX 项并导出 `ConfigRuntimeSO` 后，`AdPlugin` 为每个新渠道实例初始化一次。AppKey 与 AdMob 平台 App ID 在构建期写入官方 `AppLovinSettings.asset`，广告组语法由运行时校验并跳过无效格式。 [构建文档](./Nova/Doc/MaxAdPluginBuildProcessor.md)
 
-MAX 的收益协议通过父包 `AdChannelPluginBase.StartRevenueReport` 发送。配置 `AdPluginConfig.RevenueReportCmdName=AdRevenueReport` 后，在 `TrackMaxAdIlrd` 已派发分支调用；Banner 直接共享原 ILRD 累计金额和存档，无可用打点目标时协议同步等待。原始收益业务通知仍逐次触发，不重复发送协议。非 Banner 无可用 ILRD 目标时不发后台协议，也不保留补发队列。协议由 `AdRevenueReportNetService` 构造 `PbNetIAAReportReq`；`RevenuePaid` 不表示网络成功，详见 [Ad 基础包收益上报文档](README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/INDEX.md#广告收益上报-proto-协议层`）。
+MAX 的收益协议通过父包 `AdChannelPluginBase.StartRevenueReport` 发送。启用广告配置的「上报广告收益」后，在 `TrackMaxAdIlrd` 已派发分支调用；Banner 直接共享原 ILRD 累计金额和存档，无可用打点目标时协议同步等待。原始收益业务通知仍逐次触发，不重复发送协议。非 Banner 无可用 ILRD 目标时不发后台协议，也不保留补发队列。协议由 `AdRevenueReportNetService` 构造 `PbNetIAAReportReq`；`RevenuePaid` 不表示网络成功，详见 [Ad 基础包收益上报文档](README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/INDEX.md#广告收益上报-proto-协议层`）。
 
 ## 当前行为
 

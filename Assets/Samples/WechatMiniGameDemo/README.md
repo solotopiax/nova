@@ -33,14 +33,14 @@ TGA 初始化（DeviceID） -> 微信 SDK 初始化
 
 TGA 就绪后，网络登录请求可由 `NetBuilder` 从其 `IDeviceIdProvider` 自动写入 DeviceID。`Priority` 只控制稳定遍历和释放顺序，不保证初始化先后。两次 GameLogin 都保持 `forceNewAccount=false`：第一次用 OpenID 查询绑定账号；只有明确返回 `10404` 时，第二次才按 DeviceID 优先登录已有游客，不存在才创建。其他失败不会自动注册新账号。GameLogin 不产生绑定副作用，GameBind 只建立或裁决绑定关系。本轮按固定微信校验 → 游戏服务器登录/绑定流程演示，不新增账号选择或冲突解决页面；服务端错误按既有反馈处理。
 
-`GameAccountLogin`、`GameAccountBind`、`GameAccountBindConflict`、`GameAccountBindResolve` 和 `TGAReport` 都同时维护在 Sample 的 `NetworkCmds.xlsx` 表源、导出的 `NetworkCmds.json` 和生成类型中。
+`GameAccountLogin`、`GameAccountBind`、`GameAccountBindConflict`、`GameAccountBindResolve`、`TGAServerUrl` 和 `TGAReport` 由对应的已安装扩展包提供。项目可在 Sample 的 `NetworkCmdsBuiltin.xlsx` 修改路由，再通过 Network Inspector 导出到 `NetworkCmdsBuiltin.json` 和对应的 `TbNetworkCmdsBuiltin`。
 
 ## 连接游戏业务服务器
 
 登录校验、支付验单、消息订阅和文本内容安全涉及账号、资金或平台凭据，必须明确客户端与服务端边界。接入时：
 
 1. 游戏服务器按包内 [Nova/Protos/pb_net_wechat_minigame.proto](README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.wechat.minigame` 包内 `Nova/Protos/pb_net_wechat_minigame.proto`） 实现微信登录校验、道具签名、最多 20 笔批量验单、当前用户全部订单查询、个人通知任务创建和文本内容安全检查。
-2. 在项目的 HostKey/NetCmd 表中将六个固定协议名指向对应服务端接口，并正式导出表数据。
+2. 在 HostKey 表配置服务端域名。六个微信接口各有固定指令名，需要改路由时，在 Network Inspector 打开 `NetworkCmdsBuiltin.xlsx`，修改对应行的 HostKey 或 Path，保存后导出内置表数据。旧 Config 中曾改过指令名的，先将旧行的路由填到对应的固定行。
 3. 在 Config 的微信小游戏配置填写真实 `MidasOfferId`，并通过微信配置页的购买表配置商品（`TableId`、名称、类型、微信商品 ID、金额分、数量）。Demo View Inspector 的 Demo Materials 选择游戏币和道具对应购买表 ID。订阅通知按钮上方可填写模板 ID、服务端通知配置 ID、触发 Unix 秒（`0` 表示立即）及稳定任务幂等键；失败重试时应复用同一键。文本安全按钮上方可填写待检查文本。
 
 客户端无需实现或注入 `IWeChatMiniGameBackend`。Nova 会随 Plugin 自动创建默认 Backend；服务端或路由未完成时请求会返回明确错误，不会伪造登录或支付成功。

@@ -1,0 +1,11 @@
+{
+  "commands": [
+    {
+      "Name": "AppCustomConfig",
+      "Desc": "拉取GM后台应用配置URL",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/common/app-config"
+    }
+  ]
+}

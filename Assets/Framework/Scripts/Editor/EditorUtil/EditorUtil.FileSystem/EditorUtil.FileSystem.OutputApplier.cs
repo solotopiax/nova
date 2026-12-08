@@ -49,6 +49,15 @@ namespace NovaFramework.Editor
 
                 internal string StagingRoot { get; }
 
+                /// <summary>按登记顺序只读列出正式文件的绝对路径，供迁移在发布前逐文件备份。</summary>
+                internal IEnumerable<string> Targets
+                {
+                    get
+                    {
+                        foreach (Entry entry in m_Entries) yield return entry.TargetPath;
+                    }
+                }
+
                 internal void AddReplacement(string stagedPath, string targetPath)
                 {
                     if (string.IsNullOrWhiteSpace(stagedPath) || !System.IO.File.Exists(stagedPath))

@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.sdk.applesignin",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "license": "SEE LICENSE IN LICENSE.md",
   "coreVersion": "1.0.0",
   "displayName": "Nova Framework - SDK - Apple Sign-In",
@@ -28,6 +28,6 @@
     "com.solotopia.nova.framework.kit.network.gamebind": "0.1.9"
   },
   "nova": {
-    "releaseTime": "2026-11-13T07:10:06Z"
+    "releaseTime": "2026-12-08T11:18:27Z"
   }
 }

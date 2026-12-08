@@ -13,6 +13,7 @@
 using System;
 using NovaFramework.Runtime;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace NovaFramework.SDK.AppsFlyerPlugin.Runtime
 {
@@ -23,8 +24,20 @@ namespace NovaFramework.SDK.AppsFlyerPlugin.Runtime
     /// 由 Editor 面板直接编辑字段值；Game 层亦可通过带参构造器手工生成。
     /// </summary>
     [Serializable]
-    public sealed class AppsFlyerPluginConfig : ISDKPluginConfig
+    public sealed class AppsFlyerPluginConfig : ISDKPluginConfig, ISerializationCallbackReceiver
     {
+        /// <summary>旧项目继续使用保存的别名，加载内置指令表后切换为包提供的名称。</summary>
+        private static string SelectCommandName(string standardName, string legacyName)
+        {
+            if (string.IsNullOrWhiteSpace(legacyName) || legacyName == standardName) return standardName;
+            var network = FrameworkManagersGroup.GetManager<INetworkManager>();
+            return network != null && network.GetNetCmd("TbNetworkCmdsBuiltin") == null ? legacyName : standardName;
+        }
+
+        /// <summary>识别已保存独立开关的配置。旧资产可能连指令字段都没有，原先等同于关闭。</summary>
+        [SerializeField, HideInInspector]
+        private bool m_HasExplicitNetworkOptions;
+
         /// <summary>
         /// AppsFlyer Dev Key 序列化字段，对应 AFDevKey。
         /// </summary>
@@ -61,11 +74,13 @@ namespace NovaFramework.SDK.AppsFlyerPlugin.Runtime
         [SerializeField, Tooltip("OneLink 回流路径前缀。填写与 OneLink 配置一致的 pathPrefix，用于匹配对应的唤起链接。")]
         private string m_OneLinkPathPrefix;
 
-        /// <summary>
-        /// 上报 AppsFlyer 标识协议 NetCmd 指令名序列化字段与属性。
-        /// </summary>
-        [SerializeField, Tooltip("用于向业务服务器上报 AppsFlyer 设备标识的协议名。填写 NetCmd 表中的名称，如 AppsFlyerReport。")]
-        private string m_ReportCmdName;
+        /// <summary>登录后是否向业务服务器上报 AppsFlyer 设备标识。</summary>
+        [SerializeField, Tooltip("登录后是否向业务服务器上报 AppsFlyer 设备标识。")]
+        private bool m_EnableIdentifierReport = true;
+
+        /// <summary>只在升级时读取旧指令是否已填写，以保留此前的启用状态。</summary>
+        [FormerlySerializedAs("m_ReportCmdName"), SerializeField, HideInInspector]
+        private string m_LegacyIdentifierReport = string.Empty;
 
         /// <summary>
         /// AppsFlyer Dev Key，对应 AFDevKey。
@@ -97,10 +112,11 @@ namespace NovaFramework.SDK.AppsFlyerPlugin.Runtime
         /// </summary>
         public string OneLinkPathPrefix => m_OneLinkPathPrefix;
 
-        /// <summary>
-        /// 上报 AppsFlyer 标识协议 NetCmd 指令名。
-        /// </summary>
-        public string ReportCmdName => m_ReportCmdName;
+        /// <summary>登录后是否向业务服务器上报 AppsFlyer 设备标识。</summary>
+        public bool EnableIdentifierReport => m_EnableIdentifierReport;
+
+        /// <summary>包内网络指令清单登记的固定名称。</summary>
+        public string ReportCmdName => SelectCommandName("AppsFlyerReport", m_LegacyIdentifierReport);
 
         /// <summary>
         /// ConfigWindow 左树展示的中文名称。
@@ -122,13 +138,32 @@ namespace NovaFramework.SDK.AppsFlyerPlugin.Runtime
         /// <param name="oneLinkFallbackName">AF OneLink URI scheme 备选方案名称。</param>
         /// <param name="oneLinkPathPrefix">AF OneLink URI scheme 路径前缀。</param>
         public AppsFlyerPluginConfig(string devKey, string appId, bool logEnable = false, string oneLinkHost = "", string oneLinkFallbackName = "", string oneLinkPathPrefix = "")
+            : this(devKey, appId, logEnable, false, oneLinkHost, oneLinkFallbackName, oneLinkPathPrefix) { }
+
+        /// <summary>按应用参数与标识上报开关创建配置。旧构造器沿用关闭标识上报的行为。</summary>
+        public AppsFlyerPluginConfig(string devKey, string appId, bool logEnable, bool enableIdentifierReport, string oneLinkHost = "", string oneLinkFallbackName = "", string oneLinkPathPrefix = "")
         {
+            m_EnableIdentifierReport = enableIdentifierReport;
             m_DevKey = devKey;
             m_AppId = appId;
             m_LogEnable = logEnable;
             m_OneLinkHost = oneLinkHost;
             m_OneLinkFallbackName = oneLinkFallbackName;
             m_OneLinkPathPrefix = oneLinkPathPrefix;
+        }
+
+        /// <summary>首次保存新配置时标记独立开关，保留新建配置的默认值和后续修改。</summary>
+        void ISerializationCallbackReceiver.OnBeforeSerialize()
+        {
+            m_HasExplicitNetworkOptions = true;
+        }
+
+        /// <summary>将旧指令的启停意图转换一次，由显式开关管理后续行为。</summary>
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            if (m_HasExplicitNetworkOptions) return;
+            m_EnableIdentifierReport = !string.IsNullOrWhiteSpace(m_LegacyIdentifierReport);
+            m_HasExplicitNetworkOptions = true;
         }
     }
 }

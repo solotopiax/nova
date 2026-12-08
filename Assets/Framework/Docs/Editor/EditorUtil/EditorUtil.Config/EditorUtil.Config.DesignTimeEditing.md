@@ -23,12 +23,13 @@
 | `patches` | 1 至 64 个坐标项，每项至少一字段；不存在默认批量范围。 |
 | `platform/channel/developMode` | 当前枚举的大小写精确名称，平台和渠道不能为 None；设计态不要求等于 Active BuildTarget。 |
 | `Namespace` | 可选 `{value:string}`；有效 C# 命名空间或明确空字符串。不改 asmdef，不证明业务程序集契约同步。 |
-| `AppConfigs` | 可选固定对象，只接受 AppID、AppAesKey、AppAesIV、CustomConfigCmdName、CustomName 五字段。 |
-| 每个字段包装 | 省略或 null 包装保留；`{value:""}` 清空；缺 value 或 value null 拒绝。字符串最多4096字符、不含控制字符。非空 App AES Key/IV 各为 UTF-8 16字节，与 NetService 的实际协议检查一致。 |
+| `AppConfigs` | 可选固定对象，接受 `AppID`、`AppAesKey`、`AppAesIV`、`CustomName` 四个字符串字段及布尔字段 `EnableRemoteCustomConfig`。 |
+| 布尔字段 | 启用或停用远端应用配置，在 `AppConfigs` 内传 `"EnableRemoteCustomConfig":{"value":false}`，或将值设为 JSON 布尔 `true`。 |
+| 字符串字段包装 | 省略或 null 包装保留；`{value:""}` 清空；缺 value 或 value null 拒绝。字符串最多4096字符、不含控制字符。非空 App AES Key/IV 各为 UTF-8 16字节，与 NetService 的实际协议检查一致。 |
 
 ### 保存当前渠道与开发模式
 
-同一 `nova.project.config.patch-coordinate` 复用互斥 `operation="coordinate-switch"` 分支，不新增 Action。旧固定字段请求省略 `operation/coordinate`，原 `patches` 输入、广播、保存和 Receipt schema 1 继续有效；未知或空 operation 拒绝。坐标切换须省略或传 null `patches`，完整提供 `coordinate.platform/channel/developMode`；混用空数组、缺轴、数字或非精确枚举均拒绝。
+同一 `nova.project.config.patch-coordinate` 复用互斥 `operation="coordinate-switch"` 分支，不新增 Action。固定字段请求省略 `operation/coordinate`，现行字段仍通过 `patches` 广播和保存，沿用 Receipt schema 1。使用已移除字段的旧请求需先删除该字段；未知或空 operation 拒绝。坐标切换须省略或传 null `patches`，完整提供 `coordinate.platform/channel/developMode`；混用空数组、缺轴、数字或非精确枚举均拒绝。
 
 ```json
 {

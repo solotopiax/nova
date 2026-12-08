@@ -93,7 +93,7 @@ WebGL 下文件先写入浏览器内存中的虚拟文件系统；正式文件�
 
 ## 输入与中间状态
 
-- 默认根目录在初始化时确定；内部带路径构造器也允许显式覆盖根目录，但只拒绝 null/空路径。`classify` 只接受基础非 null/非空校验，随后直接拼成 `Util.SysIO.Path.Combine(root, classify + ".dat")`；当前实现没有路径穿越或绝对路径隔离校验，应由可信业务提供固定分类名。
+- 默认根目录在初始化时确定；内部带路径构造器也允许显式覆盖根目录，但只拒绝 null/空路径。`classify` 只接受基础非 null/非空校验，随后直接拼成 `Util.SysIO.Path.Combine(root, classify + ".dat")`；框架内部调用需提供可信分类名。普通业务使用[组件字符串读写入口](PersistComponent.md)，其分类校验在访问该实现前执行。
 - `SetString(..., null)` 保存为空串；已存空串会被 `GetString()` 原样返回。数值、字节和对象的默认值与解析边界见 [PersistManagerBase.md](PersistManagerBase.md#扩展类型默认实现)。
 - `Count()` 返回该分类内存条目数；`GetAllClassifyNames()` 只复制当前已注册的缓存分类，不重新扫描磁盘。条目数组来自排序字典，列表重载追加、不清空；这些条目查询可能先触发磁盘加载与恢复。
 - `RemoveAll()` 或删除最后一个条目后，该分类从缓存和已加载集合移除，但磁盘删除仍在队列中。此时再 Get/Set 同名分类可能重新加载旧文件，且写入不会取消原待删记录。需要完成删除边界时先检查无参 `Save()` 成功，再进行后续访问；`Save(classify)` 不处理删除队列。

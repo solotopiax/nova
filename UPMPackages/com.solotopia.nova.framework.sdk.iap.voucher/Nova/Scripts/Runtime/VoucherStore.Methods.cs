@@ -61,6 +61,12 @@ namespace NovaFramework.SDK.IAP.Voucher.Runtime
             {
                 try
                 {
+                    if (m_Config?.TestGrantEnabled != true)
+                    {
+                        linkedCancellation.Token.ThrowIfCancellationRequested();
+                        return new VoucherTestGrantResult(false, IAPVoucherErrorCode.TestGrantUnavailable, "礼券测试发放已关闭。", Wallet);
+                    }
+
                     VoucherGatewayWalletResult result = await m_Gateway.TestGrantAsync(request, linkedCancellation.Token);
                     if (!result.IsSuccess)
                     {

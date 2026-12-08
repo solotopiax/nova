@@ -219,6 +219,34 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_NativeManagerConfig.EnableAndroidVpnQuery
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_NativeManagerConfig.IOSQuerySchemes.Array.size
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: 'm_NativeManagerConfig.IOSQuerySchemes.Array.data[0]'
+      value: https
+      objectReference: {fileID: 0}
+    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: 'm_NativeManagerConfig.IOSQuerySchemes.Array.data[1]'
+      value: nova-demo-missing
+      objectReference: {fileID: 0}
+    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_NativeManagerConfig.AndroidQueryPackages.Array.size
+      value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: 'm_NativeManagerConfig.AndroidQueryPackages.Array.data[0]'
+      value: com.android.settings
+      objectReference: {fileID: 0}
+    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: 'm_NativeManagerConfig.AndroidQueryPackages.Array.data[1]'
+      value: com.solotopia.demo.missing
+      objectReference: {fileID: 0}
     - target: {fileID: 3308748334323488271, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
       propertyPath: m_Name
       value: Nova
@@ -267,33 +295,25 @@ PrefabInstance:
       propertyPath: m_Setting.Runtime.LoadDescriptions.Array.data[0].ResolvedBindingTypeName
       value: NovaFramework.Samples.Runtime.TableTablesBinding
       objectReference: {fileID: 0}
-    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_NativeManagerConfig.EnableAndroidVpnQuery
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_NativeManagerConfig.AndroidQueryPackages.Array.size
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.size
       value: 2
       objectReference: {fileID: 0}
-    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_NativeManagerConfig.AndroidQueryPackages.Array.data[0]
-      value: com.android.settings
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].SourcePath
+      value: NetworkCmdsBuiltin.xlsx
       objectReference: {fileID: 0}
-    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_NativeManagerConfig.AndroidQueryPackages.Array.data[1]
-      value: com.solotopia.demo.missing
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].AssetLocation
+      value: NetworkCmdsBuiltin
       objectReference: {fileID: 0}
-    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_NativeManagerConfig.IOSQuerySchemes.Array.size
-      value: 2
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].DatasExportPath
+      value: Assets/Samples/MainDemo/Jsons/NetworkCmdsBuiltin.json
       objectReference: {fileID: 0}
-    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_NativeManagerConfig.IOSQuerySchemes.Array.data[0]
-      value: https
-      objectReference: {fileID: 0}
-    - target: {fileID: 2018268469667741372, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_NativeManagerConfig.IOSQuerySchemes.Array.data[1]
-      value: nova-demo-missing
+    - target: {fileID: 7684810507095310089, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].ClassesExportPath
+      value: Assets/Samples/MainDemo/Scripts/Runtime/DataTypes/Networks/Cmds
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []

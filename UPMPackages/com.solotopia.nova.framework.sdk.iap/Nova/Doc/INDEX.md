@@ -16,6 +16,8 @@
 
 ## 架构文档
 
+- [三家 Store 支付联调与逐笔对账](PaymentTroubleshooting.md) — 购买时序、发货资格、恢复路径和分域错误码。
+
 - [IAPPlugin.md](./IAPPlugin.md) — `IAPPlugin` 类规格、配置、公开 API、生命周期和用法。
 - [IAP-Architecture.md](./IAP-Architecture.md) — IAP 核心包架构、Store 扩展规则、错误码分层和数据流。
 - [IAPProductCatalogProtocol.md](./IAPProductCatalogProtocol.md) — Editor 商品目录快照、开发/正式上传地址、App AES、一次提交 Action 与脱敏回执；HTTP 接受和后台应用分开验收。
@@ -55,3 +57,5 @@
 本插件由 ConfigMaster 启用。初始化是否等待其他 SDK 由插件的 `ISDKInitializationDependencies` 能力声明决定，`Priority` 不控制启动先后；业务只需目标能力时使用 `Nova.SDK.WaitForPluginAsync<T>()` 并检查 `Ready`。游戏后端登录成功后调用 `Nova.SDK.Login(uid, userProperties)`，框架会在插件就绪后补交最新账号；切换账号再次调用，登出调用 `EndLoginSession()`。新接入 SDK 应按框架 SDK 插件契约 实现。
 
 IAP 当前的 `OnSDKLogin(userId, sessionId)` 只转调 `SetUserId(userId)`，未使用会话编号，也未实现 `ISDKLoginSessionEndReceiver`。`EndLoginSession()` 不会自动清除各 Store 的旧 UID 或取消在途交易；账号隔离和退场边界见 [IAPPlugin.md](./IAPPlugin.md#调度完成不保证所有-store-完成) 及各 Store 文档。
+
+首次登录及切换账号后的补单调用顺序见 [登录后补单](IAPPlugin.md#登录后补单)。

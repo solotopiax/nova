@@ -20,7 +20,7 @@
     {
       "kind": "agent-action",
       "entry": "nova.project.config.patch-coordinate",
-      "when": "互斥复用：旧请求省略operation/coordinate，按1至64坐标项编辑Namespace/AppConfigs五个固定字符串字段并同组广播；operation=coordinate-switch时省略或null patches，完整coordinate匹配当前Active BuildTarget，只保存CurrentChannel/CurrentDevelopMode。两分支仅保存目标Master，不导出Runtime"
+      "when": "互斥复用：旧请求省略operation/coordinate，按1至64坐标项编辑 Namespace 和 AppConfigs 的 AppID、AppAesKey、AppAesIV、CustomName、布尔开关 EnableRemoteCustomConfig（value 为 JSON 布尔），并同组广播；operation=coordinate-switch时省略或null patches，完整coordinate匹配当前Active BuildTarget，只保存CurrentChannel/CurrentDevelopMode。两分支仅保存目标Master，不导出Runtime"
     },
     {
       "kind": "agent-action",
@@ -50,7 +50,7 @@
     {
       "kind": "agent-action",
       "entry": "nova.project.config.validate-coordinate",
-      "when": "只读校验精确 Config 坐标"
+      "when": "只读校验精确 Config 坐标。AppConfigs.EnableRemoteCustomConfig 的 value 是 true 或 false 的文本，后台项名称从 CustomName 核对；实际路由从 Network 表核对。"
     },
     {
       "kind": "agent-action",

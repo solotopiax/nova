@@ -9,7 +9,7 @@
 |---|---|---|---|
 | `MobileStore` | `NovaFramework.SDK.IAP.Mobile.Runtime` | Mobile IAP Store，通过父包 `IAPPlugin` 反射发现并初始化 | [MobileStore.md](./MobileStore.md) |
 | `IAPMobileRequest` | `NovaFramework.SDK.IAP.Runtime` | Mobile 渠道支付请求，继承 `IAPRequest` | [MobileStore.md](./MobileStore.md) |
-| `MobileStoreConfig` | `NovaFramework.SDK.IAP.Mobile.Runtime` | 移动端官方内购商店专属配置，包含 Google / Apple 查单和验单 Cmd 名 | [MobileStore.md](./MobileStore.md) |
+| `MobileStoreConfig` | `NovaFramework.SDK.IAP.Mobile.Runtime` | 设置商店启用状态和商品拉取重试间隔；Google / Apple 查单、验单路由由包内指令表提供 | [MobileStore 配置与旧路由迁移](./MobileStore.md#2-配置) |
 | `IIAPMobileQueryCapable` | `NovaFramework.SDK.IAP.Runtime` | 平台商品信息查询能力 | [MobileStore.md](./MobileStore.md) |
 | `IIAPMobileSubscriptionCapable` | `NovaFramework.SDK.IAP.Runtime` | 订阅到期、非消耗品持有、订阅有效期查询能力 | [MobileStore.md](./MobileStore.md) |
 | `IAPMobileErrorCode` | `NovaFramework.SDK.IAP.Mobile.Runtime` | 移动端官方内购商店支付过程失败原因；通过 `IAPResult.ErrorCode` 返回，也写入失败打点 `nova_reason` | [MobileStore.md](./MobileStore.md) |
@@ -41,10 +41,12 @@
 - `MobileExtendedService.RegisterProductCallbacks` 会分别记录 Controller 尚未挂载、已经注册和注册完成，便于确认商品级回调是否已经接入 Unity IAP。
 - `MobileProductFetchCoordinator` 记录商品定义数量、首次成功、失败与重试；成功态下再次收到成功回调时记录 `AlreadySucceeded` 和商品数量，不重复触发已有购买拉取。
 - `MobileRestoreService.OnExistingPurchasesFetched` 即使收到空订单集合，也会记录 ConfirmedOrder 与 PendingOrder 数量；因此可以区分“已有购买回调未到达”和“回调到达但没有历史订单”。
+- “非当前用户待确认订单，保存并返回”表示本次回调已按票据 UID 分流。核实保存结果时，检查同次存储告警及该 UID 存档中的订单键。已有 `AwaitingConfirm` 记录时会直接保留原记录。
 - `MobileStoreService` 继续只负责回调路由，不额外打印 `OnProductsFetched` 到达日志。
 
 ## 当前契约重点
 
+- 切号和登录前收到的平台 `PendingOrder` 按票据 UID 分流。账号存档合并、缺失 UID 和平台确认的条件见[平台待确认订单的账号归属](./MobileStore.md#平台待确认订单的账号归属)。
 - `QueryPendingOrder` 响应里的 `table_id` 是 `long`，客户端优先用它确定商品行，再结合 `parameter` 解码出的 `ReceiptParam` 合并到 `OrderRecordsByKey`；`parameter` 解码不到 `ReceiptParam` 时按空透传兼容旧协议。
 - 购买编码保留 UID / `ReceiptParam` 原字母大小写，订单键及主动支付匹配仍对 `ReceiptParam` 转大写；iOS `AppAccountToken` 经 `Guid` 与平台格式化后不保证保留原大小写，不能据此建立区分大小写的两笔业务订单。
 - 消耗品补单仍走 `PaySuccess`；订阅与非消耗品补单/恢复分别走 `SubscriptionRestored` / `NonConsumeRestored`。没有协调 Restore 正在执行时，也会按类型派发单条恢复通知；不要只订阅 `PaySuccess`。

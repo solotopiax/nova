@@ -31,14 +31,13 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         private readonly MobileValidationLocalOrderScanner m_LocalOrderScanner = new MobileValidationLocalOrderScanner();
 
         /// <summary>
-        /// 已收到平台 PendingOrder 但尚未完成服务端验单确认的平台订单。
-        /// 只保存在内存中，重启后的补单只做服务端验单，不尝试恢复 PendingOrder 引用。
+        /// 等待平台确认的 PendingOrder 对象仅保存在内存中，重启后通过平台再次回调取得。
         /// </summary>
         private readonly Dictionary<string, PendingOrder> m_PendingPlatformOrders = new Dictionary<string, PendingOrder>();
 
         /// <summary>
-        /// 登录前平台回调收集到的待验订单。
-        /// 未登录时不读写账号存档，也不发起验单协议；登录后补单扫描前合并到当前 UID 存档。
+        /// AddAndEnqueue 在登录前收到的待验记录，登录后由补单扫描合并。
+        /// 平台 PendingOrder 已在购买服务按票据 UID 分流，登录前直接写入购买账号存档。
         /// </summary>
         private readonly Dictionary<string, MobileOrderRecord> m_PreLoginOrderRecords = new Dictionary<string, MobileOrderRecord>();
 

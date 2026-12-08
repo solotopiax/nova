@@ -1,0 +1,18 @@
+{
+  "commands": [
+    {
+      "Name": "GameAccountDelete",
+      "Desc": "删除账号",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/delete"
+    },
+    {
+      "Name": "GameAccountLogin",
+      "Desc": "游戏登录",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/loginV1"
+    }
+  ]
+}

@@ -97,7 +97,7 @@ Config 的有效执行坐标要求平台和渠道为非 `None` 的精确枚举�
 
 `nova.project.config.ensure-plugin-instances` 在写盘前先拒绝已有的维度矩阵不一致，并在完整内存副本上预演本次 Ensure；若补行、补实例或启用类型会制造新的未勾选维度冲突，或启用后仍有任一 Platform × Channel × DevelopMode 坐标缺少该类型实例，则以 `blocked` 收口且不修改资产。此时应改用 `matrix` 范围补齐，或先在 ConfigWindow 完成矩阵修复/维度调整，再重新 Plan。
 
-`nova.project.config.patch-coordinate` 原请求对明确坐标的 Namespace 与 AppConfigs 五个固定字符串字段执行批量预演、同组广播和共享保存，设计态仍可编辑其他目标平台。同 Action 的互斥 `operation=coordinate-switch + coordinate` 只保存当前渠道/开发模式，Platform 必须匹配并冻结 Active BuildTarget，不隐式切 Unity 平台、不修改其他配置。两分支只落盘 ConfigMaster；Runtime 导出另行执行。旧请求/Receipt 兼容，精确请求、空值、写集、草稿、失败与只读验证见 [设计态共享保存](../EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md)。
+`nova.project.config.patch-coordinate` 原请求对明确坐标的 Namespace 和 AppConfigs 的四个字符串字段及远端应用配置开关执行批量预演、同组广播和共享保存，设计态仍可编辑其他目标平台。同 Action 的互斥 `operation=coordinate-switch + coordinate` 只保存当前渠道/开发模式，Platform 必须匹配并冻结 Active BuildTarget，不隐式切 Unity 平台、不修改其他配置。两分支只落盘 ConfigMaster；Runtime 导出另行执行。使用旧应用路由字段的请求需要更新；现行字段的请求格式及 Receipt 沿用原有结构。精确请求、空值、写集、草稿、失败与只读验证见 [设计态共享保存](../EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md)。
 
 Android 刷新合同另保存有限 UI Toolkit 角色的真实字段归属，识别既存面板持有的四类引擎渲染资源（含动态 Atlas 页直接持有的复制材质）正常重建；原始对象行完整保留，其余对象、输入纹理、资产、dirty、场景与选择仍严格保护。旧 Snapshot/Receipt 没有角色字段时保持原摘要和原严格比较，不事后升级旧 partial；具体维护边界见 [AndroidResolver](../EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.md)。
 

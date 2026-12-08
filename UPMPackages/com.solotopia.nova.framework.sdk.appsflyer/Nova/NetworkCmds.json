@@ -1,0 +1,11 @@
+{
+  "commands": [
+    {
+      "Name": "AppsFlyerReport",
+      "Desc": "Appsflyer 数据上传",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-appsflyer"
+    }
+  ]
+}

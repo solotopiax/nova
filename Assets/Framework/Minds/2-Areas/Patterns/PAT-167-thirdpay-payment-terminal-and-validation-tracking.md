@@ -5,8 +5,9 @@ summary: 成功 callback 与关闭终态互斥，验单和删单独立记录
 category: module
 type: pattern
 status: active
-date: 2026-09-20
-source: cur-session
+date: 2026-12-08
+source: ThirdPay 客户端源码、包文档及支付页回归用例
+author: Nova team
 aliases:
   - PAT-167-thirdpay-payment-terminal-and-validation-tracking
 keywords:
@@ -22,13 +23,14 @@ related:
   - "[[PAT-136-symptom-driven-debug-trap|PAT-136]]"
   - "[[PAT-153-third-party-callback-response-materialization|PAT-153]]"
   - "[[PAT-165-mobile-iap-pay-failure-track-boundary|PAT-165]]"
+  - "[[RES-014-thirdpay-server-order-lifecycle|RES-014]]"
 ---
 
 # PAT-167：ThirdPay 支付页终态与验单打点分层
 
 ## 适用场景
 
-- 维护 ThirdPay 的 WebView、iOS Safe Browsing、Android 外部浏览器或系统浏览器支付链路。
+- 维护 ThirdPay 在 iOS 的系统浏览器支付页、Android 的外部浏览器支付及返回游戏后的订单处理。
 - 调整 `pay_callback`、支付页关闭、返回 App 兜底验单、启动补单和本地删单埋点。
 - 判断 `nova_iap_local_pay_success`、`nova_iap_local_pay_fail`、`nova_iap_third_pay_close_order`、验单事件和删单事件之间是否应该重复上报。
 
@@ -41,13 +43,13 @@ related:
 5. Deep Link 使用 Unity `Application.deepLinkActivated` 作为 Android 与 iOS 的统一入口。处理 `pay_callback` 前必须校验订单号；无效参数、错单回调和无活动会话只记录日志，不推进当前会话。
 6. 本地订单只有在持久层实际删除成功后才上报 `nova_iap_third_pay_order_removed`，并同时携带删除原因、验单场景、协议码、服务端状态、客户端状态和双订单号。
 7. 原因与状态使用独立属性。关闭原因、支付失败原因、建单失败原因、删单原因、客户端订单状态和验单场景不得混写到同一个枚举属性；`nova_reason_detail` 必须与当前事件的专属枚举一一对应。
-8. ThirdPay 订单生命周期事件只使用 `nova_client_order_id` 和 `nova_server_order_id`，不发送阶段语义不稳定的 `nova_order_id`；尚未取得服务端订单号时对应字段为空。完整事件属性由 [ThirdPayStore.Track.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/ThirdPayStore.Track.cs) 构造，父包不持有渠道开关或 ThirdPay 专属事件。其他 Store 保留各自订单号契约。
+8. ThirdPay 订单生命周期事件只使用 `nova_client_order_id` 和 `nova_server_order_id`，不发送阶段语义不稳定的 `nova_order_id`；尚未取得服务端订单号时对应字段为空。完整事件属性由 `Nova/Scripts/Runtime/ThirdPayStore.Track.cs` 构造，父包不持有渠道开关或 ThirdPay 专属事件。其他 Store 保留各自订单号契约。
 
 ## 系统浏览器接入边界
 
 iOS 的自有 Safe Browsing 由 `SafariServices.framework` 中的 `SFSafariViewController` 提供，不依赖 UniWebView。构建处理器只链接系统 framework，不注册 `uniwebview` 或其他回跳协议；回跳到达 Unity 是项目接入需要独立验证的条件。原生桥只回报页面生命周期，消息解析器只解码 URL，不能把成功展示、URL 可解析或页面关闭当作已支付与可发货证据。
 
-Editor 仅支持既有始终成功模拟；关闭模拟后真实购买在建单前明确失败，不提供旧内嵌页。历史 EmbeddedWebView 枚举保留用于数据兼容，不代表仍有嵌入式实现。当前接入细节见 [ThirdPayStore.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Doc/ThirdPayStore.md#自有系统浏览器与升级说明)。
+Editor 仅支持既有始终成功模拟；关闭模拟后真实购买在建单前明确失败，不提供旧内嵌页。历史 EmbeddedWebView 枚举保留用于数据兼容，不代表仍有嵌入式实现。当前接入细节见 `com.solotopia.nova.framework.sdk.iap.thirdpay` 包内 `Nova/Doc/ThirdPayStore.md` 的「自有系统浏览器与升级说明」。
 
 ## 为什么这样做
 
@@ -57,7 +59,7 @@ Editor 仅支持既有始终成功模拟；关闭模拟后真实购买在建单�
 
 ## 与 Mobile IAP 的边界
 
-`[[PAT-165-mobile-iap-pay-failure-track-boundary|PAT-165]]` 描述 Unity IAP 官方回调与 `PayAsync` 返回边界：活跃支付在返回边界统一上报一次，没有返回链路的迟到回调才兜底上报。ThirdPay 有独立的支付页会话终态，同样要求一次会话只有一个页面终态事件。
+[[PAT-165-mobile-iap-pay-failure-track-boundary|PAT-165]] 描述 Unity IAP 官方回调与 `PayAsync` 返回边界：活跃支付在返回边界统一上报一次，没有返回链路的迟到回调才兜底上报。ThirdPay 有独立的支付页会话终态，同样要求一次会话只有一个页面终态事件。
 
 ## 反模式
 
@@ -79,15 +81,15 @@ Editor 仅支持既有始终成功模拟；关闭模拟后真实购买在建单�
 
 ## 来源与验证依据
 
-- 代码事实：
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/ThirdPayStore.ExternalBrowser.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/ThirdPayStore.ExternalBrowser.cs)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/ThirdPayStore.Track.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/ThirdPayStore.Track.cs)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/Services/Order/ThirdPayOrderValidationService.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/Services/Order/ThirdPayOrderValidationService.cs)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/Data/ThirdPayTrackTypes.cs](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Scripts/Runtime/Data/ThirdPayTrackTypes.cs)
-- 当前文档：
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Doc/ThirdPayStore.md](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Doc/ThirdPayStore.md)
-  - [UPMPackages/com.solotopia.nova.framework.sdk.iap/Nova/Tracks/Tracks.xlsx](../../../../../UPMPackages/com.solotopia.nova.framework.sdk.iap/Nova/Tracks/Tracks.xlsx)
+[定位已安装的 SDK 包](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)后，在对应包根打开下列文件。
+
+- `com.solotopia.nova.framework.sdk.iap.thirdpay` 包内收录`Nova/Scripts/Runtime/ThirdPayStore.ExternalBrowser.cs`、`Nova/Scripts/Runtime/ThirdPayStore.Track.cs`、`Nova/Scripts/Runtime/Services/Order/ThirdPayOrderValidationService.cs`、`Nova/Scripts/Runtime/Data/ThirdPayTrackTypes.cs`、`Nova/Doc/ThirdPayStore.md`。
+- `com.solotopia.nova.framework.sdk.iap` 包内收录`Nova/Tracks/Tracks.xlsx`。
 - 回归依据：
   - `Assets/Tests/Editor/IAP/ThirdPayExternalBrowserFlowTests.cs`
   - `Assets/Tests/Editor/IAP/ThirdPayPolicyAndStatusTests.cs`
   - `Assets/Tests/Editor/IAP/ThirdPayWebViewContractTests.cs`
+
+## 2026-12-08 · 从页面事件查到渠道订单
+
+页面终态用于定位回流和关闭。要追查这笔钱按什么价格扣款、渠道何时确认成功、漏单如何补发，按同一订单查 [[RES-014-thirdpay-server-order-lifecycle|ThirdPay 网页支付服务端业务契约]]。

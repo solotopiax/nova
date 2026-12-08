@@ -7,8 +7,8 @@
 ## 接入步骤
 
 1. 安装本包（AIHelp Unity SDK 6.0 已随包 bundle，无需额外安装原厂包）。
-2. 在 ConfigMaster 中启用 `AIHelpPluginConfig`，填入 netcmd 指令名 `ServerCmdName`（如 `AIHelpServerUrl`，运行时由框架 `INetworkManager` 按该指令名从 netcmd 表解析出完整 URL 并取域名传给 AIHelp）与 AIHelp 后台分配的 `AppId`，以及可选的 `InitialLanguage` / `EnableLogging`。
-3. `SDKManager` 按插件声明的配置类型自动拉取并注入。`ServerCmdName` / `AppId` 缺失、指令未找到或域名解析失败时，插件记录 Warning 并抛出 `InvalidOperationException`；Manager 隔离该插件失败，状态为 `Failed`，`IsAvailable` 不会置为 true。成功调用原厂初始化并注册监听后，才完成本地初始化。
+2. 在 ConfigMaster 中启用 `AIHelpPluginConfig`，开启客服服务，填写 AIHelp 后台分配的 `AppId`，按需设置 `InitialLanguage` 和 `EnableLogging`。
+3. `SDKManager` 按插件声明的配置类型自动拉取并注入。服务关闭、缺少 `AppId`、指令未找到或域名解析失败时，插件记录 Warning 并抛出 `InvalidOperationException`；Manager 隔离该插件失败，状态为 `Failed`，`IsAvailable` 不会置为 true。成功调用原厂初始化并注册监听后，才完成本地初始化。
 4. 在已有启动链中等待 `Nova.SDK.WaitForPluginAsync<AIHelpPlugin>(ct)` 并确认 `SDKPluginInitializationState.Ready`，再通过 `TryGet` 获取实例；`GetSDKVersion()` 非空可作为本地初始化探针。客服后台配置与页面真正可用仍需以已授权的 `Show(entranceId)` 返回值及平台回调验证。
 5. 游戏登录成功后通过 `Nova.SDK.Login(uid, userProperties)` 交付账号；Manager 在插件就绪后调用 `ISDKLoginReceiver.OnSDKLogin`，AIHelp 自动同步 UID。已有 GameLogin 路径会发出通知，不重复调用；需要 `name` / `serverId` / 标签 / 自定义数据时，业务再按需补充富信息。
 
@@ -16,12 +16,12 @@
 
 | 字段 | 说明 |
 | --- | --- |
-| `ServerCmdName` | NetCmd 指令名（如 `AIHelpServerUrl`）。由 `INetworkManager` 解析完整 URL，移除 `http://` / `https://` 并截去路径后传入原厂初始化。未设置默认指令名；缺失或域名解析失败导致初始化失败。 |
+| `EnableService` | 是否初始化客服服务。新配置默认开启，旧配置中服务指令缺失或留空会保留关闭状态。 |
 | `AppId` | AIHelp 后台为当前应用分配的 App ID，传入原厂初始化。未设置默认值；缺失导致初始化失败。 |
 | `InitialLanguage` | 初始语言码（如 `en`、`zh-CN`）。留空则用 AIHelp 默认；运行时可经 `SetLanguage` 切换。 |
 | `EnableLogging` | 是否开启原厂 SDK 日志，默认 false；开发期按需开启。 |
 
-`ServerCmdName` 对应的 netcmd 指令需提前在 netcmd 表中配置好指向 AIHelp 域名的 Host；`AppId` 由 AIHelp 后台控制台为对应应用创建后分配，不是本包自定义的值；`entranceId`（见下）同样在 AIHelp 后台创建入口后获得，用于区分不同场景（如登录页客服入口、设置页客服入口等）。
+加载内置表后，包通过 `AIHelpServerUrl` 解析完整地址，取域名传给 AIHelp。仍使用普通表时，旧配置填写的自定义名称继续生效。请为其 HostKey 配置 AIHelp 域名。原来使用自定义名称时，在 `NetworkCmdsBuiltin.xlsx` 的 `AIHelpServerUrl` 行保留项目路由。`AppId` 由 AIHelp 后台控制台为对应应用创建后分配，不是本包自定义的值；`entranceId`（见下）同样在 AIHelp 后台创建入口后获得，用于区分不同场景（如登录页客服入口、设置页客服入口等）。
 
 ## 公开方法
 

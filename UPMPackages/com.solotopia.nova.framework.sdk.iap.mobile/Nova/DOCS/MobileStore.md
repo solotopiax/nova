@@ -44,23 +44,29 @@
 | 属性 | 默认值 | 说明 |
 |---|---|---|
 | `Enabled` | `true` | 是否启用移动端官方内购商店 |
+| `ProductFetchRetryDelaysMs` | `2000 / 5000 / 10000` | 商品拉取整体失败后的自动重试延迟，单位毫秒；空列表或非正数回落默认值 |
+
+下表列出六个只读属性及随包提供的标准指令名。旧项目如保留了自定义指令名，在网络模块仍使用普通表时可以继续查单和验单。迁移时请将自定义主机键、路径等设置移入对应的内置行，再导出并加载内置指令表。加载后商店会自动选用标准指令名。
+
+| 只读属性 | 固定指令名 | 用途 |
+|---|---|---|
 | `GoogleQueryPendingOrderCmdName` | `IAPGoogleQueryPendingOrder` | Google 查询未完成订单 Cmd |
 | `GoogleVerifyCmdName` | `IAPGoogleVerify` | Google 普通内购验单 Cmd |
 | `GoogleVerifySubscriptionCmdName` | `IAPGoogleVerifySubscription` | Google 订阅验单 Cmd |
 | `AppleQueryPendingOrderCmdName` | `IAPAppleQueryPendingOrder` | Apple 查询未完成订单 Cmd |
 | `AppleVerifyCmdName` | `IAPAppleVerify` | Apple 普通内购验单 Cmd |
 | `AppleVerifySubscriptionCmdName` | `IAPAppleVerifySubscription` | Apple 订阅验单 Cmd |
-| `ProductFetchRetryDelaysMs` | `2000 / 5000 / 10000` | 商品拉取整体失败后的自动重试延迟，单位毫秒；空列表或非正数回落默认值 |
 
 ### 接入与验收顺序
 
 1. 在 `Nova → Open PlugPals → 外网仓库` 安装 `com.solotopia.nova.framework.sdk.iap.mobile`，确认 UPM 已解析父包与 Unity IAP `5.4.4` 等清单依赖。支持 Unity `6000.4.x`，最低 `6000.4.2f1`。
 2. 在 ConfigMaster 启用 IAP、添加并启用 `MobileStoreConfig`。通过 IAP Products / SKU Excel 维护商品；Mobile 读取 `ProductID`，不使用 `ThirdProductID`。商品必须与目标平台后台实际商品匹配；平台注册会 Trim SKU，后续表查询使用原值，因此配置中不要保留 SKU 首尾空白。
-3. 在 Network 配置中登记所用平台的查单、普通验单及订阅验单 NetCmd 和对应 Host，完成项目正式导出与加载。上表默认值只是命令名称，不会创建路由、服务端接口或商店商品；协议见 [MobileUtils.md](./MobileUtils.md#mobileiapnetservice)。
+3. 刷新 Network Inspector 的「指令表格导出」，打开 `NetworkCmdsBuiltin.xlsx`，核对所用平台指令的主机键和路径，然后导出指令数据及类型。服务端需要提供对应能力，商店后台需要登记商品。[验单协议](./MobileUtils.md#mobileiapnetservice)
 4. 将 IAP、商品与 Network 配置正式导出到当前坐标的 `ConfigRuntimeSO`。Excel 导入和 Inspector 编辑只修改配置源，不会自动更新运行时导出物；如需提交商品目录，另按 [父包商品目录协议](../../README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.iap` 包内 `Nova/Doc/IAPProductCatalogProtocol.md`） 操作。
 5. 后端登录成功时调用 `Nova.SDK.Login(uid, userProperties)`，由 SDKManager 在 IAP Ready 后交付或补交最新 UID；业务仍需调用 `CheckLocalOrdersAsync`。用户主动恢复购买使用 `RestorePurchasesAsync`，不要把它用于每次启动或后台订阅刷新。
 6. 按商品类型接入 `PaySuccess`、`SubscriptionRestored` 和 `NonConsumeRestored`，并在退出所属业务生命周期时释放订阅。返回值与事件可能重复指向同一订单，均交给同一业务幂等入口；实际发货必须检查 `IsSuccess && CanDeliver`。
 7. 在目标平台准备真实商品、测试账号与可用验单后，分别验证主动购买、取消、验单失败补单、跨启动恢复、平台确认及实际履约。Editor 模拟成功、配置导出、商店连接和商品查询各自只证明对应环节，不能替代设备、服务端或实际支付证据。
+8. 多账号项目另行核对待确认订单的凭据写入哪个游戏账号、已有同键账单是否保留业务参数，以及原账号补验、平台确认各自的结果。见[平台待确认订单的账号归属](#平台待确认订单的账号归属)。
 
 ## 3. MobileStore 关键属性
 
@@ -167,7 +173,8 @@ IAPPlugin.PayAsync<IAPResult>(IAPMobileRequest)
                     ├── 订阅商品自身仍在有效期内 → 返回 SubscriptionIsReady，不发起平台购买
                     ├── 写 Purchasing 占位订单
                     ├── 发起平台购买
-                    ├── 平台回调后写 PendingValidate 并入验单队列
+                    ├── Pending 回调先核对购买 UID，异号时转存购买账号，缺少 UID 时保留平台待确认状态
+                    ├── 同账号回调遇到 AwaitingConfirm 时重试确认，其余待验订单进入验单队列
                     ├── MobileValidationService 批量验单后派发结果
                     └── 验单通过且持有平台 PendingOrder → 置 AwaitingConfirm + ConfirmPurchase，ack 回调后删除记录
 ```
@@ -183,21 +190,33 @@ IAPPlugin.CheckLocalOrdersAsync
   └── MobileStore.CheckLocalOrdersAsync
         └── MobileValidationService.CheckLocalOrdersAsync
               ├── 未登录时直接跳过，不发起 QueryPendingOrder / Verify 协议
-              ├── 启动期 OnProductsFetched 会自动 FetchPurchases 恢复平台 PendingOrder，不调用 RestoreTransactions
-              ├── 登录前收到的 PendingOrder 只暂存在内存，登录后先合并到当前 UID 存档
               ├── 每次扫描都向服务端发送 QueryPendingOrder
               ├── 优先按服务端返回的 `table_id`（long）确定商品行，并结合 `parameter` 解码出的 `ReceiptParam` merge 到本地 `OrderRecordsByKey`
               ├── 服务端返回的 Google token 可补齐本地 Purchasing 占位记录
               ├── `MobileValidationLocalOrderScanner` 本地扫描 PendingValidate / ValidateFailed / 具备凭据的 Purchasing
               ├── `MobileValidationQueueCoordinator` 统一处理订单键入队去重和队列单次执行保护
-              ├── AwaitingConfirm 跳过，不重发验单；交由本次 FetchPurchases 重新拉取到 PendingOrder 后重试确认
+              ├── AwaitingConfirm 跳过，不重发验单；待平台再次返回对应的 PendingOrder 时重试确认
               ├── Google 订单缺少 purchase token 时保留记录，不发送 VerifyGoogleIap
               └── 本地补单扫描结束后触发一次 CheckEntitlement；商店、商品或平台已有购买未就绪时登记延后请求，在票据缓存完成后补跑
 ```
 
-登录前平台回调可能先于业务 `SetUserId` 到达。此时 Mobile 只收集待验单数据，不读写账号存档，也不发起服务端协议；商品拉取后只自动 `FetchPurchases` 恢复平台已有购买，不调用 `RestoreTransactions`。业务登录后调用 `CheckLocalOrdersAsync`，会按“合并暂存订单 → 拉取服务端未完成订单 → 本地验单 → 权益查询”的顺序执行。若登录补单早于商店连接、商品或平台已有购买拉取完成，服务端查单和具备凭据的本地订单仍立即处理，权益刷新登记为延后请求。`FetchPurchases` 成功回调先缓存 ConfirmedOrder receipt 并处理 PendingOrder，再补跑延后权益刷新；因此不会先生成缺少 Google token / Apple order id 的 Restore 占位记录，也不会提前派发空恢复事件。失败回调优先消费已登记的权益刷新；没有延后请求时再执行服务端、本地和权益兜底。完整补单流程串行执行；订阅倒计时也先经 RestoreService 发起已有购买拉取，票据缓存完成后再刷新权益。
+业务登录后调用 `CheckLocalOrdersAsync`，先查询该账号的服务端未完成订单，再扫描本地记录。若商店、商品或平台已有购买尚未就绪，有凭据的本地订单仍可验单，订阅和非消耗品的权益刷新延后。商品就绪或订阅倒计时到期时，`FetchPurchases` 成功回调缓存已确认订单的票据，并把待确认订单交给购买服务。订单处理后再补跑延后的权益刷新，已登录且没有延后请求时执行完整补单扫描。
 
 `CheckEntitlement` 的 `FullyEntitled` 只代表平台侧仍返回持有记录，不直接等价于订阅仍有效。权益回调会先缓存 `Entitlement.Order.Info.Receipt`，为 Google token 或 Apple order id 提供就地兜底；随后订阅流程从 `PurchasedProductInfo[*]` 中筛选当前商品并读取最晚到期时间。明确过期时按 `NotEntitled` 处理；读不到匹配到期时间时保留平台状态并交由服务端验单。非消耗品不受订阅到期过滤影响。
+
+### 平台待确认订单的账号归属
+
+购买回调和 `FetchPurchases` 都可能返回 `PendingOrder`。Mobile 从该笔订单的透传参数读取购买 UID，与已同步给商店的游戏 UID 逐字符比较，区分大小写。商品表 ID 会优先从透传读取，缺失时按平台商品 ID 查表，仍无法确定商品时结束本次回调。iOS 会按 UUID 格式回传账号字段，实际返回的 UID 拼写用于比较和存档。详见[透传编解码](./MobileUtils.md)。
+
+| 收到待确认订单时 | 此次回调如何处理 |
+|---|---|
+| 已登录购买账号 | 缓存票据。已验单且在等平台确认的订单直接重试确认，其余订单走现有验单流程。 |
+| 尚未登录，或已登录另一账号 | 按票据 UID 打开购买账号的存档，合并该笔凭据后结束回调。当前账号不会因此验单、确认或收到发货通知。 |
+| 透传缺失、格式无法解析，或 UID 槽全为零 | 结束回调，订单留在平台待确认。 |
+
+存档使用 `iap_mobile` 下的 `data_{uid}`。同一个 `tableId + ReceiptParam` 命中旧单时保留业务参数，补入平台提供的凭据，并标为待补单。旧单已经是 `AwaitingConfirm` 时原样保留。找不到旧单时才新增。Android 保存购买令牌，iOS 保存本笔交易号。若旧存档已存在但无法读取，客户端会保留旧档。存储不可用或保存失败时，订单仍处于平台待确认状态。
+
+切回购买账号后，`SetUserId` 加载该账号存档。`CheckLocalOrdersAsync` 可用存档凭据补验；本地扫描会跳过 `AwaitingConfirm`，待商店再次返回相应 `PendingOrder` 时重试平台确认。只收到历史 `ConfirmedOrder` 时，启动流程按商品缓存票据，订阅和非消耗品随后通过权益查询及服务端验单决定恢复结果。
 
 ## 7. 订单状态机
 
@@ -215,13 +234,13 @@ IAPPlugin.CheckLocalOrdersAsync
 
 | 值 | 名称 | 客户端处理 |
 |---|---|---|
-| 1 | `PendingVerify` | 客户端还未发过校验协议；保留订单等待重试 |
-| 2 | `Verified` | 校验完毕；删除记录并派发可发货成功 |
-| 3 | `Reissued` | 奖励已通过其他渠道补发；删除记录并派发成功，`CanDeliver=false` |
-| 4 | `Delivered` | 服务端已处理过订单；删除记录并派发成功，`CanDeliver=true`，客户端仍按本地幂等规则补发奖 |
-| 5 | `Invalid` | 无效订单；删除记录并派发失败 |
+| 1 | `PendingVerify` | 服务端仍将订单标记为待验，客户端保留记录等待重试 |
+| 2 | `Verified` | 校验完毕，结果允许发货 |
+| 3 | `Reissued` | 奖励已通过其他渠道补发，结果成功，`CanDeliver=false` |
+| 4 | `Delivered` | 服务端已处理过订单，结果成功，`CanDeliver=true`，业务按原单幂等履约 |
+| 5 | `Invalid` | 客户端删除待验记录，派发 `PayFailed` 并结束本次处理 |
 
-上表「删除记录」经 `FinalizeVerifiedOrderRecord` 收尾：先更新本地权益，若该订单仍持有平台 `PendingOrder`，先置 `AwaitingConfirm` 并落盘、发起 `ConfirmPurchase`，待 ack 回调（`OnPurchaseConfirmed`）到达后再删除；无待确认平台订单时才立即删除。正常路径随后派发业务结果，不等待平台 ack；实际发货由项目处理，平台确认与发货不共享事务。
+`Verified`、`Reissued` 和 `Delivered` 都进入 `FinalizeVerifiedOrderRecord`。持有平台 `PendingOrder` 时，客户端先保存 `AwaitingConfirm`，发起 `ConfirmPurchase`，在收到平台确认成功回调后删除本地记录。没有待确认平台对象时直接删除本地记录。业务结果可以早于平台确认回调到达，奖励到账须由项目按原单核对。
 
 `PaySuccess` 派发按 `tableId + ReceiptParam` 组成的订单键做运行期去重，不使用平台 `TransactionId` 作为业务判断依据。`MobileStore` 仍维护当前运行期平台订单打点 key 缓存，但只用于平台 Pending / Confirmed 双回调的本地支付成功打点去重：Apple 使用 `TransactionId`，Google 使用 `GoogleToken`。验单成功打点另按当前 UID 持久化平台订单号去重：Apple 使用 transaction id，Google 优先使用服务端验单响应 `OrderId`、缺失时回退当前运行期 Google `OrderId`；持久化列表和运行期兜底缓存最多各保留 300 条，新增超限时淘汰最老记录。旧版 `google:{purchaseToken}` 会在同一订单再次验单成功时迁移为订单号键并跳过重复打点。
 
@@ -336,7 +355,7 @@ Mobile 在 `MobileStore.Track.cs` 中构造订单号、验单状态和失败原�
 | 验单队列处理 | 经 `MobileServiceHub.RunBackgroundTask` 启动，接入移动端官方内购商店运行期取消令牌 |
 | 商品成功后的权益刷新 | 先标记并发起 `FetchPurchases`；已有购买回调前只登记延后请求，成功缓存票据或失败收口后再经 `RunBackgroundTask` 补跑 |
 | 回到前台重新拉取已有购买 | `MobileStore` 实现 `IIAPStorePauseListener` / `IIAPStoreFocusListener`，Android 下拉取期间回到前台时经 `RunBackgroundTask` 延迟 3 秒重新 `FetchPurchases`，Pause 与 Focus 同时恢复只安排一次；用于规避 Unity IAP 前台重拉覆盖回调（`[UnityIAP-FocusRefetch-Workaround]`） |
-| 平台已有购买后的补单扫描 | 成功回调先缓存平台票据和 PendingOrder，再补跑延后权益或进入统一补单；失败回调优先补跑延后权益，没有延后请求时执行完整补单兜底 |
+| 平台已有购买后的补单扫描 | 成功回调先缓存已确认订单票据，并按购买 UID 处理待确认订单。之后补跑延后权益或进入统一补单。失败回调优先补跑延后权益，没有延后请求时执行完整补单兜底 |
 | 订阅到期倒计时 | 自身 CTS 与 Hub 运行期取消令牌链接，Dispose 时统一取消；到期后经 RestoreService 发起 `FetchPurchases`，回调收口后继续权益刷新，不进入 `RestoreTransactions` |
 | 支付验单结果桥接 | 经 `RunBackgroundTask` 等待验单 TCS；Dispose 时取消等待，并以 `StoreNotAvailable` 失败结果解除支付 await，不向业务抛取消异常 |
 
@@ -433,7 +452,7 @@ Android 运行期的 `TransactionId` 承载 Google `OrderId`，服务端验单�
 | `PayAsync` | 入口检查 ct，但进入普通平台购买后等待的支付 TCS 没有绑定该调用令牌，也没有统一默认超时；Deferred 回调只记录，不完成支付等待。运行期释放取消验单桥接与平台交易撤销是不同动作。 |
 | `RestorePurchasesAsync` | 未 Ready、未登录或已有 Restore 时可返回空；取消通过 FinishRestore 返回已收集的部分结果，不代表全量完成或所有订单失败。平台恢复/权益回调没有统一默认期限或 generation；重复、迟到回调仍须结合当前状态判断。 |
 
-`SetUserId` 只有有效 UID 变化才清运行期打点缓存并加载新存档，同 UID 不重读，空 UID 不清旧账号。它不重建 Hub 取消源，不取消已经发送的 HTTP、支付 TCS、验单队列或登录前订单暂存；本地订单键只含正 `tableId + "|" + ReceiptParam.ToUpperInvariant()`，不含 UID，不 Trim。回调的当前支付匹配按 tableId 和归一化 ReceiptParam，不额外比较解码 UID 或 transaction id。切号时不能依赖存档路径分开就推断旧交易结果已经隔离；服务端仍需按真实账号和稳定订单号履约幂等。
+`SetUserId` 只有有效 UID 变化才清运行期打点缓存并加载新存档，同 UID 不重读，空 UID 不清旧账号。它不重建 Hub 取消源，不取消已经发送的 HTTP、支付 TCS、验单队列或登录前订单暂存；本地订单键只含正 `tableId + "|" + ReceiptParam.ToUpperInvariant()`，不含 UID，不 Trim。`PendingOrder` 先按票据 UID 判断归属，同账号的当前支付再按 tableId 和归一化 ReceiptParam 匹配，平台交易号不参与匹配。切号时不能依赖存档路径分开就推断旧交易结果已经隔离；服务端仍需按真实账号和稳定订单号履约幂等。
 
 本地存档及事件不是一笔事务。旧订单迁移只修改内存，已有新键优先，迁移后需正常保存；保存失败可能留下已改内存。平台回调主要取购物车首商品，不能把当前单商品路径解释成多商品订单的完整支持。结束活跃状态、弹 Loading、派发事件和完成 TCS 有明确先后；事件、日志、打点或持久化抛错可能发生在 TCS 完成前，部分路径已清完成源引用后也不会自动补偿。`DisposeAsync` 逐服务释放且没有总体 finally/join，不能把取消通知视为所有厂商与网络操作已结束。
 

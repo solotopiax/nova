@@ -23,10 +23,8 @@
 | `AdChannelPluginBase.Threading.cs` | 回调快照、Unity 主线程 FIFO 队列和即时收益入口 |
 | `AdChannelPluginBase.Track.cs` | `Raise*` 入口、通用打点、属性合并和 Banner 累计持久化 |
 | `AdChannelPluginBase.RevenueReport.cs` | 收益回调后的 收益上报调度、生命周期取消和结果日志 |
-| `Services/AdRevenueReportNetService.cs` | 收益请求参数校验、`PbNetIAAReportReq` 构造和 `NetService` 发送 |
+| [AdRevenueReportNetService.cs](../Scripts/Runtime/Services/AdRevenueReportNetService.cs) | 收益请求参数校验、`PbNetIAAReportReq` 构造和 `NetService` 发送 |
 | `AdChannelConfigList.cs` | 渠道配置列表、全局开关和共享重试间隔配置 |
-
-所有文件均位于上述源码目录。
 
 ---
 
@@ -38,6 +36,7 @@ classDiagram
     IAdInternalPlugin <|-- AdChannelPluginBase
     IAdChannelLifecycle <|-- AdChannelPluginBase
     AdChannelPluginBase <|-- MaxAdPlugin
+    AdChannelPluginBase <|-- AdMobAdPlugin
 ~~~
 
 `IAdInternalPlugin` 继承 `IBannerControl`。广告聚合插件 `AdPlugin` 负责创建和管理渠道，并选择本次显示哪一个 Banner。MAX 和 AdMob 共用本基类的显隐、刷新恢复和销毁流程，分别对接各自 SDK 的视图与事件。
@@ -63,7 +62,7 @@ classDiagram
 | `m_AdCallbackGeneration` | `int` | 释放时失效已排队动作的版本号 |
 | `m_TrackPlugins` | `IReadOnlyList<ITrackPlugin>` | 初始化时从 `SDKComponent.GetAll<ITrackPlugin>()` 缓存的通用打点目标 |
 | `m_BannerIlrdPersistManager` | `IFileFragmentManager` | 初始化时获取，累计回调复用，释放时清除 |
-| `m_RevenueReportCmdName` | `string` | 广告收益上报 NetworkCmd 名称；为空时跳过自动上报 |
+| `m_EnableRevenueReport` | `bool` | 启用时使用包内指令 `AdRevenueReport` 上报收益 |
 | `m_RevenueReportNetService` | `AdRevenueReportNetService` | 统一构造并发送广告收益上报请求 |
 
 ### 配置与派生类属性
@@ -111,6 +110,8 @@ public abstract string Name { get; }
 public abstract AdChannelType Channel { get; }
 
 public void ApplyGlobalConfig(AdChannelConfigList globals);
+public void ApplyGlobalConfig(AdChannelConfigList globals, bool enableRevenueReport);
+// 旧调用兼容。非空参数启用收益上报；单表项目沿用该别名，加载内置表后使用标准名称。
 public void ApplyGlobalConfig(AdChannelConfigList globals, string revenueReportCmdName);
 public UniTask InitializeAsync(IAdChannelConfig config, CancellationToken ct);
 public UniTask DisposeAsync(CancellationToken ct);

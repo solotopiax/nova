@@ -477,9 +477,9 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
                 return FirebasePushTaskFlushResult.Empty;
             }
 
-            if (m_Config == null || string.IsNullOrWhiteSpace(m_Config.PushCmdName))
+            if (m_Config == null || !m_Config.EnablePushTasks)
             {
-                Log.Warning(LogTag.Firebase, "Firebase push task 协议名为空，缓存保留等待下次发送。");
+                Log.Warning(LogTag.Firebase, "Firebase 推送任务发送已关闭，缓存保留等待下次发送。");
                 return FirebasePushTaskFlushResult.Failed;
             }
 

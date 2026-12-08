@@ -69,13 +69,21 @@ namespace NovaFramework.Sdk.Firebase.Samples.Tests.Editor
             StringAssert.Contains("SetPushTaskSendButtonInteractable(true)", methodsSource);
         }
 
+        /// <summary>验证示例正式配置启用推送，并沿用项目原有的五条批量发送阈值。</summary>
         [Test]
-        public void DemoFirebaseView_ConfigFlushesSinglePushTaskForManualTesting()
+        public void DemoFirebaseView_RuntimeEnablesPushAndPreservesBatchSize()
         {
-            string configSource = File.ReadAllText(c_ConfigRuntimePath);
-
-            StringAssert.Contains("m_PushCmdName: FirebasePush", configSource);
-            StringAssert.Contains("m_PushFlushBatchSize: 1", configSource);
+            using var config = new SerializedObject(AssetDatabase.LoadMainAssetAtPath(c_ConfigRuntimePath));
+            var plugins = config.FindProperty("EnabledSDKConfigs");
+            for (int i = 0; i < plugins.arraySize; i++)
+            {
+                var plugin = plugins.GetArrayElementAtIndex(i);
+                if (plugin.managedReferenceFullTypename != "NovaFramework.SDK.FirebasePlugin.Runtime NovaFramework.SDK.FirebasePlugin.Runtime.FirebasePluginConfig") continue;
+                Assert.That(plugin.FindPropertyRelative("m_EnablePushTasks").boolValue, Is.True);
+                Assert.That(plugin.FindPropertyRelative("m_PushFlushBatchSize").intValue, Is.EqualTo(5));
+                return;
+            }
+            Assert.Fail("Firebase Demo 的运行时配置缺少 Firebase 插件。");
         }
 
         [Test]

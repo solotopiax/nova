@@ -218,13 +218,13 @@ namespace NovaFramework.SDK.AppsFlyerPlugin.Runtime
         /// 直接拿到 fetch 返回值作为协议参数（不再二次调用 GetAppsFlyerID），与初始化期"await FetchDataAsync 拿到值后写入 setAdditionalData"模式一致；
         /// 把"初始化结果"与"登录结果"统一为"先 await 拿值、再用值"的可等待过程，便于其他模块复用同一形态。
         /// AppsFlyerId 由本插件在 InitializeAFSDKAsync 末尾通过 PublishData 发布，故 fetch 走 this（IAttributionPlugin 自身）；
-        /// m_ReportNetService 或 m_RuntimeConfig 为 null（守卫早返回路径）时静默跳过；
+        /// 标识上报关闭或服务、配置缺失时跳过；
         /// CancellationToken 暂用 default（无 Plugin 生命周期 CTS）；OperationCanceledException 静默吞，其他异常仅记日志不上抛。
         /// </summary>
         /// <returns>UniTaskVoid，专用于 Fire-and-Forget 调用。</returns>
         private async UniTaskVoid ReportOnLoginAsync(long sessionId)
         {
-            if (m_ReportNetService == null || m_RuntimeConfig == null)
+            if (m_ReportNetService == null || m_RuntimeConfig == null || !m_RuntimeConfig.EnableIdentifierReport)
             {
                 return;
             }

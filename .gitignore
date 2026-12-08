@@ -223,3 +223,6 @@ TextToolDatas/unpackTemp/temp/global-metadata.dat
 TextToolDatas/unpackTemp/temp/RuntimeInitializeOnLoads.json
 TextToolDatas/unpackTemp/temp/ScriptingAssemblies.json
 TextToolDatas/unpackTemp/temp/unity default resources
+
+# Coding agent (ACP) local task workspace
+.acp/

@@ -4,8 +4,9 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import json
 
-from database import (RECENT_REPORT_DAYS, USAGE_ENTRIES_SELECT, action_key_sql, current_usage_select,
-                      implementation_events_sql, workflow_traces_sql)
+from compact_usage import window_start
+from database import (Database, RECENT_REPORT_DAYS, USAGE_ENTRIES_SELECT, action_key_sql, current_usage_select,
+                      latest_action_verification, workflow_traces_sql)
 from protocol import GENERATED_ACTIONS, HOOK_EVENTS, HOST_EVENTS
 from snapshot_reasons import HOST_EVENT_NAMES, HOST_STATE_NAMES, snapshot_reasons
 
@@ -465,20 +466,26 @@ def workspace_fact(group, item):
     return f"工作区 {group['workspace'][:8]}（{group['framework']}），{stamp:%Y-%m-%d %H:%M:%S} UTC。" + item["evidence"]
 
 
-def read_project_diagnostics(db, project_id, through):
+def read_project_diagnostics(db, project_id, through, *, usage_activity=None):
     """与导出的日志共用调用方的只读事务和截止时间。"""
-    args = {"project": project_id, "since": through - RECENT_REPORT_DAYS * 86400, "through": through}
+    args = {"project": project_id, "since": through - RECENT_REPORT_DAYS * 86400, "through": through,
+            "first_day": window_start(through, RECENT_REPORT_DAYS)}
     groups = {}
     project = db.execute("SELECT id,name FROM projects WHERE id=:project", args).fetchone()
     if project is None:
         return None
     rows = db.execute(RECENT + """
-        SELECT workspace,version,MAX(observed_at) AS last,
-               MAX(CASE WHEN json_extract(payload,'$.editor_framework') NOT IN ('','unknown') OR
+        , version_evidence AS (
+            SELECT workspace,version,observed_at,CASE WHEN json_extract(payload,'$.editor_framework') NOT IN ('','unknown') OR
                           (kind='workflow' AND stage='upgrade' AND json_extract(payload,'$.source')='editor'
                            AND json_extract(payload,'$.operation')='framework-loaded' AND json_extract(payload,'$.outcome')='success')
-                        THEN observed_at END) AS loaded
-        FROM recent GROUP BY workspace,version ORDER BY workspace,last DESC,version
+                        THEN observed_at END AS loaded FROM recent
+            UNION ALL
+            SELECT workspace,COALESCE(NULLIF(framework,''),'unknown'),last_used,NULL FROM usage_rollups
+            WHERE project_id=:project AND day>=:first_day AND last_used<=:through
+        )
+        SELECT workspace,version,MAX(observed_at) AS last,MAX(loaded) AS loaded
+        FROM version_evidence GROUP BY workspace,version ORDER BY workspace,last DESC,version
         """, args)
     for row in rows:
         group = {"workspace": row["workspace"], "framework": row["version"], "observed_at": row["last"],
@@ -490,6 +497,7 @@ def read_project_diagnostics(db, project_id, through):
             remember(group, "version", "observed", "此组按上报端当时记录的 Framework 版本归类，缺少 Editor 实际载入版本的独立采样。", row["last"])
     known = db.execute("""SELECT workspace FROM automatic_workspaces WHERE project_id=:project
                           UNION SELECT workspace FROM reports WHERE project_id=:project
+                          UNION SELECT workspace FROM usage_rollups WHERE project_id=:project
                           UNION SELECT workspace FROM archived_actions WHERE project_id=:project
                           UNION SELECT workspace FROM archived_action_drivers WHERE project_id=:project""", args)
     active = {workspace for workspace, _ in groups}
@@ -519,7 +527,10 @@ def read_project_diagnostics(db, project_id, through):
         snapshot_checks(groups[row["workspace"], row["version"]], row, args["since"])
     collect_implementation(db, args, groups)
     collect_workflows(db, args, groups)
-    collect_usage(db, args, groups)
+    if usage_activity is None:
+        _, usage_activity, _ = Database.usage_analysis_rows(db, RECENT_REPORT_DAYS, through,
+                                                            project_id=project_id, include_activity=True)
+    collect_usage(db, args, groups, usage_activity)
     project_sources, project_tools = Counter(), Counter()
     source_at = None
     for group in groups.values():
@@ -529,7 +540,8 @@ def read_project_diagnostics(db, project_id, through):
             project_tools.update(checks["source"]["tool_counts"])
             source_at = max(source_at or 0, checks["source"]["observed_at"])
     conclusions = project_conclusions(groups.values(), project_sources)
-    conclusions.extend(workflow_failure_conclusions(db, args))
+    tool_failures, verification = workflow_failure_conclusions(db, args)
+    conclusions.extend(tool_failures)
     for group in groups.values():
         checks = group["checks"]
         group["checks"] = [checks.get(key) or check(key, default, "本工作区和版本在窗口内没有此项直接证据。",
@@ -547,93 +559,126 @@ def read_project_diagnostics(db, project_id, through):
         summary.append(check("source", status, note, source_at) | {"counts": dict(project_sources),
                              "tool_counts": dict(project_tools)})
     return {"project": dict(project), "since": args["since"], "through": through, "conclusions": conclusions,
-            "workspaces": workspaces, "checks": summary}
+            "workspaces": workspaces, "checks": summary, "generated_verification": verification}
 
 
 def workflow_failure_conclusions(db, args):
     """按操作身份核对执行和后续复核。旧使用记录可能只保留了执行状态。"""
     args = args | {"actions": json.dumps(list(GENERATED_ACTIONS))}
-    operations = {}
+    partials = {}
+    # activity_id 可来自先送达的一端。原因示例必须指向留下部分完成结果的那份实际记录。
+    for row in db.execute(f"""
+        WITH partial_actions AS (
+            SELECT u.*,r.id AS report_id FROM current_usage u JOIN reports r ON r.rowid=u.rowid
+            WHERE u.project_id=:project AND u.observed_at BETWEEN :since AND :through
+              AND json_extract(u.payload,'$.outcome')='partial'
+              AND json_extract(u.payload,'$.operation') IN (SELECT value FROM json_each(:actions))
+        ), entries AS ({USAGE_ENTRIES_SELECT.format(usage_source='partial_actions')})
+        SELECT e.workspace,e.framework,e.operation,e.operation_id,p.report_id,e.observed_at
+        FROM entries e JOIN partial_actions p ON p.activity_id=e.activity_id WHERE e.entry='action'""", args):
+        ref = row["operation_id"] or "usage-" + row["report_id"]
+        identity = row["workspace"], row["framework"], row["operation"], ref
+        partials[identity] = {"observed_at": row["observed_at"], "reason": None,
+                              "report_id": row["report_id"]}
     for row in db.execute("""
-        SELECT workspace,framework,operation,operation_id,activity_id,observed_at FROM usage_entries
-        WHERE project_id=:project AND observed_at BETWEEN :since AND :through AND entry='action' AND outcome='partial'
-          AND operation IN (SELECT value FROM json_each(:actions))""", args):
-        # Editor 同次执行的去重标识也是工作流 trace/receipt。无关联编号只保留独立使用记录。
-        ref = row["operation_id"] or f"usage-{row['activity_id']}"
-        identity = row["workspace"], row["framework"], row["operation"], ref, ref
-        operations[identity] = {"partial_at": row["observed_at"]}
+        SELECT workspace,framework,operation,linked,operation_id,report_id,observed_at FROM usage_rollup_actions
+        WHERE project_id=:project AND observed_at BETWEEN :first_day AND :through
+          AND outcome='partial' AND operation IN (SELECT value FROM json_each(:actions))""", args):
+        ref = row["operation_id"] if row["linked"] else "usage-" + row["report_id"]
+        partials[row["workspace"], row["framework"], row["operation"], ref] = {
+            "observed_at": row["observed_at"], "reason": None, "report_id": row["report_id"]}
+    checks = defaultdict(list)
+    codex_executions = set()
     rows = db.execute(RECENT + """
-        SELECT workspace,version,observed_at,stage,json_extract(payload,'$.trace') AS trace,
+        SELECT id AS report_id,workspace,version,observed_at,stage,json_extract(payload,'$.trace') AS trace,
                json_extract(payload,'$.receipt') AS receipt,json_extract(payload,'$.reason') AS reason,
-               json_extract(payload,'$.operation') AS operation,json_extract(payload,'$.outcome') AS outcome
+               json_extract(payload,'$.operation') AS operation,json_extract(payload,'$.outcome') AS outcome,
+               json_extract(payload,'$.source') AS source
         FROM recent WHERE kind='workflow' AND (
             (stage IN ('execute','verify') AND json_extract(payload,'$.operation') IN (SELECT value FROM json_each(:actions))
-             AND json_extract(payload,'$.source')='editor' AND json_extract(payload,'$.receipt') IS NOT NULL)
+             AND json_extract(payload,'$.source') IN ('editor','codex') AND json_extract(payload,'$.receipt') IS NOT NULL)
             OR (stage IN ('entry','plan','execute','verify') AND json_extract(payload,'$.source')='codex'
                 AND json_extract(payload,'$.outcome')='failed' AND json_extract(payload,'$.reason')='mcp-tool-error'))
         ORDER BY observed_at,received_at,seq
         """, args)
     tool_errors = Counter()
     for row in rows:
-        if row["reason"] == "mcp-tool-error":
+        if row["source"] == "codex" and row["reason"] == "mcp-tool-error":
             tool_errors[row["workspace"], row["version"], row["operation"], row["stage"]] += 1
             continue
-        identity = (row["workspace"], row["version"], row["operation"], row["trace"], row["receipt"])
-        if row["outcome"] == "partial":
-            operation = operations.setdefault(identity, {})
-            operation[row["stage"]] = GENERATED_ACTION_CAUSES.get(row["reason"], "当次回执没有可识别的具体原因")
-            if row["stage"] == "verify":
-                operation["verify_at"] = row["observed_at"]
-            operation["partial_at"] = max(operation.get("partial_at", 0), row["observed_at"])
-        elif row["stage"] == "verify" and row["outcome"] in ("failed", "blocked", "cancelled") and identity in operations:
-            operations[identity]["verify"] = RESULT[row["outcome"]]
-            operations[identity]["verify_at"] = row["observed_at"]
-        elif row["stage"] == "verify" and row["outcome"] == "success" and identity in operations:
-            operations[identity]["success_at"] = row["observed_at"]
+        # Editor 以操作编号同时作 trace 和 receipt；Codex 的 trace 标识用户任务。
+        if row["source"] == "editor" and row["trace"] != row["receipt"]:
+            continue
+        identity = row["workspace"], row["version"], row["operation"], row["receipt"]
+        if row["source"] == "codex" and row["stage"] == "execute":
+            codex_executions.add((*identity, row["trace"]))
+        if row["stage"] == "verify" and row["outcome"] in ("success", "partial", "failed", "blocked", "cancelled"):
+            checks[identity].append(row)
+        if row["stage"] == "execute" and row["outcome"] == "partial":
+            if row["source"] == "editor" or identity not in partials:
+                partials[identity] = row
     findings = []
     phases = {"entry": "查阅", "plan": "计划", "execute": "执行", "verify": "复核"}
     for (workspace, version, operation, stage), n in sorted(tool_errors.items()):
         findings.append({"key": "host-tool-error", "title": "Codex 发起的工具调用在宿主侧返回失败",
                          "reason": f"工作区 {workspace[:8]}（{version}）在{phases[stage]} {operation} 时收到 {n} 条 MCP 错误回执。",
                          "next": "是否进入网关或 Editor，需要核对同次调用的下游回执。"})
-    findings.extend(generated_action_conclusions(operations))
-    return findings
+    for identity, candidates in checks.items():
+        checks[identity] = [row for row in candidates if row["source"] == "editor"
+                            or (*identity, row["trace"]) in codex_executions]
+        # 旧版有时只留下部分完成的复核，仍可从这份证据核对同次操作的最终状态。
+        for row in checks[identity]:
+            if row["outcome"] == "partial":
+                partials.setdefault(identity, row)
+                break
+    return findings, generated_action_verification(partials, checks)
 
 
-def generated_action_conclusions(operations):
-    """每种操作一条结论；多次 Verify 归在同次执行下，只统计最新能证明的阶段。"""
-    by_action = defaultdict(Counter)
-    for (_, _, action, _, _), operation in operations.items():
-        if operation.get("success_at", 0) > max(operation["partial_at"], operation.get("verify_at", 0)):
-            stage = "已通过同次复核"
-        elif operation.get("verify_at", 0) >= operation["partial_at"]:
-            stage = "复核时" + operation["verify"]
-        elif "execute" in operation:
-            stage = "执行时" + operation["execute"] + "，缺后续复核结果"
+def generated_action_verification(partials, checks):
+    """一次操作只进入一列；最后一秒有不同复核结果时保留双方报告编号。"""
+    grouped = {}
+    for identity, partial in partials.items():
+        workspace, version, action, receipt = identity
+        state, latest = latest_action_verification(receipt, partial["observed_at"], checks.get(identity, ()))
+        counts, reasons = grouped.setdefault(action, (Counter(), {}))
+        counts[state] += 1
+        if state == "success":
+            continue
+        if latest:
+            labels = {GENERATED_ACTION_CAUSES.get(row["reason"], RESULT[row["outcome"]]) for row in latest}
+            reason = ("同秒复核同时记录了" if state == "conflicting" else "复核时") + "、".join(sorted(labels))
+        elif partial["reason"] in GENERATED_ACTION_CAUSES:
+            reason = "执行时" + GENERATED_ACTION_CAUSES[partial["reason"]]
         else:
-            stage = "只留有执行的部分完成状态，缺同次复核和原因"
-        by_action[action][stage] += 1
-    for action, counts in sorted(by_action.items()):
-        total = sum(counts.values())
-        recovered = counts.pop("已通过同次复核", 0)
-        name = GENERATED_ACTIONS[action]
-        title = name + ("部分完成后已通过同次复核" if recovered == total else "部分完成，仍缺同次成功复核")
-        detail = "。".join(f"{n} 次{stage}" for stage, n in counts.most_common())
-        reason = f"共 {total} 次返回部分完成，其中 {recovered} 次随后通过同次复核"
-        if detail:
-            reason += "。其余操作中，" + detail
-        yield {"key": action, "title": title, "reason": reason + "。", "next": "按同一操作的执行与复核回执核对。"}
+            reason = "仅有部分完成记录"
+        evidence = latest or [partial]
+        at = evidence[0]["observed_at"]
+        group = reasons.setdefault((state, reason), {"reason": reason, "count": 0})
+        group["count"] += 1
+        if at >= group.get("last_at", -1):
+            group.update(last_at=at, workspace=workspace, framework=version,
+                         reports=sorted(row["report_id"] for row in evidence))
+    return [{"operation": action, "name": GENERATED_ACTIONS[action], "passed": counts["success"],
+             "unpassed": sum(counts[state] for state in ("failed", "blocked", "partial", "cancelled")),
+             "missing": counts["not-observed"], "conflicts": counts["conflicting"],
+             "evidence": [reasons[key] for key in sorted(reasons)]}
+            for action, (counts, reasons) in sorted(grouped.items())]
 
 
 def collect_implementation(db, args, groups):
     # 只取固定字段，按工作区、版本和不同结果各取最近一份。保留失败样本和时间，避免一次成功遮住此前失败。
     rows = db.execute(RECENT + """
-        , facts AS (
+        , implementation_facts AS (
+            SELECT workspace,version,observed_at,received_at,seq,payload,stage FROM recent WHERE kind='implementation'
+            UNION ALL
+            SELECT workspace,COALESCE(NULLIF(framework,''),'unknown'),last_used,last_received,0,last_fact,json_extract(last_fact,'$.stage')
+            FROM usage_rollups WHERE project_id=:project AND day>=:first_day AND last_used<=:through AND last_fact!=''
+        ), facts AS (
             SELECT *,json_extract(payload,'$.outcome') AS outcome,json_extract(payload,'$.platform') AS platform,
                    json_extract(payload,'$.channel') AS channel,json_extract(payload,'$.mode') AS mode,
                    json_extract(payload,'$.development') AS development,json_extract(payload,'$.batch_mode') AS batch_mode,
                    json_extract(payload,'$.build_kind') AS build_kind,json_extract(payload,'$.state') AS state
-            FROM recent WHERE kind='implementation' AND stage IN
+            FROM implementation_facts WHERE stage IN
                 ('workspace','config-export','config-load','pipify-batch','plugpals-query','bundle-build',
                  'player-build','unity-mcp-connection')
         ), last_samples AS (
@@ -781,13 +826,9 @@ def collect_workflows(db, args, groups):
         remember(groups[identity], "starts", "unknown", f"收到 {row['n']} 份旧版任务报告，无法逐轮核实真实指令或收尾。", row["at"])
 
 
-def collect_usage(db, args, groups):
-    # 同执行先按使用分析的规则归并；仅把与窗内 Action 有同一关联键的旧观察纳入这一步。
-    # 历史归档的父操作仍可说明发起方；它们本身不构成本窗的执行次数。
+def collect_usage(db, args, groups, activity):
+    # 次数取自使用分析；补查两端都有版本依据的 Action，按同一操作身份核对冲突。
     actions = current_usage_select(with_version_conflicts=True).format(report_source="action_observations")
-    entries = USAGE_ENTRIES_SELECT.format(usage_source="actions")
-    implementation = implementation_events_sql("(SELECT * FROM reports WHERE project_id=:project "
-                                                "AND observed_at BETWEEN :since AND :through)")
     rows = db.execute(f"""WITH recent_usage AS (
         SELECT * FROM current_reports WHERE project_id=:project AND kind='usage' AND observed_at BETWEEN :since AND :through
     ), keys AS (
@@ -797,59 +838,56 @@ def collect_usage(db, args, groups):
         SELECT older.* FROM keys JOIN current_reports older ON older.workspace=keys.workspace
             AND older.project_id=:project AND older.kind='usage' AND {action_key_sql('older')}=keys.key
             WHERE older.observed_at<:since
-    ), actions AS ({actions}), entries AS ({entries}), all_entries AS (
-        SELECT e.workspace,e.framework,e.source,e.entry,e.outcome,e.observed_at,a.version_min,a.version_max
-        FROM entries e JOIN actions a USING(activity_id)
+    ), actions AS ({actions}), evidence AS (
+        SELECT workspace,COALESCE(NULLIF(json_extract(payload,'$.framework'),''),'unknown') AS framework,
+               observed_at,version_min,version_max FROM actions
         UNION ALL
-        SELECT workspace,framework,source,'editor-tool',outcome,observed_at,NULL,NULL
-        FROM ({implementation}) WHERE development_call
+        SELECT workspace,framework,observed_at,version_min,version_max FROM usage_rollup_actions
+        WHERE project_id=:project AND observed_at BETWEEN :first_day AND :through
     )
-        SELECT workspace,COALESCE(NULLIF(framework,''),'unknown') AS framework,source,entry,outcome,COUNT(*) AS n,MAX(observed_at) AS at,
-               SUM(CASE WHEN version_min!=version_max THEN 1 ELSE 0 END) AS conflicts,
-               MIN(CASE WHEN version_min!=version_max THEN version_min END) AS first_conflict_version,
-               MAX(CASE WHEN version_min!=version_max THEN version_max END) AS last_conflict_version,
-               MAX(CASE WHEN version_min!=version_max THEN observed_at END) AS conflict_at
-        FROM all_entries WHERE observed_at BETWEEN :since AND :through
-        GROUP BY workspace,COALESCE(NULLIF(framework,''),'unknown'),entry,source,outcome
-        """, args)
+    SELECT workspace,framework,MIN(version_min) AS lo,MAX(version_max) AS hi,COUNT(*) AS count,MAX(observed_at) AS at
+    FROM evidence WHERE observed_at BETWEEN :since AND :through AND version_min!=version_max
+    GROUP BY workspace,framework""", args)
+    conflicts = {(row["workspace"], row["framework"]): row for row in rows}
     entries_by_group = defaultdict(list)
-    for row in rows:
-        entries_by_group[row["workspace"], row["framework"]].append(row)
+    for row in activity:
+        if row["entry"] != "play" and row["count"]:
+            entries_by_group[row["workspace"], row["framework"] or "unknown"].append(row)
     for group_id, rows in entries_by_group.items():
         group = groups[group_id]
         by_entry = defaultdict(list)
         sources, tool_sources = Counter(), Counter()
         for row in rows:
             by_entry[row["entry"]].append(row)
-            sources[row["source"]] += row["n"]
+            sources[row["source"]] += row["count"]
             if row["entry"] == "editor-tool":
-                tool_sources[row["source"]] += row["n"]
+                tool_sources[row["source"]] += row["count"]
         status = "unknown" if set(sources) == {"legacy"} else "limited" if sources["legacy"] else "observed"
         note = f"非 Play 使用记录 {sum(sources.values())} 条，按发起方分为{grouped_text(sources, SOURCES)}。"
         note += (f"其中专项工具回执 {sum(tool_sources.values())} 条，{grouped_text(tool_sources, SOURCES)}。"
                  if tool_sources else "其中没有专项工具回执。")
-        remember(group, "source", status, note, max(r["at"] for r in rows))
+        remember(group, "source", status, note, max(r["last_used"] for r in rows))
         group["checks"]["source"]["counts"] = dict(sources)
         group["checks"]["source"]["tool_counts"] = dict(tool_sources)
         codex_ops = [r for r in rows if r["source"] == "codex" and r["entry"] != "skill"]
-        group["checks"]["source"]["codex_operations"] = sum(r["n"] for r in codex_ops)
-        group["checks"]["source"]["codex_successes"] = sum(r["n"] for r in codex_ops if r["outcome"] == "success")
-        conflicts = [r for r in rows if r["conflicts"]]
-        if conflicts:
-            versions = sorted({r[key] for r in conflicts for key in ("first_conflict_version", "last_conflict_version")})
-            remember(group, "action-version", "limited", f"同次执行的两侧写有不同版本（{'、'.join(versions)}），"
-                     f"共 {sum(r['conflicts'] for r in conflicts)} 条。按维护台的执行端回执归入本组一次。", max(r["conflict_at"] for r in conflicts))
+        group["checks"]["source"]["codex_operations"] = sum(r["count"] for r in codex_ops)
+        group["checks"]["source"]["codex_successes"] = sum(r["count"] for r in codex_ops if r["outcome"] == "success")
+        conflict = conflicts.get(group_id)
+        if conflict:
+            remember(group, "action-version", "limited",
+                     f"同次执行的两侧写有不同版本（{conflict['lo']}、{conflict['hi']}），共 {conflict['count']} 条。"
+                     "按维护台的执行端回执归入本组一次。", conflict["at"])
         elif by_entry.get("action"):
-            remember(group, "action-version", "observed", "已收到 Action 回执，本窗可关联的回执中未见版本冲突；单端回执无法核对另一端。",
-                     max(r["at"] for r in by_entry["action"]))
+            remember(group, "action-version", "observed", "已记录 Action 使用。本窗有两端版本依据的操作中未发现版本冲突。",
+                     max(r["last_used"] for r in by_entry["action"]))
         for entry in ("skill", "action", "nova-cli", "unity-cli", "unity-mcp"):
             entry_rows = by_entry.get(entry)
             if not entry_rows:
                 continue
             origins, outcomes = Counter(), Counter()
             for row in entry_rows:
-                origins[row["source"]] += row["n"]
-                outcomes[row["outcome"]] += row["n"]
+                origins[row["source"]] += row["count"]
+                outcomes[row["outcome"]] += row["count"]
             extra = "这里只能确认入口读取。" if entry == "skill" else ""
             remember(group, entry, "observed", f"使用回执中{grouped_text(outcomes, RESULT)}。发起方为"
-                     f"{grouped_text(origins, SOURCES)}。{extra}", max(r["at"] for r in entry_rows))
+                     f"{grouped_text(origins, SOURCES)}。{extra}", max(r["last_used"] for r in entry_rows))

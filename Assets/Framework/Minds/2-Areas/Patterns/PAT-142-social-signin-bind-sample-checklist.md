@@ -44,13 +44,13 @@ related:
 - 代码：新增独立绑定按钮字段、按钮事件和缓存的第三方 ID 字段。
 - Prefab：新增独立 BindButton，并把 `m_BindButton` 序列化引用接上。
 - asmdef：Sample Runtime asmdef 引用 `NovaFramework.Kit.Network.GameBind.Runtime`；如果 Sample 为演示完整流程而主动做游客登录，也引用 `GameLogin`。
-- `ConfigMaster.asset` / `ConfigRuntime.asset`：同时存在 `LoginKitConfig` 与 `BindKitConfig`，并写入 `GameAccountLogin`、`GameAccountBind`、`GameAccountBindConflict`、`GameAccountBindResolve`。
+- `ConfigMaster.asset` / `ConfigRuntime.asset`：启用并导出 `LoginKitConfig` 和 `BindKitConfig`。两个 Kit 从各自包内取得指令名。
 - `EnabledKits`：需要导出的 Kit 类型必须在 ConfigMaster 启用列表中，否则仅有配置实例也不会进入运行时有效配置。
 - HybridCLR：AOT metadata DLL 列表要包含 `NovaFramework.Kit.Network.GameBind.Runtime.dll`；需要 GameLogin 时也确认 `NovaFramework.Kit.Network.GameLogin.Runtime.dll`。
 - `link.xml`：保留 `NovaFramework.Kit.Network.GameBind.Runtime`，避免 IL2CPP 裁剪绑定协议相关类型。
-- 网络表：`NetworkCmds.json` / `NetworkHostKeys.json` 补齐绑定相关命令与 `GameServer`。
+- 网络表：在已导出的内置指令表核对 `GameAccountLogin` 及绑定包指令行，在已导出的 HostKey 表核对各行实际引用的主机。
 - 表源：对应 Excel 源表也要同步，避免未来重新导表覆盖 JSON。
-- 生成表：`TbNetworkCmds` / `TbNetworkHostKeys` 的 map convenience properties 也应和 JSON/Excel 保持一致。
+- 生成表：启用内置表时，`TbNetworkCmdsBuiltin` / `TbNetworkHostKeys` 的生成属性 也应和 JSON/Excel 保持一致。
 
 平台 SDK Sample 若额外演示“登录 Nova 游戏服务器”，也沿用同一闭环：
 
@@ -58,7 +58,7 @@ related:
 - 微信小游戏的推荐时序为：TGA 先提供 DeviceID，微信 SDK 初始化并由游戏服校验 `wx.login` code 得到 OpenID；先执行 `GameLogin(uid="", openid=OpenID, forceNewAccount=false)`，仅在 `10404` 时再执行 `GameLogin(uid="", openid="", forceNewAccount=false)`，按 DeviceID 优先登录已有游客、不存在才创建，成功后调用 `GameBind(Wechat, OpenID)`。
 - 不得把任意登录失败都转成游客注册；网络错误、服务端错误、封禁、设备标识缺失等应按原错误处理。`forceNewAccount=true` 仅用于产品明确要求放弃同设备旧游客并强制新建的独立场景。
 - 平台 code 校验、GameLogin 与 GameBind 保持三个显式操作；前两者不得产生绑定副作用，绑定冲突由业务继续 `QueryConflictAsync` / `ResolveAsync`。
-- `LoginKitConfig`、`EnabledKits`、登录 CmdName、`GameServer` Host、Excel 表源、JSON 导出物和生成表属性必须同值。
+- Config 启用并导出 `LoginKitConfig`。检查包提供的 `GameAccountLogin`、项目使用的主机、Excel 表源、正式数据和生成表属性彼此对应。
 - HybridCLR 项目还必须同时具备 GameLogin AOT metadata DLL 实体、Config 中的 AOT 映射及 `link.xml` 保留项。
 - GameLogin 仅由 Sample 使用时，依赖留在 Sample asmdef，并在 Sample 元数据或 README 明示安装前置；不得提升为平台 SDK 包的强制 `package.json` 依赖。
 - 契约测试至少同时读取 Excel 表源与正式 JSON 导出物，避免“只改导出物、下次重新导表即丢失”的假闭环。
