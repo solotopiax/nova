@@ -96,19 +96,17 @@ namespace NovaFramework.Editor
                     entry.Overrides[i] = row.Values[i] == entry.Defaults[i] ? null : row.Values[i];
             }
             GetOutputRows(defaults.Where(e => e.Active || e.Overrides.Any(value => value != null)), out var activeRows, out var backupRows);
-            Directory.CreateDirectory(IOPath.GetDirectoryName(project));
-            Directory.CreateDirectory(IOPath.GetDirectoryName(builtin));
-            // 先各自生成私有文件，发布暂存对失败时不会清理其他调用者的文件。
-            string projectTemp = project + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            string builtinTemp = builtin + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string projectTemp = null, builtinTemp = null;
             bool publishedProject = false;
             try
             {
-                WriteProjectCopy(fresh.Snapshot, moved, projectTemp);
-                WriteWorkbook(templatePath, builtinTemp, activeRows, backupRows);
+                projectTemp = EditorUtil.FileSystem.WriteTemporarySibling(project, stream => WriteProjectCopy(fresh.Snapshot, moved, stream));
+                builtinTemp = EditorUtil.FileSystem.WriteTemporarySibling(builtin, stream => WriteWorkbook(templatePath, stream, activeRows, backupRows));
                 File.Move(projectTemp, project);
+                projectTemp = null;
                 publishedProject = true;
                 File.Move(builtinTemp, builtin);
+                builtinTemp = null;
             }
             catch
             {
@@ -301,13 +299,12 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>只有已确认归属并迁出的行会清空数据值，保留行号、样式及其他所有 ZIP 成员；零迁移时字节级拷贝原表。</summary>
-        private static void WriteProjectCopy(byte[] bytes, List<LegacyRow> moved, string path)
+        private static void WriteProjectCopy(byte[] bytes, List<LegacyRow> moved, Stream file)
         {
-            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             file.Write(bytes, 0, bytes.Length);
             if (moved.Count == 0) return;
             file.Position = 0;
-            using var zip = new ZipArchive(file, ZipArchiveMode.Update);
+            using var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true);
             foreach (var sheet in moved.GroupBy(r => r.Part))
             {
                 ZipArchiveEntry entry = zip.GetEntry(sheet.Key);

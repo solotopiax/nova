@@ -4,6 +4,8 @@ Android 第三方支付现支持重复点击补单查询，默认开启且窗口
 
 示例通过 `DemoIAPView` 登录后展示当前工程已安装的支付商店：移动官方支付、第三方支付和金券支付。入口场景为 [IAPDemo.unity](IAPDemo.unity)，入口流程为 `ProcedurePreload`。
 
+进入支付面板前可以选择「登录」或「强制登录」。「登录」按默认游客规则登录。「强制登录」通过 GameLogin 发送 `forceNewAccount=true`，请求服务端新建游客账号。服务端可能软删除同设备的旧游客账号，请在测试环境中使用。任一请求发出后两个按钮都会暂时禁用，登录成功后进入支付面板并触发补单检查。
+
 ## 接入与复用
 
 - 保留 IAP Core 与 GameLogin 等 Sample 依赖，按业务需要安装 `com.solotopia.nova.framework.sdk.iap.mobile`、`com.solotopia.nova.framework.sdk.iap.thirdpay` 或 `com.solotopia.nova.framework.sdk.iap.voucher`。可选模块由各自程序集的包版本宏控制；Mobile 与 ThirdPay 不在 WebGL 编译。未安装的商店不会被发现，全部缺失时页面显示占位提示。

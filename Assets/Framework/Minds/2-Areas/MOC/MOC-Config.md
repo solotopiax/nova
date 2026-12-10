@@ -120,6 +120,7 @@ Config 的核心分工是：`ConfigMasterSO` 负责编辑期全量主数据，`C
 - 改面板级维度化：[[ADR-058-per-panel-dimension-mask]]
 - 改资源密钥配置与启动来源：[[ADR-090-resource-keys-before-config-loading]]
 - 新增配置页：[[PAT-161-configwindow-new-panel-dimension-header]]
+- 远端运营配置（GM 后台 AppCustomConfig 的下发、灰度维度与生效时延）：[[RES-020-appcustomconfig-remote-delivery|RES-020]]
 
 ## 来源
 

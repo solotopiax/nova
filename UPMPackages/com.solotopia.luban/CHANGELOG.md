@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [10.1.2] - 2026-12-09
+
+### Fixed
+
+- 补齐 Unity Protobuf 运行库所需的 Microsoft Unsafe 程序集，修复干净项目发送 Protobuf 请求时报缺程序集的问题。
+
 ## [10.1.1] - 2026-11-13
 
 ### Changed

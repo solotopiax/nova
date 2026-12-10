@@ -33,6 +33,8 @@ except ImportError:  # pragma: no cover - Unix 的等价实现由 fcntl 提供�
 FRAMEWORK_PACKAGE_NAME = "com.solotopia.nova.framework"
 # 独立消费任务只分发准确包名；路径、URL 和厂商源码不属于 Framework 导航。
 NAVIGATION_PACKAGE = re.compile(r"com\.solotopia\.nova\.framework\.(?:(?:sdk|kit)(?:\.[a-z0-9][a-z0-9-]*)+|memory\.protection)")
+SDK_KIT_FEATURE_PREFIXES = ("package.sdk.", "package.kit.")
+SDK_KIT_INSTALL_TASK_ID = "sdk-kit.install.enable"
 PROJECT_SKILL_ID_PREFIX = "nova-project-"
 CATALOG_FILE_NAME = "catalog.json"
 STATE_FILE_NAME = "nova-skills.lock.json"
@@ -1364,6 +1366,9 @@ def execution_coverage_report(
             for ref in refs:
                 if not sources.intersection(task_functions.get(ref, set())):
                     errors.append(family + ":任务未引用本功能族的准确来源，不能以通用 Router 映射代替覆盖：" + ref)
+        if (scope == "consumer" and family.startswith(SDK_KIT_FEATURE_PREFIXES)
+                and isinstance(refs, list) and SDK_KIT_INSTALL_TASK_ID not in refs):
+            errors.append(family + ":SDK/Kit 消费功能族必须引用通用安装/启用任务：" + SDK_KIT_INSTALL_TASK_ID)
         if scope == "internal" and not (isinstance(feature.get("nonUserReason"), str) and feature["nonUserReason"].strip()):
             errors.append(family + ":内部功能族需非用户入口理由")
         if scope == "developer":

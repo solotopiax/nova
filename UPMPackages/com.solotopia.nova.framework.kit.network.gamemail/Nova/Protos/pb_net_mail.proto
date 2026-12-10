@@ -1,0 +1,120 @@
+syntax = "proto3";
+
+package NovaFramework.Kit.Network.GameMail.Runtime;
+
+import "pb_net_header.proto";
+
+// 字段号与服务端 solo-api-game mailpb/mail.proto 保持一致；公共头复用 NovaFramework.Runtime 的 PbNetReqHeader / PbNetRespHeader。
+
+// 客户端存档提供的实时玩家快照，仅用于筛选尚未投递的条件邮件，不能作为高价值权益的可信凭据。
+message PbRealTimeUserInfo {
+  int64 player_level = 1;      // 玩家当前等级；小于 0 会被服务端拒绝
+  int64 total_payment = 2;     // 累计付费金额，单位：分
+  int64 last_login_at = 3;     // 最近一次登录时间，Unix 秒
+  int64 register_at = 4;       // 注册时间，Unix 秒
+  string client_version = 5;   // 预留的客户端版本；服务端优先使用 head.version
+}
+
+// /v1/mail/list 与 /v1/mail/previews 共用的请求
+message PbNetMailListReq {
+  NovaFramework.Runtime.PbNetReqHeader head = 1;  // 请求公共头
+  int32 limit = 2;                                 // 本次最多返回的邮件数；<=0 使用服务端默认值 50，最大 100
+  PbRealTimeUserInfo realtime_user_info = 3;       // 当前客户端存档快照；缺省时各项按 0 参与筛选
+  int32 skip = 4;                                  // 仅 /previews 使用的偏移量；/list 忽略
+}
+
+// 客户端可见的一项邮件奖励
+message PbMailReward {
+  int64 id = 1;      // 客户端道具 ID
+  int64 count = 2;   // 道具数量
+}
+
+// 一封完整邮件（含正文与奖励）
+message PbMailItem {
+  string id = 1;                     // 稳定的邮件业务 ID，详情/已读/领取/删除均使用它
+  string title = 2;                  // 按请求语言回退后的标题
+  string content = 3;                // 按请求语言回退后的正文，允许为空
+  bool has_reward = 4;               // 是否至少包含一项客户端可见奖励
+  bool read = 5;                     // 是否已读；带奖励邮件领取成功后也会置为 true
+  bool claimed = 6;                  // 是否已领取奖励；无奖励邮件投递时即为 true
+  bool special = 7;                  // 运营配置的特殊邮件标记
+  bool no_auto_claim = 8;            // 不参与一键领取，只能手动领取
+  int64 create_at = 9;               // 邮件投递时的游戏时间，Unix 秒
+  int64 expire_at = 10;              // 过期时间，Unix 秒；到期后不可读取或操作
+  repeated PbMailReward rewards = 11;// 客户端可见的奖励列表
+  string from_name = 12;             // 发件人显示名，允许为空
+  string custom_data = 13;           // 运营填写的原始 JSON 字符串，由业务自行解析
+}
+
+// /v1/mail/list 响应
+message PbNetMailListResp {
+  NovaFramework.Runtime.PbNetRespHeader head = 1;  // 响应公共头
+  repeated PbMailItem mails = 2;                    // 当前未删除且未过期的邮件，已按服务端规则排序
+}
+
+// 列表场景的轻量邮件视图，不含正文和奖励详情
+message PbMailPreview {
+  string id = 1;              // 稳定的邮件业务 ID
+  string title = 2;           // 按请求语言回退后的标题
+  bool has_reward = 3;        // 是否至少包含一项客户端可见奖励
+  bool read = 4;              // 是否已读
+  bool claimed = 5;           // 是否已领取奖励；无奖励邮件投递时即为 true
+  bool special = 6;           // 运营配置的特殊邮件标记
+  bool no_auto_claim = 7;     // 不参与一键领取
+  int64 create_at = 8;        // 邮件投递时的游戏时间，Unix 秒
+  int64 expire_at = 9;        // 过期时间，Unix 秒
+  string from_name = 10;      // 发件人显示名，允许为空
+  string custom_data = 11;    // 运营填写的原始 JSON 字符串
+}
+
+// /v1/mail/previews 响应
+message PbNetMailPreviewsResp {
+  NovaFramework.Runtime.PbNetRespHeader head = 1;  // 响应公共头
+  repeated PbMailPreview mails = 2;                 // 当前页摘要，按未领取、未读、特殊、创建时间排序
+  int64 total = 3;                                  // 纳入摘要的邮件总数，最大 100
+  int64 total_unread = 4;                           // read=false 或 claimed=false 的邮件数，可用于红点
+  int64 nearest_expire_at = 5;                      // 最早的过期时间，Unix 秒；没有邮件时为 0
+}
+
+// /v1/mail/detail 请求
+message PbNetMailDetailReq {
+  NovaFramework.Runtime.PbNetReqHeader head = 1;  // 请求公共头
+  string mail_id = 2;                              // 要读取详情的邮件 ID
+}
+
+// /v1/mail/detail 响应
+message PbNetMailDetailResp {
+  NovaFramework.Runtime.PbNetRespHeader head = 1;  // 响应公共头
+  PbMailItem mail = 2;                              // 完整邮件视图
+}
+
+// /v1/mail/read、/v1/mail/claim、/v1/mail/delete 共用的请求
+message PbNetMailOperationReq {
+  NovaFramework.Runtime.PbNetReqHeader head = 1;  // 请求公共头
+  string mail_id = 2;                              // 目标邮件 ID
+  repeated string mail_ids = 3;                    // 批量已读目标，仅 /read 使用，可与 mail_id 同时传入
+}
+
+// /v1/mail/read、/v1/mail/claim、/v1/mail/delete 共用的响应
+message PbNetMailOperationResp {
+  NovaFramework.Runtime.PbNetRespHeader head = 1;  // 响应公共头
+  repeated PbMailReward rewards = 2;                // 仅 claim 成功时返回本次领取的奖励
+}
+
+// /v1/mail/claim-all 与 /v1/mail/delete-all-read 共用的请求
+message PbNetMailAllOperationReq {
+  NovaFramework.Runtime.PbNetReqHeader head = 1;  // 请求公共头
+}
+
+// /v1/mail/claim-all 响应
+message PbNetMailClaimAllResp {
+  NovaFramework.Runtime.PbNetRespHeader head = 1;  // 响应公共头
+  repeated string unclaimable_mail_ids = 2;         // 因并发状态变化未领取成功的邮件 ID
+  repeated PbMailReward rewards = 3;                // 本次成功领取的奖励，已按道具 ID 合并
+}
+
+// /v1/mail/delete-all-read 响应
+message PbNetMailDeleteAllReadResp {
+  NovaFramework.Runtime.PbNetRespHeader head = 1;  // 响应公共头
+  int64 deleted_count = 2;                          // 本次实际删除的已读邮件数量
+}

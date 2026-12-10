@@ -94,11 +94,9 @@ namespace NovaFramework.Editor
             bool protectedLayout = exists && CheckLayout(previous);
             if (protectedLayout && EqualRows(main, 4, activeRows) && EqualRows(backup, 1, backupRows)) return false;
 
-            Directory.CreateDirectory(IOPath.GetDirectoryName(target));
-            string temp = IOPath.Combine(IOPath.GetDirectoryName(target), "." + Guid.NewGuid().ToString("N") + ".tmp");
+            string temp = EditorUtil.FileSystem.WriteTemporarySibling(target, stream => WriteWorkbook(templatePath, stream, activeRows, backupRows));
             try
             {
-                WriteWorkbook(templatePath, temp, activeRows, backupRows);
                 ThrowIfOpen(target);
                 if (exists)
                 {
@@ -107,6 +105,7 @@ namespace NovaFramework.Editor
                     File.Replace(temp, target, null);
                 }
                 else File.Move(temp, target);
+                temp = null;
                 return true;
             }
             finally

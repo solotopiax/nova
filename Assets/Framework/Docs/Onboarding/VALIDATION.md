@@ -49,6 +49,7 @@
 | --- | --- |
 | `Packages with Errors` | 工程刚打开时若此提示阻挡任务，已获用户授权直接点击 `Dismiss Forever`，先恢复编辑器与工具可用，不必再次询问，也不为关闭提示打开 Package Manager。此选择会抑制后续同类弹窗，不表示包错误已修复；随后按本次任务核对包解析及 Console 的具体错误。不得把弃用/签名 Warning 一概当编译失败，或仅凭弹窗自动改包版本、registry。 |
 | `Enable Android Auto-resolution?` | 已授权 Android 开发/构建且用户未明确要求手动解析时，确认目标工程后自主点击 `Enable`，随即检查解析结果。若解析进度停在 0% 并出现 `Unable to locate Java Runtime`，保留最早直接错误并关闭失败辅助窗口，核对当前 Editor 的真实 OpenJDK 位置及有效绑定，修正后按 `nova-project-resolve-android-dependencies` 正式 Resolve 并验证，不能当成正常等待或解析成功。只读任务仅观察，不改自动解析或 JDK 设置；已明确使用手动模式时保留该选择，构建前完成必要解析。 |
+| 退出 Play 后重复出现旧版的自动解析询问 | 安装或升级带 Unity EDM 依赖的 Framework 后，等待包导入和自动接管完成，再核对实际使用的解析器及项目设置。[Framework 自动配置 Unity EDM](../Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.md#framework-自动配置-unity-edm) |
 | Nova 安装、工具链、重要更新或已读提示 | 读清内容后，在当前安装/更新任务已授权范围及时确认或关闭，并按工具链状态验证后续步骤；涉及新的安装、下载、协议或权限时按相应合同判断，已有同范围授权无需重复询问。 |
 | 保存、安全模式、升级、授权或权限请求 | 保存按本轮目标及所有权处理；安全模式先定位编译错误。涉及未知用户改动、不可逆升级或范围外副作用时保留现场并请求必要决策，不盲目接受。 |
 | macOS 安全或隐私授权提示 | 在当前授权范围使用系统提供的正常处理入口；系统要求用户本人完成验证或授予权限时，说明具体动作并继续独立工作，不关闭系统保护或绕过限制。 |

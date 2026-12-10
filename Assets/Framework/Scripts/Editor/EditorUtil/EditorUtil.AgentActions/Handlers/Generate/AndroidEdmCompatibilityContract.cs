@@ -5,20 +5,24 @@
  * filename:  AndroidEdmCompatibilityContract.cs
  * author:    taoye
  * created:   2026/11/16
- * descrip:   EDM4U 官方预编译发行的 Android 解析兼容合同
+ * descrip:   Android 依赖解析器的官方预编译发行身份
  ***************************************************************/
 
 using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEditor.Compilation;
 using UnityEditor.PackageManager;
+using UnityEngine;
 using Path = System.IO.Path;
 
 namespace NovaFramework.Editor
 {
     /// <summary>
-    /// 受控 Android 解析使用的 EDM4U 官方预编译发行合同。
+    /// Unity EDM 与 Google EDM4U 分别验证。同名 DLL 不代表两套解析器的行为与受管写入相同。
     /// 1.2.188 与 1.2.190 的 Android 解析、模板、Java、设置及 Version Handler 主处理实现相同；
     /// 官方 DLL 逐方法 IL 比较仅各自版本常量初始化不同，JarResolver 内嵌资源相同。
     /// 1.2.190 的 iOS 差异位于独立 Swift 包构建后支路，不扩展本合同的 Android 写入范围。
@@ -27,6 +31,47 @@ namespace NovaFramework.Editor
     internal static class AndroidEdmCompatibilityContract
     {
         private const string PackageName = "com.google.external-dependency-manager";
+        private const string FrameworkPackageName = "com.solotopia.nova.framework";
+        internal const string UnityPackageName = "com.unity.external-dependency-manager";
+
+        /// <summary>读取已注册 Framework 包或已核对的开发仓本地包所声明的 EDM 版本。</summary>
+        internal static string UnityPackageVersion
+        {
+            get
+            {
+                var framework = PackageInfo.FindForAssetPath("Packages/" + FrameworkPackageName + "/package.json");
+                if (framework == null) return ReadDevelopmentUnityEdmVersion();
+                return framework.dependencies?.Where(dependency => dependency.name == UnityPackageName)
+                    .Select(dependency => dependency.version).FirstOrDefault();
+            }
+        }
+
+        /// <summary>Unity 从 Assets 编译开发仓 Framework 且未将其注册为包时，从工程清单绑定的源码包读取版本。</summary>
+        private static string ReadDevelopmentUnityEdmVersion()
+        {
+            string assemblyName = typeof(AndroidEdmCompatibilityContract).Assembly.GetName().Name;
+            if (CompilationPipeline.GetAssemblyDefinitionFilePathFromAssemblyName(assemblyName) !=
+                "Assets/Framework/Scripts/Editor/NovaFramework.Editor.asmdef") return null;
+
+            string projectRoot = Path.GetDirectoryName(Application.dataPath);
+            try
+            {
+                var projectManifest = JObject.Parse(File.ReadAllText(Path.Combine(projectRoot, "Packages", "manifest.json")));
+                if (!(projectManifest["dependencies"] is JObject dependencies) ||
+                    dependencies[FrameworkPackageName] is not JValue { Value: "file:../Assets/Framework" }) return null;
+
+                var frameworkManifest = JObject.Parse(File.ReadAllText(Path.Combine(Application.dataPath, "Framework", "package.json")));
+                if (frameworkManifest["name"] is not JValue { Value: FrameworkPackageName } ||
+                    !(frameworkManifest["dependencies"] is JObject frameworkDependencies)) return null;
+
+                return (frameworkDependencies[UnityPackageName] as JValue)?.Value as string;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // 包清单在写入中或不可读时仍保持未就绪，由下一次包注册或解析检查重新读取。
+                return null;
+            }
+        }
 
         /// <summary>只查维护方已核对的发行身份；不从当前文件或调用方输入生成信任条目。</summary>
         internal static bool TryGetAuditedIdentity(string version, string dllName, out string sha256, out string mvid)
@@ -82,10 +127,67 @@ namespace NovaFramework.Editor
                     "；当前已审官方 UPM 版本为 1.2.188、1.2.190。";
                 return false;
             }
+            return TryVerifyFile(type, dllName, Path.Combine(package.resolvedPath, "ExternalDependencyManager",
+                "Editor", package.version, dllName), package.version, expectedSha, expectedMvid, token, out identity, out error);
+        }
+
+        /// <summary>识别真实加载的 Unity 包内 DLL，不据此授予未核验版本的执行权限。</summary>
+        internal static PackageInfo GetLoadedUnityPackage(Type type, string dllName)
+        {
+            if (type == null || string.IsNullOrEmpty(dllName) || type.Assembly.IsDynamic ||
+                dllName != type.Assembly.GetName().Name + ".dll" || string.IsNullOrEmpty(type.Assembly.Location))
+                return null;
+            PackageInfo package = PackageInfo.FindForAssetPath("Packages/" + UnityPackageName + "/package.json");
+            if (package?.name != UnityPackageName || string.IsNullOrEmpty(package.resolvedPath)) return null;
+            string expected = Path.GetFullPath(Path.Combine(package.resolvedPath, "Editor", "EDM", dllName));
+            return Path.GetFullPath(type.Assembly.Location) == expected ? package : null;
+        }
+
+        /// <summary>独立核对 Unity Registry 发行中的预编译 DLL，Google 兼容占位包不提供这些文件。</summary>
+        internal static bool TryGetUnityIdentity(Type type, string dllName, CancellationToken token,
+            out string identity, out string error)
+        {
+            identity = null;
+            error = null;
+            if (type == null) { error = "Unity EDM 类型尚未加载。"; return false; }
+            string sha;
+            string mvid;
+            switch (dllName)
+            {
+                case "Google.JarResolver.dll":
+                    sha = "c25ab6442a02786beddc7d9a3d291c616409b58b1bc208cb371bb6d3f1a0b902";
+                    mvid = "318bf405-3e0f-454f-9f2c-039322ce0899"; break;
+                case "Google.VersionHandlerImpl.dll":
+                    sha = "a6192c2b98a121d0e86eb2b235d0251e09f2dfcb23118108671457a09b268912";
+                    mvid = "3a7eccc1-07d4-4f8d-8678-496f0df573fd"; break;
+                case "Google.VersionHandler.dll":
+                    sha = "76d2e5ec1d3d5347a57f2b8f47c19d7823160f2fa9b83b70085c6d497230ee8e";
+                    mvid = "a15f7cea-c18b-4d5b-87ec-309cc2fe0860"; break;
+                case "Google.IOSResolver.dll":
+                    sha = "f3a0626ff179fcbc29e63c37133185b055925acda6ab68a43f8c79024089d177";
+                    mvid = "65d5140a-1fd9-4da3-bf98-42b204a38a33"; break;
+                default: error = "Unity EDM 不包含已核验的 " + dllName; return false;
+            }
+            PackageInfo package = GetLoadedUnityPackage(type, dllName);
+            string requiredVersion = UnityPackageVersion;
+            if (package == null || string.IsNullOrEmpty(requiredVersion) || package.version != requiredVersion)
+            {
+                error = "Framework 声明的 Unity EDM 版本为 " + (requiredVersion ?? "尚未注册") + "，实际加载的是" +
+                    (package?.version ?? "其他来源的程序集") + "。";
+                return false;
+            }
+            return TryVerifyFile(type, dllName, Path.Combine(package.resolvedPath, "Editor", "EDM", dllName),
+                package.name + "@" + package.version, sha, mvid, token, out identity, out error);
+        }
+
+        private static bool TryVerifyFile(Type type, string dllName, string expectedPath, string release,
+            string expectedSha, string expectedMvid, CancellationToken token, out string identity, out string error)
+        {
+            identity = null;
+            error = null;
             try
             {
-                string path = Path.GetFullPath(Path.Combine(package.resolvedPath,
-                    "ExternalDependencyManager", "Editor", package.version, dllName));
+                string path = Path.GetFullPath(expectedPath);
                 string assemblyName = Path.GetFileNameWithoutExtension(dllName);
                 Type[] loadedTypes = AppDomain.CurrentDomain.GetAssemblies()
                     .Select(assembly => assembly.GetType(type.FullName, false)).Where(candidate => candidate != null).Distinct().ToArray();
@@ -95,12 +197,12 @@ namespace NovaFramework.Editor
                     Path.GetFullPath(type.Assembly.Location) != path || !File.Exists(path) ||
                     type.Module.ModuleVersionId.ToString("D") != expectedMvid ||
                     GenerateActionCommon.ComputeFileHash(path, token) != expectedSha)
-                { error = "EDM4U 官方发行文件的加载位置、DLL 或 MVID 已变化：" + dllName; return false; }
-                identity = package.version + "|" + dllName + "|" + expectedSha + "|" + expectedMvid + "|" + path;
+                { error = "EDM 官方发行文件的加载位置、DLL 或 MVID 不匹配：" + release + "/" + dllName; return false; }
+                identity = release + "|" + dllName + "|" + expectedSha + "|" + expectedMvid + "|" + path;
                 return true;
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
-            { error = "EDM4U 发行身份读取失败：" + exception.GetType().Name; return false; }
+            { error = "EDM 发行身份读取失败：" + exception.GetType().Name; return false; }
         }
     }
 }

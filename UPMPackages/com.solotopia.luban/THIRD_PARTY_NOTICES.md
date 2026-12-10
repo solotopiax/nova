@@ -15,6 +15,9 @@
   - License: see [Core/Runtime/SimpleJSON/LICENSE](Core/Runtime/SimpleJSON/LICENSE)
   - Corresponding content in this repo: [Core/Runtime/SimpleJSON/**](Core/Runtime/SimpleJSON/)
   - Bundled upstream license file: [Core/Runtime/SimpleJSON/LICENSE](Core/Runtime/SimpleJSON/LICENSE)
+- `System.Runtime.CompilerServices.Unsafe` 4.5.3
+  - Source: [Microsoft's NuGet package](https://www.nuget.org/packages/System.Runtime.CompilerServices.Unsafe/4.5.3), binary from `lib/netstandard2.0`.
+  - Bundled next to Unity's Protobuf runtime. Keep its [MIT license](Core/Runtime/Plugins/System.Runtime.CompilerServices.Unsafe.LICENSE.txt) and [upstream notices](Core/Runtime/Plugins/System.Runtime.CompilerServices.Unsafe.NOTICES.txt) with the binary.
 
 ## Nova packaging boundary
 - [Nova/**](Nova/), the root [package.json](package.json), [README.md](README.md), [CHANGELOG.md](CHANGELOG.md), and [LICENSE.md](LICENSE.md) are the Solotopia / Nova UPM packaging, integration notes, and adaptation layer.
@@ -45,6 +48,9 @@
   - 许可证：见 [Core/Runtime/SimpleJSON/LICENSE](Core/Runtime/SimpleJSON/LICENSE)
   - 本仓库内对应内容：[Core/Runtime/SimpleJSON/**](Core/Runtime/SimpleJSON/)
   - 本仓库内许可文件：[Core/Runtime/SimpleJSON/LICENSE](Core/Runtime/SimpleJSON/LICENSE)
+- `System.Runtime.CompilerServices.Unsafe` 4.5.3
+  - 来源：[微软的 NuGet 包](https://www.nuget.org/packages/System.Runtime.CompilerServices.Unsafe/4.5.3)中的 `lib/netstandard2.0`。
+  - 随 Unity 的 Protobuf 运行库分发，请保留二进制及其 [MIT 许可证](Core/Runtime/Plugins/System.Runtime.CompilerServices.Unsafe.LICENSE.txt)和[上游声明](Core/Runtime/Plugins/System.Runtime.CompilerServices.Unsafe.NOTICES.txt)。
 
 ## Nova 封装边界
 

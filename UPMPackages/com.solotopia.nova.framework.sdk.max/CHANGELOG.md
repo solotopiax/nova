@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-10
+
+### Changed
+
+- AppLovin MAX 的原生依赖解析器由 Nova Framework 统一安装和升级，所需 Framework 版本为 `0.7.27` 或更高。
+
+### Fixed
+
+- 修复 Unity EDM 同时向 `Unity-iPhone` 和 `UnityFramework` 链接 LINE、Unity Ads 两项 MAX adapter 时中断 iOS 导出的问题。两项依赖均通过 CocoaPods 安装，旧的单 target 导出也可继续构建。
+
 ## [0.2.7] - 2026-12-08
 
 ### Changed

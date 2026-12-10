@@ -47,6 +47,7 @@ Mobile IAP 旧版本地未完成订单仓库使用 `tableId` 作为唯一键。�
 - 本地存档新增 `OrderRecordsByKey: Dictionary<string, MobileOrderRecord>`，作为唯一写入仓库；旧 `OrderRecords: Dictionary<long, MobileOrderRecord>` 只保留反序列化和迁移用途。
 - 旧 `OrderRecords` 迁移时按空 `ReceiptParam` 生成订单键，保持未使用 `ReceiptParam` 的旧项目语义不变。
 - `PendingOrder` 先按票据 UID 确定账号。登录前或切号后收到的待确认单按订单键合并到归属账号存档。`PendingOrder` 内存映射、验单队列、`AwaitingConfirm` 收尾、平台购买失败清理、`PaySuccess` 去重仍按订单键处理。
+- 异号 Google Play 消耗品的待验凭据落盘后可提前确认。确认回执按购买令牌识别，保留购买 UID 的待验记录。购买账号登录后补验，清除本地存档后的恢复依靠游戏服仍按原 UID 返回已支付未验记录。
 - `QueryPendingOrder` 合并时优先使用服务端 `table_id` 确定商品行，再从 `parameter` 解码 `ReceiptParam` 参与订单键；解不出 `ReceiptParam` 时按空透传兼容旧协议。
 - Restore 准备的订阅 / 非消耗品订单使用空 `ReceiptParam`，避免把平台权益刷新误拆成业务消费订单。
 - 当同一验单批次里存在重复 `tableId` 时，客户端拆成单笔验单请求，避免服务端响应仍按 `tableId` 匹配时发生同 SKU 多订单错配。

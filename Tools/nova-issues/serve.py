@@ -357,6 +357,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def download_diagnostics(self, project):
         # 构建完成后才发送附件头，旧归档损坏时给出正常错误响应；慢速下载不占住读事务。
+        if not self.server.database.project_visible(project):
+            raise HttpError(404, "没有找到对应项目。")
         try:
             attachment = tempfile.TemporaryFile()
         except OSError as error:
@@ -490,7 +492,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "revision": self.server.revision, "database_maintenance": maintenance})
                 return
             self.reply(200, {"status": "ok", "service": "nova-issues-server", "protocol": 1,
-                             "automatic_reporting": automatic, "codex_telemetry": True,
+                             "automatic_reporting": automatic, "codex_telemetry": True, "compiler_context": True,
                              "project_snapshot_details": True, "git_user_name_reporting": True,
                              "gitlab_username_reporting": True, "snapshot_gitlab_identity": True,
                              "gitlab_ssh_host": self.server.gitlab_ssh_host if automatic else "",
@@ -655,6 +657,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("disk-cleanup", "disk-cleanup/preview"):
             self.reply(200, self.disk_cleanup(method, path, actor))
             return
+        project_path = re.fullmatch(r"projects/([^/]+)(?:/([^/]+))?", path)
+        if project_path and project_path[2] != "screening" and not db.project_visible(key(project_path[1])):
+            raise HttpError(404, "没有找到对应项目。")
         if method == "GET" and path in ("changes", "page"):
             query = parse_qs(url.query)
             view = "changes" if path == "changes" else enum(query.get("view", [""])[0],
@@ -773,6 +778,11 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST" and (match := re.fullmatch(r"projects/([^/]+)/rotate", path)):
             token = db.rotate(key(match[1]))
             self.reply_found({"id": match[1], "token": token} if token else None)
+        elif method == "POST" and (match := re.fullmatch(r"projects/([^/]+)/screening", path)):
+            data = obj(self.body(), ("screened", "previous_screened"))
+            if type(data["screened"]) is not bool or type(data["previous_screened"]) is not bool:
+                raise InvalidInput("项目屏蔽状态无效。")
+            self.reply_found(db.set_project_screening(key(match[1]), data["screened"], data["previous_screened"]))
         elif method == "POST" and (match := re.fullmatch(r"projects/([^/]+)/team", path)):
             data = obj(self.body(), ("team", "previous_team"))
             team = label(data["team"], 100, empty=True)
@@ -800,6 +810,8 @@ class Handler(BaseHTTPRequestHandler):
                 as_of = int_range(int(stamp[0]), 1, int(time.time()))
             result = db.workflow_page(key(match[1]), key(trace, UUID) if trace else "", requested_page(query) or (1, 50),
                                       workspace=key(workspace, UUID) if workspace else "", gap=gap, as_of=as_of)
+            if result is None:
+                raise HttpError(404, "没有找到对应项目。")
             for item in result.get("gaps", ()):
                 item["description"] = self.server.usage_descriptions.get(item["operation"], "")
             self.reply(200, result)

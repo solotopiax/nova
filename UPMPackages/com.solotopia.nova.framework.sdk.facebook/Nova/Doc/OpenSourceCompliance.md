@@ -19,7 +19,7 @@ The whole package must not be described as pure MIT because it includes upstream
 
 Declared in [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](../../Core/FacebookSDK/Plugins/Editor/Dependencies.xml).
 
-Android dependencies resolved by EDM4U:
+Android dependencies resolved by Unity EDM:
 
 - `com.parse.bolts:bolts-android:1.4.0`
 - `com.facebook.android:facebook-core:[18.0.0,19)`
@@ -28,7 +28,7 @@ Android dependencies resolved by EDM4U:
 - `com.facebook.android:facebook-share:[18.0.0,19)`
 - `com.facebook.android:facebook-gamingservices:[18.0.0,19)`
 
-iOS pods resolved by EDM4U:
+iOS pods resolved by Unity EDM:
 
 - `FBSDKCoreKit_Basics ~> 18.0.0`
 - `FBSDKCoreKit ~> 18.0.0`

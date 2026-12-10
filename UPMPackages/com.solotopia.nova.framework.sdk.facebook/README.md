@@ -10,14 +10,14 @@ This package wraps the official Facebook Unity SDK `18.0.0` in Nova's UPM packag
 
 ## 安装
 
-在 Unity 中打开 `Nova → Open PlugPals`，从外网仓库安装 `com.solotopia.nova.framework.sdk.facebook`。该包要求 Nova Framework `0.7.13` 或更高版本，以支持 Facebook 专用日志标签。
+在 **Nova → Open PlugPals → 外网仓库** 搜索 `com.solotopia.nova.framework.sdk.facebook`。本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。[包清单](package.json)
 
 ## What This Package Contains
 
 - [Nova/**](Nova/): Solotopia / Nova-owned adapter layer, including `FacebookPlugin`, configuration, runtime data models, editor integration, App Events acquisition tracking, and package documentation.
 - [Core/FacebookSDK/**](Core/FacebookSDK/): vendored upstream Facebook Unity SDK material.
 - [Core/Editor/DisableBitcode.cs](Core/Editor/DisableBitcode.cs): imported with the Facebook SDK package and treated as upstream SDK material unless replaced by a Nova-owned implementation.
-- [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](Core/FacebookSDK/Plugins/Editor/Dependencies.xml): EDM4U dependency declarations for Android artifacts and iOS CocoaPods used by the upstream SDK.
+- [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](Core/FacebookSDK/Plugins/Editor/Dependencies.xml): Unity EDM dependency declarations for Android artifacts and iOS CocoaPods used by the upstream SDK.
 
 ## What This Package Does Not Contain
 
@@ -71,7 +71,7 @@ See [Nova/Doc/OpenSourceCompliance.md](Nova/Doc/OpenSourceCompliance.md) for the
 - Confirm the official Facebook SDK `Examples` folder and example-only media are not included.
 - Confirm [LICENSE.md](LICENSE.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [Core/FacebookSDK/LICENSE.txt](Core/FacebookSDK/LICENSE.txt) are present.
 - Recheck Facebook SDK license, developer policies, platform review requirements, ATT guidance, and trademark usage at release time.
-- Recheck EDM4U Android and iOS dependency declarations against [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](Core/FacebookSDK/Plugins/Editor/Dependencies.xml).
+- Recheck Unity EDM Android and iOS dependency declarations against [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](Core/FacebookSDK/Plugins/Editor/Dependencies.xml).
 - Separately scan project-level samples, Unity assets, and local build settings for public `appIds`, sample `clientTokens`, and local keystore paths before any public release.
 
 ## 跨包文档定位

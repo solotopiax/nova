@@ -369,12 +369,18 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         }
 
         /// <summary>
-        /// 按购买 UID 分流待确认订单，只有当前账号的订单进入票据缓存、确认和验单流程。
+        /// 按购买 UID 分流待确认订单。异号 Google 消耗品落盘后可提前确认，补验归购买账号。
         /// </summary>
         /// <param name="order">平台待确认订单。</param>
         /// <param name="product">订单内第一个商品。</param>
         private void HandlePendingOrder(PendingOrder order, Product product)
         {
+            string platformGoogleToken = order.Info.Google?.PurchaseToken;
+            if (!string.IsNullOrEmpty(platformGoogleToken) && m_ForeignGoogleConfirmationTokens.Contains(platformGoogleToken))
+            {
+                return;
+            }
+
             string encodedUuid = order.Info.Google?.ObfuscatedAccountId ?? order.Info.Apple?.AppAccountToken?.ToString();
             var (ownerUid, tableId, receiptParam) = MobileStoreParameterCodec.DecodePurchaseContext(encodedUuid);
             if (string.IsNullOrEmpty(ownerUid))
@@ -400,8 +406,16 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
 
             if (!isCurrentUser)
             {
-                m_Hub.Store.SavePendingOrderForUser(ownerUid, tableId, receiptParam, order.Info);
-                LogDebug($"非当前用户待确认订单，保存并返回，商品表ID={tableId}，商品ID={product.definition.id}，ownerUid={ownerUid}");
+                if (m_Hub.Store.TrySavePendingOrderForUser(ownerUid, tableId, receiptParam, order.Info))
+                {
+                    LogDebug($"非当前用户待确认订单已保存，商品表ID={tableId}，商品ID={product.definition.id}，ownerUid={ownerUid}");
+                    if (product.definition.type == ProductType.Consumable &&
+                        !string.IsNullOrEmpty(platformGoogleToken) && m_Hub.ExtendedService.IsAttached)
+                    {
+                        ConfirmSavedForeignGoogleOrder(order, platformGoogleToken, tableId);
+                    }
+                }
+
                 return;
             }
 
@@ -454,6 +468,28 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
             if (!isRecovered && validateTcs != null)
             {
                 m_Hub.RunBackgroundTask(token => WaitForValidationAsync(payTcs, validateTcs, tableId, customData, receiptParam, token), "支付验单结果桥接");
+            }
+        }
+
+        /// <summary>
+        /// 对已写入购买账号存档的 Google 消耗品发起平台确认，并隔离对应回执。
+        /// </summary>
+        /// <param name="order">平台待确认订单。</param>
+        /// <param name="purchaseToken">用于识别重复 Pending 和确认回执的 Google 票据。</param>
+        /// <param name="tableId">商品配置表行 ID，供诊断使用。</param>
+        private void ConfirmSavedForeignGoogleOrder(PendingOrder order, string purchaseToken, long tableId)
+        {
+            // 先登记票据，再调用平台，兼容同步回调。购买账号的记录保持待验状态。
+            m_ForeignGoogleConfirmationTokens.Add(purchaseToken);
+            try
+            {
+                LogDebug($"提前确认已保存的异号 Google 消耗品订单，商品表ID={tableId}。");
+                m_Hub.ExtendedService.ConfirmPurchase(order);
+            }
+            catch (Exception ex)
+            {
+                m_ForeignGoogleConfirmationTokens.Remove(purchaseToken);
+                LogWarning($"购买账号的 Google 消耗品提前确认异常，保留购买账号存档，商品表ID={tableId}，异常类型={ex.GetType().Name}。");
             }
         }
 

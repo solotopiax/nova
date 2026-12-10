@@ -13,6 +13,8 @@ description: Use when Nova 项目组在接入或升级 Android SDK/Kit 后，需
 
 ## 范围与冻结输入
 
+使用 Unity EDM 2.2.0 时，先运行本 Action 的 Plan。它按实际加载的版本核对已有 Gradle 模板、本地 Maven 库和资源导入回调。遇到正在解析或保存设置、尚待确认的 Unity EDM 窗口，或工程外的本地包只能提供源 AAR 时，会在执行前说明原因。成功回执须核对生成的 AAR、POM、导入设置与解析状态。
+
 本 Operation 只处理消费项目当前完整 EDM4U Android 依赖图的 Force Resolve。它不安装或升级 UPM 包、不修改 registry、不切换平台、不构建 Player，也不证明 Gradle、SDK 初始化或真机运行成功。
 
 先冻结唯一项目根、`activeBuildTarget=Android`、EDM4U 已加载状态、非空完整依赖图及摘要、受管写入边界和执行入口。仓库摘要数组保留原始优先级顺序，调换顺序也属于依赖图漂移。依赖图为空、EDM4U 不可用、当前平台不是 Android 或 Resolve 目标不明确时返回 `not_applicable` 或 `blocked`，不得以清目录来“重新试一次”。
@@ -27,7 +29,7 @@ description: Use when Nova 项目组在接入或升级 Android SDK/Kit 后，需
 
 正常刷新可能重建 UI Toolkit 的四类引擎派生资源，含动态 Atlas 页直接持有的复制材质。新 Plan 只在精确模块、既存面板及字段引用证明归属后声明该效果；写前保持完整角色状态，写后仅接纳已证角色重建，原 dirty、输入纹理、项目资产与其它对象仍保护，全部原对象行保留。未知归属继续阻断；旧回执缺少前后 owner-map 时沿用原摘要与严格比较，不追溯升级 partial。维护方细节按需查看 AndroidResolver 文档，不按名称或 hideFlags 泛化放行。
 
-当前 Action 支持已审官方 UPM EDM4U 1.2.188/1.2.190；按真实方法派发、源码/DLL 指纹、自然调度和非目标保护判断是否可执行。当前仅接纳已有模板与本地 SRCAAR/POM 支路；Java 只读版本检查，下载、Gradle 执行与 SDK 安装尚不属于该可执行支路。未知类型、状态、消费者、队列或容量具体 `blocked`，不得关闭设置、物化 getter、预先导入或调用私有回调来消除阻断。历史 Receipt 缺完整刷新证据、域重载或写后验证不完整时最高为 `partial`。
+当前 Action 支持已审官方 UPM Google EDM 1.2.188/1.2.190 和 Unity EDM 2.2.0；按真实方法派发、源码/DLL 指纹、自然调度和非目标保护判断是否可执行。当前仅接纳已有模板与本地 SRCAAR/POM 支路；Java 只读版本检查，下载、Gradle 执行与 SDK 安装尚不属于该可执行支路。未知类型、状态、消费者、队列或容量具体 `blocked`，不得关闭设置、物化 getter、预先导入或调用私有回调来消除阻断。历史 Receipt 缺完整刷新证据、域重载或写后验证不完整时最高为 `partial`。
 
 源码编译包按维护方随包审核的版本、包依赖、asmdef和完整编译源集合核对当前真实来源，不依赖某个消费项目的 DLL/MVID 常量。当前 DLL/MVID、编译条件、引用、响应与分析器身份仍进入本次 Plan，漂移拒绝；消费端不自动更新 reference 或接纳未知回调。官方预编译 EDM 的版本/路径/DLL/MVID采用独立精确发行合同，未知版本清楚报告尚未适配。完整路径域继续排除无点结尾的 shadergraph/shadersubgraph、meta与父目录。
 
@@ -60,7 +62,7 @@ Framework 已注册并开放 `nova.project.android.resolve-dependencies`，类�
 
 外围稳定状态变化时，新回执用分项摘要提示最多四个变化参与项，不输出配置原值。先依据具体参与项定位原因，不按“缓存变化”泛化放行；旧回执没有分项记录时不能反推，也不为补诊断自动重放已成功的 Resolve。文件摘要仅在同一次同步核验中复用，不跨写入、异步等待或阶段；这不代表整个 Plan 有十秒时限或已有运行中取消能力。
 
-模板支路的 POM 必须核对完整预期字节摘要，不能只验 `packaging=aar`。目标缺失或本次明确删除时从源 POM 重建；未删除的既有 POM 以其原内容为基准，仅按正规解析修改已有 packaging 节点。JDK 路径、二进制与 release 摘要、最低版本及额外 Java 启动参数复用同一无弹窗工具链检查，不通过安装额外 JDK 或改 External Tools、PATH、用户/系统环境来消除阻断。正规同步 Resolve 仅在已冻结作用域内把 Unity 当前 JDK 传给当前进程 JAVA_HOME，finally/域重载/退出恢复原值及空/未设状态；该临时值可能被同时启动的其它 Unity 子进程继承，计划中须明示。它不接管厂商异步 Resolve 或独立自动预下载；当前 Action 仍不开放 Gradle/下载分支。正规 UseJetifier=true 支路还冻结 Gvh 同字节持久化与系统 `GooglePlayServices.UseJetifier=True` 原值/预期；不得将其他设置漂移归为正常物化。
+模板支路的 POM 必须核对完整预期字节摘要，不能只验 `packaging=aar`。目标缺失或本次明确删除时从源 POM 重建；未删除的既有 POM 以其原内容为基准，仅按正规解析修改已有 packaging 节点。JDK 路径、二进制与 release 摘要、最低版本及额外 Java 启动参数复用同一无弹窗工具链检查，不通过安装额外 JDK 或改 External Tools、PATH、用户/系统环境来消除阻断。正规同步 Resolve 仅在已冻结作用域内把 Unity 当前 JDK 传给当前进程 JAVA_HOME，finally/域重载/退出恢复原值及空/未设状态；该临时值可能被同时启动的其它 Unity 子进程继承，计划中须明示。它不接管厂商异步 Resolve 或独立自动预下载；当前 Action 仍不开放 Gradle/下载分支。Google EDM 的 UseJetifier=true 支路还冻结 Gvh 同字节持久化与系统 `GooglePlayServices.UseJetifier=True` 原值/预期；不得将其他设置漂移归为正常物化。
 
 底层已审同步下载另有JDK17/Gradle8.13适配：仅真实下载支路临时配置官方分发及固定SHA-256，保护并恢复五项项目Temp生成文件；不修改原厂包或下载脚本，不将版本检查伪装为另一Gradle版本。该实现不扩大当前Action的下载/缓存/SDK安装许可。“同步完成”不等于下载完成；下载验收必须另从真实Nova入口覆盖下载支路，核对空缓存、实际JVM、Gradle结果、完整依赖及AAR/JAR内容，并恢复测试设置与环境。模板注入或wrapper夹具不能代替。
 
@@ -70,7 +72,7 @@ Framework 已注册并开放 `nova.project.android.resolve-dependencies`，类�
 
 当前已审 EDM4U 1.2.188/1.2.190 的 `Google.EditorMeasurement.Report` 实际没有 HTTP 发送或持久上报队列，但未请求过同意时仍可显示窗口并在选择后写偏好与 Cookie。模板支路仅接纳当前自然全局关闭或已经请求同意、且没有进行中窗口的状态；冻结实际对象身份、启用值、系统同意、完整偏好及持久配置摘要，前后必须保持一致。不得关闭设置、伪造同意或调用 Report 来探测。未知版本、未初始化或域重载无法继承对象身份时保留阻断/部分证据。
 
-构建场景回调实际调用 `ResolveSync(false, true)`，与此 Action 的 `ResolveSync(true)` 不同。已有成功解析可以作为后续构建的输入证据；回调无需重新解析的支路还须核对当前包集合、完整 `gpsr` 标签路径集合和完整解析设置与状态文件一致，并另验全部产物 SHA-256。依赖图、模板、设置或文件漂移时阻断构建并重新制定解析计划；不得关闭自动解析、修改私有场景计数或直接调用私有回调来放行。
+Google EDM 的构建场景回调使用 `ResolveSync(false, true)`。Unity EDM 2.2.0 在 Android 构建预处理阶段使用内部的 `ResolveSync(false, true, true)`，会清理排队的任务和窗口。此 Action 使用公开的 `ResolveSync(true)`。已有成功解析可以作为后续构建的输入证据；回调无需重新解析的支路还须核对当前包集合、完整 `gpsr` 标签路径集合和完整解析设置与状态文件一致，并另验全部产物 SHA-256。依赖图、模板、设置或文件漂移时阻断构建并重新制定解析计划；不得关闭自动解析、修改私有场景计数或直接调用私有回调来放行。
 
 只有依赖图、解析状态、完整受管文件集合和 Artifact 摘要全部一致，且 Action Verify 返回完整证据时才报告 `success`。Tool 缺失、Action 未注册或输入不完整时返回 `blocked`；人工或 CI 已经执行但只有部分可信证据时为 `partial`。需要安装 SDK/Kit 时先走 `nova-project-onboard-sdk-kit`；已经失败的 Player/Gradle 构建诊断走 `nova-project-diagnose-build`。
 

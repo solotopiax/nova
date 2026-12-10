@@ -15,19 +15,11 @@ Android 构建不再由 Nova 额外改写 SafeDK launcher manifest；Quality Ser
 
 ## 安装
 
-在 **Nova → Open PlugPals → SDK** 的外网仓库安装 `com.solotopia.nova.framework.sdk.max`。UPM 会按包清单解析广告基础包。使用下列指定版本时，先确认外网仓库已显示该版本，再将它加入工程的 `Packages/manifest.json`。
+在 **Nova → Open PlugPals → SDK** 的外网仓库安装 `com.solotopia.nova.framework.sdk.max`。UPM 会按包清单解析广告基础包。
 
-```json
-{
-  "dependencies": {
-    "com.solotopia.nova.framework.sdk.max": "0.2.7"
-  }
-}
-```
+本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。最低 Unity 为 `6000.4.2f1`。MAX `8.6.6` 仍声明旧 Google 包名，工程保留 OpenUPM scope 以便首次解析，Unity 会为旧包名生成兼容占位包。[包清单](package.json)
 
-当前源码声明 Ad `1.2.6`、Framework `0.7.3` 和 MAX `8.6.6`，最低 Unity 为 `6000.4.2f1`。本包包含 14 组双平台 adapter 和 Yandex Android adapter。安装时需要能访问 Nova 外网仓库、AppLovin 官方仓库和提供 EDM4U 的 OpenUPM。[包清单](package.json)
-
-Nova PlugPals 会把本包 `nova.scopedRegistries` 写到工程顶层 manifest；通过 Unity 原生 Package Manager 或直接改 manifest 安装时，需要合并以下 registry，保留项目已有条目：
+NovaSpark 配置项目共用的 OpenUPM scope，PlugPals 在安装 MAX 时添加 AppLovin 注册表。通过 Unity 原生 Package Manager 或直接改 manifest 安装时，请核对项目顶层 `Packages/manifest.json` 已包含以下两家注册表。
 
 ```json
 {

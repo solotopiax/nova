@@ -26,13 +26,20 @@ auto_generated: true
 - [RES-011-game-studios-gameplay-validation Claude Code Game Studios 的 Codex 兼容性与玩法验证方法](../3-Resources/RES-011-game-studios-gameplay-validation.md) — 工作流移植、69 张品类卡、需求验收与实际覆盖边界
 - [RES-014-thirdpay-server-order-lifecycle ThirdPay 网页支付服务端业务契约](../3-Resources/RES-014-thirdpay-server-order-lifecycle.md) — 下单取价、渠道通知、验单发货窗口与客诉补单
 - [RES-015-max-mediation-and-ad-unit-delivery 广告聚合与 MAX 多档广告单元配置下发](../3-Resources/RES-015-max-mediation-and-ad-unit-delivery.md) — 同一版位如何分档竞价、兼顾填充并在线下发顺序
+- [RES-016-mobile-platform-status-pages Apple 与 Google 移动平台官方服务状态页](../3-Resources/RES-016-mobile-platform-status-pages.md) — 线上支付、推送、登录、广告异常先核实平台侧事故再查自身链路
+- [RES-017-starlus-datamaster-console Starlus DataMaster 后台操作与实验对接](../3-Resources/RES-017-starlus-datamaster-console.md) — AB 平台后台配置、审核发布、集成测试与事件报表的对接规则
 
 ## network
 
 - [RES-004-login-third-party-bind-server-contract 登录与三方绑定服务端业务契约](../3-Resources/RES-004-login-third-party-bind-server-contract.md) — 登录绑定、顶号、裁决验证码与两种删号的数据去向
 - [RES-012-regional-network-lines-and-ru-playbook 分地区网络线路与俄罗斯区域落地方案](../3-Resources/RES-012-regional-network-lines-and-ru-playbook.md) — 分地区双线路、俄区专用域名落地与框架待补能力
 - [RES-013-gamesave-server-boundaries 云存档 GameSave 的服务端处理边界](../3-Resources/RES-013-gamesave-server-boundaries.md) — 存档并发裁决、全量替换与备份能力的服务端边界
+- [RES-018-server-client-api-collaboration 新增前后端接口（新网络 Kit）的协作约定](../3-Resources/RES-018-server-client-api-collaboration.md) — 服务端先起 proto、测试环境联调、只追加字段与号段统一分配
+- [RES-019-server-entry-and-web-tools-service 服务端入口形态与内部 Web 工具的新服务接入决定](../3-Resources/RES-019-server-entry-and-web-tools-service.md) — 网页物料等内部工具走新二级域名与独立服务、轻鉴权；Game 入口网关形态待对齐
+- [RES-020-appcustomconfig-remote-delivery GM 后台 AppCustomConfig 远端自定义配置下发契约](../3-Resources/RES-020-appcustomconfig-remote-delivery.md) — 一份 key 一份 value 原样透传不校验、仅版本/平台/渠道/国家四维灰度、无 UID/比例灰度、改动约 1 分钟加下次冷启动到达
+- [RES-021-gamerank-server-boundaries 排行榜 GameRank 的服务端处理边界](../3-Resources/RES-021-gamerank-server-boundaries.md) — 固定 AppAesIV 每 App 一套后台生成、限流走 HTTP200+业务码1600 非 429、channel 保留协议字段但服务端不分渠道榜
+- [RES-022-server-time-and-clock-responsibility 服务器时间口径与防改本地时间的责任边界](../3-Resources/RES-022-server-time-and-clock-responsibility.md) — timestamp 每响应回填可直接当权威钟；活动时间以服务器钟为准但裁决全在客户端业务侧，服务端不兜底、不校验钟偏
 
 
 ---
-_共 15 条，分布于 3 个 category。_
+_共 22 条，分布于 3 个 category。_

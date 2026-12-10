@@ -360,7 +360,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>在真实工具链成功后接续已知旧版引导器；不改写旧目标，也不伪造旧版本成功身份。</summary>
-            private static void QueueLegacyNovaSparkHandoff()
+            internal static void QueueLegacyNovaSparkHandoff()
             {
                 EditorApplication.update -= TryCompleteLegacyNovaSparkHandoff;
                 EditorApplication.update += TryCompleteLegacyNovaSparkHandoff;
@@ -404,10 +404,11 @@ namespace NovaFramework.Editor
                     if (IsReparsePoint(Path.Combine(projectRoot, "Assets"))
                         || IsReparsePoint(Path.GetDirectoryName(scriptPath)) || IsReparsePoint(scriptPath)
                         || IsReparsePoint(scriptPath + ".meta")) return;
-                    string minimum = GetLegacyNovaSparkMinimumVersion(ComputeFileHash(scriptPath));
-                    if (minimum == null) return;
+                    string scriptHash = ComputeFileHash(scriptPath);
+                    var targets = GetLegacyNovaSparkTargets(scriptHash);
+                    if (targets.Framework == null) return;
 
-                    // 按原脚本的四项直接依赖复核真实包图；只承接正常 registry 升级，不接管来源切换或未完成安装。
+                    // 三个 Nova 包遵守该脚本自己的安装下限。当前 Framework 已接管 EDM 时，旧 Google 直钉可已清除。
                     JObject dependencies = (JObject)JObject.Parse(File.ReadAllText(Path.Combine(projectRoot, "Packages/manifest.json")))["dependencies"];
                     UnityEditor.PackageManager.PackageInfo[] packages = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
                     UnityEditor.PackageManager.PackageInfo framework = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(EditorUtil).Assembly);
@@ -415,10 +416,9 @@ namespace NovaFramework.Editor
                         || identity != Path.GetFullPath(Path.Combine(framework.resolvedPath, "Agents")) + "|" + framework.version) return;
                     var required = new[]
                     {
-                        (Name: c_FrameworkPackageName, Version: minimum, Registry: "https://upm.solotopiax.com"),
-                        (Name: "com.solotopia.nova.framework.memory.protection", Version: "0.1.4", Registry: "https://upm.solotopiax.com"),
-                        (Name: "com.solotopia.nova.framework.mcp", Version: "0.1.9", Registry: "https://upm.solotopiax.com"),
-                        (Name: "com.google.external-dependency-manager", Version: "1.2.190", Registry: "https://package.openupm.com"),
+                        (Name: c_FrameworkPackageName, Version: targets.Framework, Registry: "https://upm.solotopiax.com"),
+                        (Name: "com.solotopia.nova.framework.memory.protection", Version: targets.Memory, Registry: "https://upm.solotopiax.com"),
+                        (Name: "com.solotopia.nova.framework.mcp", Version: targets.Mcp, Registry: "https://upm.solotopiax.com"),
                     };
                     foreach (var target in required)
                     {
@@ -430,13 +430,14 @@ namespace NovaFramework.Editor
                         if (target.Name == c_FrameworkPackageName && (package.version != framework.version
                             || package.resolvedPath != framework.resolvedPath)) return;
                     }
+                    if (!LegacyEdmOrFrameworkOwnershipReady(framework, dependencies, packages)) return;
                     if (EditorPrefs.GetBool(openKey, false) && !EditorApplication.ExecuteMenuItem("Nova/Open PlugPals"))
                     {
                         Log.Warning(LogTag.Editor, "[NovaSpark] 工具链已通过，但 PlugPals 入口尚未就绪，已保留引导文件；可从 Nova/Check and Setup AI Toolchain 重检接续。");
                         return;
                     }
                     // 删除前再次核对全文，避免等待窗口或打开菜单期间的本地编辑被清理。
-                    if (GetLegacyNovaSparkMinimumVersion(ComputeFileHash(scriptPath)) != minimum || !AssetDatabase.DeleteAsset(assetPath)) return;
+                    if (ComputeFileHash(scriptPath) != scriptHash || !AssetDatabase.DeleteAsset(assetPath)) return;
                     EditorPrefs.SetBool(removedKey, true);
                     AssetDatabase.Refresh();
                     QueueLegacyNovaSparkHandoff();
@@ -447,21 +448,44 @@ namespace NovaFramework.Editor
                 }
             }
 
-            /// <summary>按已核实原厂文件的完整 SHA256 确认旧脚本及其最低目标；任何字节修改或未知版本均不授权清理。</summary>
-            /// <param name="scriptHash">待处理文件的完整 SHA256，不根据类型名或版本常量猜测归属。</param>
-            /// <returns>已核实快照的最低 Framework 版本；未知文件返回 null。</returns>
-            private static string GetLegacyNovaSparkMinimumVersion(string scriptHash)
+            /// <summary>复核原脚本的 Google 直依赖；新版 Framework 声明的 Unity EDM 完成接管后，使用 Framework 的同一份实际归属检查。</summary>
+            private static bool LegacyEdmOrFrameworkOwnershipReady(UnityEditor.PackageManager.PackageInfo framework,
+                JObject dependencies, UnityEditor.PackageManager.PackageInfo[] packages)
+            {
+                if (framework.dependencies?.Any(item => item.name == AndroidEdmCompatibilityContract.UnityPackageName) == true &&
+                    AndroidResolver.FrameworkEdmOwnershipReady()) return true;
+                const string google = "com.google.external-dependency-manager";
+                var package = Array.Find(packages, item => item.name == google);
+                string declared = (string)dependencies[google];
+                return package != null && (package.errors == null || package.errors.Length == 0) &&
+                    IsBootstrapReleaseAtLeast(declared, "1.2.190") &&
+                    IsBootstrapRegistryRelease(package.version, declared, package.source, package.registry?.url, "https://package.openupm.com");
+            }
+
+            /// <summary>按已核实原厂文件的全文 SHA256 识别旧脚本及其三个包的原始下限；未知或修改过的脚本不授权清理。</summary>
+            private static (string Framework, string Memory, string Mcp) GetLegacyNovaSparkTargets(string scriptHash)
             {
                 switch (scriptHash)
                 {
-                    // 原厂 0.7.10 的两次仓库快照（ca5ff842e、74b97c552）及 0.7.11（4aa1915df）。
                     case "f850d97bc19e4702e89915b05577f2194394deb67a53b6ee73da73ba5053c233":
-                    case "c8420260d1e2a125c4502b44d8d8cbd274ddfc7698e5bd4c6af6b083a4d3a9f1":
-                        return "0.7.10";
-                    case "747265b62caeb9834829abf2e786eee990bb36bd886422665d6fcd7ff276d085":
-                        return "0.7.11";
-                    default:
-                        return null;
+                    case "c8420260d1e2a125c4502b44d8d8cbd274ddfc7698e5bd4c6af6b083a4d3a9f1": return ("0.7.10", "0.1.4", "0.1.9");
+                    case "747265b62caeb9834829abf2e786eee990bb36bd886422665d6fcd7ff276d085": return ("0.7.11", "0.1.4", "0.1.9");
+                    case "0a8caeb056381854280c8e869096f1216e294ca4123680cc0213bb9e21232c5a": return ("0.7.12", "0.1.4", "0.1.9");
+                    case "ca49b99073744c16b73c4676021a7729aabf90796b2aef8feca7a50ac92aacb6": return ("0.7.13", "0.1.4", "0.1.9");
+                    case "bbe6a85d808eb8b09c008ff5e244cd74037524c092783797eac87a9dc36fb0ff": return ("0.7.14", "0.1.4", "0.1.9");
+                    case "5402f9552f213bc6ae73eef7e1efbb7e0e2152c5e356509274a5424fa62b669b": return ("0.7.15", "0.1.4", "0.1.9");
+                    case "21b5597e06e23486b273e410ac82180cbae993cb43d1c9c0f89d11dd355cdf55": return ("0.7.16", "0.1.4", "0.1.9");
+                    case "0bf8ec1396d1b79d1493ef74812aac559e123f7f6bf2e3ccd9c76a9371c11c5e": return ("0.7.17", "0.1.4", "0.1.9");
+                    case "0a18df2f45d2cc97b5e007e7681d606cf7ff2f720447654012400778bc7a803c": return ("0.7.18", "0.1.4", "0.1.9");
+                    case "d8109e8052b0ed025bb6ac81981f2076e54f2c97728cc1f8f1af80d4fa112d21": return ("0.7.19", "0.1.4", "0.1.10");
+                    case "123f102d53c1a21030f72c3457d094257c133711ebe21aff2ab2450dd5327f02": return ("0.7.20", "0.1.4", "0.1.10");
+                    case "a261a9dc25c487a4044699349cacf677356451c6790859a4471652aab1d6f967": return ("0.7.21", "0.1.4", "0.1.11");
+                    case "1a8fd351c1f5a32d7b1dd1759d20201e7ab52eae0d242eb254a04fd40ed156c5": return ("0.7.22", "0.1.5", "0.1.11");
+                    case "744adbe4226938f6560b428068bea505fe99a31f49bcea2cb0e22c409df9a3d0": return ("0.7.23", "0.1.5", "0.1.11");
+                    case "0ce46dcf4dbaa1b8c1dc0c28bdf19bcc7b68df145653884eced2b9c19d0fd745": return ("0.7.24", "0.1.5", "0.1.11");
+                    case "133fe47d9b30a21d2c32d43de3b66366ebc8c475a6afe6ec278866a295ce5553": return ("0.7.25", "0.1.6", "0.1.11");
+                    case "a92e2e65b52abd4297bbe89f94b6c6a6e8140e3c3a5b051388f4e9381cf5a3f6": return ("0.7.26", "0.1.6", "0.1.11");
+                    default: return default;
                 }
             }
 

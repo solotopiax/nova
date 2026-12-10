@@ -179,7 +179,8 @@ SELECT r.project_id,r.workspace,r.day,r.module,r.operation,r.source,r.entry,r.ou
        json_extract(s.payload,'$.git_user_name') AS git_user_name,
        json_extract(s.payload,'$.gitlab_username') AS gitlab_username,
        json_extract(s.payload,'$.operating_system') AS operating_system,s.observed_at AS snapshot_at
-FROM usage_rollups r LEFT JOIN reports s ON s.project_id=r.project_id AND s.id=r.snapshot_id AND s.kind='snapshot'
+FROM usage_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
+LEFT JOIN reports s ON s.project_id=r.project_id AND s.id=r.snapshot_id AND s.kind='snapshot'
 """
 USAGE_OCCURRENCE_ORDER = "usage.observed_at DESC,usage.activity_id DESC,usage.play_calls DESC,usage.workspace"
 USAGE_SNAPSHOT_QUERY = """
@@ -315,9 +316,10 @@ WITH first_reports AS (
         SELECT 1 FROM automatic_workspaces w WHERE w.project_id=f.project_id
     )
 )
-SELECT id, 'projects' AS section, project_id AS item FROM activity_receipts
-WHERE kind IN ('snapshot', 'hook_activity', 'project-change')
-   OR (kind='project' AND project_id NOT IN (SELECT project_id FROM registered_with_environment))
+SELECT a.id, 'projects' AS section, a.project_id AS item FROM activity_receipts a
+JOIN projects p ON p.id=a.project_id AND p.screened=0
+WHERE a.kind IN ('snapshot', 'hook_activity', 'project-change')
+   OR (a.kind='project' AND a.project_id NOT IN (SELECT project_id FROM registered_with_environment))
 UNION ALL
 SELECT a.id, 'issues', CAST(r.issue_id AS TEXT)
 FROM current_reports r JOIN activity_receipts a ON a.project_id=r.project_id AND a.report_id=r.id
@@ -333,7 +335,8 @@ UNION ALL
 SELECT MAX(id),'usage',item FROM (
     SELECT activity_id AS id,{USAGE_ATTENTION_KEY} AS item FROM maintainer_usage WHERE NOT {SUCCESSFUL_PLAY}
     UNION ALL
-    SELECT id,project_fields FROM activity_receipts WHERE kind='usage-group'
+    SELECT a.id,a.project_fields FROM activity_receipts a JOIN projects p
+        ON p.id=a.project_id AND p.screened=0 WHERE a.kind='usage-group'
 ) WHERE id IS NOT NULL GROUP BY item
 """
 
@@ -344,7 +347,8 @@ SELECT MAX(id) AS id,'usage' AS section,item FROM (
     FROM maintainer_usage WHERE observed_at>=:usage_unread_since AND NOT {SUCCESSFUL_PLAY}
     UNION ALL
     SELECT a.id,a.project_fields FROM activity_receipts a JOIN (
-        SELECT DISTINCT {USAGE_ATTENTION_KEY} AS item FROM usage_rollups
+    SELECT DISTINCT {USAGE_ATTENTION_KEY} AS item FROM usage_rollups r
+        JOIN projects p ON p.id=r.project_id AND p.screened=0
         WHERE day>=:usage_day_since AND last_used<=:usage_until AND NOT {SUCCESSFUL_PLAY}
     ) current ON current.item=a.project_fields WHERE a.kind='usage-group'
 ) WHERE id IS NOT NULL GROUP BY item
@@ -359,10 +363,21 @@ UNREAD_SCOPE = f"""
 FROM dashboard_activity WHERE section=:unread_section AND {UNREAD_IDS}
 """
 
+CURRENT_REPORTS = f"""CREATE VIEW IF NOT EXISTS current_reports AS
+SELECT r.rowid, r.* FROM reports r JOIN projects p ON p.id=r.project_id AND p.screened=0
+WHERE CASE r.kind
+    WHEN 'usage' THEN COALESCE(json_extract(r.payload,'$.operation'),'')!='editor.preload.sdk'
+    WHEN 'issue' THEN COALESCE(json_extract(r.payload,'$.code'),'')!='{RETIRED_SDK_ISSUE}'
+    WHEN 'implementation' THEN COALESCE(json_extract(r.payload,'$.stage'),'') NOT IN ('sdk-device','sdk-preload')
+        AND NOT (COALESCE(json_extract(r.payload,'$.stage'),'')='startup-stage'
+                 AND COALESCE(json_extract(r.payload,'$.step'),'')='sdk')
+    ELSE 1 END"""
+
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, team TEXT NOT NULL, token_hash TEXT NOT NULL,
-    created_at INTEGER NOT NULL, last_seen INTEGER
+    created_at INTEGER NOT NULL, last_seen INTEGER,
+    screened INTEGER NOT NULL DEFAULT 0 CHECK(screened IN (0,1))
 );
 CREATE TABLE IF NOT EXISTS automatic_workspaces (
     workspace TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), token_hash TEXT NOT NULL
@@ -446,15 +461,8 @@ CREATE TABLE IF NOT EXISTS database_maintenance (
     lease_until INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0
 );
 INSERT OR IGNORE INTO database_maintenance(id) VALUES (1);
--- 历史 SDK 运行记录留在原表，维护台只读取当前支持的证据。
-CREATE VIEW IF NOT EXISTS current_reports AS
-SELECT rowid, * FROM reports WHERE CASE kind
-    WHEN 'usage' THEN COALESCE(json_extract(payload,'$.operation'),'')!='editor.preload.sdk'
-    WHEN 'issue' THEN COALESCE(json_extract(payload,'$.code'),'')!='{RETIRED_SDK_ISSUE}'
-    WHEN 'implementation' THEN COALESCE(json_extract(payload,'$.stage'),'') NOT IN ('sdk-device','sdk-preload')
-        AND NOT (COALESCE(json_extract(payload,'$.stage'),'')='startup-stage'
-                 AND COALESCE(json_extract(payload,'$.step'),'')='sdk')
-    ELSE 1 END;
+-- 历史 SDK 运行记录留在原表；维护台仅读取当前支持且未屏蔽项目的证据。
+{CURRENT_REPORTS};
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL REFERENCES issues(id),
     actor TEXT NOT NULL, status TEXT NOT NULL, note TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -658,7 +666,8 @@ def issue_report_details(data):
             code = data["code"].split(".", 2)
             error = code[1] if len(code) == 3 and code[0] == "unity" else data["code"]
             actual = data["actual"]
-            text = f"{location}\n{error}: {actual}"
+            # 新客户端的 actual 已带编译器编号和原文；旧报告仍用原有格式还原编号。
+            text = f"{location}\n{actual}" if "compiler_context" in data else f"{location}\n{error}: {actual}"
             if not compact_version and diagnostic["detail"] != f"{location}。{actual}":
                 text += f"\n{diagnostic['detail']}"
             error_log = {"source": diagnostic["source"], "text": text}
@@ -707,6 +716,32 @@ def refresh_last_at_fix(db, issue_id):
         """, (issue_id,))
 
 
+def refresh_visible_issue_fields(db, issue_ids):
+    """让共享问题的时间和包归属只反映当前未屏蔽项目的上报。"""
+    for issue_id in set(issue_ids):
+        issue = db.execute("SELECT package_id,fixed_version FROM issues WHERE id=?", (issue_id,)).fetchone()
+        if issue is None:
+            continue
+        rows = db.execute("""
+            SELECT observed_at,payload FROM current_reports
+            WHERE issue_id=? AND kind='issue' ORDER BY observed_at,received_at,rowid
+            """, (issue_id,)).fetchall()
+        if not rows:
+            db.execute("""UPDATE issues SET code='',area='',title='',priority='P2',first_seen=0,last_seen=0,
+                package_id=NULL,last_at_fix=NULL WHERE id=?""",
+                       (issue_id,))
+            continue
+        visible_data = json.loads(rows[0]["payload"])
+        packages = [issue_report_details(json.loads(row["payload"]))[0] for row in rows]
+        owner = issue["package_id"] if any(package and package["id"] == issue["package_id"] for package in packages) else None
+        if owner is None:
+            owner = next((package["id"] for package in packages if package), None)
+        db.execute("""UPDATE issues SET code=?,area=?,title=?,priority=?,first_seen=?,last_seen=?,package_id=? WHERE id=?""",
+                   (visible_data["code"], visible_data["area"], visible_data["title"], visible_data.get("priority", "P2"),
+                    min(row["observed_at"] for row in rows), max(row["observed_at"] for row in rows), owner, issue_id))
+        refresh_last_at_fix(db, issue_id)
+
+
 def issue_summary(row):
     """有复发时显示最近一次达标记录的包和时间，其余情况显示最近发生。"""
     issue = dict(row)
@@ -741,11 +776,11 @@ class Database:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in range(17):
+            if version not in range(18):
                 raise ValueError("数据库版本不受支持。")
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA + compact_usage.SCHEMA)
-            if version < 16:
+            if version < 17:
                 db.execute("BEGIN IMMEDIATE")
                 version = db.execute("PRAGMA user_version").fetchone()[0]
                 if version < 2:
@@ -827,6 +862,20 @@ class Database:
                     db.execute("DROP VIEW IF EXISTS implementation_usage")
                     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS usage_group_receipt ON activity_receipts(project_id,project_fields) WHERE kind='usage-group'")
                     db.execute("PRAGMA user_version=16")
+                if version < 17:
+                    columns = {column["name"] for column in db.execute("PRAGMA table_info(projects)")}
+                    if "screened" not in columns:
+                        db.execute("ALTER TABLE projects ADD COLUMN screened INTEGER NOT NULL DEFAULT 0 CHECK(screened IN (0,1))")
+                    for view in ("dashboard_activity", "maintainer_activity", "maintainer_usage",
+                                 "implementation_usage", "usage_entries", "current_usage", "current_reports"):
+                        db.execute(f"DROP VIEW IF EXISTS {view}")
+                    for trigger in ("dashboard_report_INSERT", "dashboard_report_DELETE",
+                                    "dashboard_receipted_implementation"):
+                        db.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+                    for definition in (CURRENT_REPORTS, CURRENT_USAGE, USAGE_ENTRIES, IMPLEMENTATION_USAGE,
+                                       MAINTAINER_USAGE, MAINTAINER_ACTIVITY, DASHBOARD_ACTIVITY):
+                        db.execute(definition)
+                    db.execute("PRAGMA user_version=17")
             db.execute(IMPLEMENTATION_USAGE)
             db.execute(MAINTAINER_USAGE)
             db.execute(DASHBOARD_ACTIVITY)
@@ -844,14 +893,17 @@ class Database:
             # 删除可以改变旧快照归因及最初登记的提醒。普通追加的流水不改变已冻结的接收范围。
             removed = int(operation == "DELETE")
             db.execute(f"""CREATE TRIGGER IF NOT EXISTS dashboard_report_{operation}
-                AFTER {operation} ON reports BEGIN UPDATE dashboard_clock SET revision=revision+1,
+                AFTER {operation} ON reports
+                WHEN EXISTS (SELECT 1 FROM projects WHERE id={row}.project_id AND screened=0)
+                BEGIN UPDATE dashboard_clock SET revision=revision+1,
                 projects=projects+({removed} OR {row}.kind IN ('snapshot','hook_activity')),
                 issues=issues+({row}.kind='issue'), usage=usage+({row}.kind IN ('usage','implementation')),
                 history_edits=history_edits+({removed} OR {row}.kind='implementation') WHERE id=1; END""")
         # 新实施上报与它的接收编号同事务提交。两次计数相抵，已冻结页面可继续复用；
         # 只有缺少编号的旧式直接写入需要让所有截止范围重新统计。
         db.execute("""CREATE TRIGGER IF NOT EXISTS dashboard_receipted_implementation
-            AFTER INSERT ON activity_receipts WHEN NEW.kind IN ('implementation','project-change')
+            AFTER INSERT ON activity_receipts WHEN NEW.kind IN ('implementation','project-change') AND
+                EXISTS (SELECT 1 FROM projects WHERE id=NEW.project_id AND screened=0)
             BEGIN UPDATE dashboard_clock SET history_edits=history_edits-1,
                 projects=projects+(NEW.kind='project-change') WHERE id=1; END""")
         for name, table, action, counters in (
@@ -864,6 +916,10 @@ class Database:
         ):
             db.execute(f"""CREATE TRIGGER IF NOT EXISTS dashboard_{name} AFTER {action} ON {table}
                 BEGIN UPDATE dashboard_clock SET revision=revision+1,{counters} WHERE id=1; END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS dashboard_project_screening
+            AFTER UPDATE OF screened ON projects WHEN OLD.screened!=NEW.screened
+            BEGIN UPDATE dashboard_clock SET revision=revision+1,projects=projects+1,
+                issues=issues+1,usage=usage+1,history_edits=history_edits+1 WHERE id=1; END""")
 
     def dashboard_revision(self, db):
         """读取当前事务对应的维护台数据版本，进程重启后旧客户端缓存自动失效。"""
@@ -1009,7 +1065,7 @@ class Database:
             if entry["type"] != "trigger":
                 compact.execute(entry["sql"])
         # 先保留登记，再启用登记触发器，避免把旧项目标为新到。
-        for table, cols in (("projects", "id,name,team,token_hash,created_at"),
+        for table, cols in (("projects", "id,name,team,token_hash,created_at,last_seen,screened"),
                             ("automatic_workspaces", "workspace,project_id,token_hash"),
                             ("issue_sequence", "singleton,last_id"),
                             ("database_maintenance", "id,last_success"),
@@ -1076,7 +1132,7 @@ class Database:
         token = secrets.token_urlsafe(36)
         try:
             with self.connect() as db:
-                db.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?, NULL)",
+                db.execute("INSERT INTO projects(id,name,team,token_hash,created_at,last_seen) VALUES (?, ?, ?, ?, ?, NULL)",
                            (project_id, name, team, digest(token), now()))
         except sqlite3.IntegrityError as exc:
             raise Conflict("该项目标识已存在。") from exc
@@ -1085,7 +1141,8 @@ class Database:
     def rotate(self, project_id):
         token = secrets.token_urlsafe(36)
         with self.connect() as db:
-            changed = db.execute("UPDATE projects SET token_hash=? WHERE id=?", (digest(token), project_id))
+            db.execute("BEGIN IMMEDIATE")
+            changed = db.execute("UPDATE projects SET token_hash=? WHERE id=? AND screened=0", (digest(token), project_id))
             if not changed.rowcount:
                 return None
         return token
@@ -1093,31 +1150,53 @@ class Database:
     def update_team(self, project_id, team, previous):
         """更新维护者填写的团队。相同结果可以重试，过期编辑需要重新读取。"""
         with self.connect() as db:
-            updated = db.execute("UPDATE projects SET team=? WHERE id=? AND team IN (?,?)",
+            db.execute("BEGIN IMMEDIATE")
+            updated = db.execute("UPDATE projects SET team=? WHERE id=? AND screened=0 AND team IN (?,?)",
                                  (team, project_id, previous, team))
             if updated.rowcount:
                 return {"id": project_id, "team": team}
-            if db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone() is None:
+            if db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is None:
                 return None
             raise Conflict("团队已被更新，请重新打开后再修改。")
+
+    def set_project_screening(self, project_id, screened, previous):
+        """切换维护台屏蔽状态，并重算受影响问题的可见统计。"""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT screened FROM projects WHERE id=?", (project_id,)).fetchone()
+            if row is None:
+                return None
+            current = bool(row["screened"])
+            if current == screened:
+                return {"id": project_id, "screened": screened}
+            if current != previous:
+                raise Conflict("项目屏蔽状态已被更新，请刷新后重试。")
+            affected = [item[0] for item in db.execute(
+                "SELECT DISTINCT issue_id FROM reports WHERE project_id=? AND issue_id IS NOT NULL", (project_id,))]
+            db.execute("UPDATE projects SET screened=? WHERE id=?", (int(screened), project_id))
+            refresh_visible_issue_fields(db, affected)
+            return {"id": project_id, "screened": screened}
+
+    def project_visible(self, project_id):
+        with self.connect() as db:
+            return db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is not None
 
     def delete_project(self, project_id):
         """删除项目及其上报，按剩余发生记录更新共享问题。"""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is None:
+                return False
             affected = db.execute("SELECT DISTINCT issue_id FROM reports WHERE project_id=? AND issue_id IS NOT NULL",
                                   (project_id,)).fetchall()
             db.execute("DELETE FROM reports WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM automatic_workspaces WHERE project_id=?", (project_id,))
             deleted = db.execute("DELETE FROM projects WHERE id=?", (project_id,)).rowcount
             for (issue_id,) in affected:
-                first, last = db.execute("SELECT MIN(observed_at), MAX(observed_at) FROM reports WHERE issue_id=?",
-                                         (issue_id,)).fetchone()
-                if first is None:
+                if db.execute("SELECT 1 FROM reports WHERE issue_id=? LIMIT 1", (issue_id,)).fetchone() is None:
                     self._delete_issue_records(db, [issue_id])
                 else:
-                    db.execute("UPDATE issues SET first_seen=?,last_seen=? WHERE id=?", (first, last, issue_id))
-                    refresh_last_at_fix(db, issue_id)
+                    refresh_visible_issue_fields(db, [issue_id])
             return bool(deleted)
 
     def authorize_project(self, project_id, token):
@@ -1164,7 +1243,7 @@ class Database:
         if not allow_registration():
             raise EnrollmentLimit()
         if project is None:
-            db.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?, NULL)",
+            db.execute("INSERT INTO projects(id,name,team,token_hash,created_at,last_seen) VALUES (?, ?, ?, ?, ?, NULL)",
                        (project_id, name, "", "", now()))
         db.execute("INSERT INTO automatic_workspaces VALUES (?, ?, ?)", (workspace, project_id, token_hash))
 
@@ -1181,6 +1260,7 @@ class Database:
                     raise PermissionError()
             else:
                 self.authorize_workspace(db, project_id, event["workspace"], token, automatic_name, allow_registration)
+            visible_project = db.execute("SELECT screened=0 FROM projects WHERE id=?", (project_id,)).fetchone()[0]
             if retired_feedback(event["kind"], event["data"]):
                 return (False, None, stamp)
             existing = db.execute("""
@@ -1202,7 +1282,8 @@ class Database:
                 return (False, None, stamp)
             if compact_usage.record_usage(db, project_id, event, payload_hash, stamp):
                 db.execute("UPDATE projects SET last_seen=? WHERE id=?", (stamp, project_id))
-                db.execute("UPDATE dashboard_clock SET revision=revision+1,usage=usage+1,history_edits=history_edits+1 WHERE id=1")
+                if visible_project:
+                    db.execute("UPDATE dashboard_clock SET revision=revision+1,usage=usage+1,history_edits=history_edits+1 WHERE id=1")
                 return True, None, stamp
             issue_id = self.attach_issue(db, event) if event["kind"] == "issue" else None
             data = event["data"]
@@ -1223,6 +1304,8 @@ class Database:
             db.execute("INSERT INTO reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                        (project_id, event["id"], event["workspace"], event["kind"],
                         payload_hash, encoded(data), event["observed_at"], stamp, issue_id))
+            if issue_id is not None:
+                refresh_visible_issue_fields(db, [issue_id])
             compact_usage.refresh_legacy_action(db, project_id, event)
             if event["kind"] == "implementation" and "call_times" in data:
                 first = 1
@@ -1315,7 +1398,7 @@ class Database:
             FROM (
                 SELECT *, rowid AS report_order, ROW_NUMBER() OVER (
                     PARTITION BY project_id, workspace ORDER BY observed_at DESC, received_at DESC, rowid DESC) AS n
-                FROM reports WHERE kind='snapshot'
+                FROM current_reports WHERE kind='snapshot'
             ) WHERE n=1 ORDER BY observed_at DESC,received_at DESC,report_order DESC
             """)
         implementation = db.execute("""
@@ -1327,7 +1410,7 @@ class Database:
             FROM (
                 SELECT *, rowid AS report_order, ROW_NUMBER() OVER (
                     PARTITION BY project_id,workspace ORDER BY observed_at DESC,received_at DESC,rowid DESC
-                ) AS n FROM reports WHERE kind='implementation' AND json_extract(payload,'$.stage')='workspace'
+                ) AS n FROM current_reports WHERE kind='implementation' AND json_extract(payload,'$.stage')='workspace'
             ) WHERE n=1 ORDER BY observed_at DESC,received_at DESC,report_order DESC
             """)
         return {"workspaces": list(map(dict, latest)),
@@ -1340,7 +1423,8 @@ class Database:
         return dict(db.execute(f"""
             SELECT COUNT(CASE WHEN status='open' THEN 1 END) AS active,
                    COUNT(CASE WHEN status='closed' THEN 1 END) AS handled
-            FROM (SELECT {MAINTAINER_ISSUE_STATUS} AS status FROM issues WHERE code!=?)
+            FROM (SELECT {MAINTAINER_ISSUE_STATUS} AS status FROM issues i WHERE code!=?
+                  AND EXISTS (SELECT 1 FROM current_reports r WHERE r.issue_id=i.id AND r.kind='issue'))
             """, (RETIRED_SDK_ISSUE,)).fetchone())
 
     def overview(self, days, *, activity_after=None, previous_read=None, include_lists=True):
@@ -1353,30 +1437,32 @@ class Database:
                 SELECT p.id, p.name, p.team, p.created_at, p.last_seen, h.last_hook_run
                 FROM projects AS p LEFT JOIN (
                     SELECT project_id, MAX(observed_at) AS last_hook_run
-                    FROM reports WHERE kind='hook_activity' GROUP BY project_id
-                ) AS h ON h.project_id=p.id ORDER BY p.name, p.id
+                    FROM current_reports WHERE kind='hook_activity' GROUP BY project_id
+                ) AS h ON h.project_id=p.id WHERE p.screened=0 ORDER BY p.name, p.id
                 """)
-            snapshot_count = db.execute("SELECT COUNT(*) FROM reports WHERE kind='snapshot' AND observed_at>=?",
+            snapshot_count = db.execute("SELECT COUNT(*) FROM current_reports WHERE kind='snapshot' AND observed_at>=?",
                                         (now() - 86400,)).fetchone()[0]
             limits = {"since": since, "until": stamp, "day_since": compact_usage.window_start(stamp, days)}
             usage_modules = db.execute("""
                 SELECT module FROM maintainer_usage WHERE observed_at>=:since
-                UNION SELECT module FROM usage_rollups WHERE day>=:day_since AND last_used<=:until
+                UNION SELECT r.module FROM usage_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
+                    WHERE r.day>=:day_since AND r.last_used<=:until
                 ORDER BY module
                 """, limits)
             codex_activity = db.execute("""
                 SELECT project_id, COUNT(*) AS turns, COUNT(DISTINCT workspace) AS workspaces,
                        MAX(observed_at) AS last_task, MAX(received_at) AS last_report
-                FROM reports WHERE kind='task' AND observed_at>=? GROUP BY project_id
+                FROM current_reports WHERE kind='task' AND observed_at>=? GROUP BY project_id
                 """, (since,))
             codex_modules = db.execute("""
                 WITH records AS (
                     SELECT project_id,module,entry,outcome,observed_at,1 AS count
                     FROM usage_entries WHERE observed_at>=:since AND source='codex'
                     UNION ALL
-                    SELECT project_id,module,entry,outcome,last_used,reports FROM usage_rollups
-                    WHERE source='codex' AND entry NOT IN ('editor-tool','play')
-                      AND day>=:day_since AND last_used<=:until AND reports>0
+                    SELECT r.project_id,r.module,r.entry,r.outcome,r.last_used,r.reports FROM usage_rollups r
+                    JOIN projects p ON p.id=r.project_id AND p.screened=0
+                    WHERE r.source='codex' AND r.entry NOT IN ('editor-tool','play')
+                      AND r.day>=:day_since AND r.last_used<=:until AND r.reports>0
                 )
                 SELECT project_id,module,SUM(count) AS calls,
                        SUM(CASE WHEN entry='skill' THEN count ELSE 0 END) AS skill_calls,
@@ -1411,10 +1497,13 @@ class Database:
             versions = {key: f"{self.dashboard_instance}:{clock[key]}" for key in ACTIVITY_SECTIONS}
             # 跨过单条上报或批中某次调用的时间都要刷新；三个时间下界均可通过索引直接定位。
             cutoff = stamp - RECENT_REPORT_DAYS * 86400
-            first = [db.execute("SELECT MIN(observed_at) FROM reports WHERE kind=? AND observed_at>=?",
+            first = [db.execute("SELECT MIN(observed_at) FROM current_reports WHERE kind=? AND observed_at>=?",
                                 (kind, cutoff)).fetchone()[0] for kind in ("usage", "implementation")]
-            first.append(db.execute("SELECT MIN(observed_at) FROM play_call_spans WHERE observed_at>=?", (cutoff,)).fetchone()[0])
-            upcoming = db.execute("SELECT MIN(pending_at) FROM usage_rollups WHERE pending_at>?", (stamp,)).fetchone()[0]
+            first.append(db.execute("""SELECT MIN(s.observed_at) FROM play_call_spans s
+                JOIN current_reports r ON r.project_id=s.project_id AND r.id=s.report_id WHERE s.observed_at>=?""",
+                (cutoff,)).fetchone()[0])
+            upcoming = db.execute("""SELECT MIN(r.pending_at) FROM usage_rollups r
+                JOIN projects p ON p.id=r.project_id AND p.screened=0 WHERE r.pending_at>?""", (stamp,)).fetchone()[0]
             versions["usage"] += f":{stamp // 86400}:{upcoming or 0}:" + str(min((value for value in first if value is not None), default=0))
             changed = [key for key in versions if versions[key] != known.get(key)]
             totals = {}
@@ -1426,18 +1515,22 @@ class Database:
             if view == "changes":
                 return result
             result["projects"] = list(map(dict, db.execute(
-                "SELECT id,name,team,created_at,last_seen FROM projects ORDER BY name,id")))
+                "SELECT id,name,team,created_at,last_seen FROM projects WHERE screened=0 ORDER BY name,id")))
+            if view == "projects":
+                result["screened_projects"] = list(map(dict, db.execute(
+                    "SELECT id,name FROM projects WHERE screened=1 ORDER BY name,id")))
             if view in ("projects", "overview"):
                 result.update(self.project_report_summary(db))
             if view == "overview":
                 result["issue_counts"] = self.issue_counts(db)
             elif view == "projects":
                 result["snapshot_count_24h"] = db.execute(
-                    "SELECT COUNT(*) FROM reports WHERE kind='snapshot' AND observed_at>=?", (stamp - 86400,)).fetchone()[0]
+                    "SELECT COUNT(*) FROM current_reports WHERE kind='snapshot' AND observed_at>=?", (stamp - 86400,)).fetchone()[0]
             elif view == "analysis":
                 result["usage_modules"] = [row[0] for row in db.execute(
                     """SELECT module FROM maintainer_usage WHERE observed_at>=? UNION
-                    SELECT module FROM usage_rollups WHERE day>=? ORDER BY module""",
+                    SELECT r.module FROM usage_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
+                    WHERE r.day>=? ORDER BY module""",
                     (stamp - days * 86400, compact_usage.window_start(stamp, days)))]
             return result
 
@@ -1455,7 +1548,8 @@ class Database:
                     """, (section, seen - 1)).fetchone()[0]
         sections = {section: {"after": start, "items": []} for section, start in starts.items()}
         queries = {
-            "projects": """SELECT a.id,a.project_id FROM activity_receipts a WHERE a.id>:start AND (
+            "projects": """SELECT a.id,a.project_id FROM activity_receipts a
+                JOIN projects p ON p.id=a.project_id AND p.screened=0 WHERE a.id>:start AND (
                 a.kind IN ('snapshot','hook_activity','project-change') OR (a.kind='project' AND NOT EXISTS (
                     SELECT 1 FROM automatic_workspaces w WHERE w.project_id=a.project_id AND
                     (SELECT kind FROM current_reports r WHERE r.project_id=a.project_id ORDER BY rowid LIMIT 1)
@@ -1650,7 +1744,8 @@ class Database:
             stamp = now()
             since = stamp - days * 86400
             day_since = compact_usage.window_start(stamp, days)
-            next_usage = db.execute("SELECT MIN(pending_at) FROM usage_rollups WHERE pending_at>?", (stamp,)).fetchone()[0]
+            next_usage = db.execute("""SELECT MIN(r.pending_at) FROM usage_rollups r
+                JOIN projects p ON p.id=r.project_id AND p.screened=0 WHERE r.pending_at>?""", (stamp,)).fetchone()[0]
 
             def read_options():
                 """提取本窗口可选值和最早发生时间，同一秒的记录同时移出窗口。"""
@@ -1801,6 +1896,8 @@ class Database:
         through = now() if as_of is None else as_of
         with self.connect() as db:
             db.execute("BEGIN")
+            if db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is None:
+                return None
             bindings = {"project": project_id, "trace": trace, "workspace": workspace,
                         "since": through - RECENT_REPORT_DAYS * 86400, "through": through}
             if gap:
@@ -1933,7 +2030,7 @@ class Database:
         bindings = {"since": until - days * 86400, "until": until, "project": project_id, "module": module,
                     "source": source, "entry": entry, "through": through}
         scope = Database.usage_scope(bindings, unread)
-        project_scope = "(:project='' OR project_id=:project)"
+        project_scope = "(:project='' OR project_id=:project) AND project_id IN (SELECT id FROM projects WHERE screened=0)"
         environment = []
         for field, condition in usage_filter_conditions(bindings, exact_filters, excluded_filters):
             if field in TIMELINE_ENV_FIELDS:
@@ -2013,7 +2110,8 @@ class Database:
     @staticmethod
     def issue_rows(db, project_id="", status="", search="", sort="", *, page=None, unread=None, include_recurred=False):
         """按项目、状态及未读条件筛选问题，保留匹配问题的全部发生次数。"""
-        conditions = ["i.code!=:retired_code"]
+        conditions = ["i.code!=:retired_code",
+                      "EXISTS (SELECT 1 FROM current_reports visible WHERE visible.issue_id=i.id AND visible.kind='issue')"]
         bindings = {"retired_code": RETIRED_SDK_ISSUE}
         if project_id:
             conditions.append("i.id IN (SELECT issue_id FROM current_reports WHERE project_id=:project AND kind='issue')")
@@ -2062,11 +2160,11 @@ class Database:
         with self.connect() as db:
             rows = db.execute("""
                 SELECT DISTINCT p.id,p.name FROM issues i
-                LEFT JOIN current_reports r ON r.issue_id=i.id
-                LEFT JOIN projects p ON p.id=r.project_id
+                JOIN current_reports r ON r.issue_id=i.id AND r.kind='issue'
+                JOIN projects p ON p.id=r.project_id AND p.screened=0
                 WHERE i.id=? AND i.code!=? ORDER BY p.name COLLATE NOCASE,p.id
                 """, (issue_id, RETIRED_SDK_ISSUE)).fetchall()
-            return {"projects": [dict(row) for row in rows if row["id"] is not None]} if rows else None
+            return {"projects": list(map(dict, rows))} if rows else None
 
     @staticmethod
     def decode(row):
@@ -2121,7 +2219,7 @@ class Database:
         params = (project_id,) if project_id is not None else ()
         rows = db.execute(f"""
             SELECT project_id, tool.key AS tool, MAX(tool.value='configured') AS configured
-            FROM reports, json_each(reports.payload, '$.tools') AS tool
+            FROM current_reports AS reports, json_each(reports.payload, '$.tools') AS tool
             WHERE kind='implementation' AND json_extract(payload,'$.stage')='workspace'
               {scope}
             GROUP BY project_id, tool.key ORDER BY project_id, tool.key
@@ -2161,7 +2259,7 @@ class Database:
         """按项目分页读取环境快照，在同一数据库快照中计算总数。"""
         with self.connect() as db:
             db.execute("BEGIN")
-            if db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone() is None:
+            if db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is None:
                 return None
             rows, pagination = self.snapshot_rows(db, project_id, page)
             return {"snapshots": list(map(self.decode_snapshot, rows)), "pagination": pagination}
@@ -2170,7 +2268,7 @@ class Database:
         """从同一份数据库快照读取项目环境、实施进展和上报来源。"""
         with self.connect() as db:
             db.execute("BEGIN")
-            project = db.execute("SELECT id,name,team,created_at,last_seen FROM projects WHERE id=?",
+            project = db.execute("SELECT id,name,team,created_at,last_seen FROM projects WHERE id=? AND screened=0",
                                  (project_id,)).fetchone()
             if project is None:
                 return None
@@ -2373,8 +2471,8 @@ class Database:
     def project_snapshot(self, project_id, report_id):
         """读取归属当前项目的单份环境快照。"""
         with self.connect() as db:
-            row = db.execute("SELECT payload FROM reports WHERE project_id=? AND id=? AND kind='snapshot'",
-                             (project_id, report_id)).fetchone()
+            row = db.execute("""SELECT r.payload FROM reports r JOIN projects p ON p.id=r.project_id AND p.screened=0
+                WHERE r.project_id=? AND r.id=? AND r.kind='snapshot'""", (project_id, report_id)).fetchone()
             return json.loads(row["payload"]) if row is not None else None
 
     def issue_detail(self, issue_id):
@@ -2384,7 +2482,8 @@ class Database:
             issue = db.execute(f"""
                 SELECT id,area,title,{MAINTAINER_ISSUE_STATUS} AS status,assignee,duplicate_of,fixed_version,package_id,
                        revision,first_seen,{ISSUE_DISPLAY_AT} AS last_seen,{ISSUE_RECURRED} AS recurred,{ISSUE_LATEST_PAYLOAD} AS latest_payload
-                FROM issues i WHERE id=? AND code!=?
+                FROM issues i WHERE id=? AND code!=? AND EXISTS (
+                    SELECT 1 FROM current_reports visible WHERE visible.issue_id=i.id AND visible.kind='issue')
                 """, (issue_id, RETIRED_SDK_ISSUE)).fetchone()
             if issue is None:
                 return None
@@ -2393,7 +2492,7 @@ class Database:
                 summary["recurrence_receipt"] = recurrence_receipt(db, issue_id)
             reports = db.execute("""
                 SELECT r.project_id, p.name, r.workspace, r.observed_at, r.received_at, r.payload
-                FROM current_reports r JOIN projects p ON p.id=r.project_id WHERE r.issue_id=?
+                FROM current_reports r JOIN projects p ON p.id=r.project_id AND p.screened=0 WHERE r.issue_id=?
                 ORDER BY r.received_at DESC, r.rowid DESC LIMIT 200
                 """, (issue_id,))
             history = db.execute(f"""
@@ -2412,14 +2511,18 @@ class Database:
                 SELECT i.id,target.status,target.fixed_version,i.duplicate_of
                 FROM issues i JOIN issues target ON target.id=COALESCE(i.duplicate_of,i.id)
                 WHERE i.id=? AND i.code!=? AND target.code!=?
-                  AND EXISTS (SELECT 1 FROM current_reports r WHERE r.issue_id=target.id AND r.project_id=?)
-                """, (issue_id, RETIRED_SDK_ISSUE, RETIRED_SDK_ISSUE, project_id)).fetchone()
+                  AND EXISTS (SELECT 1 FROM reports r WHERE r.issue_id=target.id AND r.project_id=?
+                              AND r.kind='issue' AND COALESCE(json_extract(r.payload,'$.code'),'')!=?)
+                """, (issue_id, RETIRED_SDK_ISSUE, RETIRED_SDK_ISSUE, project_id, RETIRED_SDK_ISSUE)).fetchone()
             return dict(row) if row is not None else None
 
     def delete_issue(self, issue_id):
         """在同一事务中删除问题、发生记录及处理记录。"""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM current_reports WHERE issue_id=? AND kind='issue' LIMIT 1",
+                           (issue_id,)).fetchone() is None:
+                return False
             return bool(self._delete_issue_records(db, [issue_id]))
 
     @staticmethod
@@ -2447,7 +2550,8 @@ class Database:
             rows = db.execute(f"""
                 SELECT id,status,assignee,duplicate_of,revision,fixed_version,handled_through,
                        {ISSUE_ELIGIBLE_AT} AS eligible_at,{ISSUE_RECURRED} AS recurred
-                FROM issues i WHERE id IN ({slots}) AND code!=?
+                FROM issues i WHERE id IN ({slots}) AND code!=? AND EXISTS (
+                    SELECT 1 FROM current_reports visible WHERE visible.issue_id=i.id AND visible.kind='issue')
                 """, [*ids, RETIRED_SDK_ISSUE]).fetchall()
             if len(rows) != len(ids):
                 return None

@@ -187,10 +187,13 @@ namespace NovaFramework.Editor
 
                 foreach (var kvp in sheets)
                 {
-                    string csvPath = Util.SysIO.Path.Combine(dirPath, kvp.Key + ".csv");
+                    string csvPath = GetCsvPath(dirPath, kvp.Key);
                     WriteCsvFile(csvPath, kvp.Value);
                 }
             }
+
+            /// <summary>返回该工作表的实际 CSV 路径，供写入和路径检查共用。</summary>
+            internal static string GetCsvPath(string directory, string sheetName) => Util.SysIO.Path.Combine(directory, sheetName + ".csv");
 
             /// <summary>
             /// 将单个 Sheet 数据写入 CSV 文件到指定目录。

@@ -23,7 +23,7 @@ namespace NovaFramework.Editor
         /// <summary>仅在使用者确认所见计划后执行；返回可用于人工恢复的备份目录。</summary>
         internal static string Apply(NetworkComponent component, Plan plan) => Apply(component, plan, null);
 
-        /// <summary>确认前重新核对源、配置和正式目标。可在工作簿替换后注入故障以测试原始资产恢复。</summary>
+        /// <summary>确认前重新核对源、配置、正式目标及 Windows 写入路径。可在工作簿替换后注入故障。</summary>
         internal static string Apply(NetworkComponent component, Plan plan, Action afterWorkbookReplacement)
         {
             if (component == null || plan?.Component != component || plan.Conflicts.Count != 0)
@@ -34,16 +34,15 @@ namespace NovaFramework.Editor
             var fresh = Preview(component);
             if (fresh.Conflicts.Count > 0) throw new InvalidOperationException(string.Join("\n", fresh.Conflicts));
             if (plan.Identity != fresh.Identity || !plan.Digests.SequenceEqual(fresh.Digests) ||
-                !plan.Targets.SetEquals(fresh.Targets))
+                !plan.Targets.SetEquals(fresh.Targets) || !plan.PublishTargets.SetEquals(fresh.PublishTargets))
                 throw new InvalidOperationException("预览后工作簿、包、组件配置或目标文件已变化，请重新预览。");
 
-            string id = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N");
-            var backup = new NetworkCmdMigrationBackup(IOPath.GetFullPath(IOPath.Combine("Library/Nova/NetworkCmdMigrations", id)));
             var settings = component.NetworkSettings.NetCmdSettings;
+            string config = Asset(EditorUtil.Luban.ConfigSyncer.GetConfigDirPath(settings.SourceDirPath));
+            var backup = NetworkCmdMigrationBackup.CreateNew(root => ValidateApplyPaths(fresh, root, config));
+            string stage = IOPath.Combine(backup.Root, "staging");
             var builtinUnit = fresh.Projected.NetCmdUnits.Single(u => NetworkBuiltinLocation.IsReserved(u.SourcePath));
             bool registrationChanged = false, assetsChanged = false;
-            string stage = IOPath.Combine(backup.Root, "staging");
-            string config = Asset(EditorUtil.Luban.ConfigSyncer.GetConfigDirPath(settings.SourceDirPath));
             EditorApplication.LockReloadAssemblies();
             AssetDatabase.DisallowAutoRefresh();
             try
@@ -152,6 +151,72 @@ namespace NovaFramework.Editor
                 }
             }
             return backup.Root;
+        }
+
+        /// <summary>在替换工作簿前检查已知的备份、恢复和发布路径；配置树仍按原时点备份。</summary>
+        private static void ValidateApplyPaths(Plan plan, string backupRoot, string config)
+        {
+            if (IOPath.DirectorySeparatorChar != '\\') return;
+
+            NetworkCmdMigrationBackup.CheckWindowsWritePath(IOPath.Combine(backupRoot, "manifest.json"), "保存迁移清单", true);
+            NetworkCmdMigrationBackup.CheckWindowsWritePath(IOPath.Combine(backupRoot, "files", "00000001.bak"), "保存迁移备份", true);
+            string stage = IOPath.Combine(backupRoot, "staging");
+            NetworkCmdMigrationBackup.CheckWindowsWritePath(IOPath.Combine(stage, NetworkBuiltinLocation.FileName), "暂存迁移工作簿", true);
+            string workbookStaging = EditorUtil.FileSystem.OutputApplier.GetStagingRoot(stage);
+            NetworkCmdMigrationBackup.CheckWindowsWritePath(EditorUtil.FileSystem.OutputApplier.GetBackupPath(workbookStaging, 0), "暂存替换前的工作簿");
+
+            var format = plan.Component.NetworkSettings.DataFormat;
+            string tempRoot = NetworkExporter.GetTempRoot(plan.Projected.SourceDirPath);
+            string stagingRoot = EditorUtil.FileSystem.OutputApplier.GetStagingRoot(tempRoot);
+            string codeDir = NetworkExporter.GetStagedCodeDir(stagingRoot);
+            foreach (string target in plan.PublishTargets.Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
+                NetworkCmdMigrationBackup.CheckWindowsWritePath(IOPath.Combine(codeDir, IOPath.GetFileName(target)), "暂存指令类型");
+            for (int i = 0; i < plan.Projected.NetCmdUnits.Count; i++)
+                NetworkCmdMigrationBackup.CheckWindowsWritePath(NetworkExporter.GetStagedDataPath(stagingRoot, i, format), "暂存指令数据");
+            // 正式导出会选新的八位批次号，使用相同长度的占位批次检查每张原始表。
+            string rawData = EditorUtil.Luban.Pipeline.GetTempDataDirectory(plan.Projected.SourceDirPath, Guid.Empty);
+            foreach (string table in plan.TableNames)
+            {
+                string file = format == LubanDataFormat.Binary ? table.ToLowerInvariant() + ".bytes" : table.ToLower() + ".json";
+                NetworkCmdMigrationBackup.CheckWindowsWritePath(IOPath.Combine(rawData, file), "暂存 Luban 逐表数据（批次号为示例）");
+            }
+            CheckProjectedCsvPaths(plan, tempRoot);
+
+            foreach (string path in plan.Targets)
+            {
+                NetworkCmdMigrationBackup.CheckWindowsWritePath(path, "写入或恢复迁移资产", true);
+                NetworkCmdMigrationBackup.CheckWindowsWritePath(path + ".meta", "写入或恢复资产标识", true);
+            }
+
+            // 正式发布器和 Luban 配置写入仍使用目标名加 .tmp，检查真实临时路径。
+            foreach (string path in plan.PublishTargets)
+                NetworkCmdMigrationBackup.CheckWindowsWritePath(path + ".tmp", "暂存正式导出文件");
+            NetworkCmdMigrationBackup.CheckWindowsWritePath(IOPath.Combine(config,
+                EditorUtil.Luban.ConfigSyncer.c_TablesXmlFileName + ".tmp"), "暂存 Luban 表定义");
+            NetworkCmdMigrationBackup.CheckWindowsWritePath(IOPath.Combine(config,
+                EditorUtil.Luban.LubanSchemaManifestStore.FileName + ".tmp"), "暂存 Luban 导出清单");
+
+            string configPrefix = IOPath.GetFullPath(config) + IOPath.DirectorySeparatorChar;
+            foreach (string path in plan.Digests.Keys.Where(path => path.StartsWith(configPrefix, StringComparison.OrdinalIgnoreCase)))
+                NetworkCmdMigrationBackup.CheckWindowsWritePath(path, "恢复 Luban 导出配置", true);
+        }
+
+        /// <summary>内置表只投影活动页；普通表仅在目录深到有超限可能时读取有效页名。</summary>
+        private static void CheckProjectedCsvPaths(Plan plan, string tempRoot)
+        {
+            string builtinDir = NetworkExcelPreFilter.GetOutputDir(tempRoot, plan.Builtin);
+            NetworkCmdMigrationBackup.CheckWindowsWritePath(EditorUtil.Excel.GetCsvPath(builtinDir, NetworkBuiltinWorkbook.SheetName), "暂存内置指令 CSV");
+            foreach (string workbook in NetworkExcelPreFilter.GetSourceFiles(plan.Projected.SourceDirPath))
+            {
+                if (NetworkBuiltinLocation.IsReserved(workbook)) continue;
+                string directory = NetworkExcelPreFilter.GetOutputDir(tempRoot, workbook);
+                // Excel 页名最多 31 个字符。所有合法页名都放得下时，无需为预检重读工作簿。
+                int maximum = EditorUtil.Excel.GetCsvPath(directory, "").Length + 31;
+                if (!NetworkCmdMigrationBackup.ExceedsWindowsLimit(maximum)) continue;
+                var sheets = NetworkExcelPreFilter.GetExportableSheets(EditorUtil.Excel.ReadAllSheets(workbook), allowEmptyCmds: true);
+                foreach (string sheet in sheets.Keys)
+                    NetworkCmdMigrationBackup.CheckWindowsWritePath(EditorUtil.Excel.GetCsvPath(directory, sheet), "暂存指令 CSV");
+            }
         }
 
         /// <summary>即将发布或保存资产时一同复核其内容和 Unity 标识。</summary>

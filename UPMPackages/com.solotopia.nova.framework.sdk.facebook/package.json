@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.sdk.facebook",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "SEE LICENSE IN LICENSE.md",
   "coreVersion": "18.0.0",
   "displayName": "Nova Framework - SDK - Facebook",
@@ -24,13 +24,12 @@
     "NovaFramework.SDK.Facebook.Runtime"
   ],
   "dependencies": {
-    "com.solotopia.nova.framework": "0.7.13",
-    "com.google.external-dependency-manager": "1.2.190",
+    "com.solotopia.nova.framework": "0.7.27",
     "com.solotopia.nova.framework.kit.network.gamelogin": "0.1.18",
     "com.solotopia.nova.framework.kit.network.gamebind": "0.1.9"
   },
   "nova": {
-    "requiredFrameworkApiVersion": "0.7.13",
-    "releaseTime": "2026-12-08T11:19:01Z"
+    "requiredFrameworkApiVersion": "0.7.27",
+    "releaseTime": "2026-12-10T09:50:17Z"
   }
 }

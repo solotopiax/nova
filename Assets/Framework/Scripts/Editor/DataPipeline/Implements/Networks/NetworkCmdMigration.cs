@@ -32,6 +32,8 @@ namespace NovaFramework.Editor
             internal readonly List<string> Files = new(), References = new(), Conflicts = new(), Notices = new();
             internal readonly SortedDictionary<string, string> Digests = new(StringComparer.Ordinal);
             internal readonly HashSet<string> Targets = new(StringComparer.OrdinalIgnoreCase);
+            internal readonly HashSet<string> PublishTargets = new(StringComparer.OrdinalIgnoreCase);
+            internal readonly HashSet<string> TableNames = new(StringComparer.OrdinalIgnoreCase);
             internal NetworkComponent Component;
             internal NetCmdSettings Projected;
             internal string Legacy, Builtin, Container, Code, Identity;
@@ -156,10 +158,11 @@ namespace NovaFramework.Editor
                 if (File.Exists(path)) Freeze(plan, path);
         }
 
-        /// <summary>登记可发布的精确目标、现有反格式文件和 meta 的初始状态。</summary>
-        private static void Target(Plan plan, string path, bool show = true)
+        /// <summary>登记目标及其 meta 的初始状态，并区分经暂存发布的目标与只删除或直接保存的目标。</summary>
+        private static void Target(Plan plan, string path, bool show = true, bool publish = false)
         {
             path = Asset(path);
+            if (publish) plan.PublishTargets.Add(path);
             if (!plan.Targets.Add(path)) return;
             Freeze(plan, path);
             Freeze(plan, path + ".meta");
@@ -170,8 +173,8 @@ namespace NovaFramework.Editor
         private static void DescribeOutputs(Plan p, LubanDataFormat format)
         {
             Target(p, p.Container);
-            Target(p, p.Legacy);
-            Target(p, p.Builtin);
+            Target(p, p.Legacy, publish: true);
+            Target(p, p.Builtin, publish: true);
             string source = Asset(p.Projected.SourceDirPath);
             string config = EditorUtil.Luban.ConfigSyncer.GetConfigDirPath(source);
             p.Files.Add(config + "/ （Luban 导出配置）");
@@ -181,6 +184,13 @@ namespace NovaFramework.Editor
             builtins.UnionWith(p.Analysis.Rows.Where(r => !r.Dormant && !string.IsNullOrEmpty(r.Owner)).Select(r => r.Name));
             string extension = format == LubanDataFormat.Binary ? ".bytes" : ".json";
             var generated = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "NetworkTables" };
+            void RegisterType(string name)
+            {
+                string table = "Tb" + name;
+                generated.Add(name);
+                generated.Add(table);
+                p.TableNames.Add(table);
+            }
             foreach (var unit in p.Projected.NetCmdUnits)
             {
                 bool builtin = NetworkBuiltinLocation.IsReserved(unit.SourcePath);
@@ -190,15 +200,14 @@ namespace NovaFramework.Editor
                 if (!string.Equals(IOPath.GetExtension(data), extension, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"当前格式要求数据文件使用 {extension} 后缀：{data}");
                 string opposite = IOPath.ChangeExtension(data, format == LubanDataFormat.Binary ? ".json" : ".bytes");
-                Target(p, data);
+                Target(p, data, publish: true);
                 Target(p, opposite, File.Exists(opposite) || File.Exists(opposite + ".meta"));
                 p.Files.Add($"资源地址 {unit.AssetLocation} → {data}");
                 if (builtin)
                 {
                     foreach (var name in new[] { data, opposite, IOPath.Combine(p.Code, "NetworkCmdsBuiltin.cs"), IOPath.Combine(p.Code, "TbNetworkCmdsBuiltin.cs") })
                         if (File.Exists(name) || File.Exists(name + ".meta")) p.Conflicts.Add($"内置表的目标已被占用，请先核对：{name}");
-                    generated.Add("NetworkCmdsBuiltin");
-                    generated.Add("TbNetworkCmdsBuiltin");
+                    RegisterType(NetworkBuiltinWorkbook.SheetName);
                     continue;
                 }
                 string workbook = Asset(IOPath.Combine(source, unit.SourcePath));
@@ -211,8 +220,7 @@ namespace NovaFramework.Editor
                     string name = sheet.Key.Split('.').Last();
                     if (string.Equals(name, NetworkBuiltinWorkbook.SheetName, StringComparison.OrdinalIgnoreCase))
                         p.Conflicts.Add($"{workbook} / {sheet.Key} 占用了内置表的类型名。");
-                    generated.Add(name);
-                    generated.Add("Tb" + name);
+                    RegisterType(name);
                     if (workbook == p.Legacy) continue;
                     var headers = sheet.Value[1];
                     int col = headers.ToList().IndexOf("Name");
@@ -225,7 +233,8 @@ namespace NovaFramework.Editor
                     }
                 }
             }
-            foreach (var type in generated.OrderBy(x => x, StringComparer.Ordinal)) Target(p, IOPath.Combine(p.Code, type + ".cs"));
+            foreach (var type in generated.OrderBy(x => x, StringComparer.Ordinal))
+                Target(p, IOPath.Combine(p.Code, type + ".cs"), publish: true);
             if (Directory.Exists(p.Code))
                 foreach (var file in Directory.GetFiles(p.Code, "*.cs").OrderBy(x => x, StringComparer.Ordinal))
                     if (EditorUtil.Luban.GeneratedOutput.IsOwnedAndUnmodified(file, "network-cmd", source)) Target(p, file);

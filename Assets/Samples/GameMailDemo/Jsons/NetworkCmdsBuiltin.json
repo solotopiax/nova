@@ -1,0 +1,256 @@
+﻿{
+  "NetworkCmdsBuiltin": [
+    {
+      "Name": "AIHelpServerUrl",
+      "Way": "HTTP_URL",
+      "HostKey": "AIHelpServer",
+      "Path": ""
+    },
+    {
+      "Name": "AdRevenueReport",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/taijiv2/report"
+    },
+    {
+      "Name": "AppCustomConfig",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/common/app-config"
+    },
+    {
+      "Name": "AppsFlyerReport",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-appsflyer"
+    },
+    {
+      "Name": "FirebasePush",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/push/tasks"
+    },
+    {
+      "Name": "FirebaseReport",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-firebase"
+    },
+    {
+      "Name": "GameAccountBind",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/bind"
+    },
+    {
+      "Name": "GameAccountBindConflict",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/bind/conflict"
+    },
+    {
+      "Name": "GameAccountBindResolve",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/bind/resolve"
+    },
+    {
+      "Name": "GameAccountBindingQuery",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/account/openid-bound"
+    },
+    {
+      "Name": "GameAccountDelete",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/delete"
+    },
+    {
+      "Name": "GameAccountLogin",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/loginV1"
+    },
+    {
+      "Name": "GameMailClaim",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/claim"
+    },
+    {
+      "Name": "GameMailClaimAll",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/claim-all"
+    },
+    {
+      "Name": "GameMailDeleteRead",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/delete"
+    },
+    {
+      "Name": "GameMailDeleteAllRead",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/delete-all-read"
+    },
+    {
+      "Name": "GameMailGetDetail",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/detail"
+    },
+    {
+      "Name": "GameMailGetAllDetails",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/list"
+    },
+    {
+      "Name": "GameMailRefreshSummaries",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/previews"
+    },
+    {
+      "Name": "GameMailMarkAsRead",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/read"
+    },
+    {
+      "Name": "GameSaveGet",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/gamedata"
+    },
+    {
+      "Name": "GameSaveSet",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/syncdata"
+    },
+    {
+      "Name": "IAPAppleQueryPendingOrder",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/apple/query_pending_order"
+    },
+    {
+      "Name": "IAPAppleVerify",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/apple/verify_iap"
+    },
+    {
+      "Name": "IAPAppleVerifySubscription",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/apple/verify_subscribe"
+    },
+    {
+      "Name": "IAPGoogleQueryPendingOrder",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/google/query_pending_order"
+    },
+    {
+      "Name": "IAPGoogleVerify",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/google/verify_iap"
+    },
+    {
+      "Name": "IAPGoogleVerifySubscription",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/mobile_pay/google/verify_subscribe"
+    },
+    {
+      "Name": "TGAReport",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-tga"
+    },
+    {
+      "Name": "TGAServerUrl",
+      "Way": "HTTP_URL",
+      "HostKey": "TGAServer",
+      "Path": ""
+    },
+    {
+      "Name": "ThirdGetPaymentConfig",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/third_pay/payment_config"
+    },
+    {
+      "Name": "ThirdGetVoucherInfo",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/en/game_recharge/gift_voucher/list"
+    },
+    {
+      "Name": "ThirdGiftVoucherDeduct",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/en/game_recharge/gift_voucher/deduct"
+    },
+    {
+      "Name": "ThirdGiftVoucherTestGrant",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/en/game_recharge/gift_voucher/test_grant"
+    },
+    {
+      "Name": "ThirdQueryPendingOrder",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/third_pay/query_pending_order"
+    },
+    {
+      "Name": "ThirdVerifyIap",
+      "Way": "HTTP_POST",
+      "HostKey": "IAPServer",
+      "Path": "/v1/third_pay/verify_iap"
+    },
+    {
+      "Name": "WeChatMiniGameCheckTextContent",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/wx/content/text/check"
+    },
+    {
+      "Name": "WeChatMiniGameCreateNotice",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/wx/notice"
+    },
+    {
+      "Name": "WeChatMiniGameGeneratePaymentSignature",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/wx/payment/game-item/sign"
+    },
+    {
+      "Name": "WeChatMiniGameQueryPaymentOrders",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/wx/payment/orders/query"
+    },
+    {
+      "Name": "WeChatMiniGameVerifyLogin",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/wx/login/verify"
+    },
+    {
+      "Name": "WeChatMiniGameVerifyPaymentOrders",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/wx/payment/orders/verify"
+    }
+  ]
+}

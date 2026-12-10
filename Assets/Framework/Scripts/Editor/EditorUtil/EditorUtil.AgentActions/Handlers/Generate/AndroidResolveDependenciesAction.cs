@@ -271,7 +271,7 @@ namespace NovaFramework.Editor
                 string packageError = null;
                 if (!AndroidResolveActionCommon.TryLoadResolutionState(
                         out AndroidResolveActionCommon.ResolutionState resolvedState,
-                        out string stateError) ||
+                        out string stateError, afterInputs.unityEdm) ||
                     !AndroidResolveActionCommon.PackagesEqual(frozen.Graph, resolvedState.packages, out packageError))
                 {
                     return CreateRefreshPartial(frozen, refreshReceipt, failures,
@@ -327,7 +327,8 @@ namespace NovaFramework.Editor
         /// <returns>满足上述精确条件时为 true，否则为 false；不会为通过检查而改变环境。</returns>
         private static bool HasCompleteTemplateRefreshContract(CancellationToken token, out string error)
         {
-            return AndroidResolveRefreshContract.TryCapturePreflight(token, out _, out _, out error);
+            return EditorUtil.AndroidResolver.TryGetFrameworkEdmReadiness(out error) &&
+                AndroidResolveRefreshContract.TryCapturePreflight(token, out _, out _, out error);
         }
 
         /// <summary>
@@ -450,7 +451,7 @@ namespace NovaFramework.Editor
             string packageError = null;
             if (!AndroidResolveActionCommon.TryLoadResolutionState(
                     out AndroidResolveActionCommon.ResolutionState currentState,
-                    out string stateError) ||
+                    out string stateError, verifiedInputs.unityEdm) ||
                 !AndroidResolveActionCommon.PackagesEqual(receipt.expectedGraph, currentState.packages, out packageError) ||
                 !AndroidResolveActionCommon.StatesEqual(receipt.resolvedState, currentState))
             {
@@ -509,6 +510,13 @@ namespace NovaFramework.Editor
             "gradlePropertiesTemplateEnabled", "projectExportEnabled", "androidAbis",
         };
 
+        private static readonly string[] s_UnityResolutionSettingNames =
+        {
+            "patchAndroidManifest", "useFullCustomMavenRepoPathWhenExport", "useFullCustomMavenRepoPathWhenNotExport",
+            "localMavenRepoDir", "useJetifier", "bundleId", "gradleBuildEnabled", "gradleTemplateEnabled",
+            "gradlePropertiesTemplateEnabled", "projectExportEnabled", "androidAbis",
+        };
+
         internal static readonly string[] WriteSet =
         {
             ResolutionStatePath,
@@ -557,6 +565,7 @@ namespace NovaFramework.Editor
             public string graphSha256;
             public string sha256;
             public string edmImplementationSha256;
+            [NonSerialized] internal bool unityEdm;
             [NonSerialized] internal Type capturedResolverType;
             [NonSerialized] internal object capturedSettingsObject;
         }
@@ -606,6 +615,8 @@ namespace NovaFramework.Editor
             error = null;
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
             { error = "完整场景状态比较仅适用于当前 Android；其它平台须按正规 resolver=null 分支核对。"; return false; }
+            if (IsUnityEdm(FindType("GooglePlayServices.PlayServicesResolver"), "Google.JarResolver.dll"))
+            { error = "Unity EDM 在构建预处理阶段解析依赖，旧版场景回调不适用。"; return false; }
             LocalMavenInputs local;
             if (!(readXmlDependencies
                     ? TryReadCurrentXmlDependencies(cancellationToken, out local, out error)
@@ -756,6 +767,9 @@ namespace NovaFramework.Editor
         {
             snapshot = null;
             error = null;
+            // Unity 2.2.0 在已启用 Jetifier 且目标 SDK 合适时直接继续；正常分支不会调用 setter。
+            // 完整字典、系统偏好、正式项目设置及待写队列由当前输入快照负责。
+            if (current.unityEdm) return true;
             const string key = "GooglePlayServices.UseJetifier";
             if (current.preferences.Single(item => item.name == key).value != bool.TrueString) return true;
             try
@@ -948,7 +962,8 @@ namespace NovaFramework.Editor
             scheduling = Array.Empty<SettingEntry>();
             error = null;
             Type type = FindType("Google.RunOnMainThread");
-            if (!TryVerifyEdmType(type, "Google.VersionHandlerImpl.dll", cancellationToken, out error)) return false;
+            bool unityEdm = IsUnityEdm(type, "Google.VersionHandlerImpl.dll");
+            if (!TryGetTemplateIdentity(type, "Google.VersionHandlerImpl.dll", unityEdm, cancellationToken, out _, out error)) return false;
             try
             {
                 const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
@@ -979,14 +994,14 @@ namespace NovaFramework.Editor
                         Delegate condition = targetType.GetField("condition", instance)?.GetValue(callback.Target) as Delegate;
                         object execute = targetType.GetField("isExecuteMethodEnabled", instance)?.GetValue(callback.Target);
                         string conditionOwner = condition?.Method.DeclaringType?.FullName;
-                        bool iosCondition = conditionOwner == "Google.IOSResolver+<>c" && condition.Method.Name == "<.cctor>b__65_0" ||
+                        bool iosCondition = conditionOwner == "Google.IOSResolver+<>c" && condition.Method.Name == (unityEdm ? "<.cctor>b__72_0" : "<.cctor>b__65_0") ||
                             conditionOwner == "Firebase.Editor.XcodeProjectPatcher+<>c" && condition.Method.Name == "<.cctor>b__11_0";
                         if (!iosCondition || condition.GetInvocationList().Length != 1 || !(execute is bool executeEnabled) || executeEnabled)
                         { error = "EDM 初始化等待项将执行或身份未知，须先完成正规平台初始化后重新 Plan。"; return false; }
                         Type conditionType = condition.Method.DeclaringType;
                         if (conditionOwner == "Google.IOSResolver+<>c")
                         {
-                            if (!TryVerifyEdmType(conditionType, "Google.IOSResolver.dll", cancellationToken, out error)) return false;
+                            if (!TryGetTemplateIdentity(conditionType, "Google.IOSResolver.dll", unityEdm, cancellationToken, out _, out error)) return false;
                         }
                         else if (Path.GetFileName(conditionType.Assembly.Location) != "Firebase.Editor.dll" ||
                             GenerateActionCommon.ComputeFileHash(conditionType.Assembly.Location, cancellationToken) !=
@@ -1509,6 +1524,7 @@ namespace NovaFramework.Editor
         {
             error = null;
             if (before?.current == null || before.local == null || before.copies == null || after == null ||
+                before.current.edmImplementationSha256 != after.edmImplementationSha256 ||
                 before.current.graphSha256 != after.graphSha256 || before.current.persistenceSha256 != after.persistenceSha256 ||
                 before.current.useProjectSettings != after.useProjectSettings ||
                 Util.Json.Serialize(before.current.preferences) != Util.Json.Serialize(after.preferences) ||
@@ -1519,7 +1535,8 @@ namespace NovaFramework.Editor
                 if (!TryCaptureSceneSettingsPersistence(after, cancellationToken, out SceneSettingsPersistenceSnapshot persistence, out error) ||
                     !ForceSettingsPersistenceMatchesAfter(before.settingsPersistence, persistence))
                 { error = error ?? "Force Resolve 正规同值设置回写不满足冻结预期。"; return false; }
-                if (!TryCaptureAnalyticsSnapshot(after, cancellationToken, out AnalyticsSnapshot analytics, out error) ||
+                if (after.unityEdm ? before.analytics != null :
+                    !TryCaptureAnalyticsSnapshot(after, cancellationToken, out AnalyticsSnapshot analytics, out error) ||
                     !AnalyticsSnapshotsMatch(before.analytics, analytics))
                 { error = error ?? "analytics 对象、同意或偏好发生未计划变化；重载后不能继承旧对象证据。"; return false; }
                 if (!GenerateActionCommon.TryVerifyArtifacts(before.local.rootArtifacts, cancellationToken, out _, out error) &&
@@ -1551,12 +1568,44 @@ namespace NovaFramework.Editor
                     if (pomImporter == null || !AssetDatabase.GetLabels(pomImporter).Contains("gpsr", StringComparer.Ordinal))
                     { error = "正规 POM 缺少 importer 或 gpsr 标签。"; return false; }
                 }
-                if (!TryLoadResolutionState(out ResolutionState state, out error) ||
-                    !ResolutionInputsMatchState(after.graph, after.labeledAssetPaths, after.resolutionSettings, state, out error)) return false;
+                if (after.unityEdm && !TryVerifyUnityGradleDependencies(after.graph,
+                        File.ReadAllLines(Path.Combine(GenerateActionCommon.ProjectRoot, AndroidPluginPath, "mainTemplate.gradle")), out error)) return false;
+                if (!TryLoadResolutionState(out ResolutionState state, out error, after.unityEdm) ||
+                    !ResolutionInputsMatchState(after.graph, after.labeledAssetPaths, after.resolutionSettings, state, out error, after.unityEdm)) return false;
                 return true;
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
             { error = "正规模板解析验收失败：" + exception.GetType().Name; return false; }
+        }
+
+        /// <summary>核对新版实际写出的 Gradle 依赖块，包含被解析器注释的重复版本，每个 Maven 模块必须有一个生效版本。</summary>
+        internal static bool TryVerifyUnityGradleDependencies(DependencyEntry[] graph, string[] lines, out string error)
+        {
+            error = null;
+            const string start = "// Android Resolver Dependencies Start", end = "// Android Resolver Dependencies End";
+            string[] trimmed = lines.Select(line => line.Trim()).ToArray();
+            int first = Array.IndexOf(trimmed, start), last = Array.IndexOf(trimmed, end);
+            if (first < 0 || last <= first || first != Array.LastIndexOf(trimmed, start) || last != Array.LastIndexOf(trimmed, end))
+            { error = "mainTemplate.gradle 缺少唯一完整的 Android Resolver 依赖块。"; return false; }
+            var expected = new HashSet<string>(graph.Select(entry => entry.spec.EndsWith(":LATEST", StringComparison.OrdinalIgnoreCase)
+                ? entry.spec.Substring(0, entry.spec.LastIndexOf(':') + 1) + "+" : entry.spec), StringComparer.Ordinal);
+            var modules = new HashSet<string>(StringComparer.Ordinal);
+            var active = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = first + 1; i < last; i++)
+            {
+                Match dependency = Regex.Match(trimmed[i], @"^(//\s*)?implementation '([^']+)' //");
+                if (!dependency.Success || !expected.Remove(dependency.Groups[2].Value))
+                { error = "mainTemplate.gradle 的依赖块存在未知、重复或未声明的 Maven 坐标。"; return false; }
+                string[] coordinate = dependency.Groups[2].Value.Split(':');
+                if (coordinate.Length < 3) { error = "Gradle 依赖坐标缺少版本。"; return false; }
+                string module = coordinate[0] + ":" + coordinate[1];
+                modules.Add(module);
+                if (!dependency.Groups[1].Success && !active.Add(module))
+                { error = "同一 Maven 模块有多个生效版本：" + module; return false; }
+            }
+            if (expected.Count != 0 || !active.SetEquals(modules))
+            { error = "mainTemplate.gradle 缺少已冻结的依赖，或某个模块的所有版本均被注释。"; return false; }
+            return true;
         }
 
         /// <summary>
@@ -1572,7 +1621,8 @@ namespace NovaFramework.Editor
         {
             plan = null;
             error = null;
-            try { EditorUtil.AndroidResolver.RequireEnabledTemplatesReady(); }
+            bool unityEdm = IsUnityEdm(FindType("GooglePlayServices.PlayServicesResolver"), "Google.JarResolver.dll");
+            try { EditorUtil.AndroidResolver.RequireEnabledTemplatesReady(unityEdm); }
             catch (Exception exception)
             { error = "Android 模板准备未完成：" + exception.Message; return false; }
             if (!TryReadCurrentXmlDependencies(cancellationToken, out LocalMavenInputs local, out error) ||
@@ -1583,13 +1633,14 @@ namespace NovaFramework.Editor
             if (missingTemplate != null)
             { error = "解析模板缺失：" + missingTemplate + "；先完成 Android 模板准备，再重新 Plan。"; return false; }
             if (settings["gradleBuildEnabled"] != bool.TrueString || settings["gradleTemplateEnabled"] != bool.TrueString ||
-                settings["patchMainTemplateGradle"] != bool.TrueString || settings["gradlePropertiesTemplateEnabled"] != bool.TrueString)
+                (!current.unityEdm && settings["patchMainTemplateGradle"] != bool.TrueString) || settings["gradlePropertiesTemplateEnabled"] != bool.TrueString)
             { error = "当前解析设置会进入模板禁用或 Gradle 下载支路；该 Action 尚未冻结该支路的精确外部目标，不会修改设置或执行下载。"; return false; }
             if (!File.ReadAllText(Path.Combine(GenerateActionCommon.ProjectRoot, AndroidPluginPath, "mainTemplate.gradle")).Contains("**DEPS**"))
             { error = "mainTemplate.gradle 缺少正规 DEPS 注入点，不能将 resolver 返回 true 当成完成。"; return false; }
             try
             {
-                if (!TryCaptureAnalyticsSnapshot(current, cancellationToken, out AnalyticsSnapshot analytics, out error) ||
+                AnalyticsSnapshot analytics = null;
+                if ((!current.unityEdm && !TryCaptureAnalyticsSnapshot(current, cancellationToken, out analytics, out error)) ||
                     !TryCaptureSceneSettingsPersistence(current, cancellationToken, out SceneSettingsPersistenceSnapshot persistence, out error)) return false;
                 // 场景回调和 Force Resolve 复用同一校验，防止后者遗漏 JDK release、版本和注入参数。
                 if (!TryCaptureNoPromptToolchain(current, cancellationToken, out SettingEntry[] noPromptTools, out error)) return false;
@@ -1668,15 +1719,15 @@ namespace NovaFramework.Editor
             error = null;
             if (current?.labeledAssetPaths == null || local?.aarCandidates == null)
             { error = "模板复制输入缺少正规标签或仓库快照。"; return false; }
-            // 完整 POM 模型仅用于已核源码相同的两份官方发行；未知版本不能继承此 XML 写出假设。
+            // 完整 POM 模型仅用于已核 PatchPomFile 实现相同的官方发行；未知版本不能继承此 XML 写出假设。
             Type localMaven = FindType("GooglePlayServices.LocalMavenRepository");
-            if (!TryVerifyEdmType(localMaven, "Google.JarResolver.dll", cancellationToken, out error)) return false;
+            if (!TryGetTemplateIdentity(localMaven, "Google.JarResolver.dll", current.unityEdm, cancellationToken, out _, out error)) return false;
             MethodInfo patchPom = localMaven.GetMethod("PatchPomFile", BindingFlags.Public | BindingFlags.Static,
                 null, new[] { typeof(string), typeof(string) }, null);
             if (patchPom?.DeclaringType != localMaven || patchPom.ReturnType != typeof(bool))
             { error = "已审 POM 修补入口身份变化，不能使用旧版本预期模型。"; return false; }
             Type fileUtils = FindType("Google.FileUtils");
-            if (!TryVerifyEdmType(fileUtils, "Google.VersionHandlerImpl.dll", cancellationToken, out error)) return false;
+            if (!TryGetTemplateIdentity(fileUtils, "Google.VersionHandlerImpl.dll", current.unityEdm, cancellationToken, out _, out error)) return false;
             MethodInfo replace = fileUtils.GetMethod("ReplaceBaseAssetsOrPackagesFolder", BindingFlags.Public | BindingFlags.Static,
                 null, new[] { typeof(string), typeof(string) }, null);
             if (replace?.ReturnType != typeof(string)) { error = "正规本地 Maven 目标路径入口变化。"; return false; }
@@ -1782,7 +1833,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 在内存中按已核 EDM4U 1.2.188/1.2.190 PatchPomFile 的读取、packaging 修改及写出格式计算完整预期摘要。
+        /// 在内存中按已核 Google EDM 1.2.188/1.2.190 和 Unity EDM 2.2.0 的 PatchPomFile 的读取、packaging 修改及写出格式计算完整预期摘要。
         /// 生产调用必须先核严格 Google.JarResolver.dll 指纹；无 packaging 或内容已为 aar 时保留原字节。
         /// 禁止 DTD，不调用 vendor、AssetDatabase 或文件写入，不形成第二套修补执行入口。
         /// </summary>
@@ -1848,7 +1899,8 @@ namespace NovaFramework.Editor
             Type support = FindType("Google.JarResolver.PlayServicesSupport");
             Type local = FindType("GooglePlayServices.LocalMavenRepository");
             Type resolver = FindType("GooglePlayServices.PlayServicesResolver");
-            if (!TryVerifyEdmType(support, "Google.JarResolver.dll", cancellationToken, out error) ||
+            bool unityEdm = IsUnityEdm(resolver, "Google.JarResolver.dll");
+            if (!TryGetTemplateIdentity(support, "Google.JarResolver.dll", unityEdm, cancellationToken, out _, out error) ||
                 local?.Assembly != support.Assembly || resolver?.Assembly != support.Assembly)
             { error = error ?? "EDM 本地仓库公开实现身份不匹配。"; return false; }
             try
@@ -1861,6 +1913,11 @@ namespace NovaFramework.Editor
                 Type collectionType = dependencyType == null ? null : typeof(ICollection<>).MakeGenericType(dependencyType);
                 if (collectionType == null || !collectionType.IsInstanceOfType(dependencies))
                 { error = "EDM 公开依赖集合结构变化。"; return false; }
+                if (unityEdm)
+                {
+                    try { EditorUtil.AndroidResolver.RequireExternalMavenArchives(resolver, dependencies); }
+                    catch (InvalidOperationException exception) { error = exception.Message; return false; }
+                }
                 MethodInfo findRoots = local.GetMethod("FindLocalRepos", BindingFlags.Public | BindingFlags.Static,
                     null, new[] { collectionType }, null);
                 MethodInfo findAars = local.GetMethod("FindAarsInLocalRepos", BindingFlags.Public | BindingFlags.Static,
@@ -1926,7 +1983,7 @@ namespace NovaFramework.Editor
                 string[] xmlPaths = xmlSet.ToArray();
                 foreach (string path in xmlPaths)
                 {
-                    if (!GenerateActionCommon.TryResolveProjectPath(path, "依赖 XML", out string absolute, out error)) return false;
+                    if (!TryResolveDependencyXml(path, unityEdm, out string absolute, out error)) return false;
                     if (!TryLoadXmlWithoutDtd(absolute, out _, out error)) return false;
                     xmlInputs.Add(new SettingEntry { name = path, value = GenerateActionCommon.ComputeFileHash(absolute, cancellationToken) });
                 }
@@ -1940,6 +1997,25 @@ namespace NovaFramework.Editor
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
             { error = "冻结本地 Maven 输入失败：" + (exception.InnerException?.GetType().Name ?? exception.GetType().Name); return false; }
+        }
+
+        /// <summary>EDM 可从已注册 file: 包读取 XML；只接受包内实际存在的普通文件，生成及删除目标仍需在工程内。</summary>
+        private static bool TryResolveDependencyXml(string path, bool unityEdm, out string absolute, out string error)
+        {
+            if (GenerateActionCommon.TryResolveProjectPath(path, "依赖 XML", out absolute, out error)) return true;
+            if (!unityEdm || !File.Exists(path)) return false;
+            string file = Path.GetFullPath(path);
+            var package = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages().FirstOrDefault(item =>
+                item.source == UnityEditor.PackageManager.PackageSource.Local && !string.IsNullOrEmpty(item.resolvedPath) &&
+                IsStrictDescendant(file, item.resolvedPath));
+            if (package == null) return false;
+            // 从文件回查至根，防止注册包内或包根经链接跳转到另一位置。
+            for (string current = file; !string.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                { error = "已注册本地包的依赖 XML 路径包含链接：" + package.name; return false; }
+            absolute = file;
+            error = null;
+            return true;
         }
 
         /// <summary>以禁用 DTD 和外部解析器的标准 XML 读取检验模板解析输入，不执行 vendor 解析器。</summary>
@@ -1962,7 +2038,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 自动读取 EDM4U 的 18 项生效偏好、15 项状态比较输入、模板和 gpsr 集合。
+        /// 按实际加载的发行版读取生效偏好、完整状态比较输入、模板与 gpsr 集合。
         /// 只读私有实例身份与固定字段；设置通过公开 Google.ProjectSettings，构建状态通过公开 Current 读取。
         /// </summary>
         internal static bool TryCaptureCurrentResolutionInputs(CancellationToken cancellationToken,
@@ -1972,22 +2048,18 @@ namespace NovaFramework.Editor
             error = null;
             Type dialogType = FindType("GooglePlayServices.SettingsDialog");
             Type resolverType = FindType("GooglePlayServices.PlayServicesResolver");
-            if (!AndroidEdmCompatibilityContract.TryGetIdentity(dialogType, "Google.JarResolver.dll", cancellationToken,
+            bool unityEdm = IsUnityEdm(resolverType, "Google.JarResolver.dll");
+            if (!TryGetTemplateIdentity(dialogType, "Google.JarResolver.dll", unityEdm, cancellationToken,
                     out string edmIdentity, out error) || resolverType?.Assembly != dialogType.Assembly)
             { error = error ?? "EDM 设置与解析器不属于同一正式实现。"; return false; }
             try
             {
                 object settings = dialogType.GetField("projectSettings", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
-                var requests = new[]
+                var requests = new List<GoogleSettingRequest>
                 {
                     new GoogleSettingRequest { key = "GooglePlayServices.AutoResolverEnabled", defaultBoolean = true },
                     new GoogleSettingRequest { key = "GooglePlayServices.AutoResolveOnBuild", defaultBoolean = true },
-                    new GoogleSettingRequest { key = "GooglePlayServices.AndroidPackageInstallationEnabled", defaultBoolean = true },
-                    new GoogleSettingRequest { key = "GooglePlayServices.PackageDirectory", defaultString = AndroidPluginPath },
-                    new GoogleSettingRequest { key = "GooglePlayServices.ExplodeAars", defaultBoolean = true },
                     new GoogleSettingRequest { key = "GooglePlayServices.PatchAndroidManifest", defaultBoolean = true },
-                    new GoogleSettingRequest { key = "GooglePlayServices.PatchMainTemplateGradle", defaultBoolean = true },
-                    new GoogleSettingRequest { key = "GooglePlayServices.PatchPropertiesTemplateGradle", defaultBoolean = true },
                     new GoogleSettingRequest { key = "GooglePlayServices.PatchSettingsTemplateGradle", defaultBoolean = true },
                     new GoogleSettingRequest { key = "GooglePlayServices.UseFullCustomMavenRepoPathWhenExport", defaultBoolean = true },
                     new GoogleSettingRequest { key = "GooglePlayServices.UseFullCustomMavenRepoPathWhenNotExport", defaultBoolean = false },
@@ -1996,19 +2068,33 @@ namespace NovaFramework.Editor
                     new GoogleSettingRequest { key = "GooglePlayServices.VerboseLogging", defaultBoolean = false },
                     new GoogleSettingRequest { key = "GooglePlayServices.AutoResolutionDisabledWarning", defaultBoolean = true },
                     new GoogleSettingRequest { key = "GooglePlayServices.PromptBeforeAutoResolution", defaultBoolean = true },
+                };
+                if (!unityEdm) requests.AddRange(new[]
+                {
+                    new GoogleSettingRequest { key = "GooglePlayServices.AndroidPackageInstallationEnabled", defaultBoolean = true },
+                    new GoogleSettingRequest { key = "GooglePlayServices.PackageDirectory", defaultString = AndroidPluginPath },
+                    new GoogleSettingRequest { key = "GooglePlayServices.ExplodeAars", defaultBoolean = true },
+                    new GoogleSettingRequest { key = "GooglePlayServices.PatchMainTemplateGradle", defaultBoolean = true },
+                    new GoogleSettingRequest { key = "GooglePlayServices.PatchPropertiesTemplateGradle", defaultBoolean = true },
                     new GoogleSettingRequest { key = "GooglePlayServices.UseGradleDaemon", defaultBoolean = false },
                     new GoogleSettingRequest { key = "GooglePlayServices.UserRejectedGradleUpgrade", defaultBoolean = false },
-                };
-                if (!TryReadGoogleSettings(settings, requests, cancellationToken, out SettingEntry[] preferences,
-                        out string persistenceSha256, out error)) return false;
+                });
+                if (!TryReadGoogleSettings(settings, requests.ToArray(), cancellationToken, out SettingEntry[] preferences,
+                        out string persistenceSha256, out error, unityEdm)) return false;
                 PropertyInfo useProject = settings.GetType().GetProperty("UseProjectSettings", BindingFlags.Public | BindingFlags.Instance);
                 if (useProject?.PropertyType != typeof(bool))
                 { error = "Google.ProjectSettings.UseProjectSettings 公开签名变化。"; return false; }
                 bool useProjectSettings = (bool)useProject.GetValue(settings);
+                if (unityEdm)
+                {
+                    if (!TryCaptureUnityResolverState(resolverType, settings, requests, cancellationToken,
+                            out string settingsState, out error)) return false;
+                    preferences = preferences.Concat(new[] { new SettingEntry { name = "unityResolverState", value = settingsState } }).ToArray();
+                }
                 // 当前 EDM 将 PackageDir 固定到常量。拒绝未知可配置分支及校正型目录输入，不调用私有 Validate 方法。
                 object configurable = dialogType.GetField("ConfigurablePackageDir", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
                 object defaultPackage = dialogType.GetField("DefaultPackageDir", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
-                if (!(configurable is bool configurablePackage) || configurablePackage || !Equals(defaultPackage, AndroidPluginPath) ||
+                if ((!unityEdm && (!(configurable is bool configurablePackage) || configurablePackage || !Equals(defaultPackage, AndroidPluginPath))) ||
                     preferences.Single(item => item.name == "GooglePlayServices.LocalMavenRepoDir").value != LocalRepositoryPath)
                 { error = "当前包目录或本地 Maven 目录需要正规校正，不能进入固定目录合同。"; return false; }
 
@@ -2031,9 +2117,9 @@ namespace NovaFramework.Editor
                     new[] { "useFullCustomMavenRepoPathWhenNotExport", "GooglePlayServices.UseFullCustomMavenRepoPathWhenNotExport" },
                     new[] { "useJetifier", "GooglePlayServices.UseJetifier" },
                 };
-                resolution.AddRange(mappings.Select(pair => new SettingEntry
+                resolution.AddRange(mappings.Where(pair => !unityEdm || s_UnityResolutionSettingNames.Contains(pair[0], StringComparer.Ordinal)).Select(pair => new SettingEntry
                 { name = pair[0], value = preferences.Single(item => item.name == pair[1]).value }));
-                resolution.Add(new SettingEntry { name = "packageDir", value = AndroidPluginPath });
+                if (!unityEdm) resolution.Add(new SettingEntry { name = "packageDir", value = AndroidPluginPath });
                 resolution.Add(new SettingEntry { name = "localMavenRepoDir", value = LocalRepositoryPath });
                 resolution.Add(new SettingEntry { name = "bundleId", value = PlayerSettings.GetApplicationIdentifier(BuildTargetGroup.Android) });
                 string[][] buildMappings =
@@ -2074,6 +2160,7 @@ namespace NovaFramework.Editor
                     graph = graph,
                     graphSha256 = ComputeGraphSha256(graph),
                     edmImplementationSha256 = GenerateActionCommon.ComputeTextHash(edmIdentity),
+                    unityEdm = unityEdm,
                     capturedResolverType = resolverType,
                     capturedSettingsObject = settings,
                 };
@@ -2082,6 +2169,62 @@ namespace NovaFramework.Editor
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
             { error = "冻结正规 EDM 输入失败：" + (exception.InnerException?.GetType().Name ?? exception.GetType().Name); return false; }
+        }
+
+        /// <summary>只读冻结 Unity EDM 两份项目设置、旧 XML、内存与系统偏好，以及同步解析可能推进的真实任务。</summary>
+        private static bool TryCaptureUnityResolverState(Type resolver, object settings, IEnumerable<GoogleSettingRequest> requests,
+            CancellationToken token, out string sha256, out string error)
+        {
+            sha256 = null;
+            error = null;
+            const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Static;
+            foreach (string name in new[] { "AndroidAutoResolutionWindow", "AndroidJetpackWindow", "AndroidResolutionResultWindow" })
+            {
+                Type window = resolver.Assembly.GetType(name, false);
+                if (window == null || UnityEngine.Resources.FindObjectsOfTypeAll(window).Length != 0)
+                { error = "Unity EDM 的确认或解析结果窗口尚未关闭：" + name; return false; }
+            }
+            if (!(resolver.GetField("resolutionJobs", fields)?.GetValue(null) is ICollection jobs) ||
+                !(resolver.GetField("autoResolveJobId", fields)?.GetValue(null) is int pending) || pending != 0 ||
+                !(resolver.GetField("autoResolving", fields)?.GetValue(null) is bool resolving) || resolving)
+            { error = "Unity EDM 正在执行或等待自动解析，请待现有任务结束后重新计划。"; return false; }
+            lock (jobs)
+                if (jobs.Count != 0) { error = "Unity EDM 解析队列仍有其他调用，请等待完成。"; return false; }
+            Type dialog = resolver.Assembly.GetType("GooglePlayServices.SettingsDialog", true);
+            Delegate[] handlers = (dialog.GetField("OnSettingsChanged", fields)?.GetValue(null) as Delegate)?.GetInvocationList();
+            Type owner = handlers?.Length == 1 ? handlers[0].Method.DeclaringType : null;
+            if (owner?.FullName != "EDMInstancesHandling" || owner.Assembly.GetName().Name != "Unity.ExternalDependencyManager.Editor" ||
+                handlers[0].Target != null || handlers[0].Method.Name != "OnLegacySettingsChanged")
+            { error = "Unity EDM 设置同步尚未初始化或存在未知订阅。"; return false; }
+            var package = AndroidEdmCompatibilityContract.GetLoadedUnityPackage(resolver, "Google.JarResolver.dll");
+            string source = Path.Combine(package.resolvedPath, "Editor/EDMInstancesHandling.cs");
+            if (UnityEditor.PackageManager.PackageInfo.FindForAssembly(owner.Assembly)?.resolvedPath != package.resolvedPath ||
+                GenerateActionCommon.ComputeFileHash(source, token) != "8486f72fea87eb3dd8c6287f688c3f8f81bfc387a75c1324b34a350e7cd1edf7" ||
+                !AndroidRefreshSourceIdentityContract.TryVerifyLoadedImage(owner.Assembly.Location, owner.Module.ModuleVersionId,
+                    token, out string assemblyHash, out error))
+            { error = error ?? "Unity EDM 设置同步源码或已加载的程序集发生变化。"; return false; }
+            object writerLock = owner.GetField("_writeLock", fields)?.GetValue(null);
+            FieldInfo pendingTask = owner.GetField("_pendingWrite", fields), pendingSnapshot = owner.GetField("_pendingSnapshot", fields);
+            if (writerLock == null || pendingTask?.FieldType != typeof(Task) || pendingSnapshot?.FieldType != typeof(Dictionary<string, string>))
+            { error = "Unity EDM 设置写入队列结构无法核验。"; return false; }
+            lock (writerLock)
+                if (pendingSnapshot.GetValue(null) != null || pendingTask.GetValue(null) is Task writer && writer.Status != TaskStatus.RanToCompletion)
+                { error = "Unity EDM 的设置尚在保存或保存失败，请检查后重新计划。"; return false; }
+            object project = settings.GetType().GetField("projectSettings", fields).GetValue(null);
+            if (!(project.GetType().GetField("settings", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(project)
+                is SortedDictionary<string, string> memory))
+            { error = "Unity EDM 项目设置内存尚未就绪。"; return false; }
+            var input = new List<string> { assemblyHash, GenerateActionCommon.ComputeTextHash(Util.Json.Serialize(memory)) };
+            foreach (string file in new[] { "ExternalDependencyManagerResolverSettings.asset", "ExternalDependencyManagerSettings.json", "GvhProjectSettings.xml" })
+                input.Add(file + "=" + HashProjectPathOrAbsent("ProjectSettings/" + file, token));
+            foreach (GoogleSettingRequest request in requests.Concat(new[] { new GoogleSettingRequest { key = "GooglePlayServices.UseProjectSettings" } }))
+            {
+                string value = !EditorPrefs.HasKey(request.key) ? "absent" : request.defaultString == null
+                    ? EditorPrefs.GetBool(request.key).ToString() : EditorPrefs.GetString(request.key);
+                input.Add(request.key + "=" + GenerateActionCommon.ComputeTextHash(value));
+            }
+            sha256 = GenerateActionCommon.ComputeTextHash(Util.Json.Serialize(input));
+            return true;
         }
 
         /// <summary>正式 Google 设置读取规格；未指定字符串默认值时按布尔设置读取。</summary>
@@ -2102,7 +2245,7 @@ namespace NovaFramework.Editor
             CancellationToken cancellationToken,
             out SettingEntry[] values,
             out string persistenceSha256,
-            out string error)
+            out string error, bool unityEdm = false)
         {
             values = Array.Empty<SettingEntry>();
             persistenceSha256 = null;
@@ -2111,7 +2254,7 @@ namespace NovaFramework.Editor
             if (type?.FullName != "Google.ProjectSettings" || requests == null ||
                 requests.Any(item => string.IsNullOrWhiteSpace(item?.key)) ||
                 requests.Select(item => item.key).Distinct(StringComparer.Ordinal).Count() != requests.Length ||
-                !TryVerifyEdmType(type, "Google.VersionHandlerImpl.dll", cancellationToken, out error))
+                !TryGetTemplateIdentity(type, "Google.VersionHandlerImpl.dll", unityEdm, cancellationToken, out _, out error))
             {
                 error = error ?? "Google 设置读取规格或正式实现身份不匹配。";
                 return false;
@@ -2126,8 +2269,9 @@ namespace NovaFramework.Editor
             object project = type.GetField("projectSettings", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
             object system = type.GetField("systemSettings", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
             if (project?.GetType() != type.Assembly.GetType("Google.InMemorySettings", false) ||
-                system?.GetType() != type.Assembly.GetType("Google.EditorSettings", false))
-            { error = "Google 设置包含未审查的自定义 ISettings 实现。"; return false; }
+                system?.GetType() != type.Assembly.GetType("Google.EditorSettings", false) ||
+                unityEdm && !ReferenceEquals(type.GetField("loadedSettings", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null), project))
+            { error = "Google 设置尚未加载或包含未审查的自定义 ISettings 实现。"; return false; }
             string path = Path.Combine(GenerateActionCommon.ProjectRoot, "ProjectSettings/GvhProjectSettings.xml");
             try
             {
@@ -2151,6 +2295,14 @@ namespace NovaFramework.Editor
             { error = "读取正式 Google 设置失败：" + (exception.InnerException?.GetType().Name ?? exception.GetType().Name); return false; }
         }
 
+        private static bool IsUnityEdm(Type type, string dll)
+            => AndroidEdmCompatibilityContract.GetLoadedUnityPackage(type, dll) != null;
+
+        private static bool TryGetTemplateIdentity(Type type, string dll, bool unityEdm, CancellationToken token,
+            out string identity, out string error)
+            => unityEdm ? AndroidEdmCompatibilityContract.TryGetUnityIdentity(type, dll, token, out identity, out error)
+                : AndroidEdmCompatibilityContract.TryGetIdentity(type, dll, token, out identity, out error);
+
         /// <summary>只接受已审官方 UPM 发行的完整 DLL/MVID 和唯一实际加载身份。</summary>
         internal static bool TryVerifyEdmType(Type type, string fileName,
             CancellationToken cancellationToken, out string error)
@@ -2163,10 +2315,12 @@ namespace NovaFramework.Editor
         /// <param name="error">out具体拒绝或不完整原因，成功为null；不能据此自动更改环境或重放Resolve。</param>
         /// <returns>bool；通过 EDM4U 的公开 PlayServicesSupport.GetAllDependencies 冻结当前完整依赖图。</returns>
         internal static bool TryCaptureDependencyGraph(out DependencyEntry[] graph, out string error)
+            => TryCaptureDependencyGraph(FindType("Google.JarResolver.PlayServicesSupport"), out graph, out error);
+
+        private static bool TryCaptureDependencyGraph(Type supportType, out DependencyEntry[] graph, out string error)
         {
             graph = Array.Empty<DependencyEntry>();
             error = null;
-            Type supportType = FindType("Google.JarResolver.PlayServicesSupport");
             MethodInfo getAll = supportType?.GetMethod(
                 "GetAllDependencies",
                 BindingFlags.Public | BindingFlags.Static,
@@ -2241,7 +2395,7 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 从项目中的 EDM4U 状态文件读取本次解析后的包、受管文件和设置快照。
         /// </summary>
-        internal static bool TryLoadResolutionState(out ResolutionState state, out string error)
+        internal static bool TryLoadResolutionState(out ResolutionState state, out string error, bool unityEdm = false)
         {
             state = null;
             error = null;
@@ -2253,7 +2407,7 @@ namespace NovaFramework.Editor
             }
             try
             {
-                return TryParseResolutionStateXml(File.ReadAllText(absolute), out state, out error);
+                return TryParseResolutionStateXml(File.ReadAllText(absolute), out state, out error, unityEdm);
             }
             catch (Exception exception) when (!(exception is OperationCanceledException))
             {
@@ -2265,7 +2419,7 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 严格解析 EDM4U 状态 XML，拒绝重复项、重复设置与项目外受管路径。
         /// </summary>
-        internal static bool TryParseResolutionStateXml(string xml, out ResolutionState state, out string error)
+        internal static bool TryParseResolutionStateXml(string xml, out ResolutionState state, out string error, bool unityEdm = false)
         {
             state = null;
             error = null;
@@ -2336,7 +2490,7 @@ namespace NovaFramework.Editor
                 settings = settings.OrderBy(item => item.name, StringComparer.Ordinal).ToArray(),
             };
             if (!HasRequiredSetting(state, "localMavenRepoDir", LocalRepositoryPath) ||
-                !HasRequiredSetting(state, "packageDir", AndroidPluginPath))
+                (unityEdm ? state.settings.Any(item => item.name == "packageDir") : !HasRequiredSetting(state, "packageDir", AndroidPluginPath)))
             {
                 error = "EDM4U 的 localMavenRepoDir/packageDir 不符合 Nova 固定写入边界。";
                 state = null;
@@ -2367,7 +2521,7 @@ namespace NovaFramework.Editor
             string[] labeledAssetPaths,
             SettingEntry[] currentSettings,
             ResolutionState state,
-            out string error)
+            out string error, bool unityEdm = false)
         {
             error = null;
             if (graph == null || graph.Length == 0 || labeledAssetPaths == null || currentSettings == null ||
@@ -2379,7 +2533,7 @@ namespace NovaFramework.Editor
                 currentSettings.Any(item => string.IsNullOrWhiteSpace(item?.name) || item.value == null) ||
                 currentSettings.Select(item => item.name).Distinct(StringComparer.Ordinal).Count() != currentSettings.Length ||
                 !currentSettings.Select(item => item.name).OrderBy(value => value, StringComparer.Ordinal)
-                    .SequenceEqual(s_ResolutionSettingNames.OrderBy(value => value, StringComparer.Ordinal), StringComparer.Ordinal))
+                    .SequenceEqual((unityEdm ? s_UnityResolutionSettingNames : s_ResolutionSettingNames).OrderBy(value => value, StringComparer.Ordinal), StringComparer.Ordinal))
             {
                 error = "场景依赖输入必须包含非空唯一依赖图、完整 gpsr 路径集合与无重复的完整设置。";
                 return false;

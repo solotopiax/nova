@@ -31,7 +31,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 This license applies only to the Solotopia/Nova package layer and Nova bridge
 code shipped in this package.
 
-Third-party dependencies resolved at build time by EDM4U or Gradle retain their
+Third-party dependencies resolved at build time by Unity EDM or Gradle retain their
 own upstream licenses, notices, and service terms. Those dependencies are not
 relicensed as MIT by this package. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the
 dependency list currently declared by this package, and recheck the actual

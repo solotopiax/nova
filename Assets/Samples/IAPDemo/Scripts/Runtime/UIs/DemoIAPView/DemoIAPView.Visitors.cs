@@ -21,9 +21,19 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
     public sealed partial class DemoIAPView
     {
         /// <summary>
-        /// 登录成功前显示的原尺寸登录按钮。
+        /// 登录成功前显示的登录操作栏。
+        /// </summary>
+        [SerializeField] private GameObject m_LoginActions;
+
+        /// <summary>
+        /// 使用默认游客登录规则的按钮。
         /// </summary>
         [SerializeField] private Button m_LoginButton;
+
+        /// <summary>
+        /// 请求服务端新建游客账号并登录的按钮。
+        /// </summary>
+        [SerializeField] private Button m_ForceLoginButton;
 
         /// <summary>
         /// 登录成功后显示的动态 Tab 与商店 Panel 根节点。

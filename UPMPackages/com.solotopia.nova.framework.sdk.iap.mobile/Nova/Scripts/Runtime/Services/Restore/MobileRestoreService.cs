@@ -442,7 +442,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
                     continue;
                 }
 
-                LogDebug($"平台已有购买拉取完成：待确认商品={product.definition.id}，等待服务端验单后确认。");
+                LogDebug($"平台已有购买拉取完成：待确认商品={product.definition.id}，交由购买服务核对归属。");
                 m_Hub.PurchaseService.OnPurchasePending(order);
             }
 

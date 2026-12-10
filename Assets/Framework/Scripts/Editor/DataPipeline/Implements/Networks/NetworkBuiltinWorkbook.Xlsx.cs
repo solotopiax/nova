@@ -101,7 +101,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>基于权威模板生成文件，仅替换两个 sheet 的数据区，其余模板部件原样复制。</summary>
-        private static void WriteWorkbook(string template, string path, List<string[]> main, List<string[]> backup)
+        private static void WriteWorkbook(string template, Stream file, List<string[]> main, List<string[]> backup)
         {
             byte[] bytes = File.ReadAllBytes(template);
             if (!CheckLayout(bytes))
@@ -109,8 +109,7 @@ namespace NovaFramework.Editor
             using var input = new MemoryStream(bytes, false);
             using var source = new ZipArchive(input, ZipArchiveMode.Read);
             string[] parts = GetSheetParts(source);
-            using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            using var result = new ZipArchive(file, ZipArchiveMode.Create);
+            using var result = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true);
             foreach (ZipArchiveEntry entry in source.Entries)
             {
                 using var output = result.CreateEntry(entry.FullName, CompressionLevel.Optimal).Open();

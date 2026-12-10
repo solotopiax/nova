@@ -1512,8 +1512,19 @@ class NovaSkillsToolTests(unittest.TestCase):
             cli_conditions = {adapter["when"] for adapter in cli_adapters}
             for cli_entry in cli_entries:
                 self.assertNotIn("Assets/Framework", cli_entry)
-                self.assertIn("Agents/Tools/nova_skills.py", cli_entry)
-                self.assertIn("--project-root <projectRoot>", cli_entry)
+                self.assertIn('"<resolved Framework package>/Agents/Tools/', cli_entry)
+                if "nova_skills.py" in cli_entry:
+                    self.assertIn(
+                        'Agents/Tools/nova_skills.py" resolve --project-root <projectRoot>',
+                        cli_entry,
+                    )
+                elif "nova_hook_review.py" in cli_entry:
+                    self.assertIn(
+                        'Agents/Tools/nova_hook_review.py" --project <projectRoot>',
+                        cli_entry,
+                    )
+                else:
+                    self.fail("CLI Adapter 必须指向已识别的随包工具")
             self.assertTrue(any(entry.startswith("python3 ") for entry in cli_entries))
             self.assertTrue(any(entry.startswith("py -3 ") for entry in cli_entries))
             self.assertTrue(any("macOS/Linux" in condition for condition in cli_conditions))
@@ -1580,7 +1591,10 @@ class NovaSkillsToolTests(unittest.TestCase):
                 paragraphs = [paragraph.strip() for paragraph in body.split("\n\n") if paragraph.strip()]
 
                 self.assertGreaterEqual(len(paragraphs), 2)
-                self.assertEqual(expected_first_paragraph, paragraphs[1])
+                self.assertTrue(
+                    paragraphs[1].startswith(expected_first_paragraph),
+                    f"{skill_id} 首段必须先引用共同底线，后续可补充路由规则",
+                )
 
     def test_quick_start_declares_shared_project_skill_source_and_namespace(self):
         """项目组入口必须说明共享真源及其与框架开发 Skill 的边界。"""
@@ -1705,13 +1719,14 @@ class NovaSkillsToolTests(unittest.TestCase):
             self.assertIn(rule, content)
         self.assertNotIn("/.agents/\n", content)
 
-    def test_agents_contributor_guide_does_not_require_missing_per_skill_validator(self):
-        """维护指引不能要求每个 Skill 自带不存在的 quick_validate.py。"""
+    def test_agents_contributor_guide_uses_scoped_skill_validation(self):
+        """维护指引按本轮修改范围验证，不要求每个 Skill 自带 quick_validate.py。"""
         contributor_guide = TOOL_PATH.parent.parent / "AGENTS.md"
         content = contributor_guide.read_text(encoding="utf-8")
 
         self.assertNotIn("每个 Skill 的 `quick_validate.py`", content)
-        self.assertIn("Skill 验证器", content)
+        self.assertIn("只检查本次变更的 `SKILL.md`", content)
+        self.assertIn("不默认重跑 Tools 套件", content)
 
     def test_npmignore_excludes_agents_python_cache_and_its_unity_metadata(self):
         """本地 Python 缓存及 Unity 为其生成的 meta 都不能进入 Framework tgz。"""
@@ -3615,6 +3630,16 @@ class NovaTaskCoverageTests(unittest.TestCase):
         self.assertEqual({"status", "required", "retention", "boundary"}, set(row["validation"]))
         self.assertEqual({"userTasks", "executionGaps", "pendingTaskFamilies", "taskScopes"}, set(result["summary"]))
         self.assertEqual([], result["warnings"])
+
+    def test_sdk_kit_consumer_feature_requires_install_enable_task(self):
+        """SDK/Kit 消费功能族不能漏掉安装、启用与配置来源任务。"""
+        self.coverage["features"][0]["id"] = "package.kit.sample"
+        result = self.report()
+        self.assertFalse(result["valid"])
+        self.assertIn(
+            "package.kit.sample:SDK/Kit 消费功能族必须引用通用安装/启用任务：sdk-kit.install.enable",
+            result["errors"],
+        )
 
     def configure_export_profile(self):
         """在独立 Skill 真源授权窄导出任务；完整业务契约仍保留 Play 要求。"""

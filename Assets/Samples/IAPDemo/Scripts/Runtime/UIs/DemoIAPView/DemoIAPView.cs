@@ -65,11 +65,7 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
             m_LoggedIn = false;
             m_LoginInProgress = false;
             SetAuthenticatedContentActive(false);
-            if (m_LoginButton != null)
-            {
-                m_LoginButton.interactable = true;
-                SetButtonLabel(m_LoginButton, "登录");
-            }
+            SetLoginButtonsBusy(false);
 
             base.OnClose(isShutdown, userData);
         }

@@ -7,7 +7,7 @@
 | 类签名 | `public static partial class EditorUtil.AndroidResolver` |
 | 命名空间 | `NovaFramework.Editor` |
 | 全局访问 | `EditorUtil.AndroidResolver` |
-| 功能描述 | 准备 Unity 官方 Android 模板，向同步 EDM4U 解析传递当前 JDK、适配下载用 Gradle，并核验受管输出 |
+| 功能描述 | 准备 Android Gradle 模板，通过当前项目使用的官方解析器同步处理 SDK 依赖 |
 
 ---
 
@@ -20,7 +20,7 @@
 | [EditorUtil.AndroidResolver.Templates.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.Templates.cs) | `partial EditorUtil.AndroidResolver` | 官方模板来源、七项文件与开关的原子准备及回滚 |
 | [EditorUtil.AndroidResolver.JavaEnvironment.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.JavaEnvironment.cs) | `AndroidResolverJavaEnvironment` | 同步解析期间的当前进程 JDK 交接与 finally/重载恢复 |
 | [EditorUtil.AndroidResolver.GradleEnvironment.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.GradleEnvironment.cs) | `AndroidResolverGradleEnvironment` | 仅下载支路的已审 Gradle 分发配置、校验与生成文件恢复 |
-| [AndroidEdmCompatibilityContract.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Generate/AndroidEdmCompatibilityContract.cs) | `AndroidEdmCompatibilityContract` | 官方 EDM4U 1.2.188/1.2.190 的精确预编译发行身份 |
+| [AndroidEdmCompatibilityContract.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Generate/AndroidEdmCompatibilityContract.cs) | `AndroidEdmCompatibilityContract` | Unity EDM 2.2.0 与 Google EDM4U 1.2.188/1.2.190 的发行包、DLL 和加载路径检查 |
 
 ---
 
@@ -29,7 +29,7 @@
 ```csharp
 /// 触发一次同步 Android 依赖解析（等价于 EDM4U 菜单 Assets → External Dependency Manager → Android → Force Resolve）。
 /// 内部调用 GooglePlayServices.PlayServicesResolver.ResolveSync(true)，等待本次强制解析结束。
-/// 当前设置决定写入 Gradle 模板或直接下载依赖；返回成功不表示后续 Gradle 构建或实际下载已验收。
+/// Unity EDM 使用 Gradle 模板；Google EDM4U 也支持既有直接下载配置。最终依赖下载和打包结果通过实际构建核验。
 /// 找不到 EDM4U 类型/方法或反射调用抛异常时直接抛 InvalidOperationException，由调用方（Pipify Runner）
 /// 捕获并标记 Step 失败；禁止静默跳过，避免下游 BuildPlayer 在 GeneratedLocalRepo 缺失时才崩。
 public static void Resolve()
@@ -45,7 +45,7 @@ public static void PrepareTemplates()
 
 | 误区 | 真相 |
 |---|---|
-| Nova 调用的 `ResolveSync` 与构建场景回调是同一重载 | Nova 明确匹配单参数 `ResolveSync(bool forceResolution)` 并传 `true`；EDM4U 另有双参数重载，构建场景回调使用 `ResolveSync(false, true)`，两者分别验收 |
+| Nova 调用的 `ResolveSync` 与构建场景回调是同一重载 | Nova 调用公开的 `ResolveSync(true)`。Google EDM4U 的场景回调使用 `ResolveSync(false, true)`；Unity EDM 2.2.0 的 Android 构建前回调使用内部三参数调用 `ResolveSync(false, true, true)`，可清理排队的任务和窗口 |
 | 同步解析返回成功就代表所有远端依赖已下载 | “同步”只表示等待当前解析分支结束。模板分支登记依赖，实际下载留到后续 Gradle；下载验收须确认真实下载分支、最终依赖及落盘 AAR/JAR，不能只看模板、目录或返回值 |
 | 找不到 EDM4U 类型/方法时 Warning 跳过即可 | 跳过后 `Assets/GeneratedLocalRepo/**` 不会被重建，Step 3 BuildPlayer 阶段才被动触发 EDM4U，但目标目录缺失会报 `DirectoryNotFoundException` 并把 HybridCLR `GenerateStripedAOTDlls` 拖崩；当前实现一律抛异常，让 Pipify Runner 在 Step 1 就显式失败 |
 
@@ -69,6 +69,17 @@ EditorUtil.HybridCLR.CompileDllActiveBuildTarget();
 - [EditorUtil.md](../EditorUtil.md) — EditorUtil 工具集概览
 - [EditorUtil.HybridCLR.md](../EditorUtil.HybridCLR/EditorUtil.HybridCLR.md) — HybridCLR 原子操作合集
 - [PipifySteps.md](../EditorUtil.Pipify/PipifySteps.md) — 全 Step 清单
+
+## Framework 自动配置 Unity EDM
+
+Unity EDM 是 Framework 的直接依赖。安装或升级 Framework 时，Unity 从官方 registry 解析 Framework 包清单中 `dependencies.com.unity.external-dependency-manager` 指定的版本。编辑器重载后自动检查当前包、解析器和项目设置。SDK 共用 Framework 的版本，已有 Pipify Batch 继续使用 `edm4u.android_resolve` 步骤。
+
+在 Nova 开发仓中，Unity 从 `Assets` 编译 Framework 源码时，编辑器会核对程序集来源与项目包清单，再从 [Framework 包清单](../../../../package.json) 读取要求的 EDM 版本。实际解析器仍须通过官方包来源、版本和 DLL 身份检查。
+
+工程应将实际变更的包清单、包锁和项目设置纳入版本管理。第三方 SDK 仍声明旧 Google 包名时，再一并提交 Unity 生成的无 DLL 兼容占位包。团队成员和 CI 检出后使用相同配置。
+
+- 使用 `file:` 引用 Firebase 等含本地 Maven 仓库的 SDK 时，将包放在当前 Unity 工程目录内，或使用项目配置的包仓库安装。若工程外的包只提供 `.srcaar`，解析会在写入前提示缺少 AAR 的具体 Maven 坐标。
+- 使用 `nova.project.android.resolve-dependencies` 的项目可对已有 Gradle 模板和本地 SRCAAR/POM 生成计划，按回执核对解析结果。远端 Maven 依赖在 Gradle 构建时下载。
 
 ## 模板准备与 JDK 交接
 

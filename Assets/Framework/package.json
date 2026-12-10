@@ -1,12 +1,13 @@
 {
   "name": "com.solotopia.nova.framework",
-  "version": "0.7.26",
+  "version": "0.7.27",
   "license": "MIT",
   "displayName": "Nova Framework",
   "description": "基于 Unity 引擎深度定制的游戏客户端通用解决方案",
   "unity": "6000.4",
   "unityRelease": "2f1",
   "dependencies": {
+    "com.unity.external-dependency-manager": "2.2.0",
     "com.unity.textmeshpro": "3.0.9",
     "com.unity.nuget.newtonsoft-json": "3.2.2",
     "com.unity.inputsystem": "1.20.1",
@@ -49,7 +50,7 @@
         "displayName": "Nice Vibrations"
       }
     },
-    "releaseTime": "2026-12-08T12:33:33Z"
+    "releaseTime": "2026-12-10T09:48:48Z"
   },
   "author": {
     "name": "Solotopia"

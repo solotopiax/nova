@@ -104,16 +104,16 @@ iOS 后处理会在 Pods 中寻找名单里的 5 项候选 xcframework，将实�
 
 包安装后，官方 adapter 的原生依赖就会参与构建，与是否配置 `MaxAdChannelConfig` 无关。本包的 `MaxIOSPodOwnershipPostprocessor` 在 `UNITY_IOS && NOVA_APPLOVIN_MAX` 条件下自动运行，用户仍使用现有 Player 构建流程，无需另开一个 Skill 或手动运行脚本。
 
-EDM4U `1.2.188` 在顺序 `35` 写入 SPM、`40` 生成 Podfile、`50` 安装 Pods。Nova MAX 在 `44` 回写两项 adapter，Nova 部署下限在 `45` 保持既有 Podfile 规则；随后 `NovaBuildPostprocessor` 从修正后的工程读取上下文，继续常规后处理。
+Unity EDM `2.2.0` 与原 Google EDM `1.2.188` 均在顺序 `35` 写入 SPM、`40` 生成 Podfile、`50` 安装 Pods。Nova MAX 在 `44` 回写两项 adapter，Nova 部署下限在 `45` 保持既有 Podfile 规则；随后 `NovaBuildPostprocessor` 从修正后的工程读取上下文，继续常规后处理。
 
 | 官方 UPM 包 | 被移除的直接 SPM repository/product | 恢复到 UnityFramework 的 Pod |
 |---|---|---|
 | com.applovin.mediation.adapters.line.ios | AppLovin-MAX-Swift-Package-Line.git / AppLovinMediationLineAdapter | AppLovinMediationLineAdapter |
 | com.applovin.mediation.adapters.unityads.ios | AppLovin-MAX-Swift-Package-UnityAds.git / AppLovinMediationUnityAdsAdapter | AppLovinMediationUnityAdsAdapter |
 
-处理器不再限制固定 UPM、Pod 或 SPM 版本。Pod/SPM 版本读取当前已安装包的 `Editor/Dependencies.xml`，不从旧版本常量推导；版本必须为非空数字点分形式，拒绝占位符及可注入 Podfile 的内容。此变更不修改 package.json 的依赖声明，也不代表任意新版工程结构都兼容。
+Pod 和 SPM 的版本均读取当前已安装 adapter 的 `Editor/Dependencies.xml`，只接受数字点分版本。
 
-两个 SPM adapter 会传递引入 `AppLovinSDK`，其他 MAX Pods 也会引入同名 framework。在当前混合图下，Xcode 会因同名 framework 的两个生产者报 `Multiple commands produce`；版本相同也不能消除双生产者。本处理只让 MAX 的两项 adapter 回到 CocoaPods，让 MAX 继续使用 Podfile 既有的 `AppLovinSDK` 版本；保留 Firebase SPM、其他 Pods、部署版本 block、其他 target 和配置，不关闭全局 SPM，不改官方 XML。
+两个 SPM adapter 会传递引入 `AppLovinSDK`，其他 MAX Pods 也会引入同名 framework，导致 Xcode 报 `Multiple commands produce`。Unity EDM 会把 XML 中标记为 `All` 的这两项 adapter 同时链接到 `UnityFramework` 和主应用 `Unity-iPhone`。处理器从两个 target 移除对应的 SPM 引用，将两项 Pod 统一写入 `UnityFramework`，沿用 Podfile 的 `AppLovinSDK` 版本。旧导出只在 `UnityFramework` 持有引用时也支持。Firebase SPM、Unity EDM 添加的构建阶段和其他原生依赖继续由原流程管理。
 
 执行前会核对自身包身份、两个官方包的存在性、`Editor/Dependencies.xml` 的 Pod/SPM 身份与结构及其中声明的版本、唯一 `UnityFramework` target、引用图与 Podfile。Podfile 中已存在且同版本的两项 Pod 会复用；重复执行不再写文件。未知 MAX SPM 仓库、版本冲突、未知引用图、缺失工具或文件会令 Unity 构建失败，修复直接原因后重新导出。脚本在内存中保留原始 `project.pbxproj` 与 Podfile 快照，已开始回写时发生普通异常，会恢复这两文件；`120000` 毫秒超时、进程被强制终止或系统中断无法保证执行恢复，不复用可能中断的生成工程，应重新导出。没有写入永久备份或修改项目真源。
 

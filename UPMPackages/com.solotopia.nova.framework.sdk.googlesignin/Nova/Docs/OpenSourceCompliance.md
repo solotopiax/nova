@@ -13,21 +13,21 @@ Sample paths below identify development source relative to the Nova repository r
 |---|---|---|
 | [Nova/**](../) | Solotopia/Nova MIT content | C# adapter layer, runtime plugin, config, data types, editor dependency declarations, tests, and docs. |
 | [Core/Plugins/Android/**](../../Core/Plugins/Android/) | Solotopia/Nova MIT content | Nova Android bridge code that calls Android Credential Manager and Google Identity APIs. |
-| EDM4U Gradle dependencies | Upstream licenses and terms | Resolved at build time; not vendored or relicensed as MIT by this package. |
+| Unity EDM Gradle dependencies | Upstream licenses and terms | Resolved at build time; not vendored or relicensed as MIT by this package. |
 
 ## Third-Party Dependencies
 
 | Dependency | Version | License / Terms | Resolution Path |
 |---|---:|---|---|
-| `androidx.credentials:credentials` | `1.3.0` | Apache Software License, Version 2.0 | Gradle via EDM4U |
-| `androidx.credentials:credentials-play-services-auth` | `1.3.0` | Apache Software License, Version 2.0 | Gradle via EDM4U |
-| `com.google.android.gms:play-services-auth` | `21.1.1` | Android SDK License | Gradle via EDM4U |
-| `com.google.android.libraries.identity.googleid:googleid` | `1.1.1` | Android SDK License | Gradle via EDM4U |
+| `androidx.credentials:credentials` | `1.3.0` | Apache Software License, Version 2.0 | Gradle via Unity EDM |
+| `androidx.credentials:credentials-play-services-auth` | `1.3.0` | Apache Software License, Version 2.0 | Gradle via Unity EDM |
+| `com.google.android.gms:play-services-auth` | `21.1.1` | Android SDK License | Gradle via Unity EDM |
+| `com.google.android.libraries.identity.googleid:googleid` | `1.1.1` | Android SDK License | Gradle via Unity EDM |
 
 ## Public Release Requirements
 
 - Retain package [LICENSE.md](../../LICENSE.md) and [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
-- Re-run EDM4U dependency resolution and record the exact Android artifacts used
+- Re-run Unity EDM dependency resolution and record the exact Android artifacts used
   by the release.
 - Recheck the resolved dependency license files, required notices, and current
   Google/AndroidX platform terms.

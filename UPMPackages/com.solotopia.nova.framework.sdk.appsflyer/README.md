@@ -7,13 +7,7 @@ AppsFlyer 归因插件用于查询安装来源和上报归因事件。项目可�
 
 ## 安装
 
-通过 Nova 私域 UPM 注册表以 UPM 依赖形式接入（注册表地址向 Nova Framework 内部开发人员索取）：
-
-```json
-"dependencies": {
-  "com.solotopia.nova.framework.sdk.appsflyer": "0.2.3"
-}
-```
+在 **Nova → Open PlugPals → 外网仓库** 搜索 `com.solotopia.nova.framework.sdk.appsflyer`。本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。[包清单](package.json)
 
 ## 文档
 

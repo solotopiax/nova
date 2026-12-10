@@ -112,6 +112,10 @@ namespace NovaFramework.Editor
             /// </summary>
             public static class Pipeline
             {
+                /// <summary>返回该批次的逐表数据目录，批次号长度固定，供迁移预检和导出共用。</summary>
+                internal static string GetTempDataDirectory(string source, Guid batch) =>
+                    Util.SysIO.Path.GetFullPath(Util.SysIO.Path.Combine(source, "_luban_temp_" + batch.ToString("N").Substring(0, 8)));
+
                 /// <summary>
                 /// 导出数据（单文件或全部）：同步配置 → 调用 Luban CLI → 按所选格式发布数据。
                 /// </summary>
@@ -127,7 +131,7 @@ namespace NovaFramework.Editor
 
                     SyncSchema(ctx);
 
-                    string tempDir = Util.SysIO.Path.GetFullPath(Util.SysIO.Path.Combine(ctx.SourceDirPath, "_luban_temp_" + Guid.NewGuid().ToString("N").Substring(0, 8)));
+                    string tempDir = GetTempDataDirectory(ctx.SourceDirPath, Guid.NewGuid());
                     try
                     {
                         if (!CliRunner.RunDataExport(ctx.ConfPath, ctx.TargetName, tempDir, ctx.DataFormat))
@@ -223,7 +227,7 @@ namespace NovaFramework.Editor
 
                     SyncSchema(ctx);
 
-                    string tempDir = Util.SysIO.Path.GetFullPath(Util.SysIO.Path.Combine(ctx.SourceDirPath, "_luban_temp_" + Guid.NewGuid().ToString("N").Substring(0, 8)));
+                    string tempDir = GetTempDataDirectory(ctx.SourceDirPath, Guid.NewGuid());
                     try
                     {
                         bool hasCodeDir = !string.IsNullOrEmpty(ctx.OutputCodeDir);

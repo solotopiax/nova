@@ -1,0 +1,53 @@
+{
+  "commands": [
+    {
+      "Name": "GameRankUpsert",
+      "Desc": "创建或更新成绩",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/upsert"
+    },
+    {
+      "Name": "GameRankReportPlayerScore",
+      "Desc": "触发公会榜计分",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/report-player-score"
+    },
+    {
+      "Name": "GameRankRefreshPayload",
+      "Desc": "仅刷新 Payload",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/refresh-payload"
+    },
+    {
+      "Name": "GameRankDelete",
+      "Desc": "主动下榜",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/delete"
+    },
+    {
+      "Name": "GameRankQuery",
+      "Desc": "查询主体名次",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/query"
+    },
+    {
+      "Name": "GameRankSelectN",
+      "Desc": "查询榜单区间",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/select-n"
+    },
+    {
+      "Name": "GameRankConfig",
+      "Desc": "查询当前榜单配置",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/config"
+    }
+  ]
+}

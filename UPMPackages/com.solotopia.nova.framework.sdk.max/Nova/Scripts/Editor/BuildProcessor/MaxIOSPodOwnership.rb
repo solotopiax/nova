@@ -43,6 +43,13 @@ begin
   targets = project.targets.select { |target| target.name == 'UnityFramework' }
   raise '生成工程必须包含唯一 UnityFramework target' unless targets.size == 1
   target = targets.first
+  # Unity EDM 将 target="All" 同时链接到 UnityFramework 和主应用，各建一个 Swift product。
+  # 旧导出只有 UnityFramework；两种布局都只接管本工程中这两个已知 target 的引用。
+  main_targets = project.targets.select { |candidate| candidate.name == 'Unity-iPhone' }
+  supported_targets = [target]
+  if main_targets.one? && main_targets.first.product_type == 'com.apple.product-type.application'
+    supported_targets << main_targets.first
+  end
   object_types = Xcodeproj::Project::Object
   repositories = project.objects.grep(object_types::XCRemoteSwiftPackageReference)
   unexpected = repositories.select do |repository|
@@ -58,26 +65,35 @@ begin
     raise "MAX SPM 仓库重复：#{adapter[:pod]}" if matches.size > 1
     repository = matches.first
     products = project.objects.grep(object_types::XCSwiftPackageProductDependency).select do |product|
-      product.product_name == adapter[:pod] || (repository && product.package == repository)
+      product.product_name == adapter[:pod] || (repository && product.package&.uuid == repository.uuid)
     end
     if repository
       raise "MAX SPM 版本或归属漂移：#{adapter[:pod]}" unless
         repository.requirement == {'kind' => 'exactVersion', 'version' => adapter[:spm]} &&
-        project.root_object.package_references.include?(repository) &&
-        products.size == 1 && products.first.product_name == adapter[:pod] && products.first.package == repository
-      product = products.first
-      raise "MAX product 不属于唯一 UnityFramework target：#{adapter[:pod]}" unless
-        target.package_product_dependencies.include?(product)
-      builds = project.objects.grep(object_types::PBXBuildFile).select { |build| build.product_ref == product }
-      allowed_product_referrers = [target] + builds
-      raise "MAX product 存在未审查引用：#{adapter[:pod]}" unless
-        (product.referrers - allowed_product_referrers).empty? &&
-        (repository.referrers - [project.root_object, product]).empty?
-      builds.each do |build|
-        raise "MAX build file 存在未审查 phase：#{adapter[:pod]}" unless
-          build.referrers.size == 1 && target.build_phases.include?(build.referrers.first)
+        project.root_object.package_references.any? { |reference| reference.uuid == repository.uuid } &&
+        products.size.between?(1, supported_targets.size) &&
+        products.all? { |product| product.product_name == adapter[:pod] && product.package&.uuid == repository.uuid } &&
+        (repository.referrers.map(&:uuid) - [project.root_object.uuid] - products.map(&:uuid)).empty?
+      owners = products.map do |product|
+        # xcodeproj 会把属性相同、UUID 不同的对象视为相等；按引用 UUID 区分两个 target 的同名 product。
+        owners_of_product = supported_targets.select do |candidate|
+          candidate.package_product_dependencies.any? { |reference| reference.uuid == product.uuid }
+        end
+        raise "MAX product 的 target 归属不唯一：#{adapter[:pod]}" unless owners_of_product.one?
+        owner = owners_of_product.first
+        builds = project.objects.grep(object_types::PBXBuildFile).select { |build| build.product_ref&.uuid == product.uuid }
+        raise "MAX product 存在未审查引用：#{adapter[:pod]}" unless
+          (product.referrers.map(&:uuid) - [owner.uuid] - builds.map(&:uuid)).empty?
+        builds.each do |build|
+          raise "MAX build file 存在未审查 phase：#{adapter[:pod]}" unless
+            build.referrers.one? && owner.build_phases.any? { |phase| phase.uuid == build.referrers.first.uuid }
+        end
+        removals.concat(builds + [product])
+        owner.uuid
       end
-      removals.concat(builds + [product, repository])
+      raise "MAX product 缺少 UnityFramework 或同一 target 重复：#{adapter[:pod]}" unless
+        owners.include?(target.uuid) && owners.uniq.size == owners.size
+      removals << repository
     else
       raise "MAX product 存在孤立引用：#{adapter[:pod]}" unless products.empty?
     end
@@ -115,7 +131,15 @@ begin
   removed_ids.each { |uuid| expected.fetch('objects').delete(uuid) }
   expected.fetch('objects').each_value do |object|
     ['packageReferences', 'packageProductDependencies', 'files'].each do |key|
-      object[key] = object[key].reject { |uuid| removed_ids.include?(uuid) } if object[key].is_a?(Array)
+      references = object[key]
+      next unless references.is_a?(Array) && references.any? { |uuid| removed_ids.include?(uuid) }
+      remaining = references - removed_ids
+      # xcodeproj 在最后一个 Swift 引用移除后省略这两个可选属性，build phase 的 files 数组仍保留。
+      if remaining.empty? && key != 'files'
+        object.delete(key)
+      else
+        object[key] = remaining
+      end
     end
   end
   removals.each(&:remove_from_project)

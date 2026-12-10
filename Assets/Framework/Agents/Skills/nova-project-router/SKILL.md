@@ -77,7 +77,7 @@ description: Use when 处理 Nova 消费项目的日常任务，包括普通代�
    - 项目明确选择按目录生成图集或恢复其未完成事务：`nova-project-configure-pipeline` 的 [图集参考](../nova-project-configure-pipeline/references/sprite-atlas.md)，复用 `spriteatlas.generate` / `spriteatlas.recover`；默认预演，不接管已有图集/Batch。
    - 一个已配置 registry 包的最新版本安装、同源最新版本升级或 direct dependency 安全卸载：`nova-project-manage-upm-package`；任务所需新包可按 [NA-014：授权范围、实时合同和恢复回执约束实际执行](../../../Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-014授权范围实时合同和恢复回执约束实际执行) 的长期安装授权主动选定并执行，不逐包重复询问。指定版本、降级、来源切换、批量升级、Framework 自身或发布不进入该 Operation。
    - 当前消费项目的 direct Nova Framework 需要从同一 registry 升级到最新或明确更高版本：`nova-project-upgrade-framework`；必须由跨 reload 独立的包外 UPM 宿主执行，Framework 内部 Action 不得自升级。用户说“继续上次升级验收”时，优先路由同一 Skill 的 `package.framework.upgrade.resume`，读取原提交并只读核验。
-   - 已发布 Nova SDK/Kit 的安装、配置、登录、支付、广告、云存档、推送、统计或平台业务接入：`nova-project-onboard-sdk-kit`；按目标包和任务只读相应 reference，复用已有公开 API 与项目自有业务源。已有 Excel 支付商品先只读转换，再复用 Config 面板保存及正式导出；厂商后台、凭据和设备结果分别验收。
+   - 已发布 Nova SDK/Kit 的安装、配置、登录、支付、广告、云存档、排行榜、推送、统计或平台业务接入：`nova-project-onboard-sdk-kit`；按目标包和任务只读相应 reference，复用已有公开 API 与项目自有业务源。已有 Excel 支付商品先只读转换，再复用 Config 面板保存及正式导出；厂商后台、凭据和设备结果分别验收。
    - 只需导出当前TableSettings、修改已有非敏感xlsx/csv标量，或给已有自描述xlsx追加普通字段后正式导出：`nova-project-export-tables`；源修改与普通字段追加复用同一 `nova_table_source` CLI 的明确分支。字段类型、行键与默认值从真实表确认，复杂Schema不扩入该分支。
    - 已确认 Luban 表源、导出和运行时读取链，含已有自描述xlsx普通字段追加并在游戏读取：`nova-project-integrate-table`；复用源CLI和正式导出，不手改生成代码，不把Sample表当未知业务目标。
    - 已有文本/字体修改、明确追加 Key/语言或语言切换：`nova-project-update-localization`；源结构追加复用其共享 CLI 严格分支，删除/改名及复杂字体不扩入该分支。给明确页面集合补齐 `TextLocalizing` 与引用则复用 `nova-project-update-ui-view` 的本地化绑定参考，逐对象保存并覆盖本次请求语言集合验证。

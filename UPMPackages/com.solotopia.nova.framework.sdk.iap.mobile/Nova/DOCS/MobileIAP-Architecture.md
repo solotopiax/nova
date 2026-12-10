@@ -179,7 +179,7 @@ StoreController 事件
 
 UID 切换由 `MobileStore.SetUserId` 触发，重新加载整包存档。
 
-补单扫描只能在登录后执行。平台 `PendingOrder` 的票据 UID 与当前账号一致时沿用现有处理。尚未登录或账号不同时，按票据 UID 将凭据合并到原账号 `data_{uid}` 的同键记录，保留已有的 `AwaitingConfirm`，在原账号登录前不会用这笔回调验单或确认。缺少可解析 UID 时结束本次回调，交易仍由平台保留。支付确认回执 `OnPurchaseConfirmed` 由购买服务处理，启动时取得的 `ConfirmedOrder` 则由恢复服务缓存票据。详见[平台待确认订单的账号归属](./MobileStore.md#平台待确认订单的账号归属)。
+补单扫描在登录后执行。平台 `PendingOrder` 的票据 UID 与当前账号一致时沿用现有流程。尚未登录或账号不同时，购买服务先将凭据合并到购买账号 `data_{uid}` 的同键记录。Google Play 消耗品写入待验记录成功后可发起平台确认。购买服务按 Google 购买令牌隔离确认回执和重复 Pending，确认结果保留待验记录，验单由购买账号的补单扫描发起。已有 `AwaitingConfirm` 的记录保留给购买账号继续确认。缺少可解析 UID 时，订单留在平台待确认。详见[平台待确认订单的账号归属](./MobileStore.md#平台待确认订单的账号归属)。
 
 原账号登录后，业务调用 `CheckLocalOrdersAsync` 查询服务端未完成订单，优先用响应的 `table_id`（long）确定商品行，结合 `parameter` 解出的 `ReceiptParam` 合并到本地 `OrderRecordsByKey`，随后扫描本地待验订单。`parameter` 缺失或无法解出 `ReceiptParam` 时按空透传兼容旧协议。完整补单流程使用单次执行保护；扫描中再次触发只标记当前轮结束后补跑一轮，避免服务端查单、存档合并、验单队列和权益刷新并发交错。
 

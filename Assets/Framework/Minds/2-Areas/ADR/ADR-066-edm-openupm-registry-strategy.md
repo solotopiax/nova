@@ -44,6 +44,12 @@ EDM（External Dependency Manager for Unity / EDM4U，Google 维护）作用：�
 
 ## 后果（Consequences）
 
+### Unity 官方接手 EDM 后的适用范围（2026-12-09）
+
+Framework 在包清单中直接声明 Unity 官方 registry 的 `com.unity.external-dependency-manager`。SDK 通过 Framework 获得解析器，工程继续统一维护 OpenUPM，供第三方依赖和其他使用该源的包解析。
+
+部分第三方 SDK 仍声明旧 Google 包名。Unity 官方切换流程可在工程中生成同名兼容占位包，满足这些声明；占位包不含解析器 DLL。版本管理需包含占位包、包清单、锁文件与解析器项目设置，后续检出才能复现同一选择。安装或升级 Framework 会触发编辑器自动接管。切换是否成功以编辑器实际加载的解析器和目标平台构建为准。当前入口见 [Android 解析手册](../../../Docs/Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.md)。
+
 ### 正面
 - EDM 一处固定，所有依赖方（firebase/appsflyer/max）共享，避免每包重复声明。
 - AppLovin 全 30+ adapter 经正确 registry + UPM 传递依赖解析可一键装齐，项目顶层 manifest 只保留用户直接安装的 MAX 包。

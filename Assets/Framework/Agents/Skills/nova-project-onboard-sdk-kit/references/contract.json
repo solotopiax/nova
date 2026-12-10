@@ -92,6 +92,16 @@
     },
     {
       "kind": "csharp-api",
+      "entry": "Nova.Network.Kit<NovaFramework.Kit.Network.GameRank.Runtime.Rank>().UpsertAsync / ReportPlayerScoreAsync / UpdatePayloadAsync / RemoveAsync / QueryAsync / SelectRangeAsync / SelectGuildEntriesAsync / GetConfigAsync",
+      "when": "在项目的结算或榜单入口按后台启用的榜单标识和排名对象类型读写。读写单个条目或查询区间时传入主体 ID，玩家榜传当前登录 UID。只查公会榜区间条目时可省略公会 ID。公会计分按后台规则触发。实际写入或下榜在已授权的榜单和期次内验收。"
+    },
+    {
+      "kind": "csharp-api",
+      "entry": "Nova.Network.Kit<NovaFramework.Kit.Network.GameMail.Runtime.Mail>().RefreshSummariesAsync / GetAllDetailsAsync / GetDetailAsync / MarkAsReadAsync / ClaimAsync / ClaimAllAsync / DeleteReadAsync / DeleteAllReadAsync",
+      "when": "仅在已确认邮箱界面、红点与道具入账业务源中实现；玩家快照由业务存档提供，以邮件 ID 为幂等键入账，已入账记录与道具同存档保存，Claim 成功按响应 rewards 入账，失败、抛出异常或结果未知时用 GetDetailAsync 按邮件 ID 对账，ClaimAll 后与登录后用 GetAllDetailsAsync 对账补入账，对账完成并保存后才算结束，入账保存前不删除邮件；默认只检查本地路由解析，RefreshSummariesAsync 会触发服务端投递不作只读探针，真实摘要、领取与删除另行精确授权验收"
+    },
+    {
+      "kind": "csharp-api",
       "entry": "NovaFramework.Runtime.IAdPlugin.RequestAsync / IsReady / ShowAsync / IBannerControl + NovaFramework.SDK.AdPlugin.Runtime.AdPlugin.Events",
       "when": "仅在已确认广告格式、配置与领取策略的业务入口实现；ShowAsync 不返回 AdResult，事件在具体 AdPlugin 上，Replay 结果沿项目真实业务身份幂等消费，Banner 走 IBannerControl，真实广告与发奖另行验收"
     },

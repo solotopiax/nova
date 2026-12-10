@@ -45,6 +45,8 @@ TGA 运行时配置由 `TGAPluginConfig` 承载，并由 `SDKManager` 注入到 
 
 变更记录见 [CHANGELOG.md](./CHANGELOG.md)。每次发版必须在 CHANGELOG 中追加对应版本节，否则发布脚本会中断。
 
+- [数数原厂源码修改记录与升级复验](./CORE_PATCHES.md)
+
 ## 当前开源状态
 
 - 当前结论：包根第三方声明已补齐，可按“保留 ThinkingData 上游许可证 + 包根说明文件”的方式进入公开仓。

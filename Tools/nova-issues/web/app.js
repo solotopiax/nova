@@ -227,7 +227,11 @@ async function request(path, body, method = body === undefined ? "GET" : "POST")
   });
   const result = await response.json();
   if (response.status === 401 && session) setSession(null);
-  if (!response.ok) throw new Error(result.error || `请求失败（${response.status}）`);
+  if (!response.ok) {
+    const failure = new Error(result.error || `请求失败（${response.status}）`);
+    failure.status = response.status;
+    throw failure;
+  }
   return result;
 }
 
@@ -754,16 +758,38 @@ function projectReports() {
 
 /** 汇总项目环境和实施状态，并标记新登记或收到新上报的项目。 */
 function projectRows(projects) {
-  return table(["项目", "团队", "Framework版本", "Unity", "实施状态", "最近环境上报", "下载诊断"], projects.map((project) => {
+  return table(["项目", "团队", "Framework版本", "Unity", "实施状态", "最近环境上报", "下载诊断", "屏蔽"], projects.map((project) => {
     const name = unreadButton("projects", project.id, project.name, (ids) => openProject(project.id, ids));
     const download = node("a", "下载 Markdown", "diagnostic-download");
     download.href = `/api/maintainer/projects/${encodeURIComponent(project.id)}/diagnostics.md`;
     download.setAttribute("aria-label", `下载 ${project.name} 的诊断 Markdown`);
+    const screening = button("屏蔽项目", () => toggleProjectScreening(project, true));
+    screening.setAttribute("aria-label", `屏蔽项目 ${project.name}`);
     return [
       name, teamControl(project), project.framework || "待上报", project.unity || "暂无",
       implementationSummary(project.id, project.hasImplementation),
-      stamp(project.snapshotAt), download,
+      stamp(project.snapshotAt), download, screening,
     ];
+  }));
+}
+
+/** 屏蔽只改变维护台可见范围；项目上报留在服务端，解除后会重新纳入页面和统计。 */
+async function toggleProjectScreening(project, screened) {
+  try {
+    await request(`/api/maintainer/projects/${encodeURIComponent(project.id)}/screening`, {
+      screened, previous_screened: !screened,
+    });
+    await refresh(true);
+  } catch (failure) {
+    showError(byId("page-error"), failure.message);
+  }
+}
+
+function screenedProjectRows(projects) {
+  return table(["项目", "标识", "操作"], projects.map(project => {
+    const restore = button("解除屏蔽", () => toggleProjectScreening(project, false), "primary");
+    restore.setAttribute("aria-label", `解除屏蔽 ${project.name}`);
+    return [project.name, project.id, restore];
   }));
 }
 
@@ -801,7 +827,7 @@ function overview() {
   const grid = node("div", null, "metrics");
   const issueScope = { issueProject: "", search: "", includeRecurred: false };
   for (const [label, value, section, preset] of [
-    ["已登记项目", data.projects.length, "projects", { projectActivity: "" }],
+    ["未屏蔽项目", data.projects.length, "projects", { projectActivity: "" }],
     ["过去 24 小时有上报", data.projects.filter(activeProject).length, "projects", { projectActivity: "24h" }],
     ["待处理问题", data.issue_counts.active, "issues", { ...issueScope, status: "open" }],
     ["已处理问题", data.issue_counts.handled, "issues", { ...issueScope, status: "closed" }],
@@ -835,9 +861,15 @@ function projectsPage() {
     (!unreadOnly.has("projects") || unreadRows.projects?.has(project.id)));
   toolbar.append(filter("projectActivity", "上报时间", [["", "全部项目"], ["24h", "过去 24 小时有上报"]],
     () => list.paint({ reset: true })), unreadFilter("projects", list.paint));
-  paintLists = paintUnreadList = list.paint;
-  return panel(null, toolbar, list.controls,
-    node("p", `近 24 小时上报环境快照 ${usageNumber.format(data.snapshot_count_24h)} 份`, "muted"), list.element);
+  const screened = paginatedList("screenedProjects", "已屏蔽项目", 10,
+    (page, size) => localListPage(data.screened_projects || [], page, size), screenedProjectRows);
+  paintLists = (options) => { list.paint(options); screened.paint(options); };
+  paintUnreadList = list.paint;
+  return [
+    panel("当前项目", toolbar, list.controls,
+      node("p", `近 24 小时上报环境快照 ${usageNumber.format(data.snapshot_count_24h)} 份`, "muted"), list.element),
+    panel("已屏蔽项目", node("p", "屏蔽后，项目上报不会显示，也不会计入使用记录、问题和统计；可随时解除屏蔽。", "muted"), screened.element),
+  ];
 }
 
 /** 本页选择随表格一起重建，批处理只提交用户看到并勾选的版本。 */
@@ -2046,10 +2078,16 @@ async function refresh(refreshPage = false, readOnOpenThrough = 0) {
   const displayed = refreshPage && view === "usage" ? [...displayedUsageGroups] : [];
   refreshing = true;
   try {
-    const renderPage = refreshPage || !paintLists;
+    let renderPage = refreshPage || !paintLists;
     const query = dashboardQuery();
     if (renderPage) query.set("view", view);
-    const latest = await request(`/api/maintainer/${renderPage ? "page" : "changes"}?${query}`);
+    let latest = await request(`/api/maintainer/${renderPage ? "page" : "changes"}?${query}`);
+    if (!renderPage && latest.activity.sections.projects) {
+      const pageQuery = dashboardQuery();
+      pageQuery.set("view", view);
+      latest = await request(`/api/maintainer/page?${pageQuery}`);
+      renderPage = true;
+    }
     if (run !== loadCounter) return;
     updateCapacityBadge(latest.capacity_alert_count);
     const oldActivity = data?.activity;
@@ -2890,7 +2928,12 @@ async function refreshProjectDetail() {
     current.team = result.project.team;
     current.revision = revision;
     current.nextExpiry = projectDetailExpiry(result);
-  } catch {
+  } catch (failure) {
+    if (failure.status === 404 && projectLive === current) {
+      projectLive = null;
+      dialog.close();
+      showError(byId("page-error"), "该项目已不在当前维护台可见范围内。");
+    }
     // 短暂断线时保留当前详情，下一轮刷新继续读取。
   } finally {
     current.pending = false;
@@ -3018,6 +3061,39 @@ function issueForm(issue, assignees, submit) {
   return { form, hasEdits };
 }
 
+/** 将这次编译附带的包与引用展开显示，明确区分现场采样、部分采样和补读日志。 */
+function compilerContextDetails(context) {
+  const origins = { callback: "编译回调", "editor-log": "本次编辑器日志", "previous-editor-log": "上次编辑器日志" };
+  const states = { captured: "已采集", partial: "部分采集", unavailable: "未取得", historical: "历史日志，未采集当时现场" };
+  const panel = node("details");
+  panel.append(node("summary", "编译现场"));
+  panel.append(fields([
+    ["错误来源", origins[context.origin]],
+    ["包锁定记录", states[context.lock.status]],
+    ["程序集引用", states[context.assembly.status]],
+  ]));
+  if (context.error_redacted) panel.append(node("p", "错误正文已脱敏。"));
+  if (context.error_truncated) panel.append(node("p", "错误正文已截断。"));
+  if (context.lock.packages.length) {
+    const list = node("ul");
+    for (const pkg of context.lock.packages) {
+      const item = node("li", `${pkg.name}（${pkg.source}） · 锁定版本 ${pkg.version === "unknown" ? "未知" : pkg.version}`);
+      if (pkg.registered_version) item.append(` · Unity 实际注册版本 ${pkg.registered_version}`);
+      if (pkg.depth !== undefined) item.append(` · 依赖深度 ${pkg.depth}`);
+      if (pkg.hash) item.append(` · 提交 ${pkg.hash}`);
+      const dependencies = Object.entries(pkg.dependencies || {});
+      if (dependencies.length) {
+        item.append(node("p", "直接依赖：" + dependencies.map(([name, version]) => `${name}@${version}`).join("、")));
+      }
+      list.append(item);
+    }
+    panel.append(node("h4", "相关包"), list);
+  }
+  if (context.assembly.name) panel.append(node("p", `出错程序集：${context.assembly.name}`));
+  if (context.assembly.references.length) panel.append(node("p", "引用：" + context.assembly.references.join("、")));
+  return panel;
+}
+
 /** 展示单次发生的包版本和已上报的诊断，方便复制错误内容。 */
 function occurrence(item) {
   const box = node("section", null, "occurrence");
@@ -3028,7 +3104,15 @@ function occurrence(item) {
   box.append(title, node("p", stamp(item.observed_at), "muted"));
   const details = [["预期", report.expected], ["触发步骤", report.steps],
     ["绕行", report.workaround], ["来源", report.source]];
-  if (item.error_log) {
+  if (report.compiler_context) {
+    const context = report.compiler_context;
+    let scope = "日志中的编译错误";
+    if (context.origin === "callback") {
+      scope = context.first_in_round === false ? "该程序集回调的首条错误，未观测到整轮开始" : "本轮编译的首条错误";
+    }
+    box.append(node("p", "本条错误"), node("pre", item.error_log?.text || `${report.summary}\n${report.actual}`, "issue-error-log"),
+      node("p", scope), node("pre", context.error, "issue-error-log"), compilerContextDetails(context));
+  } else if (item.error_log) {
     box.append(node("p", "错误日志"), node("pre", item.error_log.text, "issue-error-log"));
   } else {
     box.append(node("p", report.summary));

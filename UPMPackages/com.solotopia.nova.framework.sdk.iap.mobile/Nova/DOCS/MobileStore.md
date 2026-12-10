@@ -173,7 +173,7 @@ IAPPlugin.PayAsync<IAPResult>(IAPMobileRequest)
                     ├── 订阅商品自身仍在有效期内 → 返回 SubscriptionIsReady，不发起平台购买
                     ├── 写 Purchasing 占位订单
                     ├── 发起平台购买
-                    ├── Pending 回调先核对购买 UID，异号时转存购买账号，缺少 UID 时保留平台待确认状态
+                    ├── Pending 回调先核对购买 UID，异号时转存购买账号，Google 消耗品落盘后可提前确认
                     ├── 同账号回调遇到 AwaitingConfirm 时重试确认，其余待验订单进入验单队列
                     ├── MobileValidationService 批量验单后派发结果
                     └── 验单通过且持有平台 PendingOrder → 置 AwaitingConfirm + ConfirmPurchase，ack 回调后删除记录
@@ -211,12 +211,12 @@ IAPPlugin.CheckLocalOrdersAsync
 | 收到待确认订单时 | 此次回调如何处理 |
 |---|---|
 | 已登录购买账号 | 缓存票据。已验单且在等平台确认的订单直接重试确认，其余订单走现有验单流程。 |
-| 尚未登录，或已登录另一账号 | 按票据 UID 打开购买账号的存档，合并该笔凭据后结束回调。当前账号不会因此验单、确认或收到发货通知。 |
+| 尚未登录，或已登录另一账号 | 按票据 UID 合并凭据到购买账号存档。Google Play 消耗品有购买令牌且待验记录落盘成功后，可立即发起平台确认。当前会话只处理平台回执，验单与发货等购买账号登录后处理。 |
 | 透传缺失、格式无法解析，或 UID 槽全为零 | 结束回调，订单留在平台待确认。 |
 
-存档使用 `iap_mobile` 下的 `data_{uid}`。同一个 `tableId + ReceiptParam` 命中旧单时保留业务参数，补入平台提供的凭据，并标为待补单。旧单已经是 `AwaitingConfirm` 时原样保留。找不到旧单时才新增。Android 保存购买令牌，iOS 保存本笔交易号。若旧存档已存在但无法读取，客户端会保留旧档。存储不可用或保存失败时，订单仍处于平台待确认状态。
+存档使用 `iap_mobile` 下的 `data_{uid}`。同一个 `tableId + ReceiptParam` 命中旧单时保留业务参数，补入平台提供的凭据，并标为待补单。已有 `AwaitingConfirm` 的订单保留原状，由购买账号继续确认。Android 保存购买令牌，iOS 保存本笔交易号。存档不可用、读取或写入失败时，订单留在平台待确认。提前确认成功后，购买账号的订单仍为 `PendingValidate`。确认失败时保留该记录，平台再次重投时可重试。
 
-切回购买账号后，`SetUserId` 加载该账号存档。`CheckLocalOrdersAsync` 可用存档凭据补验；本地扫描会跳过 `AwaitingConfirm`，待商店再次返回相应 `PendingOrder` 时重试平台确认。只收到历史 `ConfirmedOrder` 时，启动流程按商品缓存票据，订阅和非消耗品随后通过权益查询及服务端验单决定恢复结果。
+切回购买账号后，`SetUserId` 加载该账号存档。`CheckLocalOrdersAsync` 扫描本地记录，也按购买账号请求 `QueryPendingOrder`。Google Play 提前确认会消费消耗品，清除本地存档后的恢复依赖游戏服仍按原 UID 返回已支付未验单及购买令牌，并支持验单。应在测试环境验证提前确认、删除本地存档后恢复、按原单幂等发货。订阅和非消耗品继续在购买账号下处理平台确认与权益恢复。
 
 ## 7. 订单状态机
 

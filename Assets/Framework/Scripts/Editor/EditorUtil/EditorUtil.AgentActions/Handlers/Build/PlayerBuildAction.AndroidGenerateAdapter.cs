@@ -87,6 +87,7 @@ namespace NovaFramework.Editor
         /// <param name="masterPath">激活Master准确路径。</param><param name="masterLinkXml">当前Master的AOT保留表。</param><param name="scenes">真实启用场景有序集合。</param><param name="token">本次取消令牌。</param><returns>包含准确未闭合项的生产计划；只有全部合同闭合才捕获可执行源闭包。</returns>
         internal static AndroidGeneratePlan CaptureForAndroidHybridClrGenerate(string masterPath, string masterLinkXml, string[] scenes, CancellationToken token)
         {
+            NovaBuildPreprocessor.RequireMobileDependencyManager(BuildTarget.Android);
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android || scenes == null || scenes.Length == 0)
                 throw new InvalidOperationException("Android Generate必须冻结真实Android与非空启用场景。");
             var factory = NovaAndroidParentBuildContract.CaptureReviewedFactory(token);

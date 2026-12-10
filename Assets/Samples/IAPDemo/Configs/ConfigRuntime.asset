@@ -31,13 +31,13 @@ MonoBehaviour:
   Platform: 1
   Channel: 2
   EnabledSDKConfigs:
-  - rid: 4801413510799032573
-  - rid: 4801413510799032574
-  - rid: 4801413510799032575
-  - rid: 4801413510799032576
-  - rid: 4801413510799032577
+  - rid: 4801413534174150819
+  - rid: 4801413534174150820
+  - rid: 4801413534174150821
+  - rid: 4801413534174150822
+  - rid: 4801413534174150823
   EnabledKitConfigs:
-  - rid: 4801413510799032578
+  - rid: 4801413534174150824
   HybridConfigs:
     GameEntranceProcedureName: ProcedurePreload
     AotMetadataDlls:
@@ -72,7 +72,7 @@ MonoBehaviour:
   references:
     version: 2
     RefIds:
-    - rid: 4801413510799032573
+    - rid: 4801413534174150819
       type: {class: AppsFlyerPluginConfig, ns: NovaFramework.SDK.AppsFlyerPlugin.Runtime, asm: NovaFramework.SDK.AppsFlyerPlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
@@ -84,7 +84,7 @@ MonoBehaviour:
         m_OneLinkPathPrefix: /YOUR_ONELINK_PATH
         m_EnableIdentifierReport: 1
         m_LegacyIdentifierReport: 
-    - rid: 4801413510799032574
+    - rid: 4801413534174150820
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
@@ -98,13 +98,13 @@ MonoBehaviour:
         m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
-    - rid: 4801413510799032575
+    - rid: 4801413534174150821
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
-          - rid: 4801413510799032579
+          - rid: 4801413534174150825
           m_EnableBidding: 1
           m_BannerIlrdInterval: 5
           m_MuteAd: 0
@@ -117,7 +117,7 @@ MonoBehaviour:
         m_CountryCodeWaitTimeoutSeconds: 5
         m_EnableRevenueReport: 0
         m_LegacyRevenueReport: 
-    - rid: 4801413510799032576
+    - rid: 4801413534174150822
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
@@ -128,7 +128,7 @@ MonoBehaviour:
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
-    - rid: 4801413510799032577
+    - rid: 4801413534174150823
       type: {class: IAPPluginConfig, ns: NovaFramework.SDK.IAP.Runtime, asm: NovaFramework.SDK.IAP.Runtime}
       data:
         m_EnableAlwaysPaySucceed: 0
@@ -138,14 +138,16 @@ MonoBehaviour:
         m_LoadingPanelPrefab: IAP/IAPLoadingPanel
         m_StoreConfigList:
           m_Items:
-          - rid: 4801413510799032580
-          - rid: 4801413510799032581
+          - rid: 4801413534174150826
+          - rid: 4801413534174150827
         m_Products:
           m_Items: []
-    - rid: 4801413510799032578
+    - rid: 4801413534174150824
       type: {class: LoginKitConfig, ns: NovaFramework.Kit.Network.GameLogin.Runtime, asm: NovaFramework.Kit.Network.GameLogin.Runtime}
-      data: 
-    - rid: 4801413510799032579
+      data:
+        m_LegacyLoginRoute: 
+        m_LegacyDeleteRoute: 
+    - rid: 4801413534174150825
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
         m_Enabled: 1
@@ -163,12 +165,18 @@ MonoBehaviour:
         m_LogEnable: 1
         m_CreativeDebuggerEnabled: 1
         m_MediationDebuggerEnabled: 1
-    - rid: 4801413510799032580
+    - rid: 4801413534174150826
       type: {class: MobileStoreConfig, ns: NovaFramework.SDK.IAP.Mobile.Runtime, asm: NovaFramework.SDK.IAP.Mobile.Runtime}
       data:
         m_Enabled: 1
         m_ProductFetchRetryDelaysMs: d00700008813000010270000
-    - rid: 4801413510799032581
+        m_LegacyGoogleQueryPendingOrderRoute: 
+        m_LegacyGoogleVerifyRoute: 
+        m_LegacyGoogleVerifySubscriptionRoute: 
+        m_LegacyAppleQueryPendingOrderRoute: 
+        m_LegacyAppleVerifyRoute: 
+        m_LegacyAppleVerifySubscriptionRoute: 
+    - rid: 4801413534174150827
       type: {class: ThirdPayStoreConfig, ns: NovaFramework.SDK.IAP.ThirdPay.Runtime, asm: NovaFramework.SDK.IAP.ThirdPay.Runtime}
       data:
         m_Enabled: 1
@@ -177,3 +185,6 @@ MonoBehaviour:
         m_AndroidSkipPaymentInformationScreen: 0
         m_AndroidExternalBrowserReturnValidateDelaySeconds: 2.5
         m_AndroidGoogleApiTimeoutSeconds: 15
+        m_LegacyPaymentConfigRoute: 
+        m_LegacyQueryPendingOrderRoute: 
+        m_LegacyVerifyIapRoute: 

@@ -153,6 +153,76 @@ class DiagnosticExportTest(unittest.TestCase):
         self.assertIn("归档", error["error"])
         self.assertNotIn("Content-Disposition", headers)
 
+    def test_compiler_context_follows_each_occurrence_into_maintenance_and_download(self):
+        """新旧上报归入同一问题；回执、维护详情及原始附件均保留各自采样。"""
+        package = "com.solotopia.nova.framework"
+        issue = {"code": "unity.CS0246.case", "area": "editor-compilation", "source": "editor",
+                 "title": "编译错误 CS0246", "summary": f"Packages/{package}/Entry.cs(20,3)",
+                 "expected": "包代码可以编译。", "actual": "Unity 编译器报告 CS0246。",
+                 "evidence": [{"source": "unity.compiler", "detail": "包版本 1.0.0。"}]}
+        error = ("[assembly: NovaFramework.Editor]\nTable.cs(9,2): error CS7036: "
+                 "There is no argument given that corresponds to the required formal parameter 'mode' of 'Table.Make(int)'")
+        context = {
+            "origin": "callback", "error": error, "error_truncated": False, "error_redacted": False,
+            "lock": {"status": "captured", "packages": [{"name": package, "source": "registry", "version": "1.0.0",
+                      "depth": 0, "hash": "abcabc123", "dependencies": {"com.example.table": ">= 1.0.0 <2.0.0"}},
+                      {"name": "com.example.table", "source": "local", "version": "unknown", "registered_version": "1.2.3-m1"}]},
+            "assembly": {"status": "partial", "name": "NovaFramework.Editor", "references": ["Table.Editor"]},
+        }
+        historical = {"origin": "previous-editor-log", "error": error, "error_truncated": True,
+                      "lock": {"status": "historical", "packages": []},
+                      "assembly": {"status": "historical", "references": []}}
+        self.assertTrue(self.service.http("/health")[1]["compiler_context"])
+        legacy = self.report("issue", issue)
+        current = self.report("issue", issue | {"compiler_context": context})
+        assembly_only = self.report("issue", issue | {"compiler_context": context | {"first_in_round": False}})
+        old_log = self.report("issue", issue | {"compiler_context": historical})
+        status, receipt, _ = self.service.ingest(current)
+        self.assertEqual(status, 200)
+        route = f"/api/maintainer/issues/{receipt['issue_id']}"
+        self.assertEqual(self.service.http(route)[0], 401)
+        status, detail, _ = self.service.http(route, headers=self.session)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(detail["occurrences"]), 4)
+        for row in detail["occurrences"]:
+            self.assertIn(issue["actual"], row["error_log"]["text"])
+            self.assertNotIn(error, row["error_log"]["text"])
+        contexts = [row["data"].get("compiler_context") for row in detail["occurrences"]]
+        self.assertCountEqual(contexts, [None, context, context | {"first_in_round": False}, historical])
+        _, sections, _ = self.download()
+        reports = {r["id"]: r["data"] for r in sections["reports"]}
+        self.assertEqual(reports[current["id"]]["compiler_context"], context)
+        self.assertIs(reports[assembly_only["id"]]["compiler_context"]["first_in_round"], False)
+        self.assertEqual(reports[old_log["id"]]["compiler_context"], historical)
+        self.assertNotIn("compiler_context", reports[legacy["id"]])
+
+        # 校验走真实上报入口；无效正文不会作为新的发生记录进入维护台或附件。
+        pkg = context["lock"]["packages"][0]
+        changes = [
+            {"error": "Table.cs(9,2): error CS7036: /opt/company/secret.cs"},
+            {"error": "error CS7036: token=example-value"},
+            {"error": error + "\nOther.cs(2,5): error CS0103: Other error"}, {"error": "例" * 4097},
+            {"origin": "editor-log"}, {"first_in_round": 0}, historical | {"first_in_round": True},
+            {"error_truncated": 1}, {"assembly": {"status": "unavailable", "references": ["X"]}},
+            {"assembly": {"status": "captured", "references": ["../private.dll"]}},
+            {"assembly": {"status": "captured", "references": ["X"] * 97}},
+            {"lock": {"status": "captured", "packages": [pkg] * 25}},
+        ]
+        for changed in ({"version": "free text"}, {"version": "git+https://example.test/repo.git"},
+                        {"dependencies": {"com.example.table": "file:../private"}}, {"hash": "not-a-hash"},
+                        {"source": "http://example.test"}, {"name": "com.example/foo"},
+                        {"registered_version": "file:../private"}, {"registered_version": "unknown"}, {"registered_version": "1.2.x"},
+                        {"dependencies": {"com.example." + str(i): "1.0" for i in range(33)}}):
+            changes.append({"lock": {"status": "captured", "packages": [pkg | changed]}})
+        many = {"name": "com.example.one", "source": "registry", "version": "1.0.0",
+                "dependencies": {"com.example." + "a" * 100 + str(i): "1.2.3" for i in range(32)}}
+        changes.append({"lock": {"status": "captured", "packages": [many] * 16}})
+        for changed in changes:
+            with self.subTest(field=list(changed)):
+                event = current | {"id": uuid.uuid4().hex, "data": current["data"] | {"compiler_context": context | changed}}
+                self.assertEqual(self.service.ingest(event)[0], 400)
+        self.assertEqual(len(self.service.http(route, headers=self.session)[1]["occurrences"]), 4)
+
     def test_first_hand_evidence_survives_replay_export_and_recovery(self):
         health = self.service.http("/health")[1]
         self.assertTrue(all(health.get(key) is True for key in (

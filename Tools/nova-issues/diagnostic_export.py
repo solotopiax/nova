@@ -214,7 +214,8 @@ def write_diagnostics(database, project, stream, *, descriptions=None, module_na
 
     with database.connect() as db:
         db.execute("BEGIN")
-        metadata = db.execute("SELECT id,name,team,created_at,last_seen FROM projects WHERE id=?", (project,)).fetchone()
+        metadata = db.execute("SELECT id,name,team,created_at,last_seen FROM projects WHERE id=? AND screened=0",
+                              (project,)).fetchone()
         if metadata is None:
             return None
         through = now()
@@ -250,7 +251,7 @@ def write_diagnostics(database, project, stream, *, descriptions=None, module_na
         section("issues", "关联问题", db.execute(PROJECT_ISSUES + f"""
             SELECT i.id,i.code,i.area,i.priority,{MAINTAINER_ISSUE_STATUS} AS status,i.package_id,i.fixed_version,
                    i.duplicate_of,i.revision,l.first_observed_at,l.last_observed_at,l.occurrences,
-                   EXISTS(SELECT 1 FROM reports other WHERE other.issue_id=i.id AND other.project_id!=:project) AS shared
+                   EXISTS(SELECT 1 FROM current_reports other WHERE other.issue_id=i.id AND other.project_id!=:project) AS shared
             FROM local l JOIN issues i ON i.id=l.issue_id ORDER BY i.id""", bindings))
         section("issue_history", "关联问题的处理记录", db.execute(PROJECT_ISSUES + f"""
             SELECT h.id,h.issue_id,{MAINTAINER_ISSUE_STATUS} AS status,h.note,h.created_at

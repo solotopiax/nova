@@ -39,7 +39,7 @@ Google Play + iOS App Store 官方内购 Store，实现 Unity IAP 5.x 初始化�
 
 后端登录成功时调用 `Nova.SDK.Login(uid, userProperties)`，框架会在 IAP 插件就绪后补交 UID；再按业务时机调用统一补单入口。真实购买还要求非空 UID 为 1-8 位十六进制且不以 `0` 开头，`TableId` 不超过 `99,999,999`。完整配置、事件及恢复要求见 [MobileStore.md](./Nova/DOCS/MobileStore.md#接入与验收顺序)。
 
-同一台设备切换游戏账号后，商店可能再次返回上一账号已付款、尚待确认的订单。能从票据读出购买 UID 时，Mobile 会将这笔订单留给对应账号。玩家切回后，业务调用 `CheckLocalOrdersAsync` 补单。登录前回调、旧单合并和平台确认的条件见[平台待确认订单的账号归属](./Nova/DOCS/MobileStore.md#平台待确认订单的账号归属)。
+同一台设备切换游戏账号后，商店可能再次返回上一账号已付款、尚待确认的订单。Mobile 按票据里的购买 UID 保存旧单。Google Play 消耗品保存成功后可先确认，原账号登录后通过 `CheckLocalOrdersAsync` 补验。清除本地数据后的恢复依赖游戏服按购买 UID 返回已支付未验单。登录前回调、旧单合并和确认条件见[平台待确认订单的账号归属](./Nova/DOCS/MobileStore.md#平台待确认订单的账号归属)。
 
 消耗品补单通过 `PaySuccess` 通知，订阅与非消耗品恢复分别通过 `SubscriptionRestored` / `NonConsumeRestored` 通知。三种事件、支付返回值与恢复返回列表共用业务幂等处理；发货需检查 `IsSuccess && CanDeliver`。Editor 模拟成功、商店连接成功或商品拉取成功均不代表真机购买、服务端验单及实际发货已通过。
 

@@ -87,7 +87,7 @@ foreach (var tracker in Nova.SDK.GetAll<ITrackPlugin>())
 
 ## §13 关联文档
 
-- 广告与内购收入也可由太极统一上报。同一笔收入与客户端直报 Firebase、AppsFlyer 是否重复、如何去重，待服务端确认。[太极服务端统一收入上报](../../../../../../Minds/3-Resources/RES-010-taiji-v2-server-revenue-reporting.md)
+- 广告与内购收入也可由太极统一上报。太极 S2S（运营后台自配事件）与客户端插件直报是两条独立链路，不做跨链路去重，取数各看各的、不能相加（2026-12-09 服务端确认）。[太极服务端统一收入上报](../../../../../../Minds/3-Resources/RES-010-taiji-v2-server-revenue-reporting.md)
 - [ISDKPlugin.md](../../Definitions/ISDKPlugin.md) — 根接口
 - [IMonetizeTrackPlugin.md](./IMonetizeTrackPlugin.md) — 变现事件埋点接口
 - [../../Definitions/Data.md](../../Definitions/Data.md) — TrackEvent 数据类

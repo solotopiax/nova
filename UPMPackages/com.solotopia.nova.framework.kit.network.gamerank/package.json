@@ -1,0 +1,28 @@
+{
+  "name": "com.solotopia.nova.framework.kit.network.gamerank",
+  "version": "0.0.1",
+  "license": "MIT",
+  "displayName": "Nova Framework - Kit - Network - GameRank",
+  "description": "支持玩家、公会和国家排行榜，可创建或更新成绩、查询榜单区间、查询主体名次，也可触发公会榜计分。",
+  "category": "Runtime",
+  "unity": "6000.4",
+  "unityRelease": "2f1",
+  "keywords": [
+    "nova",
+    "network",
+    "rank",
+    "protobuf",
+    "kit"
+  ],
+  "author": {
+    "name": "Solotopia"
+  },
+  "dependencies": {
+    "com.solotopia.nova.framework": "0.7.27",
+    "com.solotopia.unitask": "10.0.7",
+    "com.solotopia.luban": "10.1.2"
+  },
+  "nova": {
+    "releaseTime": "2026-12-10T09:49:58Z"
+  }
+}

@@ -1,5 +1,6 @@
 """Validation for the ingestion and maintenance APIs."""
 
+import json
 import re
 import time
 
@@ -541,10 +542,100 @@ def validate_implementation(data):
         int_range(data["sequence"], 1, 2147483647)
 
 
+COMPILER_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_.+-]{0,127}")
+COMPILER_PACKAGE = re.compile(r"[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9][a-z0-9_-]*)+")
+COMPILER_TOKEN = re.compile(
+    r"(?i)\b(?:glpat[-_]|gh[pousr]_|github_pat_|sk[-_](?:proj[-_]|live_|test_)?|rk_live_|xox[baprs][-_])[A-Za-z0-9_-]{8,}"
+    r"|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{25}|\beyJ[A-Za-z0-9_-]{10}|[A-Fa-f0-9]{32}"
+    r"|\b(?:token|authorization|passwd|private[_-]?key)\s*[:=]\s*\S+"
+    r"|\b[A-Za-z0-9_.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+COMPILER_VERSION_PART = r"(?:[0-9]+|[xX*])(?:\.(?:[0-9]+|[xX*+])){0,3}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+COMPILER_REGISTERED_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){0,3}(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?")
+COMPILER_CONSTRAINT = re.compile(r"(?:[~^]|[<>]=?|=)? *" + COMPILER_VERSION_PART)
+COMPILER_SOURCES = ("registry", "local", "local-tarball", "embedded", "git", "builtin", "unknown")
+COMPILER_DIAGNOSTIC = re.compile(r"(?im)^[ \t]*(?:[A-Z0-9_.+-]+\([\d, ]+\):[ \t]*)?(?:fatal )?(?:error|warning) [A-Z]{2,8}[0-9]{3,6}:")
+
+
+def compiler_version(value, *, constraint=False):
+    """仅接收锁文件版本或本地已脱敏的 unknown；依赖项也允许版本范围。"""
+    if (not isinstance(value, str) or len(value) > 128 or not value.isascii()
+            or not value.isprintable() or COMPILER_TOKEN.search(value)):
+        raise InvalidInput("无效的编译包版本。")
+    if value == "unknown":
+        return
+    if constraint:
+        for part in value.split("||"):
+            # 支持比较式、空格连接的约束和带空格的闭区间。
+            normalized = re.sub(r"([~^<>=]) +", r"\1", part.strip())
+            parts = re.split(r" +- +| +(?=[~^<>=0-9xX*])", normalized)
+            if not all(COMPILER_CONSTRAINT.fullmatch(segment) for segment in parts):
+                raise InvalidInput("无效的编译包依赖版本范围。")
+    elif not re.fullmatch(COMPILER_VERSION_PART, value) or not value[0].isdigit():
+        raise InvalidInput("无效的编译包版本。")
+
+
+def compiler_id(value, pattern):
+    """限制编译标识，防止把路径、邮箱或已知格式的凭据当作名称传入。"""
+    key(value, pattern)
+    if len(value) > 128 or ".." in value or COMPILER_TOKEN.search(value):
+        raise InvalidInput("编译标识超限或包含不应上报的内容。")
+
+
+def validate_compiler_context(context):
+    """核对编译现场的来源、大小与脱敏边界。补读日志时只能保留当时的错误。"""
+    obj(context, ("origin", "error", "error_truncated", "lock", "assembly"), ("error_redacted", "first_in_round"))
+    origin = enum(context["origin"], ("callback", "editor-log", "previous-editor-log"))
+    if "first_in_round" in context and (origin != "callback" or type(context["first_in_round"]) is not bool):
+        raise InvalidInput("只有实时编译回调可携带布尔型的轮次首错标记。")
+    if any(type(context[field]) is not bool for field in ("error_truncated", "error_redacted") if field in context):
+        raise InvalidInput("编译错误的截断或脱敏标记无效。")
+    error = label(context["error"], 4096)
+    if "/" in error or "\\" in error or COMPILER_TOKEN.search(error):
+        raise InvalidInput("编译错误正文不能包含路径、地址或凭据。")
+    if len(COMPILER_DIAGNOSTIC.findall(error)) > 1:
+        raise InvalidInput("编译现场只接收一条编译诊断。")
+    lock = obj(context["lock"], ("status", "packages"))
+    assembly = obj(context["assembly"], ("status", "references"), ("name",))
+    packages = records(lock["packages"], 24)
+    references = records(assembly["references"], 96)
+    statuses = ("captured", "partial", "unavailable") if origin == "callback" else ("historical",)
+    for sample, present in ((lock, bool(packages)), (assembly, bool(references))):
+        if enum(sample["status"], statuses) in ("unavailable", "historical") and present:
+            raise InvalidInput("该记录没有对应编译轮次的包或程序集现场。")
+    if origin != "callback" and "name" in assembly:
+        raise InvalidInput("补读日志不能填入当前编译图的程序集名称。")
+    for package in packages:
+        obj(package, ("name", "source", "version"), ("depth", "dependencies", "hash", "registered_version"))
+        compiler_id(package["name"], COMPILER_PACKAGE)
+        enum(package["source"], COMPILER_SOURCES)
+        compiler_version(package["version"])
+        if "registered_version" in package:
+            # UPM 实际注册的版本只收具体数值版本；路径、占位符与依赖范围均不能代用。
+            registered = package["registered_version"]
+            compiler_version(registered)
+            key(registered, COMPILER_REGISTERED_VERSION)
+        if "depth" in package:
+            int_range(package["depth"], 0, 2147483647)
+        if "hash" in package:
+            key(package["hash"], re.compile(r"[0-9a-fA-F]{7,128}"))
+        dependencies = package.get("dependencies", {})
+        if not isinstance(dependencies, dict) or len(dependencies) > 32:
+            raise InvalidInput("编译包直接依赖格式或数量无效。")
+        for name, version in dependencies.items():
+            compiler_id(name, COMPILER_PACKAGE)
+            compiler_version(version, constraint=True)
+    if "name" in assembly:
+        compiler_id(assembly["name"], COMPILER_ID)
+    for reference in references:
+        compiler_id(reference, COMPILER_ID)
+    if len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 48 * 1024:
+        raise InvalidInput("编译上下文超出大小限制。")
+
+
 def validate_issue(data):
     """接收已确认的问题和证据，优先级字段只为旧客户端兼容。"""
     obj(data, ("code", "area", "title", "summary", "expected", "actual",
-               "framework", "evidence", "source"), ("workaround", "version", "steps", "priority"))
+               "framework", "evidence", "source"), ("workaround", "version", "steps", "priority", "compiler_context"))
     for name in ("code", "area", "source"):
         key(data[name])
     label(data["title"], 150)
@@ -562,6 +653,10 @@ def validate_issue(data):
         obj(entry, ("source", "detail"))
         key(entry["source"])
         label(entry["detail"], 600)
+    if "compiler_context" in data:
+        if data["area"] != "editor-compilation" or not any(e["source"] == "unity.compiler" for e in data["evidence"]):
+            raise InvalidInput("只有编译问题可以附带编译上下文。")
+        validate_compiler_context(data["compiler_context"])
 
 
 def validate_issue_attribution(data):

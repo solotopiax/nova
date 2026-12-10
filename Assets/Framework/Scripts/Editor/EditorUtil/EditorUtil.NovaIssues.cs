@@ -71,7 +71,7 @@ namespace NovaFramework.Editor
             private static int s_Sending;
             private static bool s_BatchFlushed;
 
-            /// <summary>普通 Editor 采集环境，批处理退出时补齐实际的构建结果。</summary>
+            /// <summary>普通 Editor 订阅编译、包注册和运行事件，批处理退出时补齐实际构建结果。</summary>
             static NovaIssues()
             {
                 if (Application.isBatchMode)
@@ -81,7 +81,13 @@ namespace NovaFramework.Editor
                 }
 
                 EditorApplication.update += Update;
+                CompilationPipeline.compilationStarted += OnDiagnosticCompilationStarted;
                 CompilationPipeline.assemblyCompilationFinished += OnAssemblyCompilationFinished;
+                CompilationPipeline.compilationFinished += OnDiagnosticCompilationFinished;
+                UnityEditor.PackageManager.Events.registeringPackages +=
+                    changes => ObserveFrameworkRegistration(changes, "framework-registration-started");
+                UnityEditor.PackageManager.Events.registeredPackages +=
+                    changes => ObserveFrameworkRegistration(changes, "framework-registration-finished");
                 EditorPlayEvidence.ModuleUsed += ObservePlayCall;
                 EditorPlayEvidence.TablesReady += ObserveTablesReady;
                 EditorPlayEvidence.ConfigLoadFinished += ObserveRuntimeConfig;
@@ -535,7 +541,7 @@ namespace NovaFramework.Editor
                     ["event"] = "snapshot",
                     ["point_in_time"] = true,
                     ["unity"] = ReadVersion(Application.unityVersion),
-                    ["editor_framework"] = ReadVersion(global::NovaFramework.Runtime.Nova.Version),
+                    ["editor_framework"] = ReadLoadedFrameworkVersion(),
                     ["packages"] = new JArray(registered),
                     ["tools"] = new JObject { ["unity-mcp"] = new JObject { ["state"] = bridge } },
                     ["coverage"] = new JObject { ["agent"] = "observed", ["editor"] = "observed" },
@@ -649,6 +655,13 @@ namespace NovaFramework.Editor
                 input["framework_registry"] = s_FrameworkFromRegistry;
                 input["product"] = PlayerSettings.productGUID.ToString();
                 input["name"] = SafeName(Application.productName);
+                if ((string)input["event"] == "editor-diagnostic")
+                {
+                    // 现场观察和编译开始按毫秒比较，外发协议仍沿用 Unix 秒。
+                    long observedMillis = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    input["observed_ms"] = observedMillis;
+                    input["observed_at"] ??= observedMillis / 1000;
+                }
                 input["observed_at"] ??= Now();
                 s_Pending.Enqueue(input);
                 if (!Application.isBatchMode)
@@ -933,10 +946,18 @@ namespace NovaFramework.Editor
                         RecordImplementation(db, implementation, workspace, id, stamp);
                         break;
                     case "editor-diagnostic":
-                        var issue = (JObject)input["issue"];
-                        AppendReport(db, workspace, EventId("editor-diagnostic", workspace, id), stamp, "issue", issue);
+                        RecordEditorDiagnostic(db, workspace, input, stamp);
                         if (ReportText(input, "compiler_error") is string code)
                             RecordFrameworkUpgrade(db, input, workspace, stamp, null, code);
+                        break;
+                    case "compiler-round":
+                        RecordCompilationFollowup(db, workspace, input, stamp);
+                        break;
+                    case "framework-registration":
+                        var registration = (JObject)input["workflow"];
+                        registration["trace"] = EventId("framework-upgrade", workspace,
+                            (string)registration["previous_version"], (string)registration["target_version"]);
+                        AppendReport(db, workspace, id, stamp, "workflow", registration);
                         break;
                     case "snapshot":
                         RecordSnapshot(db, input, workspace, (string)project["id"], stamp);
@@ -1117,8 +1138,8 @@ namespace NovaFramework.Editor
                 catch (Exception) { /* 记录结果不改变操作本身。 */ }
             }
 
-            /// <summary>写入固定上报信封；旧版服务需要的必填字段仅在兼容格式中保留。</summary>
-            private static void AppendReport(SQLiteConnection db, string workspace, string id, long stamp, string kind, JObject data)
+            /// <summary>写入固定上报信封；返回是否首次入队，已发送或已排队的编号保持原样。</summary>
+            private static bool AppendReport(SQLiteConnection db, string workspace, string id, long stamp, string kind, JObject data)
             {
                 if (kind == "snapshot" && SupportsCompactReports(db))
                 {
@@ -1138,7 +1159,9 @@ namespace NovaFramework.Editor
                     ["version"] = 1, ["id"] = id, ["workspace"] = workspace, ["observed_at"] = stamp,
                     ["kind"] = kind, ["data"] = data
                 };
-                db.Execute("INSERT OR IGNORE INTO outbox (id,payload,ready_at) VALUES (?,?,?)", id, report.ToString(Formatting.None), stamp);
+                int inserted = db.Execute("INSERT OR IGNORE INTO outbox (id,payload,ready_at) VALUES (?,?,?)",
+                    id, report.ToString(Formatting.None), stamp);
+                return inserted == 1;
             }
 
             /// <summary>判断本地账本上次确认的服务是否支持精简字段。</summary>
@@ -1272,7 +1295,8 @@ namespace NovaFramework.Editor
                 bool needsMcpMonitoring = stage == "unity-mcp-connection" || ReportText(data, "entry") == "unity-mcp";
                 bool needsWorkflowMonitoring = kind == "workflow" || data["batch_mode"] != null ||
                     (stage == "editor-module" && ReportText(data, "step") is "persist" or "event" or "sound" or "vibrate");
-                return (data["driver"] != null && (bool?)health["usage_drivers"] != true) ||
+                return (kind == "issue" && data["compiler_context"] != null && (bool?)health["compiler_context"] != true) ||
+                       (data["driver"] != null && (bool?)health["usage_drivers"] != true) ||
                        (kind == "snapshot" && (bool?)data["point_in_time"] == true && (bool?)health["point_in_time_snapshots"] != true) ||
                        (kind == "snapshot" && data["codex_hook_evidence"] != null && (bool?)health["snapshot_hook_evidence"] != true) ||
                        (kind == "snapshot" && (data["codex_hook_evidence"]?["script"] != null ||

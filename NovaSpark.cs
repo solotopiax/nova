@@ -81,11 +81,10 @@ namespace NovaBootstrap
 
         // ---- manifest 待补全的依赖项 ----
 
-        /// <summary>External Dependency Manager(EDM) 包键。Firebase/AppsFlyer/MAX 等的公共依赖，按策略由工程 manifest 显式固定，不靠各包传递。</summary>
-        private const string c_EdmKey = "com.google.external-dependency-manager";
-
-        /// <summary>EDM 版本（经 openupm registry 解析）。</summary>
-        private const string c_EdmValue = "1.2.190";
+        // 新版由 Framework 声明 Unity EDM；旧版未声明解析器时，只有空项目首装才使用原 Google 版本。
+        private const string c_UnityEdmKey = "com.unity.external-dependency-manager";
+        private const string c_GoogleEdmKey = "com.google.external-dependency-manager";
+        private const string c_GoogleEdmVersion = "1.2.190";
 
         /// <summary>
         /// Nova 框架主包键。双重用途：
@@ -279,7 +278,8 @@ namespace NovaBootstrap
                 if (isSourceProject)
                     return;
 
-                var missing = Detect(manifest);
+                bool preserveTemplates = ShouldPreserveAndroidTemplates(deps);
+                var missing = Detect(manifest, preserveTemplates);
                 if (missing.Count == 0)
                 {
                     // 环境已就绪：若是已装工程（用户重复拖入到已完成工程），火种使命已完成，直接自删走人；
@@ -313,6 +313,8 @@ namespace NovaBootstrap
                            "点「引入框架」即可一键完成，开启新征程 ✨";
                     confirm = "引入框架";
                 }
+                if (preserveTemplates)
+                    body += "\n\n本次沿用项目已有的 Android 模板和发布设置。";
 
                 bool agree = EditorUtility.DisplayDialog(title, body, confirm, "暂不");
 
@@ -322,26 +324,14 @@ namespace NovaBootstrap
                     return;
                 }
 
-                Apply(manifest, manifestPath);
+                Apply(manifest, manifestPath, preserveTemplates);
+                EditorPrefs.SetBool(alreadyInstalled ? PendingToolchainKey : PendingOpenKey, true);
+                Client.Resolve();
+                AssetDatabase.Refresh();
 
                 if (alreadyInstalled)
                 {
-                    // 矫正模式：manifest 已改动，必须把 packages-lock.json 一并清掉——否则 Unity 仍按旧 lock 拉包，
-                    // 矫正后的版本号不会生效。删完调 Client.Resolve() 触发 UPM 全量重新解析。
-                    try
-                    {
-                        string lockPath = Path.Combine(ProjectRoot, "Packages/packages-lock.json");
-                        if (File.Exists(lockPath))
-                            File.Delete(lockPath);
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.LogWarning($"[{c_Name}] 清理 packages-lock.json 失败（不影响后续 Resolve）：{ex.Message}");
-                    }
                     Debug.Log($"[{c_Name}] 配置矫正完成：依赖版本/registry/PlugPals 已对齐本版规格；UPM 正在重新解析（请稍候）。");
-                    EditorPrefs.SetBool(PendingToolchainKey, true);
-                    Client.Resolve();
-                    AssetDatabase.Refresh();
                     // 与首装共用重载接力，工具链安装绑定通过后再自删；矫正模式不额外打开 PlugPals。
                     EditorApplication.delayCall += Run;
                     return;
@@ -349,11 +339,7 @@ namespace NovaBootstrap
 
                 Debug.Log($"[{c_Name}] Nova 框架引导完成，已补全 manifest 与 PlugPals 配置，UPM 正在重新解析。");
 
-                // 此刻框架刚落盘、尚未编译完成，PlugPals 窗口还打不开。
-                // 落下接力标记，待框架编译完成后的下一轮 Run 打开窗口并自删；
-                // 同时排一次延迟回调兜底，防止个别情形下不触发域重载。
-                EditorPrefs.SetBool(PendingOpenKey, true);
-                Client.Resolve();
+                // 即使本次包解析没有触发域重载，也从已经保存的接力标记继续。
                 EditorApplication.delayCall += Run;
             }
             catch (Exception e)
@@ -390,15 +376,14 @@ namespace NovaBootstrap
             }
 
             UnityEditor.PackageManager.PackageInfo framework = null;
-            bool novaMcp = false, memory = false, edm = false;
+            bool novaMcp = false, memory = false;
             foreach (UnityEditor.PackageManager.PackageInfo package in s_InstalledPackagesRequest.Result)
             {
                 if (IsBootstrapPackageReady(package, c_FrameworkKey, c_FrameworkValue, s_PlugPalsExternalUrl)) framework = package;
                 if (IsBootstrapPackageReady(package, c_NovaMcpKey, c_NovaMcpValue, s_PlugPalsExternalUrl)) novaMcp = true;
                 if (IsBootstrapPackageReady(package, c_MemoryProtectionKey, c_MemoryProtectionValue, s_PlugPalsExternalUrl)) memory = true;
-                if (IsBootstrapPackageReady(package, c_EdmKey, c_EdmValue, "https://package.openupm.com")) edm = true;
             }
-            if (framework != null && novaMcp && memory && edm)
+            if (framework != null && novaMcp && memory)
             {
                 // UPM 列表与 Editor 已注册包都达到目标，避免列表已更新而加载中的程序集仍属于旧包。
                 UnityEditor.PackageManager.PackageInfo[] registered = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
@@ -406,7 +391,8 @@ namespace NovaBootstrap
                     package => IsBootstrapPackageReady(package, c_FrameworkKey, c_FrameworkValue, s_PlugPalsExternalUrl));
                 if (current != null && current.version == framework.version
                     && !string.IsNullOrEmpty(current.resolvedPath) && !string.IsNullOrEmpty(framework.resolvedPath)
-                    && string.Equals(Path.GetFullPath(current.resolvedPath), Path.GetFullPath(framework.resolvedPath), StringComparison.Ordinal))
+                    && string.Equals(Path.GetFullPath(current.resolvedPath), Path.GetFullPath(framework.resolvedPath), StringComparison.Ordinal)
+                    && IsEdmReadyForFramework(current, registered))
                 {
                     s_FrameworkIdentity = Path.GetFullPath(Path.Combine(current.resolvedPath, "Agents")) + "|" + current.version;
                     return true;
@@ -430,6 +416,70 @@ namespace NovaBootstrap
                 Client.Resolve();
                 ScheduleRun(30);
             }
+            return false;
+        }
+
+        /// <summary>已有旧解析器、解析设置或自定义包来源的项目沿用其 Android 模板和发布开关。</summary>
+        /// <param name="dependencies">当前项目 manifest 中的直接依赖。</param>
+        private static bool ShouldPreserveAndroidTemplates(JObj dependencies)
+        {
+            var packages = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
+            var unity = Array.Find(packages, package => package.name == c_UnityEdmKey);
+            var google = Array.Find(packages, package => package.name == c_GoogleEdmKey);
+            bool dummy = google?.source == PackageSource.Embedded && unity != null &&
+                !string.IsNullOrEmpty(google.resolvedPath) && File.Exists(Path.Combine(google.resolvedPath, ".edm_dummy"));
+            if (!dummy && (google != null || dependencies?.ContainsKey(c_GoogleEdmKey) == true)) return true;
+            if (unity != null && !IsBootstrapPackageReady(unity, c_UnityEdmKey, "0.0.0", "https://packages.unity.com")) return true;
+            if (dependencies?.ContainsKey(c_UnityEdmKey) == true &&
+                !IsReleaseAtLeast(dependencies.Get(c_UnityEdmKey) as string, "0.0.0")) return true;
+            return File.Exists(Path.Combine(ProjectRoot, "ProjectSettings/GvhProjectSettings.xml")) ||
+                AssetDatabase.FindAssets("Google.JarResolver", new[] { "Assets" })
+                    .Any(guid => Path.GetFileName(AssetDatabase.GUIDToAssetPath(guid)) == "Google.JarResolver.dll");
+        }
+
+        /// <summary>新版的解析器随 Framework 依赖图安装，旧版仅在无任何项目解析器的首次引入中补原依赖。</summary>
+        /// <param name="framework">本轮已注册、已核对来源的正式 Framework。</param>
+        /// <param name="packages">当前 Editor 真实注册的包，用于核对 UPM 结果及识别已有解析器。</param>
+        private static bool IsEdmReadyForFramework(UnityEditor.PackageManager.PackageInfo framework,
+            UnityEditor.PackageManager.PackageInfo[] packages)
+        {
+            var skills = Type.GetType("NovaFramework.Editor.EditorUtil+AgentSkills, NovaFramework.Editor", false);
+            var owner = skills == null ? null : UnityEditor.PackageManager.PackageInfo.FindForAssembly(skills.Assembly);
+            if (owner == null || owner.name != framework.name || owner.version != framework.version ||
+                owner.resolvedPath != framework.resolvedPath || framework.dependencies == null) return false;
+
+            // dependencies 来自已加载 Framework 的 package.json；resolvedDependencies 是 UPM 对本工程的实际选版。
+            // 工程已有直接版本约束或旧提供方时由 Framework 自动对齐，火种不改其直接依赖。
+            var declared = framework.dependencies.Where(item => item.name == c_UnityEdmKey || item.name == c_GoogleEdmKey).ToArray();
+            if (declared.Length != 0)
+            {
+                return declared.All(item => packages.Any(package => package.name == item.name &&
+                    (package.errors == null || package.errors.Length == 0) &&
+                    framework.resolvedDependencies?.Any(resolved => resolved.name == item.name && resolved.version == package.version) == true));
+            }
+
+            if (!EditorPrefs.GetBool(PendingOpenKey, false)) return true;
+            string manifestPath = Path.Combine(ProjectRoot, "Packages/manifest.json");
+            var manifest = Json.Parse(File.ReadAllText(manifestPath)) as JObj;
+            var dependencies = manifest?.Get("dependencies") as JObj;
+            if (dependencies == null) return false;
+            bool hasResolver = false;
+            foreach (string name in new[] { c_GoogleEdmKey, c_UnityEdmKey })
+            {
+                var installed = Array.Find(packages, package => package.name == name);
+                if (installed == null && !dependencies.ContainsKey(name)) continue;
+                if (installed == null || installed.errors?.Length > 0) return false;
+                hasResolver = true;
+            }
+            if (hasResolver || ShouldPreserveAndroidTemplates(dependencies)) return true;
+            // SDK 的 UPM 包已注册而它要求的解析器尚未加载时，等待原有包图，不能再补第二套解析器。
+            if (packages.Any(package => package.dependencies?.Any(item =>
+                item.name == c_UnityEdmKey || item.name == c_GoogleEdmKey) == true)) return false;
+
+            // 已确认引入的是没有声明 EDM 的旧 Framework，且项目没有自己的解析器或设置。
+            dependencies.Set(c_GoogleEdmKey, c_GoogleEdmVersion);
+            File.WriteAllText(manifestPath, Json.Write(manifest), new UTF8Encoding(false));
+            Client.Resolve();
             return false;
         }
 
@@ -477,17 +527,17 @@ namespace NovaBootstrap
 
         /// <summary>检测默认直接依赖、registry 及配置缺项；保留已达到下限的更高正式版本。</summary>
         /// <param name="manifest">当前工程 manifest；Framework 的 file: 源工程已由调用方提前跳过。</param>
+        /// <param name="preserveTemplates">工程已有项目解析设置时保留其 Android 模板。</param>
         /// <returns>缺失项及与本版目标不一致的可读说明。</returns>
-        private static List<string> Detect(JObj manifest)
+        private static List<string> Detect(JObj manifest, bool preserveTemplates)
         {
             var missing = new List<string>();
 
             var deps = manifest.Get("dependencies") as JObj;
-            // 四项都作为工程直接依赖检测；已有传递安装结果不能代替 manifest 中的明确声明。
+            // Unity EDM 属于 Framework 的包依赖，火种只检测工程直接安装的 Nova 包。
             DetectDepVersion(deps, missing, c_FrameworkKey, c_FrameworkValue, "Nova Framework");
             DetectDepVersion(deps, missing, c_MemoryProtectionKey, c_MemoryProtectionValue, "Nova Framework - MemoryProtection");
             DetectDepVersion(deps, missing, c_NovaMcpKey, c_NovaMcpValue, "Nova Framework - MCP");
-            DetectDepVersion(deps, missing, c_EdmKey, c_EdmValue, "EDM");
 
             var registries = manifest.Get("scopedRegistries") as JArr;
             foreach (var spec in s_Registries)
@@ -518,6 +568,9 @@ namespace NovaBootstrap
             if (IsPlugPalsContentOutdated(plugPalsPath))
                 missing.Add($"{c_PlugPalsRelativePath}（内容过时或缺失）");
 
+            // 沿用原解析器的项目也沿用原来的 AAR / 模板策略。
+            if (preserveTemplates) return missing;
+
             // Android 发布设置开关（按图对齐）。
             var ps = LoadProjectSettings();
             if (ps != null)
@@ -547,13 +600,14 @@ namespace NovaBootstrap
             return missing;
         }
 
-        /// <summary>执行补全：显式写入四项默认依赖，合并 registry 与 PlugPals 配置并触发 UPM 解析。</summary>
+        /// <summary>准备 Nova 的直接依赖、共享 registry 与 PlugPals 配置。</summary>
         /// <param name="manifest">已获得用户确认的当前工程 manifest。</param>
         /// <param name="manifestPath">当前工程 manifest 的实际写入路径。</param>
-        private static void Apply(JObj manifest, string manifestPath)
+        /// <param name="preserveTemplates">项目已有解析流程时保留原模板及发布开关。</param>
+        private static void Apply(JObj manifest, string manifestPath, bool preserveTemplates)
         {
             // 模板与发布开关先作为一个准备步骤提交；缺源或冲突时不先改 manifest。
-            PrepareAndroidTemplates();
+            if (!preserveTemplates) PrepareAndroidTemplates();
             // 1) dependencies：缺键补齐，低于目标的版本才提升；保留项目主动选择的更高正式版本。
             var deps = manifest.Get("dependencies") as JObj;
             if (deps == null)
@@ -565,7 +619,6 @@ namespace NovaBootstrap
             UpsertDepVersion(deps, c_FrameworkKey, c_FrameworkValue);
             UpsertDepVersion(deps, c_MemoryProtectionKey, c_MemoryProtectionValue);
             UpsertDepVersion(deps, c_NovaMcpKey, c_NovaMcpValue);
-            UpsertDepVersion(deps, c_EdmKey, c_EdmValue);
 
             // 2) scopedRegistries：按 name 找，命中则强制覆盖 url（矫正旧版过时地址）+ 补齐 scope；
             //    找不到才整条追加。
@@ -616,9 +669,6 @@ namespace NovaBootstrap
                 Directory.CreateDirectory(Path.GetDirectoryName(plugPalsPath));
                 File.WriteAllText(plugPalsPath, c_PlugPalsContent, new UTF8Encoding(false));
             }
-
-            AssetDatabase.Refresh();
-            Client.Resolve();
         }
 
         /// <summary>已有 Base Gradle 是项目自有定制，不因初始默认值而禁用。</summary>

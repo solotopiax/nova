@@ -1,0 +1,22 @@
+{
+  "samples": [
+    {
+      "displayName": "GameMailDemo",
+      "description": "com.solotopia.nova.framework.kit.network.gamemail 演示示例：BaseDemoView 三段式骨架的 sample 工程",
+      "sampleName": "GameMailDemo",
+      "sourceDir": "Assets/Samples/GameMailDemo",
+      "expectedNamespace": "NovaFramework.Kit.Network.GameMail.Samples.Runtime",
+      "expectedEntranceProcedure": "ProcedurePreload",
+      "sampleManifestRelative": "Editor/SamplePathManifest.asset",
+      "devPathPrefix": "Assets/Samples/GameMailDemo",
+      "generatedDirectories": [
+        "Dlls/AOTMetas",
+        "Dlls/GameDlls"
+      ],
+      "sampleDependencies": [
+        "com.solotopia.nova.framework.kit.network.gamelogin",
+        "com.solotopia.nova.framework.sdk.tga"
+      ]
+    }
+  ]
+}

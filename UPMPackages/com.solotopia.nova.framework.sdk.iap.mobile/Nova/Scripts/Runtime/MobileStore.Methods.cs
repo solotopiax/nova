@@ -63,14 +63,21 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
             SavePersistData(m_PersistData);
         }
 
-        /// <summary>按购买 UID 和业务订单键补存异号 Pending。原账号的业务参数、已验待确认状态及其他存档内容均保留。</summary>
-        internal void SavePendingOrderForUser(string ownerUid, long tableId, string receiptParam, IOrderInfo info)
+        /// <summary>
+        /// 按购买 UID 和业务订单键补存异号 Pending，保留原账号的业务参数及其他存档内容。
+        /// </summary>
+        /// <param name="ownerUid">票据中的购买账号。</param>
+        /// <param name="tableId">商品配置表行 ID。</param>
+        /// <param name="receiptParam">票据携带的业务订单参数。</param>
+        /// <param name="info">平台订单凭据。</param>
+        /// <returns>待验记录落盘后返回 true。已验待确认的原记录由购买账号继续收尾。</returns>
+        internal bool TrySavePendingOrderForUser(string ownerUid, long tableId, string receiptParam, IOrderInfo info)
         {
             var persist = Context?.PersistManager;
             if (persist == null)
             {
                 LogWarning($"无法保存购买账号的待确认订单，存储服务未就绪，商品表ID={tableId}");
-                return;
+                return false;
             }
 
             // 与父类 PersistItemKey 共用 data_{uid} 格式，此处只访问购买账号的完整存档。
@@ -83,7 +90,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
                 if (data == null)
                 {
                     LogWarning($"购买账号存档读取失败，保留原存档及平台待确认订单，商品表ID={tableId}");
-                    return;
+                    return false;
                 }
 
                 data.EnsureInitialized();
@@ -95,7 +102,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
                 }
                 else if (record.Status == MobileOrderStatus.AwaitingConfirm)
                 {
-                    return;
+                    return false;
                 }
 
                 record.Status = MobileOrderStatus.PendingValidate;
@@ -114,11 +121,15 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
                 if (!persist.Save(PersistClassify))
                 {
                     LogWarning($"购买账号的待确认订单保存失败，保留平台待确认状态，商品表ID={tableId}");
+                    return false;
                 }
+
+                return true;
             }
             catch (Exception ex)
             {
                 LogWarning($"购买账号的待确认订单存储异常，商品表ID={tableId}，异常类型={ex.GetType().Name}");
+                return false;
             }
         }
 

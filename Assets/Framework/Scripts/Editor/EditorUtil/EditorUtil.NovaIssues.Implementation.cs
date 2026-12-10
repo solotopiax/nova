@@ -2,8 +2,10 @@
  * (c) copyright 2026 - 2030, Solotopia
  * All Rights Reserved.
  * -------------------------------------------------------------
- * filename: EditorUtil.NovaIssues.Implementation.cs
- * descrip:  记录消费工程已保存的实施状态及实际执行结果。
+ * filename:  EditorUtil.NovaIssues.Implementation.cs
+ * author:    taoye
+ * created:   2026/11/24
+ * descrip:   记录消费工程已保存的实施状态及实际执行结果。
  ***************************************************************/
 
 using System;
@@ -17,6 +19,7 @@ using NovaFramework.Runtime;
 using SqlCipher4Unity3D;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
+using UnityEditor.Compilation;
 using UnityEngine;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
@@ -32,6 +35,13 @@ namespace NovaFramework.Editor
             private const string c_StartupTrace = "Nova.Issues.EditorStartupTrace";
             private const string c_StartupReady = "Nova.Issues.EditorStartupReady";
             private const string c_StartupProblem = "Nova.Issues.EditorStartupProblem";
+            // 待复验的问题和受影响程序集与当前工作区的账本一起跨域重载保存。
+            private const string c_CompilationFollowup = "pending_editor_compilation_followup";
+            private const string c_SeenCompilerObservation = "seen_editor_compiler_observation.";
+            private static readonly HashSet<string> s_CompiledAssemblies = new(StringComparer.Ordinal);
+            private static object s_CompilationContext;
+            private static long s_CompilationStartedMillis;
+            private static bool s_CompilationHadErrors;
             private const string c_LastLoadedFramework = "last_registry_framework";
             private static readonly DateTime s_EditorStartedUtc = DateTime.UtcNow.AddSeconds(-EditorApplication.timeSinceStartup);
             private static DateTime s_LastBuildReportWrite;
@@ -112,6 +122,189 @@ namespace NovaFramework.Editor
                     return;
                 SessionState.SetBool(c_StartupProblem, true);
                 ObserveWorkflow("startup", "editor-compilation", "failed", EditorStartupTrace(), reason: code);
+            }
+
+            /// <summary>只记录 Package Manager 实际替换 Framework 版本的前后通知，与已加载或编译结果分别保存。</summary>
+            private static void ObserveFrameworkRegistration(UnityEditor.PackageManager.PackageRegistrationEventArgs changes, string operation)
+            {
+                var previous = changes?.changedFrom?.FirstOrDefault(package => package.name == c_Framework);
+                var target = changes?.changedTo?.FirstOrDefault(package => package.name == c_Framework);
+                if (previous == null || target == null ||
+                    !Version.TryParse(previous.version, out var before) ||
+                    !Version.TryParse(target.version, out var after) || after <= before || !BindFrameworkPackage())
+                {
+                    return;
+                }
+
+                Queue(new JObject
+                {
+                    ["event"] = "framework-registration",
+                    ["workflow"] = new JObject
+                    {
+                        ["stage"] = "upgrade",
+                        ["operation"] = operation,
+                        ["outcome"] = "observed",
+                        ["source"] = "editor",
+                        ["framework"] = target.version,
+                        ["previous_version"] = previous.version,
+                        ["target_version"] = target.version
+                    }
+                });
+            }
+
+            /// <summary>从 Unity 的开始通知记录轮次令牌及起始时间，区分同一秒内连续发起的 Editor 编译。</summary>
+            private static void OnDiagnosticCompilationStarted(object context)
+            {
+                s_CompilationContext = BuildPipeline.isBuildingPlayer ? null : context;
+                s_CompilationStartedMillis = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                s_CompiledAssemblies.Clear();
+                s_CompilationHadErrors = false;
+                if (s_CompilationContext != null)
+                {
+                    BeginCompilerEvidenceRound();
+                }
+                else
+                {
+                    EndCompilerEvidenceRound();
+                }
+            }
+
+            /// <summary>用实际回调的输出路径标记本轮编译过的程序集，项目自身的错误也会阻止成功回执。</summary>
+            private static void ObserveCompilationAssembly(string assemblyPath, CompilerMessage[] messages)
+            {
+                if (s_CompilationContext == null || messages == null)
+                {
+                    return;
+                }
+
+                if (ReportAssembly(assemblyPath) is string name)
+                {
+                    s_CompiledAssemblies.Add(name);
+                }
+                s_CompilationHadErrors |= messages.Any(message => message.type == CompilerMessageType.Error);
+            }
+
+            /// <summary>仅匹配同一令牌的结束通知，保留实际编译范围供账本复验。</summary>
+            private static void OnDiagnosticCompilationFinished(object context)
+            {
+                if (s_CompilationContext == null || !Equals(s_CompilationContext, context))
+                {
+                    return;
+                }
+
+                s_CompilationContext = null;
+                EndCompilerEvidenceRound();
+                if (s_CompiledAssemblies.Count == 0 || BuildPipeline.isBuildingPlayer || !BindFrameworkPackage())
+                {
+                    return;
+                }
+
+                Queue(new JObject
+                {
+                    ["event"] = "compiler-round",
+                    ["started_ms"] = s_CompilationStartedMillis,
+                    ["assemblies"] = new JArray(s_CompiledAssemblies.OrderBy(name => name, StringComparer.Ordinal)),
+                    ["outcome"] = s_CompilationHadErrors || EditorUtility.scriptCompilationFailed ? "failed" : "success"
+                });
+            }
+
+            /// <summary>将实际发生与复验编号关联。后续真实编译可以重新发生，重启后补读同一日志保持幂等。</summary>
+            private static void RecordEditorDiagnostic(SQLiteConnection db, string workspace, JObject input, long stamp)
+            {
+                var issue = (JObject)input["issue"].DeepClone();
+                string id = (string)input["id"];
+                string reportId = EventId("editor-diagnostic", workspace, id);
+                if (ReportText(issue, "area") != "editor-compilation")
+                {
+                    AppendReport(db, workspace, reportId, stamp, "issue", issue);
+                    return;
+                }
+
+                string observation = ReportText(input, "observation_id") ?? id;
+                string seenKey = c_SeenCompilerObservation + observation;
+                if (id == observation && RawState(db, seenKey) != null)
+                {
+                    return;
+                }
+
+                var pending = ReadState(db, c_CompilationFollowup) as JObject;
+                string trace = ReportText(pending, "trace") ?? reportId;
+                var evidence = (JArray)issue["evidence"];
+                evidence.Add(new JObject
+                {
+                    ["source"] = "unity.compilation.followup",
+                    ["detail"] = trace
+                });
+                if (!AppendReport(db, workspace, reportId, stamp, "issue", issue))
+                {
+                    return;
+                }
+
+                // 只在实际入队的同一事务内标记，发送重试及旧日志都不会覆盖现场取证。
+                SaveState(db, seenKey, new JValue(true));
+                var targets = pending?["targets"] as JObject ?? new JObject();
+                JObject assemblyEvidence = evidence.OfType<JObject>()
+                    .FirstOrDefault(entry => ReportText(entry, "source") == "unity.compiler.assembly");
+                string assembly = ReportText(assemblyEvidence, "detail");
+                targets[observation] = assembly ?? (string)targets[observation];
+                long observedMillis = (long?)input["observed_ms"] ?? stamp * 1000 + 999;
+                SaveState(db, c_CompilationFollowup, new JObject
+                {
+                    ["trace"] = trace,
+                    ["targets"] = targets,
+                    ["last_observed_ms"] = Math.Max(observedMillis, (long?)pending?["last_observed_ms"] ?? 0)
+                });
+            }
+
+            /// <summary>同组问题只记录首次失败、覆盖不足和实际覆盖全部已知失败程序集的成功编译。</summary>
+            private static void RecordCompilationFollowup(SQLiteConnection db, string workspace, JObject input, long stamp)
+            {
+                if (ReadState(db, c_CompilationFollowup) is not JObject pending)
+                {
+                    return;
+                }
+
+                string trace = (string)pending["trace"];
+                string outcome = (string)input["outcome"];
+                long lastObservation = (long?)pending["last_observed_ms"] ?? 0;
+                if (stamp < lastObservation / 1000 ||
+                    (outcome == "success" && ((long?)input["started_ms"] ?? 0) <= lastObservation))
+                {
+                    return;
+                }
+
+                // 域重载、补读旧日志或局部编译都可能缺少失败程序集；这时只能确认本轮局部通过。
+                if (outcome == "success")
+                {
+                    var compiled = new HashSet<string>(input["assemblies"]?.Values<string>() ?? Enumerable.Empty<string>(),
+                        StringComparer.Ordinal);
+                    var targets = pending["targets"] as JObject;
+                    bool covered = targets != null && targets.HasValues &&
+                        targets.Properties().All(target => compiled.Contains((string)target.Value));
+                    if (!covered)
+                    {
+                        outcome = "partial";
+                    }
+                }
+
+                var result = new JObject
+                {
+                    ["source"] = "editor",
+                    ["stage"] = "verify",
+                    ["operation"] = "editor-compilation",
+                    ["framework"] = input["framework"].DeepClone(),
+                    ["trace"] = trace,
+                    ["outcome"] = outcome
+                };
+                if (outcome == "partial")
+                {
+                    result["reason"] = "assembly-coverage-incomplete";
+                }
+                AppendReport(db, workspace, EventId("compiler-followup", trace, outcome), stamp, "workflow", result);
+                if (outcome == "success")
+                {
+                    db.Execute("DELETE FROM state WHERE key=?", c_CompilationFollowup);
+                }
             }
 
             /// <summary>记录已加载的版本变更，或同一升级目标最早看到的编译故障。</summary>
@@ -198,7 +391,7 @@ namespace NovaFramework.Editor
                     ["pipify"] = hasBatch ? "configured" : "pending",
                     ["plugpals"] = PlugPals.HasPersistedRegistry() ? "configured" : "pending"
                 };
-                data["editor_framework"] = ReadVersion(global::NovaFramework.Runtime.Nova.Version);
+                data["editor_framework"] = ReadLoadedFrameworkVersion();
                 data["sdk_packages"] = new JArray((packages ?? Array.Empty<PackageInfo>())
                     .Where(item => item != null && IsKey(item.name) &&
                                    item.name.StartsWith(c_Framework + ".sdk.", StringComparison.Ordinal) &&

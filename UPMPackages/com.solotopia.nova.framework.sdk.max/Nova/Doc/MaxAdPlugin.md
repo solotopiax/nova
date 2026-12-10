@@ -48,7 +48,7 @@ AppLovin MAX 广告渠道插件，负责 MAX SDK 初始化、激励视频/插屏
 
 iOS 依赖归属处理器不再要求固定 adapter 版本，按当前已安装包的官方 XML 读取 Pod/SPM 版本；仍检查依赖身份、结构及工程引用，详见[iOS 原生依赖归属](./MaxAdPluginBuildProcessor.md#ios-原生依赖归属)。
 
-当前源码声明 Ad 基础包 `1.2.6`、Framework `0.7.3` 和 MAX SDK `8.6.6`，最低 Unity 为 `6000.4.2f1`。官方 SDK 还传递依赖 EDM4U。通过 Nova PlugPals 安装时会处理 `nova.scopedRegistries`。使用 Unity 原生 Package Manager 时，按安装说明将 AppLovin 和 EDM4U registry 配入项目 manifest。[安装说明](../../README.md#安装)
+MAX SDK `8.6.6` 仍引用 Google EDM 包名。Nova Framework 统一配置 Unity EDM，Unity EDM 启用后由其官方占位包满足旧包名依赖。使用原生 Package Manager 时，保留首次安装所需的 AppLovin 和 OpenUPM 注册表配置。[安装说明](../../README.md#安装)
 
 两个 asmdef 均通过官方包版本定义生成 `NOVA_APPLOVIN_MAX`（表达式 `8.5.0`）；Runtime 不限制平台，MAX 门面在 Android/iOS 使用 native SDK，在 Editor 和其他平台使用原厂 Editor 实现，不能据此视为桌面或 WebGL 真广告支持。Editor 门面不提供真实 ILRD 收益，MAX 返回的未知/负收益占位值在 Nova MAX 边界统一转换为 `0`；Player 收到的正常正收益不改写。Editor 程序集仅在 Editor 且非 `UNITY_WEBGL` 时参与编译。宏缺失时渠道初始化报告失败，广告能力不可用。
 

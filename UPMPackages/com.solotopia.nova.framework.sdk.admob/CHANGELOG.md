@@ -34,6 +34,8 @@
 
 - 独立 AdMob 的后台收益上报沿用广告聚合包的「上报广告收益」开关和内置指令 `AdRevenueReport`，接入说明已同步更新。
 
+- Google Mobile Ads 的原生依赖解析器由 Nova Framework 统一安装和升级，所需 Framework 版本为 `0.7.27` 或更高。
+
 ### Fixed
 
 - 移除已被实际实现取代的“仅骨架、无构建处理器”旧说明；明确 UMP 年龄配置、展开 ID 独立并发重试、统一组间隔和释放后不可复用，MAX 构建处理器不读取独立 AdMob 配置。

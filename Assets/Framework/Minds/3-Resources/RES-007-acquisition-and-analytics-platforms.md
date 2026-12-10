@@ -9,7 +9,7 @@ date: 2026-12-08
 source: 平台官方文档、投放接入团队 2026-12-07 确认与 Nova SDK 源码
 author: Nova team
 aliases: [投放归因与转化对账, TE 后台验收]
-keywords: [AppsFlyer, lookback, 再营销, ThinkingData, OpenAPI, GA4, Google Ads, 关键事件, 受众, Push API, te_ads_object, user_setOnce, SRN, SKAN, 付费出价]
+keywords: [AppsFlyer, lookback, 再营销, ThinkingData, OpenAPI, GA4, Google Ads, 关键事件, 受众, Push API, te_ads_object, user_setOnce, SRN, SKAN, 付费出价, report-tga, tga_distinct_id, user.bind, 支付服务端事件, 客户端直报为准]
 tags: [resource, sdk, analytics, attribution]
 related:
   - "[[MOC-SDK]]"
@@ -69,3 +69,22 @@ AppsFlyer 把首次启动记为安装时点；商店下载、广告互动与首�
 服务端同事确认，线上 AppsFlyer 后台的内购付费事件由游戏服通过 AppsFlyer S2S API 上报。客户端接收归因回调，支付流程把 `nova_iap_*` 发给数数，业务发货后不再直接发送 `af_purchase`。沿用这套买量链路的新游戏应保留服务端单一购买事件来源，避免同一笔内购在两端各计一次。
 
 Nova 的 AppsFlyer 适配器也提供通用 `TrackEvent` 能力。核对当前 IAP 与归因接线，没有发现购买流程调用 `validateAndSendInAppPurchase` 或启用原厂 6.18.1 随附的 Purchase Connector。**待服务端配置确认**的是购买金额和币种：`af_revenue`、`af_currency` 使用商店本地币还是先折算为美元。太极收入规则中的美元口径不能回答这个问题。[[RES-010-taiji-v2-server-revenue-reporting|太极收入规则]] · [客户端埋点接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)
+
+## 2026-12-09 · 普通业务事件只信客户端直报，服务端仅补支付事件
+
+云端服务器团队确认了数数（TGA）普通业务事件的服务端边界：
+
+1. 客户端登录成功后经 `/v1/user/report-tga` 上报的 `tga_distinct_id`、`tga_account_id`，用于服务端 S2S 打点时的身份对齐（数数 user.bind / account_id 体系），让服务端事件能并到同一个人。（**2026-12-10 更正**：服务端实际并不调用数数 user.bind，收到后仅把两个标识存到该 UID 记录的对应字段，详见下文「2026-12-10」小节）
+2. 游戏服自己向数数上报的业务事件，除太极收入这条独立通道（见 [[RES-010-taiji-v2-server-revenue-reporting|RES-010]]）外，**只有「支付」类会产生服务端事件**；其余业务事件一律没有服务端补报。
+3. 普通业务事件完全以客户端 ThinkingAnalytics SDK 直报为准，服务端不做任何校正或补报：客户端丢包、打错数就是错了，没有服务端兜底。
+4. 数据核对口径：只有支付类事件可能在服务端还有一份可交叉验证；其他普通事件只信客户端一路。普通事件数据异常时，排查方向放在客户端（埋点触发、网络、distinct_id 关联），不要到服务端找补报。
+
+## 2026-12-10 · report-tga 只存不绑，服务端不调数数 user.bind
+
+云端服务器团队进一步明确了 `/v1/user/report-tga` 的服务端处理（同时是对上一节第 1 条「身份对齐」说法的更正）：
+
+1. 服务端收到 `tga_distinct_id`、`tga_account_id` 后，**只是把值写进数据库中该 UID 记录对应的字段，其余什么都不做**——根本不调用数数 user.bind，也不维护访客 ID 与游戏 UID 的绑定/映射关系。
+2. 因此「每次登录都绑还是仅首次绑」「绑定失败如何重试补报」「一个访客 ID 先后对应多个 UID 怎么处理」这些问题都不存在；客户端每次登录成功上报一次，服务端按最新值覆盖存储，空串不更新由客户端 `EnableIdentifierReport` 开关与空值逻辑保证。
+3. 服务端补支付类服务器事件（见上一节）时，身份字段应是直接读取该 UID 记录里存下的两个标识随事件带给数数，没有额外的绑定动作；这一尾点已请服务端顺手确认，未回复前不据此扩展结论。
+
+排查含义：数数后台看不到账号与访客的绑定关系时，不是绑定失败或时机不对，而是这条链路本来就只做字段存储；身份关联以客户端 SDK 的账号设置和服务端支付事件携带的标识为准。

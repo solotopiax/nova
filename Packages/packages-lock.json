@@ -330,11 +330,10 @@
       "url": "https://package.openupm.com"
     },
     "com.google.external-dependency-manager": {
-      "version": "1.2.190",
+      "version": "file:com.google.external-dependency-manager",
       "depth": 0,
-      "source": "registry",
-      "dependencies": {},
-      "url": "https://package.openupm.com"
+      "source": "embedded",
+      "dependencies": {}
     },
     "com.onevcat.uniwebview": {
       "version": "5.11.1",
@@ -387,6 +386,7 @@
       "depth": 0,
       "source": "local",
       "dependencies": {
+        "com.unity.external-dependency-manager": "2.2.0",
         "com.unity.textmeshpro": "3.0.9",
         "com.unity.nuget.newtonsoft-json": "3.2.2",
         "com.unity.inputsystem": "1.20.1",
@@ -422,6 +422,26 @@
         "com.solotopia.nova.framework": "0.7.9",
         "com.solotopia.unitask": "10.0.6",
         "com.solotopia.luban": "10.1.0"
+      }
+    },
+    "com.solotopia.nova.framework.kit.network.gamemail": {
+      "version": "file:../UPMPackages/com.solotopia.nova.framework.kit.network.gamemail",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {
+        "com.solotopia.nova.framework": "0.7.27",
+        "com.solotopia.unitask": "10.0.7",
+        "com.solotopia.luban": "10.1.1"
+      }
+    },
+    "com.solotopia.nova.framework.kit.network.gamerank": {
+      "version": "file:../UPMPackages/com.solotopia.nova.framework.kit.network.gamerank",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {
+        "com.solotopia.nova.framework": "0.7.27",
+        "com.solotopia.unitask": "10.0.7",
+        "com.solotopia.luban": "10.1.2"
       }
     },
     "com.solotopia.nova.framework.kit.network.gamesave": {
@@ -495,8 +515,7 @@
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.solotopia.nova.framework": "0.7.9",
-        "com.google.external-dependency-manager": "1.2.190",
+        "com.solotopia.nova.framework": "0.7.27",
         "com.solotopia.nova.framework.kit.network.gamelogin": "0.1.18"
       }
     },
@@ -516,8 +535,7 @@
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.solotopia.nova.framework": "0.7.13",
-        "com.google.external-dependency-manager": "1.2.190",
+        "com.solotopia.nova.framework": "0.7.27",
         "com.solotopia.nova.framework.kit.network.gamelogin": "0.1.18",
         "com.solotopia.nova.framework.kit.network.gamebind": "0.1.9"
       }
@@ -527,8 +545,7 @@
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.solotopia.nova.framework": "0.7.9",
-        "com.google.external-dependency-manager": "1.2.190",
+        "com.solotopia.nova.framework": "0.7.27",
         "com.solotopia.nova.framework.kit.network.gamelogin": "0.1.18"
       }
     },
@@ -537,8 +554,7 @@
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.solotopia.nova.framework": "0.7.9",
-        "com.google.external-dependency-manager": "1.2.190",
+        "com.solotopia.nova.framework": "0.7.27",
         "com.solotopia.nova.framework.kit.network.gamelogin": "0.1.18",
         "com.solotopia.nova.framework.kit.network.gamebind": "0.1.9"
       }
@@ -591,7 +607,7 @@
       "source": "local",
       "dependencies": {
         "com.solotopia.nova.framework.sdk.ad": "1.2.6",
-        "com.solotopia.nova.framework": "0.7.3",
+        "com.solotopia.nova.framework": "0.7.27",
         "com.applovin.mediation.ads": "8.6.6",
         "com.applovin.mediation.adapters.bidmachine.android": "3080001.0.0",
         "com.applovin.mediation.adapters.bidmachine.ios": "308020000.0.0",
@@ -831,8 +847,8 @@
       "dependencies": {}
     },
     "com.unity.external-dependency-manager": {
-      "version": "2.1.1",
-      "depth": 2,
+      "version": "2.2.0",
+      "depth": 1,
       "source": "registry",
       "dependencies": {
         "com.unity.modules.uielements": "1.0.0"

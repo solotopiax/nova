@@ -540,7 +540,7 @@
 | [EditorUtil.CheckUpdate.md](Editor/EditorUtil/EditorUtil.CheckUpdate/EditorUtil.CheckUpdate.md) | UPM 包版本检查工具（启动、跨日、前台定时和手动检查） |
 | [EditorUtil.ImportantUpdates.md](Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) | 已安装包 CHANGELOG Important 提取、本地确认、单包/批量范围与重载补查 |
 | [EditorUtil.HybridCLR.md](Editor/EditorUtil/EditorUtil.HybridCLR/EditorUtil.HybridCLR.md) | HybridCLR 原子操作合集（link.xml 校验/补全、Generate、严格 DLL 拷贝及 Sample Editor 自动同步；由 Pipify Steps 编排流水线） |
-| [EditorUtil.AndroidResolver.md](Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.md) | Android 模板准备与依赖解析（官方模板/开关原子准备；EDM4U 1.2.188/1.2.190 同步 JDK 交接及受控 Resolve 验证） |
+| [EditorUtil.AndroidResolver.md](Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.md) | Android 模板准备与依赖解析（官方模板/开关原子准备；Unity EDM 2.2.0、Google EDM4U 1.2.188/1.2.190 及 Framework 升级后的自动配置） |
 | [EditorUtil.Pipify.md](Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.md) | [PipifyStep] 反射注册 Step + Batch 可视化配置 + UI/CLI 双入口的自动化流水线 |
 | [EditorUtil.SpriteAtlasGeneration.md](Editor/EditorUtil/EditorUtil.SpriteAtlasGeneration.md) | 可选的目录图集预演、增量生成和恢复；原流程不自动启用 |
 | [EditorUtil.UIBindings.md](Editor/EditorUtil/EditorUtil.UIBindings.md) | 既有普通 Prefab 精确字段绑定与可选 partial 生成 |

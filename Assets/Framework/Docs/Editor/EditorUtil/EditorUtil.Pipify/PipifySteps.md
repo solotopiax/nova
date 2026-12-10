@@ -52,7 +52,7 @@
 
 目标：
 
-- 在 HybridCLR 或打包前先跑一次 EDM4U Resolve
+- 在 HybridCLR 或打包前解析 Android SDK 依赖。Unity EDM 2.2.0 和已支持的 Google EDM4U 使用同一个步骤。
 
 高频 Step：
 

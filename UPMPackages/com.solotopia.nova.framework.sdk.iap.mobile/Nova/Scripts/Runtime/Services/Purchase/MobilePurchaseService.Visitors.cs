@@ -8,6 +8,7 @@
  * descrip:   MobilePurchaseService 字段与属性
  ***************************************************************/
 
+using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using NovaFramework.Runtime;
 using NovaFramework.SDK.IAP.Runtime;
@@ -39,6 +40,11 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
         /// 当前活跃支付请求的票据透传参数，配合 InPayTableId 确定唯一未完成订单。
         /// </summary>
         private string m_CurrentReceiptParam;
+
+        /// <summary>
+        /// 已提交提前确认的 Google 票据。成功后保留到服务释放，避免拉单回调重复确认或重新入队。
+        /// </summary>
+        private readonly HashSet<string> m_ForeignGoogleConfirmationTokens = new HashSet<string>();
 
         /// <summary>
         /// 订阅升降级时 Android ProrationMode，默认 0（ImmediateWithTimeProration）。

@@ -34,6 +34,8 @@ namespace NovaFramework.Editor
         private const string DllSha256 = "c3a6d0419b41b0cbc7ad518b0cc2b311af043b5d71ed709ea3baa576b79862ce";
         private static readonly string SchedulerProbeDomain = Guid.NewGuid().ToString("N");
         private const string DllMvid = "57534187-1fe2-4de8-b0f0-c598228153ae";
+        private const string UnityAnalyticsAbsent = "Unity EDM 2.2.0 VersionHandlerImpl has no analytics instance";
+        private const string ImplDll = "Google.VersionHandlerImpl.dll";
         private const string AnalyticsPrefix = "com.google.external-dependency-manager";
         private const string Module = "Google.VersionHandler.";
         private const string PackagePattern = @"^(Packages[/\\][^/\\]+)[/\\](.*)?$";
@@ -101,10 +103,10 @@ namespace NovaFramework.Editor
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Type owner = FindLoadedType("Google.VersionHandlerImpl");
-                if (!AndroidResolveActionCommon.TryVerifyEdmType(owner, "Google.VersionHandlerImpl.dll",
-                        cancellationToken, out error)) return false;
-                Snapshot first = CaptureOnce(owner, cancellationToken);
-                Snapshot second = CaptureOnce(owner, cancellationToken);
+                bool unityEdm = AndroidEdmCompatibilityContract.GetLoadedUnityPackage(owner, ImplDll) != null;
+                if (!VerifyProvider(owner, ImplDll, unityEdm, cancellationToken, out string identity, out error)) return false;
+                Snapshot first = CaptureOnce(owner, unityEdm, identity, cancellationToken);
+                Snapshot second = CaptureOnce(owner, unityEdm, identity, cancellationToken);
                 Require(first.sha256 == second.sha256, "Version Handler 输入或实际队列在只读观察期间变化，须重新捕获。");
                 snapshot = second;
                 return true;
@@ -122,6 +124,7 @@ namespace NovaFramework.Editor
         {
             private readonly Type owner;
             private readonly Type scheduler;
+            private readonly bool unityEdm;
             private readonly string domain;
             private readonly string invariant;
 
@@ -129,10 +132,12 @@ namespace NovaFramework.Editor
             /// <param name="owner">当前唯一且已核对 DLL/MVID 的版本处理器类型。</param>
             /// <param name="scheduler">该实际程序集内的唯一调度器类型。</param>
             /// <param name="invariant">初始完整快照的固定平台及初始化委托摘要。</param>
-            internal SchedulerProbe(Type owner, Type scheduler, string invariant)
+            /// <param name="unityEdm">基线绑定的解析器是否来自 Unity 发行。</param>
+            internal SchedulerProbe(Type owner, Type scheduler, string invariant, bool unityEdm)
             {
                 this.owner = owner;
                 this.scheduler = scheduler;
+                this.unityEdm = unityEdm;
                 this.invariant = invariant;
                 domain = SchedulerProbeDomain;
             }
@@ -152,8 +157,7 @@ namespace NovaFramework.Editor
                     Require(domain == SchedulerProbeDomain && ReferenceEquals(owner, FindLoadedType("Google.VersionHandlerImpl")) &&
                         ReferenceEquals(scheduler, owner.Assembly.GetType("Google.RunOnMainThread", true)),
                         "Version Handler 轻量观察的域、实际类型或 MVID 已变化。");
-                    Require(AndroidResolveActionCommon.TryVerifyEdmType(owner, "Google.VersionHandlerImpl.dll",
-                        token, out error), error);
+                    Require(VerifyProvider(owner, ImplDll, unityEdm, token, out _, out error), error);
                     Require(EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android && !EditorApplication.isCompiling &&
                         (int)Read(scheduler, "mainThreadId") == Thread.CurrentThread.ManagedThreadId &&
                         Path.GetFullPath(Environment.CurrentDirectory).TrimEnd(Path.DirectorySeparatorChar) == GenerateActionCommon.ProjectRoot,
@@ -183,7 +187,7 @@ namespace NovaFramework.Editor
             private Snapshot CaptureSchedulerOnce(CancellationToken token)
             {
                 var result = new Snapshot { compilingNotification = (bool)Read(owner, "compiling") };
-                CaptureScheduler(owner, scheduler, token, result);
+                CaptureScheduler(owner, scheduler, unityEdm, token, result);
                 result.naturallyComplete = !result.pendingVersionUpdate && !result.pendingVersionNotification &&
                     !result.pendingCancelledJob && !result.compilingNotification;
                 result.sha256 = Hash(new { result.pendingVersionUpdate, result.pendingVersionNotification,
@@ -211,8 +215,11 @@ namespace NovaFramework.Editor
             try
             {
                 Type owner = FindLoadedType("Google.VersionHandlerImpl");
+                bool unityEdm = AndroidEdmCompatibilityContract.GetLoadedUnityPackage(owner, ImplDll) != null;
+                if (!VerifyProvider(owner, ImplDll, unityEdm, token, out string identity, out error)) return false;
+                Require(expected.implementationSha256 == Hash(identity), "Version Handler 已加载发行与初始快照不同。");
                 var candidate = new SchedulerProbe(owner, owner.Assembly.GetType("Google.RunOnMainThread", true),
-                    expected.schedulerInvariantSha256);
+                    expected.schedulerInvariantSha256, unityEdm);
                 if (!candidate.TryCapture(token, out _, out error)) return false;
                 probe = candidate;
                 return true;
@@ -241,6 +248,9 @@ namespace NovaFramework.Editor
         {
             return snapshot != null && snapshot.enabled && !snapshot.consentRequesting &&
                 (!snapshot.globallyEnabled || snapshot.consentRequested) &&
+                (snapshot.analyticsFieldsSha256 != Hash(UnityAnalyticsAbsent) ||
+                    (!string.IsNullOrEmpty(snapshot.implementationSha256) && !snapshot.globallyEnabled &&
+                    !snapshot.consentRequested && !snapshot.analyticsEnabled)) &&
                 snapshot.observedMarkerKeys != null && snapshot.observedMarkerKeys.SequenceEqual(MarkerKeys) &&
                 new[] { snapshot.objectIdentitySha256, snapshot.assetsSha256, snapshot.settingsSha256,
                     snapshot.persistenceSha256, snapshot.analyticsFieldsSha256, snapshot.loggerSha256, snapshot.enabledEditorDllsSha256,
@@ -253,9 +263,11 @@ namespace NovaFramework.Editor
 
         /// <summary>冻结单次主线程观察；只调用已审公开设置读取，所有其它 vendor 成员均只读字段。</summary>
         /// <param name="owner">已核对实际 DLL、MVID 与当前包归属的 VersionHandlerImpl 类型。</param>
+        /// <param name="unityEdm">是否使用 Unity EDM 的闭包及设置结构。</param>
+        /// <param name="identity">该发行的实际 DLL、MVID 和路径身份。</param>
         /// <param name="token">读取取消标记。</param>
         /// <returns>含稳定输入和自然队列游标的完整快照。</returns>
-        private static Snapshot CaptureOnce(Type owner, CancellationToken token)
+        private static Snapshot CaptureOnce(Type owner, bool unityEdm, string identity, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             Require(Path.GetFullPath(Environment.CurrentDirectory).TrimEnd(Path.DirectorySeparatorChar) ==
@@ -274,57 +286,43 @@ namespace NovaFramework.Editor
                     !Directory.Exists(Path.Combine(GenerateActionCommon.ProjectRoot, key)),
                     "Version Handler 已有回调或刷新/清理标记，当前空效果合同不接纳：" + key);
 
-            Type measurement = owner.Assembly.GetType("Google.EditorMeasurement", true);
             Type settingsType = owner.Assembly.GetType("Google.ProjectSettings", true);
             object settings = Read(owner, "settings");
-            object analytics = Read(owner, "analytics");
             object logger = Read(owner, "logger");
             object project = Read(settingsType, "projectSettings");
             object system = Read(settingsType, "systemSettings");
-            Require(settings?.GetType() == settingsType && analytics?.GetType() == measurement &&
+            Require(settings?.GetType() == settingsType &&
                 project?.GetType() == owner.Assembly.GetType("Google.InMemorySettings", true) &&
                 system?.GetType() == owner.Assembly.GetType("Google.EditorSettings", true) &&
                 ReferenceEquals(Read(settingsType, "loadedSettings"), project) &&
-                ReferenceEquals(Read(measurement, "settings", analytics), settings) &&
-                ReferenceEquals(Read(measurement, "logger", analytics), logger) &&
                 Equals(Read(settingsType, "moduleName", settings), Module),
-                "Version Handler、analytics 或设置未完成正规初始化、被替换或归属不匹配。");
-            foreach (var pair in new[] {
-                new Entry { name = "enabledPreferencesKey", value = AnalyticsPrefix + "AnalyticsEnabled" },
-                new Entry { name = "consentRequestedPreferencesKey", value = AnalyticsPrefix + "AnalyticsConsentRequested" },
-                new Entry { name = "cookiePreferencesKey", value = AnalyticsPrefix + "AnalyticsCookie" },
-                new Entry { name = "systemCookiePreferencesKey", value = AnalyticsPrefix + "AnalyticsSystemCookie" } })
-                Require(Equals(Read(measurement, pair.name, analytics), pair.value), "Version Handler analytics 固定偏好键漂移。");
-            string before = SettingsBoundary(settingsType, project);
-            string analyticsBefore = InstanceFieldsHash(measurement, analytics);
-            bool global = (bool)Read(measurement, "GloballyEnabled");
-            bool requesting = (bool)Read(measurement, "ConsentRequesting", analytics);
-            bool consent = EditorPrefs.GetBool(AnalyticsPrefix + "AnalyticsConsentRequested", false);
-            Require(!requesting && (!global || consent), "Version Handler analytics 尚未完成同意选择或已有进行中窗口。");
+                "Version Handler 设置未完成正规初始化或归属不匹配。");
             var requests = VersionKeys.Select((key, index) => new AndroidResolveActionCommon.GoogleSettingRequest
                 { key = key, defaultBoolean = index == 0 || index == 1 || index == 4 }).ToList();
-            requests.Add(new AndroidResolveActionCommon.GoogleSettingRequest
+            if (!unityEdm) requests.Add(new AndroidResolveActionCommon.GoogleSettingRequest
                 { key = AnalyticsPrefix + "AnalyticsEnabled", defaultBoolean = true });
+            string before = SettingsBoundary(settingsType, project, unityEdm);
+            string analyticsBefore = CaptureAnalytics(owner, unityEdm, settings, logger, out object analytics,
+                out bool global, out bool requesting, out bool consent);
             Require(AndroidResolveActionCommon.TryReadGoogleSettings(settings, requests.ToArray(), token,
-                out Entry[] values, out string persistence, out string readError), readError ?? "Version Handler 设置读取失败。");
+                out Entry[] values, out string persistence, out string readError, unityEdm), readError ?? "Version Handler 设置读取失败。");
             Require(values.Single(item => item.name == VersionKeys[0]).value == bool.TrueString,
                 "Version Handler 当前不是已审的 enabled=true 正规自然支路。");
-            string after = SettingsBoundary(settingsType, project);
-            string analyticsAfter = InstanceFieldsHash(measurement, analytics);
-            Require(before == after && analyticsBefore == analyticsAfter &&
-                ReferenceEquals(Read(owner, "settings"), settings) && ReferenceEquals(Read(owner, "analytics"), analytics) &&
-                ReferenceEquals(Read(measurement, "settings", analytics), settings) &&
+            string after = SettingsBoundary(settingsType, project, unityEdm);
+            string analyticsAfter = CaptureAnalytics(owner, unityEdm, settings, logger, out object secondAnalytics,
+                out bool secondGlobal, out bool secondRequesting, out bool secondConsent);
+            Require(before == after && analyticsBefore == analyticsAfter && ReferenceEquals(analytics, secondAnalytics) &&
+                global == secondGlobal && requesting == secondRequesting && consent == secondConsent &&
+                ReferenceEquals(Read(owner, "settings"), settings) && ReferenceEquals(Read(owner, "logger"), logger) &&
                 ReferenceEquals(Read(settingsType, "projectSettings"), project) &&
                 ReferenceEquals(Read(settingsType, "systemSettings"), system) &&
-                ReferenceEquals(Read(settingsType, "loadedSettings"), project) &&
-                Equals(Read(measurement, "GloballyEnabled"), global) &&
-                Equals(Read(measurement, "ConsentRequesting", analytics), requesting),
+                ReferenceEquals(Read(settingsType, "loadedSettings"), project),
                 "Version Handler 设置、偏好、analytics 字段或对象归属在读取中变化。");
 
             var result = new Snapshot
             {
                 enabled = true, globallyEnabled = global, consentRequested = consent, consentRequesting = requesting,
-                analyticsEnabled = bool.Parse(values.Single(item => item.name == AnalyticsPrefix + "AnalyticsEnabled").value),
+                analyticsEnabled = !unityEdm && bool.Parse(values.Single(item => item.name == AnalyticsPrefix + "AnalyticsEnabled").value),
                 useProjectSettings = EditorPrefs.GetBool(Module + "UseProjectSettings", true),
                 observedMarkerKeys = MarkerKeys.ToArray(),
                 objectIdentitySha256 = Hash(new[] { Identity(settings), Identity(analytics), Identity(project), Identity(system) }),
@@ -332,15 +330,43 @@ namespace NovaFramework.Editor
                 persistenceSha256 = persistence, analyticsFieldsSha256 = analyticsAfter,
                 loggerSha256 = LoggerHash(owner, logger),
                 enabledEditorDllsSha256 = EnabledDllsHash(owner, token),
-                implementationSha256 = CaptureImplementationIdentity(owner, token),
+                implementationSha256 = Hash(identity),
                 compilingNotification = (bool)Read(owner, "compiling"),
             };
-            CaptureScheduler(owner, scheduler, token, result);
+            CaptureScheduler(owner, scheduler, unityEdm, token, result);
             result.naturallyComplete = !result.pendingVersionUpdate && !result.pendingVersionNotification &&
                 !result.pendingCancelledJob && !result.compilingNotification;
             result.stableSha256 = StableHash(result);
             result.sha256 = FullHash(result);
             return result;
+        }
+
+        /// <summary>Google 旧版冻结统计实例及同意状态。Unity EDM 已移除该实例，核对字段确实不存在。</summary>
+        private static string CaptureAnalytics(Type owner, bool unityEdm, object settings, object logger,
+            out object analytics, out bool global, out bool requesting, out bool consent)
+        {
+            if (unityEdm)
+            {
+                Require(owner.GetField("analytics", Static) == null, "Unity EDM Version Handler 的统计实现与发行不符。");
+                analytics = null;
+                global = requesting = consent = false;
+                return Hash(UnityAnalyticsAbsent);
+            }
+            Type measurement = owner.Assembly.GetType("Google.EditorMeasurement", true);
+            analytics = Read(owner, "analytics");
+            Require(analytics?.GetType() == measurement && ReferenceEquals(Read(measurement, "settings", analytics), settings) &&
+                ReferenceEquals(Read(measurement, "logger", analytics), logger), "Version Handler 统计实例的初始化或归属不匹配。");
+            foreach (var pair in new[] {
+                new Entry { name = "enabledPreferencesKey", value = AnalyticsPrefix + "AnalyticsEnabled" },
+                new Entry { name = "consentRequestedPreferencesKey", value = AnalyticsPrefix + "AnalyticsConsentRequested" },
+                new Entry { name = "cookiePreferencesKey", value = AnalyticsPrefix + "AnalyticsCookie" },
+                new Entry { name = "systemCookiePreferencesKey", value = AnalyticsPrefix + "AnalyticsSystemCookie" } })
+                Require(Equals(Read(measurement, pair.name, analytics), pair.value), "Version Handler analytics 固定偏好键漂移。");
+            global = (bool)Read(measurement, "GloballyEnabled");
+            requesting = (bool)Read(measurement, "ConsentRequesting", analytics);
+            consent = EditorPrefs.GetBool(AnalyticsPrefix + "AnalyticsConsentRequested", false);
+            Require(!requesting && (!global || consent), "Version Handler analytics 尚未完成同意选择或已有进行中窗口。");
+            return InstanceFieldsHash(measurement, analytics);
         }
 
         /// <summary>冻结真实查询、包内文件/元数据和 importer 标签；不实例化 FileMetadata，不调用 vendor 路径或标签方法。</summary>
@@ -399,12 +425,14 @@ namespace NovaFramework.Editor
         /// <summary>冻结现有五项 Version Handler 偏好、analytics 系统偏好及完整项目内存字典；Cookie 原文仅进入摘要。</summary>
         /// <param name="settingsType">已审 Google.ProjectSettings 类型。</param>
         /// <param name="project">已初始化且类型受限的项目内存设置对象。</param>
+        /// <param name="unityEdm">Unity 发行没有旧版统计偏好。</param>
         /// <returns>存在状态、系统值与完整项目值的摘要。</returns>
-        private static string SettingsBoundary(Type settingsType, object project)
+        private static string SettingsBoundary(Type settingsType, object project, bool unityEdm)
         {
             var dictionary = Read(project.GetType(), "settings", project) as SortedDictionary<string, string>;
             Require(dictionary != null, "Google 项目设置集合签名漂移。");
-            var keys = VersionKeys.Concat(new[] { Module + "UseProjectSettings", AnalyticsPrefix + "AnalyticsEnabled",
+            var keys = VersionKeys.Concat(new[] { Module + "UseProjectSettings" });
+            if (!unityEdm) keys = keys.Concat(new[] { AnalyticsPrefix + "AnalyticsEnabled",
                 AnalyticsPrefix + "AnalyticsConsentRequested", AnalyticsPrefix + "AnalyticsCookie", AnalyticsPrefix + "AnalyticsSystemCookie" });
             var preferences = keys.Select(key => new Entry { name = key, value = Hash(new
             {
@@ -478,9 +506,10 @@ namespace NovaFramework.Editor
         /// <summary>只观察真实队列与 ScheduledJob 注册表；只接纳已审自然更新、通知和当前恒 false 的平台初始化项。</summary>
         /// <param name="owner">版本处理器类型。</param>
         /// <param name="scheduler">同一实际 DLL 内的 RunOnMainThread 类型。</param>
+        /// <param name="unityEdm">选用当前已审发行的真实闭包名称。</param>
         /// <param name="token">读取取消标记。</param>
         /// <param name="snapshot">输出已审 pending 布尔和脱敏队列摘要，不执行或移除任何条目。</param>
-        private static void CaptureScheduler(Type owner, Type scheduler, CancellationToken token, Snapshot snapshot)
+        private static void CaptureScheduler(Type owner, Type scheduler, bool unityEdm, CancellationToken token, Snapshot snapshot)
         {
             Require(Read(scheduler, "jobs") is Queue<Action> && Read(scheduler, "pollingJobs") is List<Func<bool>> &&
                 Read(scheduler, "completePollingJobs") is List<Func<bool>> &&
@@ -496,8 +525,8 @@ namespace NovaFramework.Editor
                 registry.GetType().GetGenericArguments().SequenceEqual(new[] { typeof(int), scheduledType }), "EDM 延迟任务注册表签名漂移。");
             Type singleton = owner.Assembly.GetType("Google.VersionHandlerImpl+<>c", true);
             object singletonValue = Read(singleton, "<>9");
-            Type updateClosure = owner.Assembly.GetType("Google.VersionHandlerImpl+<>c__DisplayClass82_0", true);
-            Type notifyClosure = owner.Assembly.GetType("Google.VersionHandlerImpl+<>c__DisplayClass39_0", true);
+            Type updateClosure = owner.Assembly.GetType(unityEdm ? "Google.VersionHandlerImpl+<>c__DisplayClass74_0" : "Google.VersionHandlerImpl+<>c__DisplayClass82_0", true);
+            Type notifyClosure = owner.Assembly.GetType(unityEdm ? "Google.VersionHandlerImpl+<>c__DisplayClass34_0" : "Google.VersionHandlerImpl+<>c__DisplayClass39_0", true);
             Type checker = owner.Assembly.GetType("Google.VersionHandlerImpl+BuildTargetChecker", true);
             Require(Read(checker, "lastKnownBuildTarget") is BuildTarget known && known == BuildTarget.Android,
                 "Version Handler 尚未记录当前 Android 平台，正规队列可能进入平台变化处理。");
@@ -513,7 +542,7 @@ namespace NovaFramework.Editor
                     callback.Method.Name == "<UpdateVersionedAssets>b__0" && callback.Target?.GetType() == updateClosure &&
                     Equals(Read(updateClosure, "forceUpdate", callback.Target), false) &&
                     IsSingletonAction(Read(updateClosure, "complete", callback.Target) as Delegate, singleton, singletonValue,
-                        "<UpdateVersionedAssets>b__80_0"), "EDM 普通队列包含未知工作或非默认完成回调。");
+                        unityEdm ? "<UpdateVersionedAssets>b__72_0" : "<UpdateVersionedAssets>b__80_0"), "EDM 普通队列包含未知工作或非默认完成回调。");
                 snapshot.pendingVersionUpdate = true;
                 cursors.Add(new Entry { name = "queuedUpdate", value = Identity(callback.Target) });
             }
@@ -540,7 +569,7 @@ namespace NovaFramework.Editor
                     }
                     Require(id != 0 && registry.Contains(id) && ReferenceEquals(registry[id], poll.Target) && seenScheduled.Add(poll.Target),
                         "EDM 延迟任务和真实注册表不一致。");
-                    if (IsSingletonAction(callback, singleton, singletonValue, "<OnPostprocessAllAssets>b__89_0") && delay == 2000 &&
+                    if (IsSingletonAction(callback, singleton, singletonValue, unityEdm ? "<OnPostprocessAllAssets>b__81_0" : "<OnPostprocessAllAssets>b__89_0") && delay == 2000 &&
                         Equals(Read(owner, "updateVersionedAssetsJob"), id))
                     {
                         Require(++versionScheduled <= 1, "Version Handler 存在重复活动延迟更新。");
@@ -564,7 +593,7 @@ namespace NovaFramework.Editor
                 }
                 else
                 {
-                    string invariant = CaptureInactiveInitializer(owner, poll, token);
+                    string invariant = CaptureInactiveInitializer(owner, poll, unityEdm, token);
                     invariants.Add(new Entry { name = "inactiveInitializer", value = invariant });
                 }
             }
@@ -578,9 +607,10 @@ namespace NovaFramework.Editor
         /// <summary>核验当前 Android 下恒 false 的已有 iOS 初始化条件，不调用条件或初始化委托。</summary>
         /// <param name="owner">已审 Version Handler 类型。</param>
         /// <param name="poll">真实队列中的轮询项。</param>
+        /// <param name="unityEdm">约束 iOS 委托与调度器同属一个发行。</param>
         /// <param name="token">DLL 摘要读取取消标记。</param>
         /// <returns>完整现存条件身份的脱敏摘要；未知条件、启用命令行执行或 DLL 漂移时抛异常。</returns>
-        private static string CaptureInactiveInitializer(Type owner, Delegate poll, CancellationToken token)
+        private static string CaptureInactiveInitializer(Type owner, Delegate poll, bool unityEdm, CancellationToken token)
         {
             Type closure = owner.Assembly.GetType("Google.EditorInitializer+<>c__DisplayClass0_0", true);
             Require(poll.Target?.GetType() == closure && poll.Method.DeclaringType == closure &&
@@ -589,12 +619,12 @@ namespace NovaFramework.Editor
             Delegate condition = Read(closure, "condition", poll.Target) as Delegate;
             Require(Single(condition, typeof(bool)), "EDM 初始化条件签名漂移。");
             Type type = condition.Method.DeclaringType;
-            bool ios = type?.FullName == "Google.IOSResolver+<>c" && condition.Method.Name == "<.cctor>b__65_0";
+            bool ios = type?.FullName == "Google.IOSResolver+<>c" && condition.Method.Name == (unityEdm ? "<.cctor>b__72_0" : "<.cctor>b__65_0");
             bool firebase = type?.FullName == "Firebase.Editor.XcodeProjectPatcher+<>c" && condition.Method.Name == "<.cctor>b__11_0";
             Require((ios || firebase) && condition.Target?.GetType() == type &&
                 ReferenceEquals(Read(type, "<>9"), condition.Target), "EDM 初始化条件不在已审 Android 恒 false 集合。");
             if (ios)
-                Require(AndroidResolveActionCommon.TryVerifyEdmType(type, "Google.IOSResolver.dll", token, out string error), error);
+                Require(VerifyProvider(type, "Google.IOSResolver.dll", unityEdm, token, out _, out string error), error);
             else Require(Path.GetFileName(type.Assembly.Location) == "Firebase.Editor.dll" &&
                 GenerateActionCommon.ComputeFileHash(type.Assembly.Location, token) ==
                     "b50eefa93d23c673bc8a97266e3d36dcfba0e9d3e49f5e7cc7850d595c12f1bf", "Firebase 平台条件实际 DLL 漂移。");
@@ -675,12 +705,13 @@ namespace NovaFramework.Editor
             return value.implementationSha256 == null ? legacy : Hash(new { legacy, value.implementationSha256 });
         }
 
-        /// <summary>新计划冻结已校验的真实发行文件；版本、路径或文件变化均使旧计划失效。</summary>
-        private static string CaptureImplementationIdentity(Type owner, CancellationToken token)
+        /// <summary>版本处理器和其队列内的 iOS 委托必须同属已审发行，不能交叉混用两套解析器。</summary>
+        private static bool VerifyProvider(Type type, string dll, bool unityEdm, CancellationToken token,
+            out string identity, out string error)
         {
-            Require(AndroidEdmCompatibilityContract.TryGetIdentity(owner, "Google.VersionHandlerImpl.dll", token,
-                out string identity, out string error), error);
-            return Hash(identity);
+            return unityEdm
+                ? AndroidEdmCompatibilityContract.TryGetUnityIdentity(type, dll, token, out identity, out error)
+                : AndroidEdmCompatibilityContract.TryGetIdentity(type, dll, token, out identity, out error);
         }
 
         /// <summary>计算完整观察摘要，排除 sha256 自身；保存 pending 变化以供异步等待和审计。</summary>

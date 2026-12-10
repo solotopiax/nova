@@ -8,6 +8,12 @@
 
 ## [Unreleased]
 
+## [0.7.27] - 2026-12-10
+
+### Changed
+
+- 安装或升级 Nova Framework 时会自动配置包清单指定的 Unity EDM。移动 SDK 共用一个解析器，避免旧解析器在退出 Play 后反复询问。
+
 ## [0.7.26] - 2026-12-08
 
 ### Changed

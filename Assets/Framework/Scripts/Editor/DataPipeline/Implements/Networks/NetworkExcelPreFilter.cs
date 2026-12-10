@@ -439,7 +439,8 @@ namespace NovaFramework.Editor
             return result;
         }
 
-        private static List<string> GetSourceFiles(string sourceDirPath)
+        /// <summary>枚举参与 Network 投影的工作簿，排除配置和临时目录。</summary>
+        internal static List<string> GetSourceFiles(string sourceDirPath)
         {
             if (string.IsNullOrWhiteSpace(sourceDirPath) || !Directory.Exists(sourceDirPath))
             {
@@ -466,7 +467,8 @@ namespace NovaFramework.Editor
             return result;
         }
 
-        private static string GetOutputDir(string tempDirPath, string filePath)
+        /// <summary>返回工作簿投影 CSV 的目录。</summary>
+        internal static string GetOutputDir(string tempDirPath, string filePath)
         {
             return IOPath.Combine(tempDirPath, IOPath.GetFileNameWithoutExtension(filePath));
         }

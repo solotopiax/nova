@@ -1,0 +1,30 @@
+{
+  "name": "com.solotopia.nova.framework.kit.network.gamemail",
+  "version": "0.0.1",
+  "license": "MIT",
+  "coreVersion": "1.0.0",
+  "displayName": "Nova Framework - Kit - Network - GameMail",
+  "description": "游戏邮件业务网络模块，封装邮箱摘要、详情、已读、领取与删除协议及类型",
+  "category": "Runtime",
+  "unity": "6000.4",
+  "unityRelease": "2f1",
+  "keywords": [
+    "nova",
+    "network",
+    "gamemail",
+    "mail",
+    "protobuf",
+    "kit"
+  ],
+  "author": {
+    "name": "Solotopia"
+  },
+  "dependencies": {
+    "com.solotopia.nova.framework": "0.7.27",
+    "com.solotopia.unitask": "10.0.7",
+    "com.solotopia.luban": "10.1.1"
+  },
+  "nova": {
+    "releaseTime": "2026-12-10T09:49:47Z"
+  }
+}

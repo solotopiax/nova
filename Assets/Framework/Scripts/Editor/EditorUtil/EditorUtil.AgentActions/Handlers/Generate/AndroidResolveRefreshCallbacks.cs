@@ -188,7 +188,12 @@ namespace NovaFramework.Editor
                 hashes[location] = hash = AndroidRefreshSourceIdentityContract.ScopedFileHash(location, token);
             string edmDll = binding.Id == 3 ? "Google.PackageManagerResolver.dll" : binding.Id == 5 ? "Google.VersionHandlerImpl.dll" :
                 binding.Id == 6 ? "Google.JarResolver.dll" : binding.Id == 7 ? "Google.IOSResolver.dll" : null;
-            if (edmDll != null) return AndroidEdmCompatibilityContract.TryGetIdentity(type, edmDll, token, out identity, out error);
+            if (edmDll != null)
+            {
+                if (AndroidEdmCompatibilityContract.GetLoadedUnityPackage(type, edmDll) != null)
+                    return AndroidEdmCompatibilityContract.TryGetUnityIdentity(type, edmDll, token, out identity, out error);
+                return AndroidEdmCompatibilityContract.TryGetIdentity(type, edmDll, token, out identity, out error);
+            }
             PackageInfo package = PackageInfo.FindForAssembly(type.Assembly);
             string source = package == null || string.IsNullOrEmpty(binding.Source) ? null : Path.Combine(package.resolvedPath, binding.Source);
             if (AndroidRefreshSourceIdentityContract.SupportsAssembly(type.Assembly.GetName().Name))

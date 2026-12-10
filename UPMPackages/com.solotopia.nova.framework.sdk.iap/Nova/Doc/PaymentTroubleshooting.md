@@ -2,6 +2,17 @@
 
 玩家反馈「已经扣款，礼包没到」时，先找原交易，分别核对商店扣款、游戏服验单、商店确认和游戏发货四个时间点。本文按 `cd16a4c13` 的客户端实现串起 Mobile、ThirdPay 与 Voucher 三个 Store。路由和配置入口见 [IAP 核心包架构](IAP-Architecture.md)。
 
+## 先排除平台侧事故
+
+玩家反馈扣款未到账，或支付、验单整体异常时，先确认不是平台侧故障，再进入逐笔对账：
+
+| 平台 | 官方状态页 |
+|---|---|
+| App Store / StoreKit / 收据验证 | https://developer.apple.com/system-status/ |
+| Google Play Billing / 订阅 / Integrity | https://status.play.google.com/ |
+
+状态页标黄或标红期间按平台事故定性，同步业务方等待恢复，不在客户端做猜测性改动；恢复后对受影响时段订单按本文补单流程核对。推送、登录、广告等其他平台服务的状态页见 Minds [RES-016](../../../../Assets/Framework/Minds/3-Resources/RES-016-mobile-platform-status-pages.md)。
+
 ## 一笔钱走哪条路
 
 `com.solotopia.nova.framework.sdk.iap` 0.2.8 是路由父包。`IIAPPlugin.PayAsync<T>` 按请求类型选择已配置的 Store；Google Play 和 App Store 共用 Mobile。登录时向 Store 交付游戏 UID。插件进入 Ready 后，还需确认目标 Store、商品和当前账号各自就绪。[购买与发货资格](IAPPlugin.md#支付返回值与发货资格) · [框架 SDK 公共接口的包内位置](#框架文档与知识条目)
@@ -25,7 +36,7 @@
 | 已验单但仍显示处理中 | `AwaitingConfirm` 在购买账号下收到匹配的 `PendingOrder` 时可重试确认。普通本地验单扫描跳过这一状态。若确认回调丢失，查商店最终状态、游戏服未完成列表和发货流水。 | 区分「已经发出确认」「平台已确认」和「玩家已到账」。 |
 | 重装后要求恢复 | Mobile 手动恢复重点查非消耗品和有效订阅权益；查挂单用 `CheckLocalOrdersAsync`。ThirdPay 和 Voucher 的手动 Restore 沿用空结果，前者另查服务端待处理单，后者重放当前账号的本地交易日志。 | 平台恢复列表通常不含已消费商品；清除本机数据会丢失本地钱包日志。核对原交易与已有发货流水。 |
 | 支付页已关或钱包已扣 | ThirdPay 用原 `ClientOrderId` 查服务端，核支付页回流与查单时点。Voucher 结果未知时重送原交易，已标待派发时只重放结果。 | 对照支付服务回执或钱包扣减流水，再核同一原单的权益变更。 |
-| 同 SKU 有多笔、或购买期间换号 | Mobile 比对票据 UID 与当前登录 UID。尚未登录或账号不同时，按 `TableId + ReceiptParam` 将凭据补到购买账号存档，已有的 `AwaitingConfirm` 原样保留。缺少有效 UID 时，交易继续在平台等待确认。 | 原账号登录后用 `CheckLocalOrdersAsync` 扫描。合并服务端待验单时会按 `ProductID` 查缓存。同 SKU 有多笔交易时，逐笔比对平台凭据、服务端单号与收奖账号。 |
+| 同 SKU 有多笔、或购买期间换号 | 尚未登录或账号不同时，Mobile 按票据 UID 和 `TableId + ReceiptParam` 把凭据写到购买账号存档。Google Play 消耗品的待验记录落盘后可提前确认。已有的 `AwaitingConfirm` 保留给购买账号处理。 | 分别核对原账号存档、提前确认回执、原账号的 `QueryPendingOrder` 与最终验单。清除本地数据后要验证游戏服仍按购买 UID 返回已支付未验单。逐笔比对平台凭据、服务端单号和实际收奖账号。 |
 
 工单先固定应用、版本、平台、渠道、环境、交易时间和商品。用原单在受控系统比对商店交易、验单响应与业务发货账，记录交易号、余额或权益变更、平台确认时间。工单引用可检索的脱敏指纹。`nova_iap_buy`、`nova_iap_local_pay_success`、`nova_iap_validate_success` 分别定位购买发起、本地流程和验单；验单成功事件可包含 `Reissued`。这些埋点经可用的 `ITrackPlugin` 上报，玩家到账另看同一原单的权益记录。[框架 Tracks 与事件派发文档](#框架文档与知识条目)
 
@@ -68,3 +79,4 @@
 | 支付埋点的登记与派发 | `Docs/TRACKS.md`、`Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方` |
 | PAT-171 原单归属与对账 | `Minds/2-Areas/Patterns/PAT-171-payment-fulfillment-reconciliation.md` |
 | RES-008 商店确认、沙盒与提审 | `Minds/3-Resources/RES-008-store-billing-and-release.md` |
+| RES-016 平台官方服务状态页（支付/推送/登录/广告） | `Minds/3-Resources/RES-016-mobile-platform-status-pages.md` |

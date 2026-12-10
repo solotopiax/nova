@@ -6801,6 +6801,175 @@
       ]
     },
     {
+      "id": "package.kit.network.gamemail",
+      "sources": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.Methods.cs",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/MailErrorCode.cs",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/MailKitConfig.cs"
+      ],
+      "docs": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Docs/INDEX.md"
+      ],
+      "skills": [
+        "nova-project-onboard-sdk-kit",
+        "nova-project-integrate-network-api",
+        "nova-project-configure-runtime",
+        "nova-project-router"
+      ],
+      "adapters": [
+        {
+          "entry": "nova.project.upm.manage-latest",
+          "kind": "agent-action",
+          "when": "仅通过 nova-project-manage-upm-package 为一个精确的已配置 registry SDK/Kit 计划、确认并验证 install-latest 或 upgrade-latest 时"
+        },
+        {
+          "entry": "nova.project.config.inspect-plugin-types",
+          "kind": "agent-action",
+          "when": "只读识别目标包文档定义的 SDK/Kit Config 类型"
+        },
+        {
+          "entry": "nova.project.config.ensure-plugin-instances",
+          "kind": "agent-action",
+          "when": "只在已确认 Platform Channel DevelopMode 坐标和类型范围内补齐插件实例"
+        },
+        {
+          "entry": "nova.project.config.validate-coordinate",
+          "kind": "agent-action",
+          "when": "只读校验已确认的 Platform Channel DevelopMode 坐标"
+        },
+        {
+          "entry": "nova.project.config.export-runtime",
+          "kind": "agent-action",
+          "when": "只对已确认坐标导出 ConfigRuntimeSO，不接受任意字段 JSON patch"
+        },
+        {
+          "entry": "nova.project.network.export",
+          "kind": "agent-action",
+          "when": "导出已冻结的 HostKey、NetCmd 或 Proto 代码和数据"
+        },
+        {
+          "entry": "nova.project.config.inspect-bundle-collector",
+          "kind": "agent-action",
+          "when": "只读定位指定ConfigMaster当前坐标对应Collector路径与资产；不接收任意目标坐标，也不修改Collector成员"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory [--feature <id>] [--kind fields|files|entries|functions|features] [--json]; python3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> describe <feature-id> [--json]",
+          "kind": "cli",
+          "when": "macOS/Linux需要只读查询既有功能、参数声明、源码/Docs/Skill/Adapter来源与已知限制时；仅使用消费项目已解析随包快照，不推断effective值"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory [--feature <id>] [--kind fields|files|entries|functions|features] [--json]; py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> describe <feature-id> [--json]",
+          "kind": "cli",
+          "when": "Windows需要只读查询既有功能、参数声明、源码/Docs/Skill/Adapter来源与已知限制时；仅使用消费项目已解析随包快照，不推断effective值"
+        }
+      ],
+      "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
+      "limitations": [
+        "接口语义见所属源码/XML与Docs；查询不执行任务，实际操作按当前Skill及live Action契约验收。",
+        "源码声明默认值不能代表项目资产当前值；执行前读取实际配置，MCP Action 以 live describe 为准。"
+      ],
+      "semanticInputs": [
+        "Assets/Framework/Scripts/Runtime/NovaFramework.Runtime.asmdef",
+        "Assets/Framework/package.json",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Docs/Mail.md",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Docs/MailErrorCode.md",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Docs/MailKitConfig.md",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/NovaFramework.Kit.Network.GameMail.Runtime.asmdef",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/package.json",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Protos/pb_net_mail.proto"
+      ],
+      "navigationInputs": [
+        "Assets/Framework/Docs/START_HERE.md",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Docs/INDEX.md"
+      ],
+      "taskScope": "consumer",
+      "taskRefs": [
+        "sdk-kit.install.enable",
+        "sdk-kit.game.mail"
+      ]
+    },
+    {
+      "id": "package.kit.network.gamerank",
+      "sources": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/RankKitConfig.cs"
+      ],
+      "docs": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Docs/INDEX.md"
+      ],
+      "skills": [
+        "nova-project-onboard-sdk-kit",
+        "nova-project-integrate-network-api",
+        "nova-project-configure-runtime",
+        "nova-project-router"
+      ],
+      "adapters": [
+        {
+          "entry": "nova.project.upm.manage-latest",
+          "kind": "agent-action",
+          "when": "仅通过 nova-project-manage-upm-package 为一个精确的已配置 registry SDK/Kit 计划、确认并验证 install-latest 或 upgrade-latest 时"
+        },
+        {
+          "entry": "nova.project.config.inspect-plugin-types",
+          "kind": "agent-action",
+          "when": "只读识别目标包文档定义的 SDK/Kit Config 类型"
+        },
+        {
+          "entry": "nova.project.config.ensure-plugin-instances",
+          "kind": "agent-action",
+          "when": "只在已确认 Platform Channel DevelopMode 坐标和类型范围内补齐插件实例"
+        },
+        {
+          "entry": "nova.project.config.validate-coordinate",
+          "kind": "agent-action",
+          "when": "只读校验已确认的 Platform Channel DevelopMode 坐标"
+        },
+        {
+          "entry": "nova.project.config.export-runtime",
+          "kind": "agent-action",
+          "when": "只对已确认坐标导出 ConfigRuntimeSO，不接受任意字段 JSON patch"
+        },
+        {
+          "entry": "nova.project.network.export",
+          "kind": "agent-action",
+          "when": "导出已冻结的 HostKey、NetCmd 或 Proto 代码和数据"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory [--feature <id>] [--kind fields|files|entries|functions|features] [--json]; python3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> describe <feature-id> [--json]",
+          "kind": "cli",
+          "when": "macOS/Linux需要只读查询既有功能、参数声明、源码/Docs/Skill/Adapter来源与已知限制时；仅使用消费项目已解析随包快照，不推断effective值"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory [--feature <id>] [--kind fields|files|entries|functions|features] [--json]; py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> describe <feature-id> [--json]",
+          "kind": "cli",
+          "when": "Windows需要只读查询既有功能、参数声明、源码/Docs/Skill/Adapter来源与已知限制时；仅使用消费项目已解析随包快照，不推断effective值"
+        }
+      ],
+      "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
+      "limitations": [
+        "接口语义见所属源码/XML与Docs；查询不执行任务，实际操作按当前Skill及live Action契约验收。",
+        "源码声明默认值不能代表项目资产当前值；执行前读取实际配置，MCP Action 以 live describe 为准。"
+      ],
+      "semanticInputs": [
+        "Assets/Framework/Scripts/Runtime/NovaFramework.Runtime.asmdef",
+        "Assets/Framework/package.json",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Protos/pb_net_rank.proto",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/NovaFramework.Kit.Network.GameRank.Runtime.asmdef",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/nova-samples.json",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/package.json"
+      ],
+      "navigationInputs": [
+        "Assets/Framework/Docs/START_HERE.md",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Docs/INDEX.md"
+      ],
+      "taskScope": "consumer",
+      "taskRefs": [
+        "sdk-kit.install.enable",
+        "sdk-kit.game.rank"
+      ]
+    },
+    {
       "id": "package.kit.network.gamesave",
       "sources": [
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamesave/Nova/Scripts/Runtime/Save.cs",
@@ -13288,6 +13457,110 @@
       ]
     },
     {
+      "id": "sample.GameMailDemo",
+      "sources": [
+        "Assets/Samples/GameMailDemo/Scripts/Editor/SamplePathManifest.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Editor/SamplePathRewriter.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Editor/SampleVersionGuard.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Running/RuntimeHotUpdateEntry.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/DataTypes/Events/DemoPingEventData.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/Procedures/ProcedurePlaying.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.Definitions.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.Methods.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.Visitors.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/DemoGameMailView/DemoGameMailView.Credit.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/DemoGameMailView/DemoGameMailView.Methods.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/DemoGameMailView/DemoGameMailView.Visitors.cs",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/DemoGameMailView/DemoGameMailView.cs"
+      ],
+      "docs": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Docs/INDEX.md"
+      ],
+      "skills": [
+        "nova-project-integrate-network-api",
+        "nova-project-integrate-persistence",
+        "nova-project-check-readiness",
+        "nova-project-setup-entry-scene"
+      ],
+      "adapters": [
+        {
+          "entry": "Packages/manifest.json + Packages/packages-lock.json + <resolved SDK/Kit package>/package.json + <resolved package>/Nova/{Doc,Docs,DOCS}/INDEX.md",
+          "kind": "workspace-inspection",
+          "when": "已安装或本次范围点名 Nova SDK/Kit，且需要只读确认 package id、版本、source、实际根路径和包内文档入口时"
+        },
+        {
+          "entry": "Unity Editor 自动化通道 read-only scene and Console inspection",
+          "kind": "unity-editor-automation",
+          "when": "用户明确允许收集 Unity 或 Play 证据时"
+        }
+      ],
+      "exposure": "Navigation to package documentation and the existing sample verification task; source mapping does not grant execution permission.",
+      "limitations": [
+        "仅在消费项目实际导入对应包版本的 Sample 时适用；开发仓源码存在不证明消费端已导入。",
+        "领取与删除会改变服务端邮箱状态；实际运行应使用测试账号和已冻结的测试邮件，源码导航不证明服务端行为已验收。"
+      ],
+      "navigationInputs": [
+        "Assets/Framework/Docs/START_HERE.md"
+      ],
+      "taskScope": "consumer",
+      "taskRefs": [
+        "project.sample.verify"
+      ]
+    },
+    {
+      "id": "sample.GameRankDemo",
+      "sources": [
+        "Assets/Samples/GameRankDemo/Scripts/Editor/SamplePathManifest.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Editor/SamplePathRewriter.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Editor/SampleVersionGuard.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/DataTypes/Events/DemoPingEventData.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/Procedures/ProcedurePlaying.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.Definitions.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.Methods.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.Visitors.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/DemoGameRankView/DemoGameRankView.Methods.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/DemoGameRankView/DemoGameRankView.Visitors.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/DemoGameRankView/DemoGameRankView.cs",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/DemoGameRankView/DemoRankDimensionRow.cs"
+      ],
+      "docs": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Docs/INDEX.md"
+      ],
+      "skills": [
+        "nova-project-integrate-network-api",
+        "nova-project-check-readiness",
+        "nova-project-setup-entry-scene"
+      ],
+      "adapters": [
+        {
+          "entry": "Packages/manifest.json + Packages/packages-lock.json + <resolved SDK/Kit package>/package.json + <resolved package>/Nova/{Doc,Docs,DOCS}/INDEX.md",
+          "kind": "workspace-inspection",
+          "when": "已安装或本次范围点名 Nova SDK/Kit，且需要只读确认 package id、版本、source、实际根路径和包内文档入口时"
+        },
+        {
+          "entry": "Unity Editor 自动化通道 read-only scene and Console inspection",
+          "kind": "unity-editor-automation",
+          "when": "用户明确允许收集 Unity 或 Play 证据时"
+        }
+      ],
+      "exposure": "Navigation to package documentation and the existing sample verification task; source mapping does not grant execution permission.",
+      "limitations": [
+        "仅在消费项目实际导入对应包版本的 Sample 时适用；开发仓源码存在不证明消费端已导入。",
+        "写分、触发公会榜计分和下榜会改变服务端排行榜数据；实际运行需冻结测试榜单与主体，源码导航不证明服务端行为已验收。"
+      ],
+      "navigationInputs": [
+        "Assets/Framework/Docs/START_HERE.md"
+      ],
+      "taskScope": "consumer",
+      "taskRefs": [
+        "project.sample.verify"
+      ]
+    },
+    {
       "id": "sample.GameSaveDemo",
       "sources": [
         "Assets/Samples/GameSaveDemo/Scripts/Editor/SamplePathManifest.cs",
@@ -18056,6 +18329,10 @@
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamebind/Nova/Scripts/Runtime/Bind.cs#NovaFramework.Kit.Network.GameBind.Runtime.Bind.BindAsync(ThirdLoginProvider,string)",
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamebind/Nova/Scripts/Runtime/Bind.cs#NovaFramework.Kit.Network.GameBind.Runtime.Bind.QueryBindingAsync(string)",
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamelogin/Nova/Scripts/Runtime/Login.cs#NovaFramework.Kit.Network.GameLogin.Runtime.Login.Async(string,string,bool)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/MailKitConfig.cs#NovaFramework.Kit.Network.GameMail.Runtime.MailKitConfig.DisplayName.get()",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/MailKitConfig.cs#NovaFramework.Kit.Network.GameMail.Runtime.MailKitConfig.MailKitConfig()",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/RankKitConfig.cs#NovaFramework.Kit.Network.GameRank.Runtime.RankKitConfig.DisplayName.get()",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/RankKitConfig.cs#NovaFramework.Kit.Network.GameRank.Runtime.RankKitConfig.RankKitConfig()",
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamesave/Nova/Scripts/Runtime/Save.cs#NovaFramework.Kit.Network.GameSave.Runtime.Save.GetAsync(string)",
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamesave/Nova/Scripts/Runtime/Save.cs#NovaFramework.Kit.Network.GameSave.Runtime.Save.GetAsync(string[])",
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamesave/Nova/Scripts/Runtime/Save.cs#NovaFramework.Kit.Network.GameSave.Runtime.Save.SetAsync(string,string)",
@@ -18126,6 +18403,8 @@
       "packageCandidates": [
         "com.solotopia.nova.framework.kit.network.gamebind",
         "com.solotopia.nova.framework.kit.network.gamelogin",
+        "com.solotopia.nova.framework.kit.network.gamemail",
+        "com.solotopia.nova.framework.kit.network.gamerank",
         "com.solotopia.nova.framework.kit.network.gamesave",
         "com.solotopia.nova.framework.sdk.ad",
         "com.solotopia.nova.framework.sdk.admob",
@@ -18253,6 +18532,99 @@
       "packageCandidates": [
         "com.solotopia.nova.framework.kit.network.gamebind",
         "com.solotopia.nova.framework.kit.network.gamelogin"
+      ]
+    },
+    {
+      "id": "sdk-kit.game.mail",
+      "goal": "在既有登录和存档业务中接入邮件查询、操作及奖励对账",
+      "skill": "nova-project-onboard-sdk-kit",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-onboard-sdk-kit/SKILL.md",
+      "functions": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.RefreshSummariesAsync(int,int,PbRealTimeUserInfo)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.GetAllDetailsAsync(int,PbRealTimeUserInfo)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.GetDetailAsync(string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.MarkAsReadAsync(string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.MarkAsReadAsync(IReadOnlyList<string>)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.ClaimAsync(string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.ClaimAllAsync()",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.DeleteReadAsync(string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamemail/Nova/Scripts/Runtime/Mail.cs#NovaFramework.Kit.Network.GameMail.Runtime.Mail.DeleteAllReadAsync()"
+      ],
+      "execution": {
+        "mode": "business-integration",
+        "adapters": [
+          {
+            "entry": "confirmed project-owned business source and existing SDK/Kit entry, lifecycle, identity and idempotency integration",
+            "kind": "workspace-edit",
+            "relation": "direct"
+          },
+          {
+            "entry": "Play Mode state inspection and target package INDEX-documented local initialization probe",
+            "kind": "unity-editor-automation",
+            "relation": "verify"
+          }
+        ],
+        "conditions": [
+          "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
+          "仅实现冻结的项目自有入口、匹配版本公开API、会话/订阅/取消、业务身份与幂等；按需复用Network/UI/Event/Procedure/Persistence，实际写集和验收独立，Ready/Mock不证明厂商结果，真实外部调用须精确授权",
+          "Mail Kit 只负责协议收发和参数校验，不托管邮箱状态或自动发放奖励；业务须按包内 Mail 文档处理邮件 ID 幂等入账和结果未知后的对账。领取与删除会改变服务端邮箱状态，外部验收需单独授权。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": [
+          "device",
+          "external"
+        ]
+      },
+      "packageCandidates": [
+        "com.solotopia.nova.framework.kit.network.gamemail"
+      ]
+    },
+    {
+      "id": "sdk-kit.game.rank",
+      "goal": "接入游戏排行榜配置查询、成绩维护和名次查询",
+      "skill": "nova-project-onboard-sdk-kit",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-onboard-sdk-kit/SKILL.md",
+      "functions": [
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.UpsertAsync(PbRankID,string,long,long,long,string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.ReportPlayerScoreAsync(PbRankID,long)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.UpdatePayloadAsync(PbRankID,string,string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.RemoveAsync(PbRankID,string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.QueryAsync(PbRankID,string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.SelectRangeAsync(PbRankID,long,long,string)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.SelectGuildEntriesAsync(PbRankID,long,long)",
+        "UPMPackages/com.solotopia.nova.framework.kit.network.gamerank/Nova/Scripts/Runtime/Rank.cs#NovaFramework.Kit.Network.GameRank.Runtime.Rank.GetConfigAsync(string,string)"
+      ],
+      "execution": {
+        "mode": "business-integration",
+        "adapters": [
+          {
+            "entry": "confirmed project-owned business source and existing SDK/Kit entry, lifecycle, identity and idempotency integration",
+            "kind": "workspace-edit",
+            "relation": "direct"
+          },
+          {
+            "entry": "Play Mode state inspection and target package INDEX-documented local initialization probe",
+            "kind": "unity-editor-automation",
+            "relation": "verify"
+          }
+        ],
+        "conditions": [
+          "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
+          "仅实现冻结的项目自有入口、匹配版本公开API、会话/订阅/取消、业务身份与幂等；按需复用Network/UI/Event/Procedure/Persistence，实际写集和验收独立，Ready/Mock不证明厂商结果，真实外部调用须精确授权",
+          "仅在项目已启用 RankKitConfig、配置对应网络指令且服务端存在榜单时接入；按包内文档冻结 RankType、SubjectType、期次、维度与主体 ID。成绩更新、计分和下榜会改变服务端数据，外部验收需单独授权。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": [
+          "device",
+          "external"
+        ]
+      },
+      "packageCandidates": [
+        "com.solotopia.nova.framework.kit.network.gamerank"
       ]
     },
     {
@@ -19197,6 +19569,16 @@
         "Assets/Samples/GameLoginDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs#NovaFramework.Kit.Network.GameLogin.Samples.Runtime.ProcedurePreload.RunPreloadAsync(CancellationToken,int,int)",
         "Assets/Samples/GameLoginDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.cs#NovaFramework.Kit.Network.GameLogin.Samples.Runtime.BaseDemoView.OnInit(object)",
         "Assets/Samples/GameLoginDemo/Scripts/Runtime/UIs/DemoGameLoginView/DemoGameLoginView.cs#NovaFramework.Kit.Network.GameLogin.Samples.Runtime.DemoGameLoginView.OnInit(object)",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/Procedures/ProcedurePlaying.cs#NovaFramework.Kit.Network.GameMail.Samples.Runtime.ProcedurePlaying.OnEnter(ProcedureOwner)",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs#NovaFramework.Kit.Network.GameMail.Samples.Runtime.ProcedurePreload.OnEnter(ProcedureOwner)",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs#NovaFramework.Kit.Network.GameMail.Samples.Runtime.ProcedurePreload.RunPreloadAsync(CancellationToken,int,int)",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.cs#NovaFramework.Kit.Network.GameMail.Samples.Runtime.BaseDemoView.OnInit(object)",
+        "Assets/Samples/GameMailDemo/Scripts/Runtime/UIs/DemoGameMailView/DemoGameMailView.cs#NovaFramework.Kit.Network.GameMail.Samples.Runtime.DemoGameMailView.OnInit(object)",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/Procedures/ProcedurePlaying.cs#NovaFramework.Kit.Network.GameRank.Samples.Runtime.ProcedurePlaying.OnEnter(ProcedureOwner)",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs#NovaFramework.Kit.Network.GameRank.Samples.Runtime.ProcedurePreload.OnEnter(ProcedureOwner)",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs#NovaFramework.Kit.Network.GameRank.Samples.Runtime.ProcedurePreload.RunPreloadAsync(CancellationToken,int,int)",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/BaseDemoView/BaseDemoView.cs#NovaFramework.Kit.Network.GameRank.Samples.Runtime.BaseDemoView.OnInit(object)",
+        "Assets/Samples/GameRankDemo/Scripts/Runtime/UIs/DemoGameRankView/DemoGameRankView.cs#NovaFramework.Kit.Network.GameRank.Samples.Runtime.DemoGameRankView.OnInit(object)",
         "Assets/Samples/GameSaveDemo/Scripts/Runtime/Procedures/ProcedurePlaying.cs#NovaFramework.Kit.Network.GameSave.Samples.Runtime.ProcedurePlaying.OnEnter(ProcedureOwner)",
         "Assets/Samples/GameSaveDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs#NovaFramework.Kit.Network.GameSave.Samples.Runtime.ProcedurePreload.OnEnter(ProcedureOwner)",
         "Assets/Samples/GameSaveDemo/Scripts/Runtime/Procedures/ProcedurePreload.cs#NovaFramework.Kit.Network.GameSave.Samples.Runtime.ProcedurePreload.RunPreloadAsync(CancellationToken,int,int)",

@@ -130,16 +130,32 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
                 return;
             }
 
-            LogDebug($"平台待确认购买回调：商品ID={product.definition.id}，等待服务端验单后确认订单。");
+            LogDebug($"收到平台待确认购买回调：商品ID={product.definition.id}。");
             HandlePendingOrder(order, product);
         }
 
         /// <summary>
-        /// OnPurchaseConfirmed 回调：按 Order 类型路由到 ConfirmedOrder 或 FailedOrder 处理。
+        /// 处理平台确认结果。异号提前确认只记录平台结果，业务订单由购买账号的补单流程处理。
         /// </summary>
         /// <param name="order">确认结果订单。</param>
         internal void OnPurchaseConfirmed(Order order)
         {
+            string googleToken = order?.Info?.Google?.PurchaseToken;
+            if (!string.IsNullOrEmpty(googleToken) && m_ForeignGoogleConfirmationTokens.Contains(googleToken))
+            {
+                if (order is ConfirmedOrder)
+                {
+                    LogDebug("购买账号的 Google 消耗品已提前确认，等待购买账号补验。");
+                }
+                else
+                {
+                    m_ForeignGoogleConfirmationTokens.Remove(googleToken);
+                    LogWarning($"购买账号的 Google 消耗品提前确认失败，保留购买账号存档，原因={(order as FailedOrder)?.FailureReason}。");
+                }
+
+                return;
+            }
+
             switch (order)
             {
                 case ConfirmedOrder confirmed:
@@ -195,6 +211,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
             m_CurrentCustomData = null;
             // 释放票据透传参数引用
             m_CurrentReceiptParam = null;
+            m_ForeignGoogleConfirmationTokens.Clear();
         }
 
         /// <summary>

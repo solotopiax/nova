@@ -30,7 +30,7 @@
 
 - [分析事件与推送排查](./FirebasePlugin.md#分析事件与推送分别排查)
 
-- 外部依赖管理包：`com.google.external-dependency-manager@1.2.186`
+- 原生依赖由 Unity EDM 解析。配套 Framework 与安装方法见[安装说明](../../README.md#安装)。
 - [FirebasePlugin.md](./FirebasePlugin.md) — Firebase 聚合插件
 - [FirebasePluginConfig.md](./FirebasePluginConfig.md) — Firebase 插件配置
 

@@ -156,14 +156,14 @@ namespace NovaFramework.Editor
             DevelopMode developMode,
             ExportOperations operations)
         {
-            string tempRoot = IOPath.GetFullPath(IOPath.Combine(settings.SourceDirPath, "_temp"));
+            string tempRoot = GetTempRoot(settings.SourceDirPath);
             IDisposable workspace = null;
             try
             {
                 workspace = EditorUtil.FileSystem.AcquireWorkspace(tempRoot);
                 DeleteTempRoot(tempRoot);
                 using var applier = new EditorUtil.FileSystem.OutputApplier(tempRoot);
-                string stagedCodeDir = IOPath.Combine(applier.StagingRoot, "code~");
+                string stagedCodeDir = GetStagedCodeDir(applier.StagingRoot);
                 HostKeySettings stagedSettings = CreateStagedSettings(
                     settings,
                     applier.StagingRoot,
@@ -235,14 +235,14 @@ namespace NovaFramework.Editor
             string formalClassExportPath,
             ExportOperations operations)
         {
-            string tempRoot = IOPath.GetFullPath(IOPath.Combine(settings.SourceDirPath, "_temp"));
+            string tempRoot = GetTempRoot(settings.SourceDirPath);
             IDisposable workspace = null;
             try
             {
                 workspace = EditorUtil.FileSystem.AcquireWorkspace(tempRoot);
                 DeleteTempRoot(tempRoot);
                 using var applier = new EditorUtil.FileSystem.OutputApplier(tempRoot);
-                string stagedCodeDir = IOPath.Combine(applier.StagingRoot, "code~");
+                string stagedCodeDir = GetStagedCodeDir(applier.StagingRoot);
                 NetCmdSettings stagedSettings = CreateStagedSettings(
                     settings,
                     applier.StagingRoot,
@@ -412,6 +412,12 @@ namespace NovaFramework.Editor
             return result;
         }
 
+        /// <summary>定位 Network 预处理和发布共用的临时根目录。</summary>
+        internal static string GetTempRoot(string source) => IOPath.GetFullPath(IOPath.Combine(source, "_temp"));
+
+        /// <summary>定位暂存生成代码的目录，供实际导出和迁移前检查共用。</summary>
+        internal static string GetStagedCodeDir(string stagingRoot) => IOPath.Combine(stagingRoot, "code~");
+
         /// <summary>
         /// 为当前格式构造 Network 数据暂存路径。
         /// </summary>
@@ -419,7 +425,7 @@ namespace NovaFramework.Editor
         /// <param name="index">单元序号。</param>
         /// <param name="dataFormat">Luban 数据格式。</param>
         /// <returns>带格式对应后缀的暂存路径。</returns>
-        private static string GetStagedDataPath(string stagingRoot, int index, LubanDataFormat dataFormat)
+        internal static string GetStagedDataPath(string stagingRoot, int index, LubanDataFormat dataFormat)
         {
             string fileName = index.ToString("D4") +
                               (dataFormat == LubanDataFormat.Binary ? ".bytes" : ".json");

@@ -15,7 +15,7 @@ This file describes third-party sources, dependency declarations, and public dis
 
 [Core/Editor/DisableBitcode.cs](Core/Editor/DisableBitcode.cs) was imported with the Facebook SDK package and is treated as upstream SDK material unless replaced by a Solotopia-owned implementation.
 
-## Build-Time Native Dependencies Resolved By EDM4U
+## Build-Time Native Dependencies Resolved By Unity EDM
 
 The upstream SDK declares native dependencies in [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](Core/FacebookSDK/Plugins/Editor/Dependencies.xml).
 

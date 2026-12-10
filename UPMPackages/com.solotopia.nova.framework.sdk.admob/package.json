@@ -16,6 +16,6 @@
     "com.solotopia.nova.framework.sdk.ad": "1.2.5"
     },
     "nova": {
-      "requiredFrameworkApiVersion": "0.7.11"
+      "requiredFrameworkApiVersion": "0.7.27"
     }
 }

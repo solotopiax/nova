@@ -4,6 +4,12 @@ This file records notable changes to `com.solotopia.nova.framework.sdk.facebook`
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-10
+
+### Changed
+
+- Facebook 的原生依赖解析器由 Nova Framework 统一安装和升级，所需 Framework 版本为 `0.7.27` 或更高。
+
 ## [0.2.4] - 2026-12-08
 
 ### Changed

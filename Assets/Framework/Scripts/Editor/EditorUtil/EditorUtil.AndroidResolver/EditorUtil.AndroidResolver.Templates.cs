@@ -194,8 +194,8 @@ namespace NovaFramework.Editor
                 }
             }
 
-            /// <summary>只读检查已启用模板；不让开关与磁盘不一致继续落入 EDM 的下载兜底。</summary>
-            internal static void RequireEnabledTemplatesReady()
+            /// <summary>只读核对已启用的模板和文件，Unity EDM 还要求实际启用自定义主 Gradle 模板。</summary>
+            internal static void RequireEnabledTemplatesReady(bool requireMainTemplate = false)
             {
                 RequireProjectDirectory();
                 var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/ProjectSettings.asset");
@@ -208,7 +208,12 @@ namespace NovaFramework.Editor
                         SerializedProperty field = settings.FindProperty(entry.Field);
                         if (field == null || field.propertyType != SerializedPropertyType.Boolean)
                             throw new InvalidOperationException("[AndroidResolver] Android 模板开关尚未适配：" + entry.Field);
-                        if (!field.boolValue) continue;
+                        if (!field.boolValue)
+                        {
+                            if (requireMainTemplate && entry.Field == "useCustomMainGradleTemplate")
+                                throw new InvalidOperationException("[AndroidResolver] Unity EDM 需要启用 Custom Main Gradle Template；请先准备 Android 模板。");
+                            continue;
+                        }
                         string path = Path.Combine("Assets", "Plugins", "Android", entry.Name);
                         if (!File.Exists(path))
                             throw new InvalidOperationException("[AndroidResolver] 已启用模板但文件缺失：" + path + "；先完成 Android 模板准备，再重新计划解析。");

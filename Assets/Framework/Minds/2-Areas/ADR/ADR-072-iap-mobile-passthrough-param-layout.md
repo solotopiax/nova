@@ -41,7 +41,7 @@ Mobile 内购把上下文编码进平台账号字段（Android `ObfuscatedAccoun
 - uid / receiptParam 不要求能解析为 `long`，但必须是合法十六进制，以保证整体是 iOS 可接受的 GUID；非空前导 `0` 会与补位零混淆，因此直接拒绝。tableId 仍按数值编码。
 - `ReceiptParam` 作为独立字段新增在 `IAPRequest` / `IAPResult`（`string` 类型），与自由格式、仅本地往返的 `CustomData` 分离；`IAPResult.ReceiptParam` 为只读、经构造函数回填。
 - 范围 / 格式校验统一在 `MobilePurchaseService.TryValidatePassthroughParams`，由 `PayAsync` 入口调用。tableId 越界、uid / receiptParam 超槽位长度、含非十六进制字符或以 `0` 开头的非空值都直接拒绝支付（`IAPMobileErrorCode.InvalidPassthroughParam`）。`ApplyPurchaseContext` / codec 只做纯编码，不重复校验。
-- 完整 uid 仍由服务端另行同步。客户端用透传参数中的有效 uid 判断平台 `PendingOrder` 的账号归属。当前会话与票据 uid 不匹配或尚未登录时，待确认单只写入票据所属账号的存档。
+- 完整 uid 仍由服务端另行同步。客户端用透传参数中的有效 uid 判断平台 `PendingOrder` 的账号归属。当前会话与票据 uid 不匹配或尚未登录时，待验凭据写入票据所属账号的存档。Google Play 消耗品的确认和后续补验见 [[ADR-077-mobile-iap-order-key-tableid-receiptparam|未完成订单身份]]。
 
 ## 影响
 

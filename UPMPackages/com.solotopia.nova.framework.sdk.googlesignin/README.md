@@ -8,20 +8,24 @@ Android-specific native code inside this UPM package.
 
 完整文档入口见 [Nova/Docs/INDEX.md](./Nova/Docs/INDEX.md)。
 
+## 安装
+
+在 **Nova → Open PlugPals → 外网仓库** 搜索 `com.solotopia.nova.framework.sdk.googlesignin`。本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。[包清单](package.json)
+
 ## What This Package Contains
 
 - [Nova/**](Nova/): Nova-owned C# adapter layer, runtime plugin, configuration, data
   types, editor build processor, tests, and package documentation.
 - [Core/Plugins/Android/**](Core/Plugins/Android/): Nova native Android bridge code that calls Android
   Credential Manager and Google Identity APIs.
-- [Nova/Scripts/Editor/Dependencies/GoogleSignInDependencies.xml](Nova/Scripts/Editor/Dependencies/GoogleSignInDependencies.xml): EDM4U
+- [Nova/Scripts/Editor/Dependencies/GoogleSignInDependencies.xml](Nova/Scripts/Editor/Dependencies/GoogleSignInDependencies.xml): Unity EDM
   dependency declarations for Android Gradle artifacts.
 
 The package does not vendor Google or AndroidX dependency source code.
 
 ## Native Dependencies
 
-Android Google Identity dependencies are resolved by EDM4U through Gradle and
+Android Google Identity dependencies are resolved by Unity EDM through Gradle and
 are not vendored as source in this package:
 
 - `androidx.credentials:credentials:1.3.0`
@@ -67,7 +71,7 @@ still confirm that sample values are intentional for public distribution.
 
 The Google Sign-In package layer, [Nova/**](Nova/), and Nova bridge code under
 [Core/Plugins/Android/**](Core/Plugins/Android/) are Solotopia/Nova content distributed under the
-package license. Build-time dependencies resolved by EDM4U keep their own
+package license. Build-time dependencies resolved by Unity EDM keep their own
 upstream licenses and terms; they are not relicensed as MIT by this package.
 
 Public distribution of this package should retain [LICENSE.md](LICENSE.md) and

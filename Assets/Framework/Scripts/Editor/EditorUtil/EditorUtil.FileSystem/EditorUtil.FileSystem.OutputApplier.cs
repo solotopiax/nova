@@ -23,6 +23,41 @@ namespace NovaFramework.Editor
     {
         public static partial class FileSystem
         {
+            /// <summary>独占创建同目录短临时文件，只在写入成功并关闭后把路径交给调用者发布。</summary>
+            internal static string WriteTemporarySibling(string target, Action<Stream> write)
+            {
+                var output = OpenTemporaryFile(target);
+                string path = output.Name;
+                try
+                {
+                    using (output)
+                    {
+                        write(output);
+                        output.Flush(true);
+                    }
+                    return path;
+                }
+                catch
+                {
+                    System.IO.File.Delete(path);
+                    throw;
+                }
+            }
+
+            /// <summary>同名文件或目录已存在时换名重试，不覆盖已有内容。</summary>
+            private static FileStream OpenTemporaryFile(string path)
+            {
+                string directory = IOPath.GetDirectoryName(path);
+                Directory.CreateDirectory(directory);
+                for (int attempt = 0; ; attempt++)
+                {
+                    string temporaryPath = IOPath.Combine(directory, IOPath.ChangeExtension(IOPath.GetRandomFileName(), ".tmp"));
+                    if (string.Equals(temporaryPath, path, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { return new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None); }
+                    catch (IOException) when (attempt < 2 && (System.IO.File.Exists(temporaryPath) || Directory.Exists(temporaryPath))) { }
+                }
+            }
+
             /// <summary>
             /// 把一批已验证文件替换或精确删除操作作为一个补偿式事务应用。
             /// 文件系统不支持跨文件原子提交，因此失败时通过备份逆序恢复。
@@ -42,10 +77,17 @@ namespace NovaFramework.Editor
                         throw new ArgumentException("Output transaction root cannot be empty.", nameof(tempRoot));
                     }
 
-                    StagingRoot = IOPath.Combine(IOPath.GetFullPath(tempRoot), "_publish");
+                    StagingRoot = GetStagingRoot(tempRoot);
                     m_BackupRoot = IOPath.Combine(StagingRoot, "backup");
                     Directory.CreateDirectory(StagingRoot);
                 }
+
+                /// <summary>返回正式发布和迁移预检共用的暂存目录，不创建文件。</summary>
+                internal static string GetStagingRoot(string tempRoot) => IOPath.Combine(IOPath.GetFullPath(tempRoot), "_publish");
+
+                /// <summary>计算本事务指定序号的回滚副本路径。</summary>
+                internal static string GetBackupPath(string stagingRoot, int index) =>
+                    IOPath.Combine(stagingRoot, "backup", index.ToString("D4") + ".bak");
 
                 internal string StagingRoot { get; }
 
@@ -228,7 +270,7 @@ namespace NovaFramework.Editor
                             continue;
                         }
 
-                        entry.BackupPath = IOPath.Combine(m_BackupRoot, i.ToString("D4") + ".bak");
+                        entry.BackupPath = GetBackupPath(StagingRoot, i);
                         System.IO.File.Copy(entry.TargetPath, entry.BackupPath, true);
                     }
                 }

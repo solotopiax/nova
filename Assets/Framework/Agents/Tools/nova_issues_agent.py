@@ -2458,6 +2458,7 @@ def work(root, folder, worker_id, *, single=False):
                 SELECT id,payload,attempts,json_extract(payload,'$.kind') AS kind,
                        json_extract(payload,'$.data.source') AS source,
                        json_type(payload,'$.data.driver') IS NOT NULL AS has_driver,
+                       json_type(payload,'$.data.compiler_context') IS NOT NULL AS has_compiler_context,
                        COALESCE(json_type(payload,'$.data.codex_hooks'),
                                 json_type(payload,'$.data.application_identifiers')) IS NOT NULL AS has_project_details,
                        json_type(payload,'$.data.point_in_time') IS NOT NULL AS point_in_time_snapshot,
@@ -2519,6 +2520,9 @@ def work(root, folder, worker_id, *, single=False):
         for item in ready:
             if not health:
                 received, error = None, "service-unavailable"
+            elif item["has_compiler_context"] and health.get("compiler_context") is not True:
+                # 和 Editor 共用账本，保留报错时的原始取证，等待支持该字段的服务接收。
+                received, error = None, "server-upgrade-required"
             elif item["kind"] == "hook_activity" and health.get("hook_activity") is not True:
                 received, error = None, "server-upgrade-required"
             elif item["has_driver"] and health.get("usage_drivers") is not True:

@@ -41,7 +41,7 @@
 - `MobileExtendedService.RegisterProductCallbacks` 会分别记录 Controller 尚未挂载、已经注册和注册完成，便于确认商品级回调是否已经接入 Unity IAP。
 - `MobileProductFetchCoordinator` 记录商品定义数量、首次成功、失败与重试；成功态下再次收到成功回调时记录 `AlreadySucceeded` 和商品数量，不重复触发已有购买拉取。
 - `MobileRestoreService.OnExistingPurchasesFetched` 即使收到空订单集合，也会记录 ConfirmedOrder 与 PendingOrder 数量；因此可以区分“已有购买回调未到达”和“回调到达但没有历史订单”。
-- “非当前用户待确认订单，保存并返回”表示本次回调已按票据 UID 分流。核实保存结果时，检查同次存储告警及该 UID 存档中的订单键。已有 `AwaitingConfirm` 记录时会直接保留原记录。
+- “非当前用户待确认订单已保存”表示待验凭据已写到票据 UID 的存档。Google Play 消耗品还可看到发起提前确认及平台回执。已有 `AwaitingConfirm` 的记录保留给购买账号继续确认。玩家是否补单成功要在原账号登录后核对。
 - `MobileStoreService` 继续只负责回调路由，不额外打印 `OnProductsFetched` 到达日志。
 
 ## 当前契约重点

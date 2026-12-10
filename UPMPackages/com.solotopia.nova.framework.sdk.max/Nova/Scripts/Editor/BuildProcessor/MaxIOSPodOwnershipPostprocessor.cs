@@ -22,7 +22,7 @@ using Path = System.IO.Path;
 namespace NovaFramework.SDK.MaxAdPlugin.Editor
 {
     /// <summary>
-    /// 在 EDM4U 生成 SPM 引用和 Podfile 后，将两个 MAX adapter 的原生依赖恢复为 Pods。
+    /// 在 iOS 依赖解析器生成 SPM 引用和 Podfile 后，将两个 MAX adapter 的原生依赖恢复为 Pods。
     /// 不依赖 MaxAdChannelConfig 是否配置；原厂依赖在包安装后就会进入生成工程。
     /// </summary>
     internal static class MaxIOSPodOwnershipPostprocessor
@@ -32,7 +32,7 @@ namespace NovaFramework.SDK.MaxAdPlugin.Editor
         private const int c_TimeoutMs = 120000;
 
         /// <summary>
-        /// 顺序 44 接管两项 MAX 原生依赖；EDM4U 的 SPM/Podfile/install 顺序分别为 35/40/50，Nova 部署下限为 45。
+        /// 顺序 44 接管两项 MAX 原生依赖。Unity EDM 的 SPM/Podfile/install 顺序分别为 35/40/50，Nova 部署下限为 45。
         /// 固定脚本只在当前 pod 子进程的 Ruby 启动阶段加载，完成后直接退出，不运行 pod CLI 或再次安装 Pods。
         /// 工具、包身份、官方 XML 或工程结构不符合已审契约时令构建失败；普通回写异常由脚本恢复原始两文件。
         /// 120 秒超时、强制终止或系统中断无法保证脚本恢复，必须重新导出工程，不复用可能中断的回写结果。

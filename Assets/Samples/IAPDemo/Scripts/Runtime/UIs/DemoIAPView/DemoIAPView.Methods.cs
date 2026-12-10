@@ -106,12 +106,13 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
         }
 
         /// <summary>
-        /// 绑定登录按钮和三个通用 Tab；缺少 package 的 Tab 随后会被隐藏。
+        /// 绑定两个登录入口和三个通用 Tab；缺少 package 的 Tab 随后会被隐藏。
         /// </summary>
         private void BindStaticButtons()
         {
             InitializeStoreModules();
-            BindButton(m_LoginButton, "登录", "Nova.Network.Kit<Login>().Async", OnLoginClick);
+            BindButton(m_LoginButton, "登录", "forceNewAccount: false", () => LoginAsync(false).Forget());
+            BindButton(m_ForceLoginButton, "强制登录", "forceNewAccount: true", () => LoginAsync(true).Forget());
             BindTabButton(m_MobileTabButton, "移动支付",
                 () => SelectTab(DemoIAPStoreKind.Mobile, "移动支付"));
             BindTabButton(m_ThirdPayTabButton, "第三方支付",
@@ -139,19 +140,11 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
         }
 
         /// <summary>
-        /// 登录按钮点击入口。
+        /// 通过 GameLogin 登录，仅在当前页面会话显示结果并打开支付面板。
         /// </summary>
-        private void OnLoginClick()
-        {
-            LoginAsync().Forget();
-        }
-
-        /// <summary>
-        /// 登录账号；成功后仅向仍持有启动时 Bridge 的打开页面显示已安装商店。
-        /// GameLogin 没有页面取消参数，其异常保持原传播路径，旧会话结果不回写登录状态。
-        /// </summary>
+        /// <param name="forceNewAccount">是否请求服务端强制创建新游客账号。</param>
         /// <returns>异步任务。</returns>
-        private async UniTaskVoid LoginAsync()
+        private async UniTaskVoid LoginAsync(bool forceNewAccount)
         {
             DemoIAPBridge bridge = m_IapBridge;
             if (!IsCurrentBridge(bridge) || m_LoggedIn || m_LoginInProgress)
@@ -160,15 +153,12 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
             }
 
             m_LoginInProgress = true;
-            if (m_LoginButton != null)
-            {
-                m_LoginButton.interactable = false;
-                SetButtonLabel(m_LoginButton, "登录中…");
-            }
+            SetLoginButtonsBusy(true, forceNewAccount);
+            string action = forceNewAccount ? "强制登录" : "登录";
 
             try
             {
-                NetResponse<PbNetLoginResp> response = await Nova.Network.Kit<Login>().Async(string.Empty, string.Empty, false);
+                NetResponse<PbNetLoginResp> response = await Nova.Network.Kit<Login>().Async(string.Empty, string.Empty, forceNewAccount);
                 // GameLogin 没有页面取消参数；保持其身份处理，仅丢弃已经失效页面的展示结果。
                 if (!IsCurrentBridge(bridge))
                 {
@@ -176,7 +166,7 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
                 }
                 if (!response.IsSuccess)
                 {
-                    AppendFeedback("登录失败：" + response.ErrorCode + "，" + response.ErrorMessage, FeedbackLevel.Error);
+                    AppendFeedback(action + "失败：" + response.ErrorCode + "，" + response.ErrorMessage, FeedbackLevel.Error);
                     return;
                 }
 
@@ -184,7 +174,7 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
                 SetAuthenticatedContentActive(true);
                 ShowFirstAvailableTab();
                 BuildAllStoreProducts();
-                AppendFeedback("登录成功，已展示当前工程安装的支付商店。", FeedbackLevel.Success);
+                AppendFeedback(action + "成功，已展示当前工程安装的支付商店。", FeedbackLevel.Success);
                 bridge.CheckLocalOrdersAsync().Forget();
                 RefreshAllPaymentStateAsync().Forget();
             }
@@ -193,11 +183,7 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
                 if (IsCurrentBridge(bridge))
                 {
                     m_LoginInProgress = false;
-                    if (!m_LoggedIn && m_LoginButton != null)
-                    {
-                        m_LoginButton.interactable = true;
-                        SetButtonLabel(m_LoginButton, "登录");
-                    }
+                    SetLoginButtonsBusy(false);
                 }
             }
         }
@@ -408,18 +394,41 @@ namespace NovaFramework.Sdk.IAP.Samples.Runtime
         }
 
         /// <summary>
-        /// 根据登录状态互斥显示登录按钮和认证内容。
+        /// 根据登录状态互斥显示登录操作栏和认证内容。
         /// </summary>
         /// <param name="active">是否显示认证内容。</param>
         private void SetAuthenticatedContentActive(bool active)
         {
-            if (m_LoginButton != null)
+            if (m_LoginActions != null)
+            {
+                m_LoginActions.SetActive(!active);
+            }
+            else if (m_LoginButton != null)
             {
                 m_LoginButton.gameObject.SetActive(!active);
             }
             if (m_AuthenticatedContent != null)
             {
                 m_AuthenticatedContent.SetActive(active);
+            }
+        }
+
+        /// <summary>
+        /// 一个登录请求等待期间禁用两个入口，只在被点击的按钮上显示等待文案。
+        /// </summary>
+        /// <param name="busy">是否正在等待登录响应。</param>
+        /// <param name="forceNewAccount">当前等待是否由强制登录发起。</param>
+        private void SetLoginButtonsBusy(bool busy, bool forceNewAccount = false)
+        {
+            if (m_LoginButton != null)
+            {
+                m_LoginButton.interactable = !busy;
+                SetButtonLabel(m_LoginButton, busy && !forceNewAccount ? "登录中…" : "登录");
+            }
+            if (m_ForceLoginButton != null)
+            {
+                m_ForceLoginButton.interactable = !busy;
+                SetButtonLabel(m_ForceLoginButton, busy && forceNewAccount ? "强制登录中…" : "强制登录");
             }
         }
 

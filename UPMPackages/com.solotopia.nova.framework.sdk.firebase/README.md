@@ -8,13 +8,7 @@ Firebase 聚合插件，统一接入分析、崩溃、FCM 推送、远程配置�
 
 ## 安装
 
-通过 Nova 私域 UPM 注册表以 UPM 依赖形式接入（注册表地址向 Nova Framework 内部开发人员索取）：
-
-```json
-"dependencies": {
-  "com.solotopia.nova.framework.sdk.firebase": "0.2.2"
-}
-```
+在 **Nova → Open PlugPals → 外网仓库** 搜索 `com.solotopia.nova.framework.sdk.firebase`。本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。[包清单](package.json)
 
 ## 能力概览
 

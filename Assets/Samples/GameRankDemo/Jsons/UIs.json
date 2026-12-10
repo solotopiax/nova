@@ -1,0 +1,12 @@
+﻿{
+  "UI1": [
+    {
+      "Name": "DemoGameRankView",
+      "Desc": "GameRank 演示 Demo 视图",
+      "AssetLocation": "DemoGameRankView",
+      "UIGroupName": "Demo",
+      "PauseCoveredUIView": false,
+      "InObjectPools": false
+    }
+  ]
+}

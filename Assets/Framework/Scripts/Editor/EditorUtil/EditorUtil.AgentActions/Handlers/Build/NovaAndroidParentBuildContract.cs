@@ -68,7 +68,7 @@ namespace NovaFramework.Editor
             new[] { "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Build/AndroidGenerateToolchainContract.cs", "88c0f84f19003a7bb1752880feba534302bfeebc4199c23ea8c077c546de0a78" },
             new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Native/NativeBuildPreviewObservers.cs", "4094febb68b8dade04c9158afee5a77ea196ffd9165d0576b775d7aec9c135cd" },
             new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Core/NovaBuildShared.cs", "4024f716e33ea5eacb06e02c04624a4ffdc4c9716aeae5b88273ef6303690e78" },
-            new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Core/NovaBuildPreprocessor.cs", "b49ae79eea5bedbafa52e04e37ea7f2c20f2fae735a594ae5d0898aab83b6722" },
+            new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Core/NovaBuildPreprocessor.cs", "5b77ea56a7220b9162c53c7935cfdc1ccce044027720716927cad3eb322d8fb3" },
             new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Core/NovaBuildPostprocessor.cs", "8efdd2edeb3b2c811f8ac58d42d001284bf6a5d59f24502b7b92d3cb2a409513" },
             new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Core/NovaSDKBuildProcessor.cs", "a1a8c442997b86e38b541245a815aa491b9282de92913d8fdc478e798ac3441a" },
             new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Context/NovaBuildContext.cs", "cfe87a61d6fb8a74ac3a1128d6fa5dc18c63b947f4db91dad76839f3095a6892" },

@@ -1,0 +1,60 @@
+{
+  "commands": [
+    {
+      "Name": "GameMailRefreshSummaries",
+      "Desc": "刷新邮件摘要与未读数",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/previews"
+    },
+    {
+      "Name": "GameMailGetAllDetails",
+      "Desc": "查询所有邮件的详情",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/list"
+    },
+    {
+      "Name": "GameMailGetDetail",
+      "Desc": "查询单封邮件详情",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/detail"
+    },
+    {
+      "Name": "GameMailMarkAsRead",
+      "Desc": "标记邮件已读",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/read"
+    },
+    {
+      "Name": "GameMailClaim",
+      "Desc": "邮件领取奖励",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/claim"
+    },
+    {
+      "Name": "GameMailClaimAll",
+      "Desc": "邮件一键领取",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/claim-all"
+    },
+    {
+      "Name": "GameMailDeleteRead",
+      "Desc": "删除指定已读邮件",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/delete"
+    },
+    {
+      "Name": "GameMailDeleteAllRead",
+      "Desc": "删除全部已读邮件",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/delete-all-read"
+    }
+  ]
+}

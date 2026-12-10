@@ -1,0 +1,22 @@
+{
+  "samples": [
+    {
+      "displayName": "GameRankDemo",
+      "description": "登录后，可上报成绩、管理榜单条目和展示数据、查询排名与榜单配置，以及触发公会榜计分。",
+      "sampleName": "GameRankDemo",
+      "sourceDir": "Assets/Samples/GameRankDemo",
+      "expectedNamespace": "NovaFramework.Kit.Network.GameRank.Samples.Runtime",
+      "expectedEntranceProcedure": "ProcedurePreload",
+      "sampleManifestRelative": "Editor/SamplePathManifest.asset",
+      "devPathPrefix": "Assets/Samples/GameRankDemo",
+      "generatedDirectories": [
+        "Dlls/AOTMetas",
+        "Dlls/GameDlls"
+      ],
+      "sampleDependencies": [
+        "com.solotopia.nova.framework.kit.network.gamelogin",
+        "com.solotopia.nova.framework.sdk.tga"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.luban",
-  "version": "10.1.1",
+  "version": "10.1.2",
   "license": "SEE LICENSE IN LICENSE.md",
   "coreVersion": "4.11.0",
   "displayName": "Luban",
@@ -18,6 +18,6 @@
     "name": "Solotopia"
   },
   "nova": {
-    "releaseTime": "2026-11-13T07:05:43Z"
+    "releaseTime": "2026-12-10T09:48:30Z"
   }
 }

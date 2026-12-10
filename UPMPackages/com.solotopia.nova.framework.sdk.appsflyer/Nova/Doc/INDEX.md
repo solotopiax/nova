@@ -15,7 +15,7 @@
 
 - [首启归因与账号对照](./AppsFlyerPlugin.md#首启没有归因或账号对不上)
 
-- 外部依赖管理包：`com.google.external-dependency-manager@1.2.186`
+- 原生依赖由 Unity EDM 解析。配套 Framework 与安装方法见[安装说明](../../README.md#安装)。
 - [AppsFlyerPlugin.md](./AppsFlyerPlugin.md) — AppsFlyer 归因埋点插件
 
 ## 平台知识入口

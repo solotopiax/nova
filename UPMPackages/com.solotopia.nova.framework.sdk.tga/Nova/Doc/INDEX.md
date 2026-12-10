@@ -33,6 +33,7 @@
 
 ## 相关
 
+- [数数原厂源码修改记录与升级复验](../../CORE_PATCHES.md)
 - [采集事件与登录绑定排查](./TGAPlugin.md#采集事件与登录绑定分别排查)
 
 - [TGAPlugin.md](./TGAPlugin.md) — TGA 埋点插件

@@ -1,4 +1,5 @@
-﻿using System;
+﻿// modify: local fork (Modified by Nova, #520) - 增加 PC 自动埋点回调的实例可用性检查。
+using System;
 using System.Collections.Generic;
 using ThinkingSDK.PC.Config;
 using ThinkingSDK.PC.DataModel;
@@ -17,26 +18,44 @@ namespace ThinkingSDK.PC.Main
         private static readonly Dictionary<string, ThinkingSDKInstance> LightInstances = new Dictionary<string, ThinkingSDKInstance>();
         private static string CurrentAppid;
 
+        /// <summary>按指定标识寻找实例，同名时优先使用轻实例。</summary>
+        /// <param name="appId">实例标识，按原厂规则移除其中的空格。</param>
+        /// <returns>已登记的显式实例。标识为空或找不到实例时返回空值。</returns>
+        private static ThinkingSDKInstance GetNamedInstance(string appId)
+        {
+            if (string.IsNullOrEmpty(appId))
+            {
+                return null;
+            }
+
+            appId = appId.Replace(" ", "");
+            ThinkingSDKInstance instance;
+            if (!LightInstances.TryGetValue(appId, out instance))
+            {
+                Instances.TryGetValue(appId, out instance);
+            }
+
+            return instance;
+        }
+
+        /// <summary>解析直接调用 SDK 使用的实例，显式标识无匹配时沿用原厂默认实例查找。</summary>
+        /// <param name="appId">要查找的实例标识，可为空。</param>
+        /// <returns>显式实例或默认实例。默认实例键无效时保留原厂的字典异常。</returns>
         private static ThinkingSDKInstance GetInstance(string appId)
         {
-            ThinkingSDKInstance instance = null;
-            if (!string.IsNullOrEmpty(appId))
-            {
-                appId = appId.Replace(" ", "");
-                if (LightInstances.ContainsKey(appId))
-                {
-                    instance = LightInstances[appId];
-                }
-                else if (Instances.ContainsKey(appId))
-                {
-                    instance = Instances[appId];
-                }
-            }
-            if (instance == null)
-            {
-                instance = Instances[CurrentAppid];
-            }
-            return instance;
+            return GetNamedInstance(appId) ?? Instances[CurrentAppid];
+        }
+
+        /// <summary>检查自动埋点回调能否使用显式实例或当前默认实例。</summary>
+        /// <param name="appId">自动埋点组件保存的实例标识。</param>
+        /// <returns>任一查找路径取得有效实例时为真，两个实例都不可用时为假。</returns>
+        internal static bool HasAutoTrackInstance(string appId)
+        {
+            ThinkingSDKInstance current;
+            return GetNamedInstance(appId) != null ||
+                (!string.IsNullOrEmpty(CurrentAppid) &&
+                 Instances.TryGetValue(CurrentAppid, out current) &&
+                 current != null);
         }
 
         public static ThinkingSDKInstance CurrentInstance()

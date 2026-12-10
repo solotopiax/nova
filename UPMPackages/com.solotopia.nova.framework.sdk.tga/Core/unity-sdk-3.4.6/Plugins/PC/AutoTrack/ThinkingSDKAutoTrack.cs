@@ -1,3 +1,4 @@
+// modify: local fork (Modified by Nova, #520) - 焦点及退出回调在 PC 实例失效后跳过自动埋点。
 using System.Collections.Generic;
 using UnityEngine;
 using ThinkingSDK.PC.Main;
@@ -21,8 +22,18 @@ public class ThinkingSDKAutoTrack : MonoBehaviour
     void Start()
     {
     }
+
+    /// <summary>
+    /// 按焦点变化处理前后台事件和计时。Unity 在实例失效后仍可触发此回调，此时跳过事件和队列发送。
+    /// </summary>
+    /// <param name="hasFocus">获焦时为真，失焦或从前台退出时为假。</param>
     void OnApplicationFocus(bool hasFocus)
     {
+        if (!ThinkingPCSDK.HasAutoTrackInstance(mAppId))
+        {
+            return;
+        }
+
         if (hasFocus)
         {
             if ((mAutoTrackEvents & TDAutoTrackEventType.AppStart) != 0)

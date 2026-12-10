@@ -20,15 +20,21 @@ using IOPath = System.IO.Path;
 
 namespace NovaFramework.Editor
 {
-    /// <summary>把首次观察到的原文件镜像到 Library 下独立目录，用可读清单保存恢复边界。</summary>
+    /// <summary>在 Library 下记录原文件和恢复边界，新事务用固定长度文件名保存备份。</summary>
     internal sealed class NetworkCmdMigrationBackup
     {
+        private const int LegacyVersion = 1;
+        private const int CurrentVersion = 2;
+        private const int WindowsLegacyPathLength = 260;
+
         private sealed class FileRecord
         {
             [JsonProperty(Required = Required.Always)]
             public string path;
             [JsonProperty(Required = Required.AllowNull, NullValueHandling = NullValueHandling.Include)]
             public string sha256;
+            [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+            public string backup;
         }
 
         private sealed class DirectoryRecord
@@ -42,7 +48,7 @@ namespace NovaFramework.Editor
         private sealed class Manifest
         {
             [JsonProperty(Required = Required.Always)]
-            public int version = 1;
+            public int version = CurrentVersion;
             [JsonProperty(Required = Required.Always)]
             public string status = "capturing";
             [JsonProperty(Required = Required.Always)]
@@ -54,8 +60,33 @@ namespace NovaFramework.Editor
         }
 
         private static readonly string s_Project = IOPath.GetFullPath(IOPath.Combine(Application.dataPath, ".."));
+        private static readonly Lazy<bool> s_WindowsUsesLegacyPathLimit = new(ProbeWindowsLegacyPathLimit);
         private string ManifestPath => IOPath.Combine(Root, "manifest.json");
         internal string Root { get; }
+
+        internal static string BatchesRoot => IOPath.Combine(s_Project, "Library", "Nova", "NetMig");
+
+        /// <summary>先预检候选目录，再独占登记八位批次号。重名时另选号，旧备份保留原位。</summary>
+        internal static NetworkCmdMigrationBackup CreateNew(Action<string> validate)
+        {
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                string root = IOPath.Combine(BatchesRoot, Guid.NewGuid().ToString("N").Substring(0, 8));
+                RejectLinks(root);
+                if (Directory.Exists(root) || File.Exists(root)) continue;
+                validate(root);
+                Directory.CreateDirectory(root);
+                string claim = IOPath.Combine(root, "manifest.lock");
+                try
+                {
+                    // 两个进程同时选中同一目录时，只有创建首个锁文件的一方可初始化清单。
+                    using var reservation = new FileStream(claim, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                }
+                catch (IOException) when (File.Exists(claim)) { continue; }
+                return new NetworkCmdMigrationBackup(root);
+            }
+            throw new IOException("无法分配独立的迁移备份目录，请重新预览后重试。");
+        }
 
         /// <summary>新建或重开当前项目 Library 内的独立备份目录；既有清单保留其原始记录。</summary>
         internal NetworkCmdMigrationBackup(string backupRoot)
@@ -140,7 +171,7 @@ namespace NovaFramework.Editor
                 if (file.sha256 == null) removeFiles.Add(file.path);
                 else
                 {
-                    if (Digest(BackupFile(file.path)) != file.sha256)
+                    if (Digest(BackupFile(manifest.version, file)) != file.sha256)
                         throw new InvalidDataException("迁移备份原件校验失败：" + file.path);
                     existingFiles.Add(file.path);
                 }
@@ -166,7 +197,7 @@ namespace NovaFramework.Editor
             {
                 string target = AssetFile(file.path);
                 if (!File.Exists(target) || Digest(target) != file.sha256)
-                    AtomicWrite(target, stream => CopyTo(BackupFile(file.path), stream));
+                    AtomicWrite(target, stream => CopyTo(BackupFile(manifest.version, file), stream));
             }
             // 创建文件夹的旁车在目录清理之后处理。若有无关文件留下，连同该文件夹身份一起保留。
             var deferredMetas = new HashSet<string>(removeDirs.Select(dir => dir + ".meta"), StringComparer.Ordinal);
@@ -200,7 +231,7 @@ namespace NovaFramework.Editor
             }
         }
 
-        /// <summary>保存文件到 files/Assets 镜像中，记录 SHA-256；null 摘要表示迁移前不存在。</summary>
+        /// <summary>按清单版本保存原件及 SHA-256；缺失的原件只登记路径，供恢复时清理。</summary>
         private void CaptureFile(Manifest manifest, string relative)
         {
             if (manifest.files.Any(item => item.path == relative)) return;
@@ -209,15 +240,16 @@ namespace NovaFramework.Editor
                 throw new InvalidDataException("迁移备份中存在大小写冲突或文件类型变化：" + relative);
             string source = AssetFile(relative);
             if (Directory.Exists(source)) throw new InvalidDataException("迁移文件位置指向目录：" + relative);
-            string hash = null;
+            var record = new FileRecord { path = relative };
             if (File.Exists(source))
             {
-                string copy = BackupFile(relative);
+                if (manifest.version == CurrentVersion) record.backup = BackupName(manifest.files.Count);
+                string copy = BackupFile(manifest.version, record);
                 AtomicWrite(copy, stream => CopyTo(source, stream));
-                hash = Digest(copy);
-                if (hash != Digest(source)) throw new IOException("备份期间文件发生变化：" + relative);
+                record.sha256 = Digest(copy);
+                if (record.sha256 != Digest(source)) throw new IOException("备份期间文件发生变化：" + relative);
             }
-            manifest.files.Add(new FileRecord { path = relative, sha256 = hash });
+            manifest.files.Add(record);
         }
 
         /// <summary>记录目录初始存在性，重叠文件和目录捕获均保留首次记录。</summary>
@@ -257,15 +289,19 @@ namespace NovaFramework.Editor
         {
             RejectLinks(ManifestPath);
             var manifest = JsonConvert.DeserializeObject<Manifest>(File.ReadAllText(ManifestPath));
-            if (manifest == null || manifest.version != 1 || manifest.files == null || manifest.directories == null ||
+            if (manifest == null || (manifest.version != LegacyVersion && manifest.version != CurrentVersion) ||
+                manifest.files == null || manifest.directories == null ||
                 manifest.trees == null || string.IsNullOrWhiteSpace(manifest.status))
                 throw new InvalidDataException("迁移备份清单无效：" + ManifestPath);
             var entries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var file in manifest.files)
+            for (int i = 0; i < manifest.files.Count; i++)
             {
+                var file = manifest.files[i];
                 if (file == null || !entries.Add(file.path) || AssetRelative(file.path) != file.path ||
                     (file.sha256 != null && (file.sha256.Length != 64 || !file.sha256.All(Uri.IsHexDigit))))
                     throw new InvalidDataException("迁移备份文件条目无效。");
+                if (manifest.version == CurrentVersion && file.backup != (file.sha256 == null ? null : BackupName(i)))
+                    throw new InvalidDataException("迁移备份文件名无效：" + file.path);
             }
             foreach (var dir in manifest.directories)
                 if (dir == null || !entries.Add(dir.path) || AssetRelative(dir.path) != dir.path)
@@ -299,10 +335,14 @@ namespace NovaFramework.Editor
         /// <summary>解析项目路径；每次恢复写入前重新检查已有的路径段。</summary>
         private string AssetFile(string relative) => IOPath.Combine(s_Project, AssetRelative(relative));
 
-        /// <summary>从已校验的项目相对路径定位备份原件，只访问当前事务的 files 子目录。</summary>
-        private string BackupFile(string relative)
+        /// <summary>用清单中的零基序号得到固定长度的备份名。记录只追加，未提交的副本可在重试时替换。</summary>
+        private static string BackupName(int index) => (index + 1).ToString("X8") + ".bak";
+
+        /// <summary>解析已校验的备份记录。旧版本保留原有镜像布局，新版本只使用清单的固定长度名称。</summary>
+        private string BackupFile(int version, FileRecord file)
         {
-            string backup = IOPath.Combine(Root, "files", AssetRelative(relative));
+            string name = version == LegacyVersion ? AssetRelative(file.path) : file.backup;
+            string backup = IOPath.Combine(Root, "files", name);
             RejectLinks(backup);
             return backup;
         }
@@ -349,22 +389,53 @@ namespace NovaFramework.Editor
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
         }
 
-        /// <summary>使用唯一同目录临时文件，刷盘后只以替换或移动发布；异常时保留旧目标。</summary>
-        private static void AtomicWrite(string path, Action<Stream> write)
+        /// <summary>在 Windows 旧路径限制生效时提前报告不可写的目标，预留原子写入的同目录临时文件。</summary>
+        internal static void CheckWindowsWritePath(string path, string operation, bool atomic = false)
         {
-            Directory.CreateDirectory(IOPath.GetDirectoryName(path));
-            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            if (IOPath.DirectorySeparatorChar != '\\') return;
+            string fullPath = IOPath.GetFullPath(path);
+            int length = fullPath.Length;
+            if (atomic)
+                length = Math.Max(length, IOPath.Combine(IOPath.GetDirectoryName(fullPath), "00000000.tmp").Length);
+            if (ExceedsWindowsLimit(length))
+                throw new PathTooLongException($"当前 Windows Unity 无法{operation}，所需路径长度为 {length} 字符。请缩短项目或相关目录后重试。\n{fullPath}");
+        }
+
+        /// <summary>仅在路径达到传统上限时探测当前 Windows 编辑器的实际能力。</summary>
+        internal static bool ExceedsWindowsLimit(int length) => IOPath.DirectorySeparatorChar == '\\' &&
+            length >= WindowsLegacyPathLength && s_WindowsUsesLegacyPathLimit.Value;
+
+        /// <summary>用当前 Editor 的 FileStream 探测 260 字符路径；探测文件由系统在句柄关闭时删除。</summary>
+        private static bool ProbeWindowsLegacyPathLimit()
+        {
+            string directory = IOPath.GetFullPath(IOPath.GetTempPath()).TrimEnd(IOPath.DirectorySeparatorChar);
+            string stem = IOPath.GetRandomFileName();
+            int nameLength = WindowsLegacyPathLength - directory.Length - 1;
+            if (nameLength < stem.Length || !Directory.Exists(directory)) return false;
+            string sample = IOPath.Combine(directory, stem.PadRight(nameLength, '0'));
             try
             {
-                using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    write(output);
-                    output.Flush(true);
-                }
+                using var probe = new FileStream(sample, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    4096, FileOptions.DeleteOnClose);
+                return false;
+            }
+            catch (PathTooLongException) { return true; }
+            catch (DirectoryNotFoundException) when (Directory.Exists(directory)) { return true; }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        /// <summary>把数据刷入同目录短临时文件，再以替换或移动发布；只清理由本次创建的临时文件。</summary>
+        private static void AtomicWrite(string path, Action<Stream> write)
+        {
+            string temp = EditorUtil.FileSystem.WriteTemporarySibling(path, write);
+            try
+            {
                 if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
+                temp = null;
             }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            finally { if (temp != null && File.Exists(temp)) File.Delete(temp); }
         }
     }
 }

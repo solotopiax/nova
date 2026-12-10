@@ -95,6 +95,10 @@ Nova.Network
 - 改 UWR 与主备路由：[[ADR-083-uwr-primary-fallback-network]]
 - 查分地区双线路与俄区专用域名落地：[[RES-012-regional-network-lines-and-ru-playbook]]
 - 查云存档并发裁决、全量替换与回档边界：[[RES-013-gamesave-server-boundaries]]
+- 新做需要新接口的 Kit：服务端先起 proto、测试环境联调、字段只追加/废弃即 reserved、号段找服务端分配：[[RES-018-server-client-api-collaboration]]
+- 内部 Web 工具（网页物料配置后台等）的服务端入口：新二级域名 + 独立新服务、简单认证，不挂 Game 入口：[[RES-019-server-entry-and-web-tools-service]]
+- 查排行榜加密 IV 粒度、限流语义与 channel 是否分榜：固定 AppAesIV 每 App 一套后台生成、限流 HTTP200+业务码1600 非 429、channel 不分榜：[[RES-021-gamerank-server-boundaries]]
+- 查强时效玩法以谁的钟为准、玩家改本机时间谁来挡：响应头 timestamp 每响应回填可直接当权威钟；活动时间以服务器钟为准，但比对/裁决全在客户端业务侧、服务端不兜底也不校验钟偏：[[RES-022-server-time-and-clock-responsibility]]
 
 ## 关联
 

@@ -72,7 +72,7 @@ namespace NovaFramework.SDK.IAP.Mobile.Runtime
             ctrl.OnStoreConnected += m_Hub.StoreService.OnStoreConnected;
             // 商店连接断开：初始化阶段转为失败，运行期只记录断连状态。
             ctrl.OnStoreDisconnected += m_Hub.StoreService.OnStoreDisconnected;
-            // 平台购买进入 Pending：客户端验单成功后再 ConfirmPurchase。
+            // 待确认购买由 PurchaseService 核对归属，再选择验单或为购买账号提前确认。
             ctrl.OnPurchasePending += m_Hub.StoreService.OnPurchasePending;
             // 平台购买被延期：家长控制等场景，仅记录等待状态。
             ctrl.OnPurchaseDeferred += m_Hub.StoreService.OnPurchaseDeferred;

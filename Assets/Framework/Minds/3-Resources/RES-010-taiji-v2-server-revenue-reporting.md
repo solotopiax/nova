@@ -9,7 +9,7 @@ date: 2026-12-08
 source: 云端服务器团队 2026-12-04 说明与《Taiji v2 收入规则 2.5/3.0 约定》
 author: Nova team
 aliases: [太极收入规则, Taiji v2 统一收入上报]
-keywords: [IAA, IAP, Firebase, AppsFlyer, TGA, S2S, ad_ilrd, pay_success, nova_price, 阈值, 金额精度, 打点流水]
+keywords: [IAA, IAP, Firebase, AppsFlyer, TGA, S2S, ad_ilrd, pay_success, nova_price, 阈值, 金额精度, 打点流水, 跨链路去重, 运营自配事件]
 tags: [resource, sdk, analytics, revenue]
 related:
   - "[[RES-007-acquisition-and-analytics-platforms|RES-007]]"
@@ -60,10 +60,19 @@ IAA 计划可按广告类型筛选，包括 `rewarded`（激励视频）、`inte
 ## 客户端已有依据与待确认项
 
 1. **收入协议。** Nova 广告包 `com.solotopia.nova.framework.sdk.ad` 已提供 `pb_net_iaa_report.proto`。发送端用 `PbNetIAAReportReq` 构造请求，`iaa.price_usd` 传美元金额，广告示例配置的命令名为 `AdRevenueReport`。IAP 包文档也将 `pay_success` 列为服务端事件。仍需服务端核对线上 IAA 接收协议与包内版本、字段映射是否一致，以及 IAP 收入从哪一步进入太极、使用哪些消息和字段。[按已安装的 SDK 包定位文档](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
-2. **跨链路去重。** 同一笔收入是否会同时经太极 S2S 和客户端 Track 插件直报 Firebase 或 AppsFlyer，以及平台按什么标识去重，均待服务端核实。广告协议的 `report_id` 可用于核对同一请求的重试，跨链路去重还需用同一笔收入对照两路记录。协议和去重口径确认后更新本条目。[客户端一次事件的多个接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)
+2. **跨链路关系（2026-12-09 已确认）。** 太极 S2S 与客户端 Track 插件直报是两条独立链路：太极上报的是运营在管理后台自配的事件，客户端广告 ILRD、IAP 通用埋点走插件另一路。不存在同一笔收入双报后由平台按 transaction_id、订单号或 report_id 跨链路去重的机制，也没有「接太极即关客户端收入直报」的约定；取数各看各的，不混算、不相加。广告协议的 `report_id` 只用于本链路请求重试的按日幂等，不承担跨链路对齐。[客户端一次事件的多个接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)
 
 平台侧如何验收事件，见 [[RES-007-acquisition-and-analytics-platforms|归因与分析平台]]。核对扣款、履约和商店确认，见 [[RES-008-store-billing-and-release|商店交易确认与上架验收]]。相关接入入口见 [[MOC-SDK|SDK 第三方接入图谱]]。
 
 ## 2026-12-08 · 两种规则在平台流水中如何读数
 
 按服务端规则文档，2.5 金额事件发送该区间的美元阈值，保留 6 位小数；3.0 金额事件发送清零前的累计快照，沿用 4 位小数格式。金额事件的 `currency` 为 `USD`，次数事件的 `currency` 为 `count` 且值为整数。值和单位在规则命中时确定，异步投递时不会重新读取配置。同笔输入若在 2.5 的 `once` 计划中首次跨过数个阈值，会先生成当次全部整倍数事件，再封存计划。
+
+## 2026-12-09 · 太极通道与客户端直报各看各的，不做跨链路去重
+
+云端服务器团队确认，太极 S2S 与客户端 SDK 直报「是两码事，不是一个东西」：
+
+1. 太极事件由运营在管理后台自行配置，属独立的运营数据通道；客户端经 AppsFlyer/Firebase 插件直报的广告 ILRD 与内购事件是另一条链路。
+2. 不存在同一笔收入两路都报、由 Firebase/AppsFlyer 按 transaction_id、订单号或 report_id 自动跨链路去重的机制；接入太极也不要求关闭客户端的收入直报。
+3. 核对数据按用途选通道：运营配置事件看太极后台，广告与内购看客户端插件对应的平台，AppsFlyer 内购付费另走游戏服 S2S（见 [[RES-007-acquisition-and-analytics-platforms|RES-007]]）；两路数字不混算、不相加。
+4. IAA 上报协议的 report_id 仅保证同一上报请求重试的按日幂等，不是跨链路对齐键。

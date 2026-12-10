@@ -1669,6 +1669,7 @@ namespace NovaFramework.Editor
             {
                 if (target != BuildTarget.WebGL)
                 { unsupported.Add(label + "：当前真实回调合同优先 WebGL，桌面回调尚未逐分支冻结。" ); return; }
+                if (TryCaptureUnityEdmWebGlCallback(type, label, inputs, token)) return;
                 // 同一类型可同时声明空分支和有副作用的属性回调，必须按精确方法标签区分。
                 if (type.FullName == "Facebook.Unity.Editor.XCodePostProcess" &&
                     label == "Facebook.Unity.Editor.XCodePostProcess.PostProcessBuild_iOS [PostProcessBuild]")
@@ -2337,6 +2338,71 @@ namespace NovaFramework.Editor
                 throw new InvalidOperationException("回调精确包源码与已审指纹不匹配：" + packageName + "/" + relative);
             CapturePackageIdentity(type, inputs, token);
             inputs.Add("CallbackSource=" + packageName + "/" + relative + "|" + actual);
+        }
+
+        /// <summary>
+        /// 核对 Unity EDM 真正注册的 Player 回调。Android 预处理检查真实活动平台；
+        /// iOS 的目标 SDK 检查先取消两个调度项，因此也须核对实际队列。
+        /// </summary>
+        private static bool TryCaptureUnityEdmWebGlCallback(Type type, string label,
+            ICollection<string> inputs, CancellationToken token)
+        {
+            string dll;
+            switch (type.FullName)
+            {
+                case "EDMBuildHook":
+                    if (label != type.FullName) return false;
+                    dll = null;
+                    break;
+                case "GooglePlayServices.PlayServicesPreBuild":
+                case "GooglePlayServices.PlayServicesResolver+BeforeBuildCallback":
+                    if (label != type.FullName) return false;
+                    dll = "Google.JarResolver.dll";
+                    break;
+                case "Google.IOSResolver":
+                    if (!label.StartsWith("Google.IOSResolver.OnPostProcess", StringComparison.Ordinal) ||
+                        !label.EndsWith(" [PostProcessBuild]", StringComparison.Ordinal)) return false;
+                    dll = "Google.IOSResolver.dll";
+                    break;
+                default: return false;
+            }
+            var package = dll == null ? UnityEditor.PackageManager.PackageInfo.FindForAssembly(type.Assembly)
+                : AndroidEdmCompatibilityContract.GetLoadedUnityPackage(type, dll);
+            if (package?.name != AndroidEdmCompatibilityContract.UnityPackageName) return false;
+            if (package.version != AndroidEdmCompatibilityContract.UnityPackageVersion ||
+                EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL)
+                throw new InvalidOperationException("Unity EDM 的 WebGL 回调需要已审包版本和实际 WebGL 活动目标。");
+            if (dll == null)
+            {
+                if (type.TypeInitializer != null || type.Assembly.GetName().Name != "Unity.ExternalDependencyManager.Editor")
+                    throw new InvalidOperationException("Unity EDM 构建后回调的程序集或初始化行为已变化。");
+                RequirePackageSource(type, package.name, "Editor/EDMBuildHook.cs",
+                    "463f04ed9b7a63323aa21b976336100482a8277147d2a8ce4d9682bc21d2676a", inputs, token);
+                inputs.Add(label + "=WebGL report returns before EDMAnalytics");
+                return true;
+            }
+            if (!AndroidEdmCompatibilityContract.TryGetUnityIdentity(type, dll, token, out string identity, out string error))
+                throw new InvalidOperationException(error);
+            inputs.Add(identity);
+            if (dll == "Google.IOSResolver.dll" && label == "Google.IOSResolver.OnPostProcessCheckTargetSdk [PostProcessBuild]")
+            {
+                const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+                Type scheduler = FindType("Google.RunOnMainThread");
+                if (!AndroidEdmCompatibilityContract.TryGetUnityIdentity(scheduler, "Google.VersionHandlerImpl.dll",
+                        token, out string schedulerIdentity, out error))
+                    throw new InvalidOperationException(error);
+                FieldInfo jobsField = scheduler.GetNestedType("ScheduledJob", BindingFlags.NonPublic)?.GetField("scheduledJobs", flags);
+                if (!(type.GetField("checkIosTargetSdkVersionJobId", flags)?.GetValue(null) is int iosJob) ||
+                    !(type.GetField("checkTvosTargetSdkJobId", flags)?.GetValue(null) is int tvosJob) ||
+                    !(jobsField?.GetValue(null) is System.Collections.IDictionary jobs))
+                    throw new InvalidOperationException("Unity EDM 的 iOS/tvOS SDK 检查队列不可读取。");
+                lock (jobs)
+                    if (jobs.Contains(iosJob) || jobs.Contains(tvosJob))
+                        throw new InvalidOperationException("Unity EDM 仍有待执行的 iOS/tvOS SDK 检查，构建会取消该任务。");
+                inputs.Add(schedulerIdentity + "|targetSdkJobsAbsent=" + iosJob + "," + tvosJob);
+            }
+            inputs.Add(label + "=active WebGL returns before native dependency resolution");
+            return true;
         }
 
         /// <summary>记录当前包和实际 DLL，只读获取身份不实例化回调。</summary>

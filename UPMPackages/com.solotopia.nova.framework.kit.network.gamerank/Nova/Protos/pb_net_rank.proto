@@ -1,0 +1,266 @@
+syntax = "proto3";
+
+package rankpb;
+
+option csharp_namespace = "NovaFramework.Kit.Network.GameRank.Runtime";
+
+option go_package = "solo-api-game/pkg/proto/rankpb";
+
+import "pb_net_header.proto";
+
+// PbRankDimension 是用于隔离具体榜单实例的业务维度；country 的来源取决于榜单主体和接口。
+message PbRankDimension {
+  // key 是维度名称，例如 season、zone；同一 rank_id 中不得携带不同值的重复 key。
+  string key = 1;
+  // value 是维度取值；只有 key=country 时允许为空。GUILD 榜按公会团长国家解析；
+  // select-n 未指定公会时按当前请求 IP 解析。其他空值不合法。
+  string value = 2;
+}
+
+// PbRankID 是客户端传入的榜单实例标识。app_id 从请求头可信身份上下文取得，不能在此传入。
+message PbRankID {
+  // rank_type 是后台 Rank 配置定义的业务榜单类型。
+  string rank_type = 1;
+  // subject_type 是后台定义的固定主体类型，例如 PLAYER、GUILD。
+  string subject_type = 2;
+  // instance_id 区分同一榜单的不同期次；空值会被服务端归一化为 default。
+  string instance_id = 3;
+  // dimensions 是任意业务维度组合；传入顺序不影响最终榜单。
+  repeated PbRankDimension dimensions = 4;
+}
+
+// PbRankEntry 是一个榜单条目；upsert、query、select-n 会填入名次。
+message PbRankEntry {
+  // subject_id 是玩家、公会等上榜主体的稳定 ID。
+  string subject_id = 1;
+  // w1 是第一排序权重，排序方向由 Rank 配置决定。
+  int64 w1 = 2;
+  // w2 是第二排序权重，仅在对应配置启用时参与排序。
+  int64 w2 = 3;
+  // w3 是第三排序权重，仅在对应配置启用时参与排序。
+  int64 w3 = 4;
+  // entered_at 是本次实际上榜的 Unix 秒；下榜再上榜会更新，用作固定保底排序。
+  int64 entered_at = 5;
+  // payload 是业务私有展示 JSON，Rank 服务只透传，不解析业务字段。
+  string payload = 6;
+  // rank 是从 1 开始的名次；query 和 select-n 的 0 表示未上榜，refresh-payload 不计算名次。
+  int64 rank = 11;
+  // guild_info 仅在查询 GUILD 榜且对应公会当前有效时返回；公会不存在或已解散时不设置。
+  PbRankGuildInfo guild_info = 12;
+}
+
+// PbRankConfigMetric 描述榜单排序槽位；服务端按 w1、w2、w3 的顺序返回三个槽位。
+message PbRankConfigMetric {
+  // slot 是分数槽位，只可能是 w1、w2 或 w3。
+  string slot = 1;
+  // enabled 表示该槽位是否参与排序；w1 始终启用，后续槽位须连续启用。
+  bool enabled = 2;
+  // display_name 是该槽位的展示名称，例如“积分”或“用时”。
+  string display_name = 3;
+  // sort_order 是启用槽位的排序方向：higher_first 表示高分靠前，lower_first 表示低分靠前；未启用时为空。
+  string sort_order = 4;
+}
+
+// PbRankClientConfig 是客户端可用的榜单定义，不包含服务端内部的存储和计分规则。
+message PbRankClientConfig {
+  // rank_type 是 App 内的业务榜单类型，例如 season_score；它与 subject_type 共同定位一条定义。
+  string rank_type = 1;
+  // subject_type 是上榜主体类型，例如 PLAYER、GUILD 或 NATION。
+  string subject_type = 2;
+  // display_name 是榜单展示名称，不参与实例定位或排序。
+  string display_name = 3;
+  // enabled 表示该定义当前是否允许读写；本接口只返回已启用定义，成功时为 true。
+  bool enabled = 4;
+  // ranking_metrics 依次描述 w1、w2、w3 的名称、启用状态和排序方向。
+  repeated PbRankConfigMetric ranking_metrics = 5;
+  // score_update_rule 为 best_result 或 latest_result，分别表示保留更优成绩或最后一次不同成绩。
+  string score_update_rule = 6;
+  // max_retained_entries 是该榜单逻辑上最多保留的上榜主体数；名次超出此值视为未上榜。
+  int64 max_retained_entries = 7;
+  // max_display_entries 是 select-n 单次最多可查询的条数，当前固定为 1000。
+  int64 max_display_entries = 8;
+  // max_payload_bytes 是单条业务展示 JSON 的最大 UTF-8 字节数；0 表示不能携带非空 payload。
+  int64 max_payload_bytes = 9;
+}
+
+// PbNetRankUpsertReq 创建或更新一个主体的分数，并可选同时更新业务 Payload。
+message PbNetRankUpsertReq {
+  // head 必须携带已认证的 app_id 和 uid；服务端校验其与可信身份上下文一致。
+  NovaFramework.Runtime.PbNetReqHeader head = 1;
+  // rank_id 是目标榜单实例。
+  PbRankID rank_id = 2;
+  // subject_id 是被写入的主体；PLAYER 榜必须等于可信 uid，其他已配置主体类型直接使用客户端传值。
+  string subject_id = 3;
+  // w1 是第一排序权重。
+  int64 w1 = 4;
+  // w2 是第二排序权重。
+  int64 w2 = 5;
+  // w3 是第三排序权重。
+  int64 w3 = 6;
+  // update_payload 为 true 时，服务端才会处理以下 payload 相关字段。
+  bool update_payload = 9;
+  // payload 是业务私有展示 JSON，长度受 Rank 配置的 max_payload_bytes 限制；空字符串表示清空。
+  string payload = 10;
+}
+
+// PbNetRankUpsertResp 返回 Upsert 后的当前条目和处理结果。
+message PbNetRankUpsertResp {
+  // head 是与请求 app_id 对应的响应头。
+  NovaFramework.Runtime.PbNetRespHeader head = 1;
+  // entry 是写入后、幂等返回后或被规则忽略时的当前条目，rank 为本次操作完成时的名次；容量裁切时为空。
+  PbRankEntry entry = 2;
+  // outcome 描述本次上报处理结果，例如 written、idempotent、score_ignored。
+  string outcome = 3;
+  // error_code 仅供 app_id < 1000 的 Tiny 直出协议判错；其他应用使用外层 PbNetBaseResponse.code。
+  int32 error_code = 100;
+}
+
+// PbNetRankReportPlayerScoreReq 由玩家触发公会榜计分；Guild、成员关系和版本由服务端解析。
+message PbNetRankReportPlayerScoreReq {
+  // head 必须携带已认证的 app_id 和 uid；服务端以该 uid 查询当前有效公会成员关系。
+  NovaFramework.Runtime.PbNetReqHeader head = 1;
+  // rank_id 指定要更新的 GUILD 榜单实例，榜单必须配置公会计分规则。
+  PbRankID rank_id = 2;
+  // w1 供成员求和及 Top N 规则读取当前绝对分；公会 team_score 规则忽略此字段。
+  int64 w1 = 3;
+}
+
+// PbNetRankReportPlayerScoreResp 返回玩家分数事件的受理结果，不保证异步写榜已完成。
+message PbNetRankReportPlayerScoreResp {
+  // head 是与请求 app_id 对应的响应头。
+  NovaFramework.Runtime.PbNetRespHeader head = 1;
+  // disposition 为 accepted 或 completed，分别表示异步受理或同步处理完成。
+  string disposition = 2;
+  // event_id 是本次上报事件的唯一 ID，可用于排查异步处理结果。
+  string event_id = 3;
+  // error_code 仅供 app_id < 1000 的 Tiny 直出协议判错；其他应用使用外层 PbNetBaseResponse.code。
+  int32 error_code = 100;
+}
+
+// PbNetRankRefreshPayloadReq 仅更新一个已上榜主体的业务 Payload，不改变分数和名次。
+message PbNetRankRefreshPayloadReq {
+  // head 必须携带已认证的 app_id 和 uid。
+  NovaFramework.Runtime.PbNetReqHeader head = 1;
+  // rank_id 是目标榜单实例。
+  PbRankID rank_id = 2;
+  // subject_id 是要更新 Payload 的主体；PLAYER 榜必须等于可信 uid，其他已配置主体类型直接使用客户端传值。
+  string subject_id = 3;
+  // payload 是业务私有展示 JSON，长度受 Rank 配置限制；空字符串表示清空。
+  string payload = 4;
+}
+
+// PbNetRankRefreshPayloadResp 返回仅刷新 Payload 的处理结果。
+message PbNetRankRefreshPayloadResp {
+  // head 是与请求 app_id 对应的响应头。
+  NovaFramework.Runtime.PbNetRespHeader head = 1;
+  // entry 是刷新后或内容未变化时的当前条目。
+  PbRankEntry entry = 2;
+  // idempotent 表示 Payload 与当前内容相同，未发生实际写入。
+  bool idempotent = 3;
+  // error_code 仅供 app_id < 1000 的 Tiny 直出协议判错；其他应用使用外层 PbNetBaseResponse.code。
+  int32 error_code = 100;
+}
+
+// PbNetRankDeleteReq 直接删除一个主体在指定榜单中的当前条目。
+message PbNetRankDeleteReq {
+  // head 必须携带已认证的 app_id 和 uid。
+  NovaFramework.Runtime.PbNetReqHeader head = 1;
+  // rank_id 是目标榜单实例。
+  PbRankID rank_id = 2;
+  // subject_id 是要下榜的主体；PLAYER 榜必须等于可信 uid，其他已配置主体类型直接使用客户端传值。
+  string subject_id = 3;
+}
+
+// PbNetRankDeleteResp 返回直接下榜的处理结果。
+message PbNetRankDeleteResp {
+  // head 是与请求 app_id 对应的响应头。
+  NovaFramework.Runtime.PbNetRespHeader head = 1;
+  // deleted 表示主体已从榜单删除。
+  bool deleted = 2;
+  // error_code 仅供 app_id < 1000 的 Tiny 直出协议判错；其他应用使用外层 PbNetBaseResponse.code。
+  int32 error_code = 100;
+}
+
+// PbNetRankQueryReq 查询一个主体在指定榜单中的名次。
+message PbNetRankQueryReq {
+  // head 必须携带已认证的 app_id 和 uid。
+  NovaFramework.Runtime.PbNetReqHeader head = 1;
+  // rank_id 是目标榜单实例。
+  PbRankID rank_id = 2;
+  // subject_id 是要查询的主体；PLAYER 榜必须等于可信 uid，其他已配置主体类型直接使用客户端传值。
+  string subject_id = 3;
+}
+
+// PbNetRankQueryResp 返回目标主体的条目和名次。
+message PbNetRankQueryResp {
+  // head 是与请求 app_id 对应的响应头。
+  NovaFramework.Runtime.PbNetRespHeader head = 1;
+  // self 是请求 subject_id 对应的条目；rank=0 或空条目表示当前未上榜。
+  // 已配置计分规则的有效 GUILD 未上榜时，self 仍可携带当前 w1，rank 固定为 0。
+  PbRankEntry self = 2;
+  // error_code 仅供 app_id < 1000 的 Tiny 直出协议判错；其他应用使用外层 PbNetBaseResponse.code。
+  int32 error_code = 100;
+}
+
+// PbNetRankSelectNReq 查询一个榜单从 begin_rank 开始的 N 条记录，并返回指定主体。
+message PbNetRankSelectNReq {
+  // head 必须携带已认证的 app_id 和 uid。
+  NovaFramework.Runtime.PbNetReqHeader head = 1;
+  // rank_id 是目标榜单实例。
+  PbRankID rank_id = 2;
+  // begin_rank 是从 1 开始的起始名次。
+  int64 begin_rank = 3;
+  // n 是最多返回的条数，不是结束名次；必须为 1～1000，超过时请求失败。
+  int64 n = 4;
+  // self_subject_id 是需要额外查询名次的主体；PLAYER 榜必须等于可信 uid。
+  // GUILD 榜可留空，只返回 entries，self 为空；带 country 维度时按当前请求 IP 选择国家。
+  // 其他已配置主体类型须传入主体 ID。
+  string self_subject_id = 5;
+}
+
+// PbNetRankSelectNResp 返回指定名次区间内的条目，以及请求的指定主体条目。
+message PbNetRankSelectNResp {
+  // head 是与请求 app_id 对应的响应头。
+  NovaFramework.Runtime.PbNetRespHeader head = 1;
+  // entries 是从 begin_rank 起实际存在的最多 n 条记录。
+  repeated PbRankEntry entries = 2;
+  // self 是请求 self_subject_id 对应的条目；未请求或未上榜时为空或 rank=0。
+  // 已配置计分规则的有效 GUILD 未上榜时，self 仍可携带当前 w1，rank 固定为 0。
+  PbRankEntry self = 3;
+  // country 有值时表示本次查询实际使用的国家码，未返回时为空字符串。
+  string country = 4;
+  // error_code 仅供 app_id < 1000 的 Tiny 直出协议判错；其他应用使用外层 PbNetBaseResponse.code。
+  int32 error_code = 100;
+}
+
+// PbNetRankConfigReq 查询当前 App 中一条榜单定义；配置对同类型主体的所有 instance_id 和 dimensions 生效。
+message PbNetRankConfigReq {
+  // head 必须携带已认证的 app_id 和 uid；服务端只读取该 App 的榜单配置。
+  NovaFramework.Runtime.PbNetReqHeader head = 1;
+  // rank_type 是需要查询的业务榜单类型，例如 season_score。
+  string rank_type = 2;
+  // subject_type 是上榜主体类型，例如 PLAYER 或 GUILD；与 rank_type 共同定位配置。
+  string subject_type = 3;
+}
+
+// PbNetRankConfigResp 返回当前生效的客户端榜单配置。配置不存在或已禁用时，服务端返回错误。
+message PbNetRankConfigResp {
+  // head 是与请求 app_id 对应的响应头。
+  NovaFramework.Runtime.PbNetRespHeader head = 1;
+  // config 是已校验的榜单定义；仅在请求成功时存在。
+  PbRankClientConfig config = 2;
+  // error_code 仅供 app_id < 1000 的 Tiny 直出协议判错；其他应用使用外层 PbNetBaseResponse.code。
+  int32 error_code = 100;
+}
+
+// PbRankGuildInfo 是 GUILD 榜单条目在查询时读取的当前公会信息。
+message PbRankGuildInfo {
+  // member_count 是查询时公会权威记录中的当前有效成员人数，不是上榜时的人数快照。
+  int32 member_count = 1;
+  // member_limit 是查询时公会权威记录中的成员容量上限。
+  int32 member_limit = 2;
+  // name 是查询时标准玩法公会的当前名称；其他玩法未提供时为空。
+  string name = 3;
+  // logo_id 是查询时标准玩法公会的当前队徽资源标识；其他玩法未提供时为空。
+  string logo_id = 4;
+}

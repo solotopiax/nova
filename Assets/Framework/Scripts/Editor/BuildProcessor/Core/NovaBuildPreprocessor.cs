@@ -33,6 +33,7 @@ namespace NovaFramework.Editor
         /// <param name="report">Unity 构建报告。</param>
         public void OnPreprocessBuild(BuildReport report)
         {
+            RequireMobileDependencyManager(report.summary.platform);
             NovaBuildShared.Context = new NovaBuildContext
             {
                 Report = report,
@@ -53,6 +54,14 @@ namespace NovaFramework.Editor
                     PreprocessWebGL(report);
                     break;
             }
+        }
+
+        /// <summary>在移动平台的厂商构建回调与 Nova 处理器之前核对依赖管理器；其他平台无需解析移动依赖。</summary>
+        internal static void RequireMobileDependencyManager(BuildTarget target)
+        {
+            if ((target == BuildTarget.Android || target == BuildTarget.iOS) &&
+                !EditorUtil.AndroidResolver.TryGetFrameworkEdmReadiness(out string error))
+                throw new BuildFailedException(error);
         }
 
         /// <summary>

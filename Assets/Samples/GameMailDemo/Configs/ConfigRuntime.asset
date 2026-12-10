@@ -1,0 +1,77 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0dfaab8119e7041728b92d6d28ff7998, type: 3}
+  m_Name: ConfigRuntime
+  m_EditorClassIdentifier: NovaFramework.Runtime::NovaFramework.Runtime.ConfigRuntimeSO
+  DevelopMode: 0
+  Namespace: NovaFramework.Kit.Network.GameMail.Samples.Runtime
+  AppConfigs:
+    AppID: YOUR_APP_ID
+    AppAesKey: YOUR_APP_AES_KEY
+    AppAesIV: YOUR_APP_AES_IV
+    EnableRemoteCustomConfig: 1
+    CustomName: CustomConfigs
+    m_HasRemoteConfigSwitch: 1
+    m_LegacyRemoteRoute: 
+  PrivacyConfigs:
+    AESKey: YOUR_PRIVACY_AES_KEY
+    AESIV: YOUR_PRIVACY_AES_IV
+    ExtensionConfigsJson: '{}'
+    PrivacyInfoConfig: '{"NSPrivacyAccessedAPICategoryFileTimestamp":["C617.1","0A2A.1"],"NSPrivacyAccessedAPICategorySystemBootTime":["35F9.1"],"NSPrivacyAccessedAPICategoryDiskSpace":["E174.1"],"NSPrivacyAccessedAPICategoryActiveKeyboards":[],"NSPrivacyAccessedAPICategoryUserDefaults":["CA92.1"]}'
+    InfoPlistUsageDescriptions: '{}'
+  Platform: 1
+  Channel: 1
+  EnabledSDKConfigs:
+  - rid: 6696872462699463063
+  EnabledKitConfigs:
+  - rid: 6696872462699463064
+  - rid: 6696872462699463065
+  HybridConfigs:
+    GameEntranceProcedureName: ProcedurePreload
+    AotMetadataDlls:
+    - m_AssetLocation: mscorlib.dll
+    - m_AssetLocation: System.dll
+    - m_AssetLocation: System.Core.dll
+    - m_AssetLocation: UniTask.dll
+    - m_AssetLocation: Newtonsoft.Json.dll
+    - m_AssetLocation: UnityEngine.CoreModule.dll
+    - m_AssetLocation: Unity.TextMeshPro.dll
+    - m_AssetLocation: NovaFramework.Runtime.dll
+    StartupGameDlls:
+    - m_AssetLocation: NovaFramework.Kit.Network.GameMail.Samples.Runtime.dll
+  Custom:
+    Entries: []
+  references:
+    version: 2
+    RefIds:
+    - rid: 6696872462699463063
+      type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
+      data:
+        m_HasExplicitNetworkOptions: 1
+        m_AppID: YOUR_TGA_APP_ID
+        m_Mode: 0
+        m_TimeZone: 0
+        m_LogEnable: 1
+        m_EnableService: 1
+        m_LegacyService: 
+        m_EnableIdentifierReport: 1
+        m_LegacyIdentifierReport: 
+        m_IsTestUser: 1
+        m_AssignDeviceIdToDistinctId: 0
+    - rid: 6696872462699463064
+      type: {class: LoginKitConfig, ns: NovaFramework.Kit.Network.GameLogin.Runtime, asm: NovaFramework.Kit.Network.GameLogin.Runtime}
+      data:
+        m_LegacyLoginRoute: 
+        m_LegacyDeleteRoute: 
+    - rid: 6696872462699463065
+      type: {class: MailKitConfig, ns: NovaFramework.Kit.Network.GameMail.Runtime, asm: NovaFramework.Kit.Network.GameMail.Runtime}
+      data: 

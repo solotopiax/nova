@@ -3,7 +3,7 @@
 ![Nova](Assets/Samples/AppIcons/Logo.png)
 
 ![license](https://img.shields.io/badge/license-MIT-blue.svg)
-![release](https://img.shields.io/badge/release-v0.7.26-blue.svg)
+![release](https://img.shields.io/badge/release-v0.7.27-blue.svg)
 ![unity](https://img.shields.io/badge/unity-6000.4.x-blue.svg)
 
 **Nova 是 Solotopia 面向 Unity 游戏开发的客户端框架。**
@@ -31,6 +31,7 @@
 <tr><td><code>com.solotopia.hybridclr</code></td><td>10.1.2</td></tr>
 <tr><td><code>com.solotopia.yooasset</code></td><td>1.2.3</td></tr>
 <tr><td><code>com.solotopia.unitask</code></td><td>10.0.7</td></tr>
+<tr><td><code>com.unity.external-dependency-manager</code></td><td>2.2.0</td></tr>
 <tr><td><code>com.unity.inputsystem</code></td><td>1.20.1</td></tr>
 <tr><td><code>com.unity.textmeshpro</code></td><td>5.0.0</td></tr>
 </table>
@@ -119,6 +120,8 @@ Nova 提供运行时框架、开发工具与扩展生态，支持 AI 开发、�
 1. 下载 [NovaSpark.cs](NovaSpark.cs)，放入项目的 `Assets/Editor/`。
 2. Unity 编译完成后，在弹窗中点击 **引入框架**。
 3. 等待依赖包与 AI 开发工具自动配置完成。
+
+安装或升级 Nova Framework 后，Unity 自动安装 Framework 包清单指定的原生依赖解析器。所有移动 SDK 共用这个版本。[Android 依赖解析与升级](Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.md#framework-自动配置-unity-edm)
 
 安装与工具链说明见 [安装指南](Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)。
 
