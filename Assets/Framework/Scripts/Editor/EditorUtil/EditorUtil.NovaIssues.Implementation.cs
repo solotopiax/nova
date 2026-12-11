@@ -400,6 +400,16 @@ namespace NovaFramework.Editor
                     .Select(item => new JObject { ["id"] = item.name, ["version"] = ReadVersion(item.version) }));
                 data["sdk_configs"] = new JArray((master?.EnabledSDKs ?? new System.Collections.Generic.List<string>())
                     .Where(IsKey).Distinct().OrderBy(id => id, StringComparer.Ordinal).Take(100));
+                // 旧维护台仍展示 manifest 中请求的 Framework 版本；统一快照也要保留同一份证据。
+                try
+                {
+                    string manifest = System.IO.Path.Combine(s_Project, "Packages", "manifest.json");
+                    var dependencies = File.Exists(manifest) ? PlugPals.ReadManifest(manifest)?.dependencies : null;
+                    if (dependencies != null && dependencies.TryGetValue(c_Framework, out string requested) &&
+                        Version.TryParse(requested, out Version requestedVersion) && requestedVersion.Build >= 0)
+                        data["requested_framework"] = requested;
+                }
+                catch (Exception) { /* manifest 不可读时保留已载入版本，不阻断快照。 */ }
                 return data;
             }
 

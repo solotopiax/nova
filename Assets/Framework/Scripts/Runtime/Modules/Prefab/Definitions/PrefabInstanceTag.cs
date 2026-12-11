@@ -15,11 +15,11 @@ namespace NovaFramework.Runtime
 {
     /// <summary>
     /// PrefabManager 实例化时挂在每个 GameObject 上的钩子组件。
-    /// 唯一职责：OnDestroy 时通知 PrefabManager 释放对应 IAssetHandle。
+    /// 唯一职责：通过 Release 通知 PrefabManager 释放对应 IAssetHandle。
     /// </summary>
     /// <remarks>
-    /// 单路径回收：无论 PrefabComponent.Destroy / 业务原生 Object.Destroy / 父节点销毁链 / 场景切换，
-    /// 最终都汇聚到本组件的 OnDestroy，确保 handle 不泄漏。
+    /// 两条入口共用 Release：PrefabManager.Destroy 主动调用，确保从未启用、Unity 不派发 OnDestroy 的对象也释放；
+    /// 业务原生 Object.Destroy / 父节点销毁链 / 场景切换则由 OnDestroy 调用。Release 幂等。
     /// </remarks>
     [DisallowMultipleComponent]
     public sealed class PrefabInstanceTag : MonoBehaviour
@@ -35,14 +35,23 @@ namespace NovaFramework.Runtime
         internal Action<PrefabInstanceTag> OnDestroyed;
 
         /// <summary>
-        /// Unity Message：GameObject 被销毁时触发，通知 PrefabManager 释放 Handle。
+        /// 主动释放本实例的句柄；可由 PrefabManager.Destroy 在 Object.Destroy 前调用。
+        /// 与 Unity Message OnDestroy 共用同一幂等释放路径，保证从未启用的对象也能及时回收。
         /// </summary>
-        private void OnDestroy()
+        internal void Release()
         {
             Action<PrefabInstanceTag> cb = OnDestroyed;
             OnDestroyed = null;
             Handle = null;
             cb?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Unity Message：GameObject 被销毁时触发，通知 PrefabManager 释放 Handle。
+        /// </summary>
+        private void OnDestroy()
+        {
+            Release();
         }
     }
 }

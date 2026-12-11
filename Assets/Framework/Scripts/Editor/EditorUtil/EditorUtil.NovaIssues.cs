@@ -43,7 +43,14 @@ namespace NovaFramework.Editor
             private const string c_WorkDirectory = "Library/Nova/Issues";
             private const string c_PendingReloadKey = "Nova.Issues.PendingObservations";
             private const string c_EnvironmentReportKey = "editor_environment_report";
+            private const string c_UnifiedSnapshotsKey = "unified_snapshots";
+            private const string c_PendingSnapshotFacts = "pending_snapshot_facts";
             private const int c_EnvironmentCheckInterval = 3600;
+            private const int c_FactsSnapshotInterval = 60;
+            // 单次 facts 控制在 20 条，给包清单和 SDK 状态留出请求体空间；其余留到下一份快照。
+            private const int c_SnapshotFactLimit = 20;
+            private const int c_HeartbeatInterval = 1800;
+            private const int c_HeartbeatFailureLimit = 10;
             // 两个发送端均按服务确认的能力决定新报告的格式，已入队的正文固定不变。
             private const string c_CompactReportsKey = "compact_reports";
             private const int c_ReceiptRetentionSeconds = 30 * 86400;
@@ -65,9 +72,13 @@ namespace NovaFramework.Editor
             private static string s_FrameworkVersion;
             private static bool s_FrameworkFromRegistry;
             private static double s_NextWorkspaceCheck;
+            private static double s_NextHeartbeat;
+            private static readonly ConcurrentDictionary<string, (string Code, long Stamp)> s_HeartbeatFailures = new();
             private static long s_LastEnvironmentCheck = -1;
             private static long s_QueuedEnvironmentCheck;
             private static bool s_CapturingEnvironment;
+            private static bool s_UnifiedSnapshots;
+            private static bool s_HasPendingSnapshotFacts;
             private static int s_Sending;
             private static bool s_BatchFlushed;
 
@@ -112,6 +123,8 @@ namespace NovaFramework.Editor
                 if (!BindFrameworkPackage())
                     return;
 
+                MaybeSendHeartbeat(stamp);
+
                 PackageInfo[] packages = PackageInfo.GetAllRegisteredPackages();
                 ObserveEditorStartup();
                 PollEditorDiagnostics(stamp);
@@ -120,11 +133,17 @@ namespace NovaFramework.Editor
                     master = null;
                 long lastCheck = Volatile.Read(ref s_LastEnvironmentCheck);
                 long now = Now();
-                if (!s_CapturingEnvironment && lastCheck >= 0 && now - Math.Max(lastCheck, s_QueuedEnvironmentCheck) >= c_EnvironmentCheckInterval)
+                long lastSnapshot = Math.Max(lastCheck, s_QueuedEnvironmentCheck);
+                bool factsDue = Volatile.Read(ref s_HasPendingSnapshotFacts) &&
+                                now - lastSnapshot >= c_FactsSnapshotInterval;
+                if (!s_CapturingEnvironment && lastCheck >= 0 &&
+                    (now - lastSnapshot >= c_EnvironmentCheckInterval || factsDue))
                     CaptureEnvironmentAsync().Forget();
                 try
                 {
-                    Queue(new JObject { ["event"] = "implementation", ["implementation"] = CaptureImplementationWorkspace(packages, master) });
+                    // 统一快照已经携带工作区状态时不再重复排队；服务降级后自动恢复旧路径。
+                    if (!Volatile.Read(ref s_UnifiedSnapshots))
+                        Queue(new JObject { ["event"] = "implementation", ["implementation"] = CaptureImplementationWorkspace(packages, master) });
                 }
                 catch (Exception) { /* 实施采集失败时继续刷新待发记录。 */ StartDrain(); }
             }
@@ -147,6 +166,111 @@ namespace NovaFramework.Editor
                 s_FrameworkVersion = ReadVersion(framework.version);
                 s_FrameworkFromRegistry = framework.source == UnityEditor.PackageManager.PackageSource.Registry;
                 return true;
+            }
+
+            /// <summary>协议 v2 心跳：工作区存活信号与本地上报失败诊断，默认 30 分钟一次。</summary>
+            private static void MaybeSendHeartbeat(double stamp)
+            {
+                if (stamp < s_NextHeartbeat || EditorApplication.isCompiling || EditorApplication.isUpdating)
+                    return;
+                s_NextHeartbeat = stamp + c_HeartbeatInterval;
+                _ = Task.Run(() =>
+                {
+                    try { SendHeartbeatOnce(); }
+                    catch (Exception) { /* 心跳失败不打断 Editor，诊断留在下次心跳。 */ }
+                });
+            }
+
+            private static void SendHeartbeatOnce()
+            {
+                var storage = LedgerPath();
+                if (storage.Path == null)
+                    return;
+                using var db = new SQLiteConnection(storage.Path, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex);
+                db.BusyTimeout = TimeSpan.FromMilliseconds(250);
+                string workspace = RawState(db, "workspace");
+                JObject project = ReadState(db, "automatic_project") as JObject;
+                string token = RawState(db, "automatic_token");
+                if (workspace == null || project == null || token == null)
+                    return; // 尚未完成自动登记的项目不产生心跳。
+                JObject health = Request(HttpMethod.Get, "/health");
+                if ((bool?)health?["automatic_reporting"] != true || (bool?)health?["heartbeat_support"] != true)
+                    return;
+                var failures = new JArray(s_HeartbeatFailures.Take(c_HeartbeatFailureLimit)
+                    .Select(pair => (JObject)new JObject
+                    {
+                        ["code"] = pair.Value.Code, ["target"] = pair.Key,
+                        ["last_observed_at"] = pair.Value.Stamp,
+                    }));
+                string operatingSystem = Application.platform switch
+                {
+                    RuntimePlatform.OSXEditor => "macos",
+                    RuntimePlatform.WindowsEditor => "windows",
+                    RuntimePlatform.LinuxEditor => "linux",
+                    _ => "unknown"
+                };
+                string identifier = null;
+                foreach (var property in CaptureApplicationIdentifiers().Properties())
+                {
+                    if (property.Value is JValue value && value.Type == JTokenType.String)
+                    {
+                        identifier = (string)value;
+                        break;
+                    }
+                }
+                string reporter = ReadGitUserName(s_Project);
+                var data = new JObject
+                {
+                    ["framework"] = s_FrameworkVersion ?? "unknown",
+                    ["unity"] = ReadVersion(Application.unityVersion),
+                    ["reporter"] = reporter ?? "unknown",
+                    ["os"] = operatingSystem,
+                    ["session"] = "editor"
+                };
+                if (identifier != null) data["package_name"] = identifier;
+                if (failures.Count > 0) data["failure_reasons"] = failures;
+                var report = new JObject
+                {
+                    ["version"] = 2,
+                    ["id"] = Guid.NewGuid().ToString("N"),
+                    ["workspace"] = workspace,
+                    ["observed_at"] = Now(),
+                    ["kind"] = "heartbeat",
+                    ["data"] = data
+                };
+                JObject receipt = RequestWithError(HttpMethod.Post, "/api/v1/heartbeats", out string error,
+                    (string)project["id"], token, new JObject { ["name"] = project["name"].DeepClone(), ["report"] = report });
+                if (receipt?["accepted"]?.Type == JTokenType.Boolean && (bool)receipt["accepted"])
+                    s_HeartbeatFailures.TryRemove("heartbeat", out _);
+                else if (error != null)
+                    s_HeartbeatFailures["heartbeat"] = (error, Now());
+            }
+
+            private static string HeartbeatTarget(string kind) => kind switch
+            {
+                "snapshot" => "snapshot",
+                "usage" => "usage",
+                "issue" => "issue",
+                "task" => "task",
+                "hook_activity" => "hook",
+                "workflow" => "workflow",
+                "implementation" => "workflow",
+                _ => null
+            };
+
+            private static void ObserveHeartbeatFailure(string error, string kind)
+            {
+                string target = HeartbeatTarget(kind);
+                if (target == null || error == "server-upgrade-required")
+                    return;
+                s_HeartbeatFailures[target] = (error, Now());
+            }
+
+            private static void ClearHeartbeatFailure(string kind)
+            {
+                string target = HeartbeatTarget(kind);
+                if (target != null)
+                    s_HeartbeatFailures.TryRemove(target, out _);
             }
 
             /// <summary>在一次采样中读取宿主与 Editor，所有结果冻结后才交给队列，重试无需再次探测环境。</summary>
@@ -565,6 +689,9 @@ namespace NovaFramework.Editor
                         (master.EnabledSDKs ?? new System.Collections.Generic.List<string>())
                         .Concat(master.EnabledKits ?? new System.Collections.Generic.List<string>()).Where(IsKey).Take(100));
                 }
+                // schema=2 把工作区实施状态并入环境快照；服务端确认支持前正文留在本地队列。
+                result["schema"] = 2;
+                result["implementation"] = CaptureImplementationWorkspace(packages, master);
                 return result;
             }
 
@@ -728,6 +855,7 @@ namespace NovaFramework.Editor
                         SendPending(db, limit: 2);
                 }
                 catch (Exception) { /* 退出不会等待争用的账本。 */ }
+                try { SendHeartbeatOnce(); } catch (Exception) { /* 最终心跳不阻塞退出。 */ }
             }
 
             /// <summary>在后台串行落盘后发送，失败的待发记录留在本地。</summary>
@@ -941,8 +1069,16 @@ namespace NovaFramework.Editor
                 {
                     case "implementation":
                         var implementation = input["implementation"] as JObject;
-                        if (ReportText(implementation, "stage") == "workspace")
+                        string implementationStage = ReportText(implementation, "stage");
+                        if (implementationStage == "workspace")
                             RecordFrameworkUpgrade(db, input, workspace, stamp, ReportText(implementation, "editor_framework"));
+                        // 统一快照已携带工作区状态；其余实施终态留到下一份快照的 facts 中发送。
+                        if (SupportsUnifiedSnapshots(db) && implementationStage != null)
+                        {
+                            if (implementationStage != "workspace" && IsSendableReport("implementation", implementation))
+                                QueueSnapshotFact(db, workspace, id, stamp, implementation);
+                            break;
+                        }
                         RecordImplementation(db, implementation, workspace, id, stamp);
                         break;
                     case "editor-diagnostic":
@@ -971,23 +1107,34 @@ namespace NovaFramework.Editor
                 }
             }
 
-            private static void ReadEnvironmentCheck(SQLiteConnection db) =>
+            private static void ReadEnvironmentCheck(SQLiteConnection db)
+            {
                 Volatile.Write(ref s_LastEnvironmentCheck, (long?)ReadState(db, c_EnvironmentReportKey)?["checked_at"] ?? 0);
+                Volatile.Write(ref s_UnifiedSnapshots, SupportsUnifiedSnapshots(db));
+                Volatile.Write(ref s_HasPendingSnapshotFacts,
+                    (ReadState(db, c_PendingSnapshotFacts) as JArray)?.Count > 0);
+            }
 
             /// <summary>保存本次检查。首次采集或环境事实改变时，使用原发生时间入队。</summary>
             private static void RecordSnapshot(SQLiteConnection db, JObject input, string workspace, string projectId, long stamp)
             {
                 JObject previous = ReadState(db, c_EnvironmentReportKey) as JObject;
-                if (stamp - ((long?)previous?["checked_at"] ?? 0) < c_EnvironmentCheckInterval)
+                var pendingFacts = ReadState(db, c_PendingSnapshotFacts) as JArray ?? new JArray();
+                // 有实施事实待归并时不等整点，尽快让项目列表和详情读到同一份状态。
+                if (pendingFacts.Count == 0 && stamp - ((long?)previous?["checked_at"] ?? 0) < c_EnvironmentCheckInterval)
                     return;
                 var data = new JObject();
                 foreach (string field in new[] { "framework", "unity", "platform", "channel", "mode", "packages", "tools", "enabled", "coverage",
                              "application_identifiers", "codex_hooks", "operating_system", "editor_framework", "codex_hook_counts",
                              "point_in_time", "capture_started_at", "codex_hook_review", "codex_hook_script", "codex_hook_evidence",
-                             "codex_hook_events", "codex_runtime" })
+                             "codex_hook_events", "codex_runtime", "implementation" })
                 {
                     if (input[field] != null) data[field] = input[field].DeepClone();
                 }
+                var facts = new JArray(pendingFacts.Take(c_SnapshotFactLimit));
+                if (facts.Count > 0) data["facts"] = facts.DeepClone();
+                data["schema"] = 2;
+                data["capture_reason"] = facts.Count > 0 ? "facts" : ((string)input["capture_reason"] ?? "periodic");
                 string gitName = SafeName(ReportText(input, "git_user_name"), null);
                 if (gitName != null) data["git_user_name"] = gitName;
                 // 域重载前已采集的旧字段按原样入队。
@@ -1028,6 +1175,8 @@ namespace NovaFramework.Editor
                     signatureParts = signatureParts.Concat(new[] { "point_in_time", (string)data["codex_hook_review"] ?? "unknown",
                         data["enabled"] != null ? "enabled" : "", data["application_identifiers"] != null ? "application_identifiers" : "",
                         (string)data["coverage"]?["codex"] ?? "" }).ToArray();
+                if (data["implementation"] is JObject workspaceImplementation)
+                    signatureParts = signatureParts.Concat(new[] { "implementation", workspaceImplementation.ToString(Formatting.None) }).ToArray();
                 if (data["codex_hook_script"] != null)
                     signatureParts = signatureParts.Concat(new[] { "codex_hook_script", (string)data["codex_hook_script"] }).ToArray();
                 foreach (string field in new[] { "codex_hook_evidence", "codex_hook_events" })
@@ -1047,8 +1196,18 @@ namespace NovaFramework.Editor
                         string.Join("\n", entries.OrderBy(entry => entry, StringComparer.Ordinal)) }).ToArray();
                 }
                 string signature = EventId(signatureParts);
-                if ((string)previous?["hash"] != signature)
-                    AppendReport(db, workspace, (string)input["id"], stamp, "snapshot", data);
+                bool hasFacts = facts.Count > 0;
+                if (hasFacts || (string)previous?["hash"] != signature)
+                {
+                    bool queued = AppendReport(db, workspace, (string)input["id"], stamp, "snapshot", data);
+                    if (hasFacts && queued)
+                    {
+                        for (int index = 0; index < facts.Count; index++)
+                            pendingFacts.RemoveAt(0);
+                        SaveState(db, c_PendingSnapshotFacts, pendingFacts);
+                        Volatile.Write(ref s_HasPendingSnapshotFacts, pendingFacts.Count > 0);
+                    }
+                }
                 SaveState(db, c_EnvironmentReportKey, new JObject { ["hash"] = signature, ["checked_at"] = stamp });
             }
 
@@ -1168,6 +1327,25 @@ namespace NovaFramework.Editor
             private static bool SupportsCompactReports(SQLiteConnection db) =>
                 (bool?)ReadState(db, c_CompactReportsKey) == true;
 
+            /// <summary>判断服务是否已确认接收统一快照。</summary>
+            private static bool SupportsUnifiedSnapshots(SQLiteConnection db) =>
+                (bool?)ReadState(db, c_UnifiedSnapshotsKey) == true;
+
+            /// <summary>把一条实施终态暂存到下一份快照的 facts，编号保持稳定以便服务端幂等投影。</summary>
+            private static void QueueSnapshotFact(SQLiteConnection db, string workspace, string id, long stamp, JObject data)
+            {
+                var fact = (JObject)data.DeepClone();
+                string factId = EventId("snapshot-fact", workspace, id);
+                fact["id"] = factId;
+                fact["observed_at"] = stamp;
+                var facts = ReadState(db, c_PendingSnapshotFacts) as JArray ?? new JArray();
+                if (facts.Any(item => (string)item["id"] == factId))
+                    return;
+                facts.Add(fact);
+                SaveState(db, c_PendingSnapshotFacts, facts);
+                Volatile.Write(ref s_HasPendingSnapshotFacts, true);
+            }
+
             /// <summary>按原内容发送待发报告，服务端确认原编号后转存回执。</summary>
             private static void SendPending(SQLiteConnection db, int limit = c_ReportBatchSize)
             {
@@ -1178,8 +1356,12 @@ namespace NovaFramework.Editor
                 JObject health = Request(HttpMethod.Get, "/health");
                 bool ready = AutomaticReportReady(health);
                 bool compactReports = (bool?)health?["compact_reports"] == true;
+                bool unifiedSnapshots = (bool?)health?["unified_snapshots"] == true;
                 if (ready && SupportsCompactReports(db) != compactReports)
                     SaveState(db, c_CompactReportsKey, new JValue(compactReports));
+                if (ready && SupportsUnifiedSnapshots(db) != unifiedSnapshots)
+                    SaveState(db, c_UnifiedSnapshotsKey, new JValue(unifiedSnapshots));
+                Volatile.Write(ref s_UnifiedSnapshots, ready && unifiedSnapshots);
                 foreach (var (row, report, kind) in reports.Take(limit))
                 {
                     bool needsUpgrade = ready && RequiresServerUpgrade(health, kind, (JObject)report["data"], compactReports);
@@ -1196,6 +1378,7 @@ namespace NovaFramework.Editor
                                 ObserveQueueRecovery(db, report, row.Id);
                             StoreReceipt(db, row.Id, kind, stamp, (long?)receipt["issue_id"]);
                         });
+                        ClearHeartbeatFailure(kind);
                     }
                     else
                     {
@@ -1207,6 +1390,7 @@ namespace NovaFramework.Editor
                                 !needsUpgrade && ReportText((JObject)report["data"], "stage") != "queue")
                                 SaveState(db, "report_queue_interrupted", new JValue(true));
                         });
+                        ObserveHeartbeatFailure(error ?? "invalid-receipt", kind);
                     }
                 }
             }
@@ -1296,6 +1480,8 @@ namespace NovaFramework.Editor
                 bool needsWorkflowMonitoring = kind == "workflow" || data["batch_mode"] != null ||
                     (stage == "editor-module" && ReportText(data, "step") is "persist" or "event" or "sound" or "vibrate");
                 return (kind == "issue" && data["compiler_context"] != null && (bool?)health["compiler_context"] != true) ||
+                       (kind == "snapshot" && (data["schema"] != null || data["implementation"] != null || data["facts"] != null) &&
+                        (bool?)health["unified_snapshots"] != true) ||
                        (data["driver"] != null && (bool?)health["usage_drivers"] != true) ||
                        (kind == "snapshot" && (bool?)data["point_in_time"] == true && (bool?)health["point_in_time_snapshots"] != true) ||
                        (kind == "snapshot" && data["codex_hook_evidence"] != null && (bool?)health["snapshot_hook_evidence"] != true) ||

@@ -1425,6 +1425,7 @@ class IssuesTest(unittest.TestCase):
         """筛选和排序都在截取列表前生效，影响项目数保留全部项目。"""
         second = self.database.register("project-b", "项目乙", "QA")
         self.database.register("project-empty", "尚未上报", "QA")
+        fixture_project = self.database.register("project-fixture", "列表夹具", "QA")
         stamp = int(time.time())
         shared = self.ingest(self.sample_issue("sdk-shared") | {"observed_at": stamp - 10})[1]["issue_id"]
         self.assertEqual(self.ingest(self.sample_issue("sdk-shared") | {"observed_at": stamp - 5},
@@ -1445,6 +1446,21 @@ class IssuesTest(unittest.TestCase):
                 INSERT INTO issues (fingerprint,code,area,title,priority,status,first_seen,last_seen)
                 VALUES (?, ?, 'sdk', '启动阻塞', 'P0', ?, ?, ?)
                 """, ((status, status, status, stamp, stamp) for status in ("closed", "duplicate")))
+            # 问题列表只展示有可见上报的问题；给直接插入的问题补一条最小 issue 上报。
+            inserted = list(db.execute("""
+                SELECT id,code FROM issues WHERE code LIKE 'blocking-%' OR code IN ('closed','duplicate')
+                """))
+            db.executemany("""
+                INSERT INTO reports (project_id,id,workspace,kind,digest,payload,observed_at,received_at,issue_id)
+                VALUES (?, ?, ?, 'issue', 'fixture', ?, ?, ?, ?)
+                """, (("project-fixture", uuid.uuid4().hex, f"fixture-{code}", json.dumps({
+                    "code": code, "area": "sdk", "title": "启动阻塞", "priority": "P0",
+                    "source": "editor", "summary": "测试夹具", "expected": "", "actual": "",
+                    "framework": "0.7.13", "evidence": [],
+                }), 0, 0, issue_id) for issue_id, code in inserted))
+            # 这些是列表夹具，不应制造新的未读活动。
+            db.execute("DELETE FROM activity_receipts WHERE report_id IN "
+                       "(SELECT id FROM reports WHERE workspace LIKE 'fixture-%')")
 
         route = "/api/maintainer/issues"
         self.assertEqual(self.http(f"{route}?project=project-a")[0], 401)
@@ -1485,7 +1501,8 @@ class IssuesTest(unittest.TestCase):
         query = "project=project-a&status=open"
         self.assertEqual([item["id"] for item in issues_for(f"{query}&sort=latest")], [only_a, shared])
         self.assertEqual([item["id"] for item in issues_for(f"{query}&sort=count")], [shared, only_a])
-        self.assertEqual([item["id"] for item in issues_for("sort=count")[:3]], [shared, only_a, only_b])
+        self.assertEqual([item["id"] for item in issues_for("sort=count&project=project-a")[:2]], [shared, only_a])
+        self.assertEqual([item["id"] for item in issues_for("sort=count&project=project-b")[:2]], [shared, only_b])
         self.assertEqual(self.http(f"{route}?sort=unsupported", headers=session)[0], 400)
         matches = issues_for(f"{query}&q=SDK-SHARED")
         self.assertEqual([(item["id"], item["projects"], item["occurrences"]) for item in matches], [(shared, 2, 3)])
@@ -3133,7 +3150,8 @@ class IssuesTest(unittest.TestCase):
             with patch.object(agent, "now", return_value=first_run):
                 self.assertTrue(agent.handle_hook(root, db, self.event("SessionStart")))
             with patch.object(agent, "now", return_value=first_run + 3599):
-                self.assertFalse(agent.handle_hook(root, db, self.event("UserPromptSubmit", prompt="private task prompt")))
+                # 这里只验证 hook_activity 的限频；不要用 handle_hook，因为它还会产生 workflow 等待发记录。
+                self.assertFalse(agent.report_hook_activity(db, "0.7.13", first_run + 3599))
 
         def record(stamp):
             with agent.ledger(folder) as db:

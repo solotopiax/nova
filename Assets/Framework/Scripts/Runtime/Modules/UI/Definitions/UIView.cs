@@ -179,6 +179,26 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
+        /// 将当前视图深度偏移一次性应用到运行中新挂入的 Canvas。
+        /// 每个新 Canvas 只能调用一次；后续 OnDepthChanged 会继续按原增量规则更新。
+        /// </summary>
+        /// <param name="canvas">已挂入当前视图、尚未参与深度计算的子 Canvas。</param>
+        /// <exception cref="ArgumentNullException">canvas 为空。</exception>
+        /// <exception cref="InvalidOperationException">视图尚未完成框架初始化。</exception>
+        /// <exception cref="ArgumentException">canvas 不属于当前视图。</exception>
+        public void ApplyDepthToNewCanvas(Canvas canvas)
+        {
+            if (canvas == null)
+                throw new ArgumentNullException(nameof(canvas));
+            if (m_CachedCanvas == null)
+                throw new InvalidOperationException("UIView 尚未完成框架初始化，不能同步子 Canvas 深度。");
+            if (!canvas.transform.IsChildOf(transform))
+                throw new ArgumentException("Canvas 必须先挂入当前 UIView。", nameof(canvas));
+
+            canvas.sortingOrder += Depth - OriginalDepth;
+        }
+
+        /// <summary>
         /// 关闭视图。
         /// </summary>
         public void Close()

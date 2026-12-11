@@ -322,8 +322,7 @@ namespace NovaFramework.Editor
                 string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    string updated = manifest.ToString(Newtonsoft.Json.Formatting.Indented) + "\n";
-                    if (original.Contains("\r\n")) updated = updated.Replace("\n", "\r\n");
+                    string updated = FormatEdmManifest(manifest, original.Contains("\r\n"));
                     File.WriteAllText(temp, updated, new UTF8Encoding(false));
                     if (File.ReadAllText(path) != original) throw new IOException("项目包清单同时发生修改，将在下一次包注册时重新读取。");
                     File.Replace(temp, path, null);
@@ -331,6 +330,16 @@ namespace NovaFramework.Editor
                 finally { if (File.Exists(temp)) File.Delete(temp); }
                 Client.Resolve();
                 s_PackageList = Client.List(true, true);
+            }
+
+            /// <summary>把 JSON 序列化结果的换行统一为 LF，再按原文件风格输出，避免 Windows 上二次替换成 CRCRLF。</summary>
+            internal static string FormatEdmManifest(JObject manifest, bool crlf)
+            {
+                string updated = manifest.ToString(Newtonsoft.Json.Formatting.Indented)
+                    .Replace("\r\n", "\n")
+                    .Replace("\r", "\n")
+                    .TrimEnd('\n');
+                return updated + (crlf ? "\r\n" : "\n");
             }
 
             /// <summary>由厂商自身维护项目选择、切换 DLL、生成旧包名占位；没有额外 Nova 弹窗。</summary>

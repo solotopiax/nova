@@ -19,9 +19,10 @@ namespace NovaFramework.Runtime
     /// </summary>
     /// <remarks>
     /// 每次 InstantiateSync/Async 都申请独立的 IAssetHandle，并在实例化后向 GameObject 挂载
-    /// PrefabInstanceTag 钩子组件。无论通过 PrefabComponent.Destroy、业务原生 Object.Destroy
-    /// 还是父节点/场景销毁链触发，最终都汇聚到 PrefabInstanceTag.OnDestroy → OnInstanceDestroyed
-    /// 这一条单路径完成 handle 释放，彻底杜绝引用计数残留与 fake-null 字典 key。
+    /// PrefabInstanceTag 钩子组件。PrefabComponent.Destroy 会先主动调用 Tag.Release；
+    /// 业务原生 Object.Destroy、父节点/场景销毁链仍由 Tag.OnDestroy 触发 Release。
+    /// 两条入口共用 PrefabInstanceTag.Release → OnInstanceDestroyed 的幂等释放实现，
+    /// 彻底杜绝从未启用对象不派发 OnDestroy 时的引用计数残留。
     /// Shutdown 作为退出兜底，统一释放仍跟踪中的全部句柄。
     /// </remarks>
     internal sealed partial class PrefabManager : PrefabManagerBase

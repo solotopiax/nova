@@ -99,6 +99,8 @@ Nova.Network
 - 内部 Web 工具（网页物料配置后台等）的服务端入口：新二级域名 + 独立新服务、简单认证，不挂 Game 入口：[[RES-019-server-entry-and-web-tools-service]]
 - 查排行榜加密 IV 粒度、限流语义与 channel 是否分榜：固定 AppAesIV 每 App 一套后台生成、限流 HTTP200+业务码1600 非 429、channel 不分榜：[[RES-021-gamerank-server-boundaries]]
 - 查强时效玩法以谁的钟为准、玩家改本机时间谁来挡：响应头 timestamp 每响应回填可直接当权威钟；活动时间以服务器钟为准，但比对/裁决全在客户端业务侧、服务端不兜底也不校验钟偏：[[RES-022-server-time-and-clock-responsibility]]
+- 查 Rank 返回成败怎么判、业务 error_code 要不要看：solar/nova 双协议被服务端通用模块双兼容；Nova(app_id≥1000) 只取外层 code、code==0 才解 data，error_code=100 是 Tiny(<1000) 兼容字段必须忽略：[[RES-023-gamerank-dual-response-code]]
+- 查后台能不能直接编排 HTTP 做自动化/外围工具：配置走业务规则与导表、玩家数据读走鉴权 GM、写不对外且保持人工，通用 CLI 不提前建，重度配置才上导表-CI/CD-分发-reload：[[RES-024-backend-automation-forms-gm-cli-config-pipeline]]
 
 ## 关联
 

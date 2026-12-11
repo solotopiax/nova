@@ -25,6 +25,9 @@ PRIORITIES = ("P0", "P1", "P2", "P3")
 KEY = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}\Z")
 UUID = re.compile(r"[a-f0-9]{32}\Z")
 VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.+-]{0,79}\Z")
+SNAPSHOT_SCHEMA = 2
+SNAPSHOT_FACT_LIMIT = 200
+SNAPSHOT_CAPTURE_REASONS = ("startup", "periodic", "manual", "upgrade", "facts")
 GITLAB_USERNAME = re.compile(r"[A-Za-z0-9_.-]{1,255}\Z")
 APPLICATION_IDENTIFIER = re.compile(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+\Z")
 PRIVATE_TEXT = re.compile(
@@ -186,15 +189,37 @@ def validate_gitlab_identity(data):
 
 
 def validate_snapshot(data):
-    """接收环境快照，历史包来源证据标签仍可随旧客户端提交。"""
+    """接收环境快照；schema=2 时同一份记录还携带工程实施终态与自上次快照以来的事实。"""
     obj(data, ("framework", "unity", "packages", "tools", "coverage"),
         ("platform", "channel", "mode", "enabled", "coordinate_source", "application_identifiers", "codex_hooks",
          "git_user_name", "gitlab_username", "operating_system", "editor_framework", "codex_hook_counts",
          "point_in_time", "codex_hook_review", "codex_hook_script", "capture_started_at", "codex_hook_evidence",
-         "codex_hook_events", "codex_runtime", "gitlab_identity"))
+         "codex_hook_events", "codex_runtime", "gitlab_identity",
+         "schema", "capture_reason", "implementation", "facts"))
     captured = data.get("point_in_time") is True
     if "point_in_time" in data and not captured:
         raise InvalidInput("现场采集标记无效。")
+    if "schema" in data:
+        int_range(data["schema"], SNAPSHOT_SCHEMA, SNAPSHOT_SCHEMA)
+    if "capture_reason" in data:
+        enum(data["capture_reason"], SNAPSHOT_CAPTURE_REASONS)
+    if "implementation" in data:
+        if not isinstance(data["implementation"], dict):
+            raise InvalidInput("工程实施状态无效。")
+        implementation = dict(data["implementation"])
+        implementation.setdefault("stage", "workspace")
+        implementation.setdefault("framework", data.get("framework"))
+        implementation.setdefault("unity", data.get("unity"))
+        validate_implementation(implementation)
+    for fact in records(data.get("facts", []), SNAPSHOT_FACT_LIMIT):
+        if not isinstance(fact, dict):
+            raise InvalidInput("工程实施事实无效。")
+        key(fact.get("id"), UUID)
+        int_range(fact.get("observed_at"), 1, 2**63 - 1)
+        payload = {name: value for name, value in fact.items() if name not in ("id", "observed_at")}
+        payload.setdefault("framework", data.get("framework"))
+        payload.setdefault("unity", data.get("unity"))
+        validate_implementation(payload)
     if "codex_hook_review" in data:
         if not captured:
             raise InvalidInput("钩子授权状态需要现场采集标记。")
@@ -666,16 +691,45 @@ def validate_issue_attribution(data):
         raise InvalidInput("自动确认入口遗漏需要与任务和操作对应的成功回执。")
 
 
+HEARTBEAT_SESSIONS = ("editor", "codex", "cli")
+HEARTBEAT_OPERATING_SYSTEMS = ("macos", "windows", "linux")
+HEARTBEAT_FAILURE_TARGETS = ("snapshot", "usage", "issue", "task", "workflow", "hook", "heartbeat")
+HEARTBEAT_FAILURE_CODES = RETRY_ERRORS + ("offline-queue-full", "host-blocked", "unknown")
+
+
+def validate_heartbeat(data):
+    """协议 v2 心跳：工作区存活信号与本地上报失败诊断。"""
+    obj(data, ("framework", "unity", "reporter", "os"), ("session", "package_name", "failure_reasons"))
+    key(data["framework"], VERSION)
+    key(data["unity"], VERSION)
+    label(data["reporter"], 100)
+    enum(data["os"], HEARTBEAT_OPERATING_SYSTEMS)
+    if "session" in data:
+        enum(data["session"], HEARTBEAT_SESSIONS)
+    if "package_name" in data:
+        key(data["package_name"], APPLICATION_IDENTIFIER)
+    for failure in data.get("failure_reasons", ()):
+        obj(failure, ("code", "target"), ("last_observed_at",))
+        enum(failure["code"], HEARTBEAT_FAILURE_CODES)
+        enum(failure["target"], HEARTBEAT_FAILURE_TARGETS)
+        if "last_observed_at" in failure:
+            int_range(failure["last_observed_at"], 1, int(time.time()) + 86400)
+    return data
+
+
 def validate_event(value):
     obj(value, ("version", "id", "workspace", "observed_at", "kind", "data"))
-    int_range(value["version"], 1, 1)
+    int_range(value["version"], 1, 2)
     key(value["id"], UUID)
     key(value["workspace"], UUID)
     int_range(value["observed_at"], 1, int(time.time()) + 86400)
     validators = {"snapshot": validate_snapshot, "usage": validate_usage, "issue": validate_issue,
                   "task": validate_task, "hook_activity": validate_hook_activity,
-                  "implementation": validate_implementation, "workflow": validate_workflow}
+                  "implementation": validate_implementation, "workflow": validate_workflow,
+                  "heartbeat": validate_heartbeat}
     kind = enum(value["kind"], validators)
+    if kind == "heartbeat" and value["version"] != 2:
+        raise InvalidInput("心跳上报需要协议版本 2。")
     validators[kind](value["data"])
     if kind == "implementation" and "call_times" in value["data"]:
         times = value["data"]["call_times"]
@@ -687,6 +741,10 @@ def validate_event(value):
         if value["data"].get("point_in_time") is not True:
             raise InvalidInput("采样开始时间需要现场采集标记。")
         int_range(value["data"]["capture_started_at"], 1, value["observed_at"])
+    if kind == "snapshot" and value["data"].get("facts"):
+        for fact in value["data"]["facts"]:
+            if fact["observed_at"] > value["observed_at"]:
+                raise InvalidInput("工程实施事实不能晚于快照本身的采集时间。")
     if kind == "snapshot" and "codex_runtime" in value["data"]:
         runtime = value["data"]["codex_runtime"]
         for field in ("callbacks", "opportunities"):

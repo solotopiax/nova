@@ -14,6 +14,8 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using NovaFramework.Runtime;
 using ThinkingData.Analytics;
+using ThinkingData.Analytics.TDException;
+using UnityEngine;
 
 namespace NovaFramework.SDK.TGAPlugin.Runtime
 {
@@ -89,7 +91,14 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
                 var sdkComponent = FrameworkComponentsGroup.GetComponent<SDKComponent>();
                 m_DynamicSuperPropertyListener = CreateDynamicSuperPropertyListener(sdkComponent != null ? sdkComponent.transform : null);
                 TDAnalytics.SetDynamicSuperProperties(m_DynamicSuperPropertyListener);
-                TDAnalytics.EnableAutoTrack(TDAutoTrackEventType.All);
+                // 编辑器里的编译/构建/Pipify 错误不是应用崩溃；只在 Player 注册 TGA 的 C# 异常监听。
+                TDAutoTrackEventType autoTrackEvents = TDAutoTrackEventType.All;
+                if (Application.isEditor)
+                {
+                    autoTrackEvents &= ~TDAutoTrackEventType.AppCrash;
+                }
+                TDAnalytics.EnableAutoTrack(autoTrackEvents);
+                m_CrashTrackingRegistered = !Application.isEditor;
 
                 // 发布 TGA 标识供其他 SDK 消费，同时启动异步桥接，不阻塞 TGA 自身初始化完成。
                 PublishTGAIdentifiers();
@@ -110,12 +119,19 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
 
         /// <summary>
         /// 异步释放 TGA SDK 资源。
-        /// TGA SDK 无显式 Shutdown API，返回完成任务。
+        /// TGA SDK 无显式 Shutdown API，但必须注销全局 C# 异常监听，避免释放后继续上报。
         /// </summary>
-        /// <param name="ct">取消令牌，TGA 无释放逻辑，此处不使用。</param>
+        /// <param name="ct">取消令牌，TGA 无异步释放逻辑，此处不使用。</param>
         /// <returns>释放完成的异步任务。</returns>
         protected override UniTask OnDisposeAsync(CancellationToken ct)
         {
+            if (m_CrashTrackingRegistered)
+            {
+                TDExceptionHandler.UnregisterTAExceptionHandler();
+                // 厂商 Unregister 只移除委托、不复位标记；显式复位，保证下次初始化还能重新注册。
+                TDExceptionHandler.IsRegistered = false;
+                m_CrashTrackingRegistered = false;
+            }
             return UniTask.CompletedTask;
         }
 

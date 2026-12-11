@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="dark">
   <title>Nova Issues · 项目反馈维护台</title>
   <link rel="icon" type="image/png" href="/nova-mark.png">
   <link rel="stylesheet" href="/style.css">
@@ -30,18 +30,19 @@
         <div><div class="brand-name">Nova <span>Issues</span></div><div class="brand-caption">项目反馈维护台</div></div>
       </div>
       <nav aria-label="维护台" id="nav">
-        <button type="button" data-view="overview" aria-current="page">总览</button>
+        <button type="button" data-view="workbench" aria-current="page">工作台<span id="nav-alert-count" class="nav-unread" aria-hidden="true" hidden></span></button>
         <button type="button" data-view="projects">项目<span class="nav-unread" aria-hidden="true" hidden></span></button>
-        <button type="button" data-view="issues">问题<span class="nav-unread" aria-hidden="true" hidden></span></button>
-        <button type="button" data-view="analysis">使用分析</button>
-        <button type="button" data-view="usage">使用记录<span class="nav-unread" aria-hidden="true" hidden></span></button>
-        <button type="button" data-view="disk">磁盘清理</button>
+        <button type="button" data-view="reports">报告</button>
+        <button type="button" data-view="settings">设置</button>
       </nav>
+      <div class="sidebar-status" id="sidebar-status" hidden>
+        <span class="live-dot" aria-hidden="true"></span><span id="sidebar-status-text"></span>
+      </div>
       <div class="account"><span id="account"></span><button type="button" id="logout">退出</button></div>
     </aside>
     <main class="main">
       <header class="page-header">
-        <div><p id="updated" class="updated" aria-live="polite"></p><h1 id="page-title" tabindex="-1">总览</h1></div>
+        <div><p id="updated" class="updated" aria-live="polite"></p><h1 id="page-title" tabindex="-1">工作台</h1></div>
         <div id="page-actions" class="actions"></div>
       </header>
       <p id="page-error" class="error" role="alert" hidden></p>

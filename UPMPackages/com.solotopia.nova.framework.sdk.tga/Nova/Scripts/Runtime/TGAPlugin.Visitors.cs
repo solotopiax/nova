@@ -79,6 +79,11 @@ namespace NovaFramework.SDK.TGAPlugin.Runtime
 
 
         /// <summary>
+        /// 是否由本插件注册了 TGA 的全局 C# 异常监听；仅 Player 注册，Dispose 时必须对称注销。
+        /// </summary>
+        private bool m_CrashTrackingRegistered;
+
+        /// <summary>
         /// TGA 标识上报 NetService 实例；OnInitializeAsync 入口处由 Plugin 自行 new 出。
         /// </summary>
         private TGAReportNetService m_ReportNetService;

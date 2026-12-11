@@ -2468,6 +2468,18 @@ class NovaSkillsToolTests(unittest.TestCase):
                 dry_run=True,
             )
 
+    def test_resolve_ignores_residual_framework_directory_without_package_json(self):
+        """缺少 package.json 的同名残留目录不能被当成嵌入包。"""
+        framework_root = self._write_cached_framework(None)
+        residual = self.project_root / "Packages" / "com.solotopia.nova.framework"
+        (residual / "Agents").mkdir(parents=True)
+        (residual / "Docs").mkdir()
+
+        self.assertEqual(
+            (framework_root / "Agents").resolve(),
+            load_tool().resolve_agents_root(self.project_root),
+        )
+
     def test_resolve_rejects_embedded_package_without_embedded_lock_source(self):
         """残留同名目录不能绕过 lock 对嵌入包来源的约束。"""
         packages_dir = self.project_root / "Packages"

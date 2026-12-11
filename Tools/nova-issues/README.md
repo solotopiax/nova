@@ -44,7 +44,7 @@ Windows 可用 `py -3 -B serve.py --host 0.0.0.0 --port 8787`。用服务机的�
 
 - 剩余空间低于 **30 GiB**，或按近 7 天净变化预计 **7 天内降至 10 GiB**，产生预警。低于 **10 GiB** 时升级为紧急告警。
 - 新备份失败会显示原因；超过 **36 小时**没有成功备份会产生告警。已有备份继续保留，失败的每日维护按原计划重试。
-- 登录维护台后，各页侧栏的「磁盘清理」会显示当前告警数。打开可看原因和最近 5 条告警或恢复记录；状态变化也写入服务日志。容量告警仅供维护人判断，清理仍需手动预览并确认。
+- 登录维护台后，侧栏「设置」会显示当前容量告警数。打开「磁盘清理」可看原因和最近 5 条告警或恢复记录；状态变化也写入服务日志。容量告警仅供维护人判断，清理仍需手动预览并确认。
 
 - **日常清理**保留项目历史和最近一份可用的自动备份，删除较早的自动备份及遗留的临时备份，清理当前 Nova Issues 服务的日志。
 - **清空全部历史数据**会永久清除所有项目的问题、上报、快照、使用与协作记录、统计、归档、自动备份和服务日志。项目登记、团队、上报凭据和维护会话会保留，项目之后仍能上报。确认时需输入「清空全部历史数据」。
@@ -74,6 +74,31 @@ sudo launchctl print system/com.solotopia.nova-issues-server
 /usr/bin/log show --last 2h --style compact --predicate 'eventMessage CONTAINS[c] "nova-issues-server"'
 ```
 
+### 工作台与告警闭环
+
+维护台按日常任务组织为四个栏目：**工作台**（默认首页）、**项目**、**报告**、**设置**。使用分析、使用记录收纳为报告页入口，问题列表、磁盘清理作为二级视图从工作台和设置进入，不再占用主导航。
+
+新版客户端（协议 v2）除常规上报外，按 30 分钟间隔发送 `heartbeat` 心跳，退出 Editor 前尽力补发最后一次。心跳携带实际载入的 Framework 与 Unity 版本、上报人、操作系统和本地上报失败原因，让维护台首次能区分「客户端安静」与「采集链路断流」。心跳、告警处置状态和只读 API 凭据存放在独立的 `data/nova-monitor.sqlite3`，不侵入主库结构。
+
+工作台只放需要处理的事：顶部是采集链路监控卡，下面是待办告警与待处理问题，一切正常时显示「今天没事」。告警覆盖五个维度：
+
+- **断流与心跳缺失**：已登记项目超过 24 小时没有心跳产生「上报断流」高危告警，从未收到心跳产生低危提示，用于发现「版本旧 → 不上报 → 后台看不到 → 没人提醒升级」的负反馈循环。
+- **框架版本滞后**：心跳中的 Framework 版本低于内部包仓库最新版时告警，并列出错过的关键修复里程碑（如 0.7.24 钩子黑窗、0.7.27 Reloading Domain 卡死）。里程碑在 `monitor.py` 的 `CRITICAL_FIXES` 维护，随发版追加。
+- **本地上报失败**：客户端把重试失败分类（网络失败、回执无效、离线队列已满等）放进心跳的 `failure_reasons`，服务按项目汇总告警。
+- **跨组访问**：上报人的主要活跃项目不是当前项目时提示，暴露跨组参考污染使用数据的风险。
+
+每条待办告警都可直接处置，形成「异常 → 处置 → 验证 → 自动核销」闭环：
+
+- **指派 / 已通知**：记录负责人或通知状态，表示有人在跟进；处置状态与历史存放在监控库的 `alert_states` / `alert_events` 表。
+- **忽略 N 天**：暂时移入「已忽略」折叠区，到期自动恢复待办。
+- **核销**：手动关闭；已被指派或标记已通知的告警，在条件消失（如客户端升级后的下一次心跳）时由系统自动核销，操作人为 `system`。
+- **复制通知**：一键生成飞书通知文案，发给项目组跟进。
+- 已忽略与近 7 天闭环记录在工作台底部折叠区回顾；「工作区健康明细」同样折叠展示，不占日常视线。
+
+**报告**页可生成并下载 Markdown 周报（7/14/30 天窗口），汇总上报概览、项目健康、待办告警与闭环记录，适合周期复盘。**设置**页收纳只读 API 凭据（为 AI 同事和自动化工具创建，`Authorization: Bearer <token>` 访问 `/api/read/*`，明文只在创建时显示一次）、磁盘清理入口与项目屏蔽入口。
+
+`/health` 新增 `heartbeat_support` 和 `monitor_api` 两个能力标志；客户端在标志就绪后启用心跳，旧服务期间自动跳过，随 Nova 版本发布逐步生效。
+
 ## 接入项目
 
 内部部署地址固定为 `http://172.16.22.175:8787`。更新服务机代码并启动服务后，安装或升级到包含自动上报的 Nova Framework，再打开 Unity Editor。第一份报告会自动登记项目和工作区。工作站无需设置环境变量或填写地址和凭据。
@@ -90,11 +115,11 @@ python3 -B provision.py --output /absolute/managed/nova-issues
 
 在单独复制的服务目录运行此命令时，用 `--agent-source` 指向 Framework 包内的 `Agents/Tools/nova_issues_agent.py`。通过 `--python` 指定钩子所用的 Python。
 
-点击「总览」的「未屏蔽项目」可查看当前纳入维护台的项目，点击「过去 24 小时有上报」会在「项目」页选中同名上报时间筛选。点击「待处理问题」或「已处理问题」会打开「问题」页并选中对应状态，同时清除关键词和项目筛选。
+点击「工作台」待办告警的「打开项目」可跳到「项目」页排障；「待处理问题」区的「去问题列表处理」打开「问题」二级视图并套用待处理筛选。
 
-在「总览」或「项目」页可屏蔽单个项目。屏蔽后，该项目及其上报不会出现在维护台的项目详情、问题、使用记录、使用分析、统计、未读提醒或诊断下载中。项目页的「已屏蔽项目」列表只显示解除屏蔽所需的名称和标识，可随时恢复显示；屏蔽期间收到的上报仍会保留，解除后重新纳入维护台。
+在「项目」页可屏蔽单个项目。屏蔽后，该项目及其上报不会出现在维护台的项目详情、问题、使用记录、使用分析、统计、未读提醒或诊断下载中。项目页的「已屏蔽项目」列表只显示解除屏蔽所需的名称和标识，可随时恢复显示；屏蔽期间收到的上报仍会保留，解除后重新纳入维护台。
 
-侧栏各页的列表可在表格底部独立翻页和设置每页条数。「总览」和「项目」默认每页 10 条，可选 50、100 或 200 条。「问题」和「调用汇总」默认每页 50 条。「调用汇总」可选 10、50、100、200 或 500 条。筛选、排序或调整每页条数时回到第一页，维护台刷新数据时保留当前页。
+侧栏各页的列表可在表格底部独立翻页和设置每页条数。「项目」默认每页 10 条，可选 50、100 或 200 条。「问题」和「调用汇总」默认每页 50 条。「调用汇总」可选 10、50、100、200 或 500 条。筛选、排序或调整每页条数时回到第一页，维护台刷新数据时保留当前页。
 
 维护台每 15 秒检查变化，更新有变化的栏目未读数，停留在「使用记录」时同步更新调用汇总。阅读时保留当前位置、筛选和勾选。点击右上角「刷新」更新当前栏目及条目红点。调用汇总在相同筛选下翻页可复用筛选选项，数据更新或移出范围时重新读取。
 
@@ -156,7 +181,7 @@ Windows 和 macOS 的「上报人」均取自上报工程目录的 `git config -
 
 「模块接入与使用」的「状态」列同时展示工具配置、连接和模块使用情况。一般模块收到实际成功上报时显示绿色「有成功记录」，只有尝试上报时显示「待验证」，没有记录时显示「暂无上报」。表只收到注册上报时显示「已注册」。维护台用「PlugPals」显示仓库查询及其包操作。
 
-SDK 行只显示「有成功记录」或「暂无成功记录」，依据是项目已上报的 SDK 模块使用结果。仅安装或启用 SDK 时显示「暂无成功记录」。
+项目详情不再展示 SDK 行；SDK 的安装与启用情况在环境快照查看，历史使用仍可在使用记录中查询。
 
 Tracks 行按近 30 天的汇总表生成操作显示验证结果。同一项目、工作区、Framework 版本和操作编号的最后一次验证通过后显示「已验证」。只有执行回执时显示「缺少验证记录」。失败、受阻及同秒结果冲突分别标明，重复验证仍只计一次开发调用。
 
@@ -202,8 +227,10 @@ Tracks 行按近 30 天的汇总表生成操作显示验证结果。同一项目
 
 | 接口 | 用途 |
 |---|---|
-| `GET /health` | 查看服务、协议版本、自动上报能力和当前运行版本 `revision`。`git_user_name_reporting` 表示可接收本机工程的 Git 名称。`gitlab_username_reporting` 与 `gitlab_ssh_host` 供旧版客户端使用。 |
+| `GET /health` | 查看服务、协议版本、自动上报能力和当前运行版本 `revision`。`git_user_name_reporting` 表示可接收本机工程的 Git 名称。`gitlab_username_reporting` 与 `gitlab_ssh_host` 供旧版客户端使用。`heartbeat_support` 与 `monitor_api` 表示支持协议 v2 心跳和监控只读接口。 |
 | `POST /api/v1/auto-reports` | 接收工作区上报。请求包含项目名和 `report` 信封，首次成功时自动登记项目和工作区。 |
+| `POST /api/v1/heartbeats` | 接收协议 v2 心跳，权限与自动上报一致，只写入监控层数据。 |
+| `GET /api/read/overview`、`/api/read/alerts`、`/api/read/projects`、`/api/read/projects/<id>`、`/api/read/issues` | 供 AI 同事与自动化工具使用的只读接口，凭 `Authorization: Bearer <token>` 访问。 |
 | `POST /api/v1/reports` | 接收旧版客户端或接入方凭项目令牌提交的报告。 |
 | `GET /api/v1/issues/<id>` | 用项目令牌查询该项目已上报问题的处理状态及修复版本。 |
 | `POST /api/session` | 浏览器登录。维护接口使用会话 Cookie，变更请求校验来源和 CSRF。 |
@@ -211,7 +238,12 @@ Tracks 行按近 30 天的汇总表生成操作显示验证结果。同一项目
 | `GET /api/maintainer/disk-cleanup` | 查看服务数据盘和各类服务文件的占用。返回的 `capacity_monitor` 包含最近采样、7 天趋势、备份状态、当前告警和最近的告警变化。`page` 和 `changes` 返回 `capacity_alert_count` 供侧栏显示。 |
 | `POST /api/maintainer/disk-cleanup/preview` | 传 `scope`（`routine` 或 `all`）获取当前范围和五分钟内有效的一次性确认凭据。 |
 | `POST /api/maintainer/disk-cleanup` | 同一维护会话传相同的 `scope`、预览返回的 `token` 和 `confirmation`。日常清理传空字符串，全部清理传「清空全部历史数据」。返回完成情况、清理前后占用及未完成原因。 |
-| `GET /api/maintainer/page` | 用 `view` 指定 `overview`、`projects`、`issues`、`analysis` 或 `usage`，读取该页所需数据和未读变化。原 `/api/maintainer/overview` 继续提供完整汇总。 |
+| `GET /api/maintainer/alerts` | 登录后读取当前全部告警及分级汇总，规则包括 `stream-broken`、`no-heartbeat`、`version-lag`、`send-failures`、`cross-group`。 |
+| `GET /api/maintainer/alerts-summary` | 登录后读取各项目的健康摘要（最近心跳、版本滞后、失败原因、跨组标记），供总览监控卡与告警页使用。 |
+| `GET /api/maintainer/api-tokens` | 登录后列出只读 API 凭据的编号、名称、创建人和最近使用时间。 |
+| `POST /api/maintainer/api-tokens` | 登录后创建只读 API 凭据，返回的明文凭据只在创建时显示一次。 |
+| `DELETE /api/maintainer/api-tokens/<id>` | 登录后吊销指定凭据，使用该凭据的服务立即失去访问。 |
+| `GET /api/maintainer/page` | 用 `view` 指定 `overview`、`projects`、`issues`、`alerts`、`analysis` 或 `usage`，读取该页所需数据和未读变化。原 `/api/maintainer/overview` 继续提供完整汇总。 |
 | `GET /api/maintainer/changes` | 返回数据库的 `revision`、各栏目的 `versions` 和变化栏目的未读明细。页面请求和轮询都可回传各栏目的 `<section>_version` 与 `<section>_after`。 |
 | `GET /api/maintainer/issues` | 登录后按 `project`、`status` 和 `q` 筛选问题。`sort=latest` 按最近发生时间排序，`sort=count` 按发生次数排序。 |
 | `GET /api/maintainer/usage-timeline` | 传入 `play=grouped` 按组分页读取调用次数和最近时间。省略该参数则沿用旧版实际明细查询。支持 `days`、`project`、`module`、`source`、`entry`、`operation`、`outcome`、`framework`、`unity`、`reporter` 和 `os`。使用 `match=exact` 时，重复参数名可选择多个值，省略该参数表示不限。用重复的 `exclude_<维度>` 排除个别值，例如 `exclude_source=editor`。版本、上报人及操作系统可用空值选择缺失信息。保留原单值文本查询方式。`through` 限制本次浏览的活动编号，旧明细可据此回看；新汇总只提供当前累计值。`page_size` 最大为 500。 |
@@ -237,6 +269,8 @@ Tracks 行按近 30 天的汇总表生成操作显示验证结果。同一项目
 
 上报信封包含 `version=1`、`id`、`workspace`、`observed_at`、`kind` 和 `data`。两项 ID 为 32 位小写十六进制，时间为 Unix 秒。接收成功返回 `accepted`、原 `id` 和接收时间，Issue 同时返回编号。同一项目同一上报 ID 重试返回原回执。相同 ID 内容不同返回 409。
 
+心跳使用 `version=2` 且 `kind=heartbeat`，`data` 必填 `framework`、`unity`、`reporter`、`os`，可选 `session`（`editor`、`codex`、`cli`）、`package_name` 和 `failure_reasons`。失败原因逐条含 `code`、`target` 和 `last_observed_at`，原因码沿用重试错误分类并新增 `offline-queue-full`、`host-blocked`、`unknown`，目标限 `snapshot`、`usage`、`issue`、`task`、`workflow`、`hook`、`heartbeat`。
+
 `project_snapshot_details` 表示可接收 `application_identifiers` 和 `codex_hooks`。环境快照也可携带 `git_user_name` 和 `operating_system`，后者由 `snapshot_operating_system` 声明支持。`snapshot_version_and_hook_counts` 表示可接收 `editor_framework` 和 `codex_hook_counts`，分别为 Editor 实际载入的 Framework 版本和匹配脚本的已加、应加数量。`point_in_time_snapshots` 表示支持当前采样结果，包括采样起点、Codex 授权、当次工具连接和注册包的兼容版本。`snapshot_hook_script` 表示支持按采样时的绑定脚本保存 `codex_hook_script`。服务声明支持后，本机按原编号、原时间和原内容补发待传快照。
 
 `workflow_monitoring` 表示支持协作回执、批处理与桌面端构建结果，以及新接入的 Editor Play 模块。旧服务运行期间，这些报告在本地等待服务升级。
@@ -253,7 +287,11 @@ Tracks 行按近 30 天的汇总表生成操作显示验证结果。同一项目
 
 新版工作站通过 `snapshot` 上报基础环境。`usage` 中的 Codex 调用带 `source=codex` 和入口类型 `entry`，Editor 回执带 `source=editor` 和 `entry=action`。可关联的 Action 带 `action_operation` 摘要，范围为同一项目工作区。服务端继续兼容旧版 `task` 报告。旧版服务未声明 `codex_telemetry` 时，带来源的使用记录留在本地待补发。
 
-`implementation` 记录本地工程配置、Editor 实际载入的 Framework 版本和工具终态。总览「项目上报」、「项目」列表和详情「工程实施」按项目汇总各工作区曾确认的 Config、Pipify 和 PlugPals 配置。首次配置上报前显示「待上报」，收到配置上报且三项均待检查时显示 0/3。详情读取到新的配置上报后，列表中的项目数字也会更新。项目收到一条成功结果后，该项持续标记为「已验证」，最近结果按实际发生时间更新。将鼠标移到验证标记可查看成功的时间、版本和来源。旧版服务缺少 `implementation_tracking` 时，新报告留在工程本地待补发。
+`implementation` 记录本地工程配置、Editor 实际载入的 Framework 版本和工具终态。总览「项目上报」、「项目」列表和详情「工程状态」按项目汇总各工作区曾确认的 Config、Pipify 和 PlugPals 配置。首次配置上报前显示「待上报」，收到配置上报且三项均待检查时显示 0/3。详情读取到新的配置上报后，列表中的项目数字也会更新。项目收到一条成功结果后，该项持续标记为「已验证」，最近结果按实际发生时间更新。将鼠标移到验证标记可查看成功的时间、版本和来源。旧版服务缺少 `implementation_tracking` 时，新报告留在工程本地待补发。
+
+服务通过 `/health` 的 `unified_snapshots` 声明可接收统一快照。统一快照仍使用 `kind=snapshot` 和 `schema=2`，`data.implementation` 携带工作区当前的工程配置、实际载入版本和工具终态；`data.facts` 携带自上次成功快照以来的实施终态，每项使用稳定的 32 位事实编号和实际发生时间。服务端把这两部分投影成带来源关系的实施明细，旧的项目列表、构建记录和使用分析继续读取同一套查询；`snapshot_facts` 保存事实编号、快照编号和投影明细的对应关系。事实投影按编号幂等，同一快照重试不会重复计数。旧客户端仍可继续单独发送 `implementation`，两种来源并存时以发生时间较新的状态为准。问题上报和使用记录仍是独立事件流，不并入快照。
+
+客户端确认服务支持 `unified_snapshots` 后，不再为工作区状态单独入队实施上报，而是把状态放进下一份快照的 `implementation`；工具执行、构建等终态先写入本地 `pending_snapshot_facts`，有积压时最多等待约一分钟再触发一次快照采集，按编号归并到 `facts`。这样服务端和项目详情只维护一份状态，同时保留实施事实的原始发生时间。服务暂不支持时仍走原有实施上报，恢复能力声明后自动切回统一格式。
 
 支持 `unity_mcp_monitoring` 的服务接收 Coplay Unity MCP 状态 `stage=unity-mcp-connection` 和工具调用 `entry=unity-mcp`。项目详情只显示该项目最近一次连接上报的状态。超过十分钟没有新上报时显示「近期未上报」。工具调用由成员启用「Nova 记录 Unity MCP 使用」后上报，每个工具回执计一次，Nova Action 沿用原入口计数。
 

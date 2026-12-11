@@ -1677,6 +1677,11 @@ def validate_agents_root(agents_root: Path) -> list[str]:
     return errors
 
 
+def _is_package_directory(path: Path) -> bool:
+    """只有含 package.json 的目录才具备 UPM 包身份，残留同名目录不能冒充嵌入包。"""
+    return path.is_dir() and (path / "package.json").is_file()
+
+
 def resolve_agents_root(
     project_root: Path, resolved_package_root: Path | None = None
 ) -> Path:
@@ -1707,7 +1712,7 @@ def resolve_agents_root(
         version = lock_entry.get("version")
         expected_version = version if isinstance(version, str) and ":" not in version else None
         return _agents_from_package_root(embedded_package, "嵌入包", expected_version)
-    if embedded_package.is_dir():
+    if _is_package_directory(embedded_package):
         raise NovaSkillsError("发现嵌入包，但 packages-lock.json 未声明 source=embedded")
     if lock_entry is None:
         raise NovaSkillsError("未找到 Framework 的 packages-lock.json 条目，无法安全定位 PackageCache")

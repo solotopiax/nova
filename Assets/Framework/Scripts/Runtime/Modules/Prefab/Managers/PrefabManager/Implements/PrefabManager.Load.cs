@@ -95,7 +95,7 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
-        /// 销毁实例；仅触发 UnityEngine.Object.Destroy，handle 释放由 PrefabInstanceTag.OnDestroy 钩子接管。
+        /// 销毁实例；先主动调用 PrefabInstanceTag.Release，确保从未启用、Unity 不派发 OnDestroy 的对象也能释放句柄。
         /// </summary>
         /// <param name="instance">待销毁的 GameObject。</param>
         public override void Destroy(GameObject instance)
@@ -103,6 +103,10 @@ namespace NovaFramework.Runtime
             if (instance == null)
             {
                 return;
+            }
+            if (instance.TryGetComponent(out PrefabInstanceTag tag))
+            {
+                tag.Release();
             }
             Object.Destroy(instance);
         }

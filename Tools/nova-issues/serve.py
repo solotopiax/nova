@@ -31,6 +31,7 @@ from database import (
     Conflict, Database, EnrollmentLimit,
 )
 from maintenance import DatabaseMaintenance, DiskCleanupBusy, backup, database_file_status, error_code, error_location, service_log
+from monitor import LATEST_FRAMEWORK_PACKAGE, Monitor
 from diagnostic_export import ExportError, write_diagnostics
 from protocol import (
     InvalidInput, MAINTAINER_ISSUE_STATES, UUID, enum, int_range, key, label, obj, records, validate_event,
@@ -278,12 +279,25 @@ class NovaIssuesServer(HTTPServer):
         self.usage_modules = load_usage_modules()
         self.revision = runtime_revision(self.assets, self.usage_descriptions, self.usage_modules)
         self.maintenance = DatabaseMaintenance(database)
+        self.monitor = Monitor(database, ROOT / "data" / "nova-monitor.sqlite3",
+                               latest_framework=self.latest_framework_version)
+        self._latest_framework_cache = (None, 0.0)
         # 每个维护账号只保留最近一次确认，确认仅对发起预览的会话和范围有效。
         self.cleanup_previews = {}
         self.cleanup_lock = threading.Lock()
         self.db_error_times = {}
         self.db_error_lock = threading.Lock()
         super().__init__(address, Handler)
+
+    def latest_framework_version(self):
+        """从包仓库目录取 Nova 框架最新版本，短时缓存供版本滞后诊断使用。"""
+        stamp = time.monotonic()
+        if self._latest_framework_cache[0] is not None and stamp - self._latest_framework_cache[1] < 120:
+            return self._latest_framework_cache[0]
+        versions = self.registry_versions.for_packages((LATEST_FRAMEWORK_PACKAGE,))
+        latest = versions.get(LATEST_FRAMEWORK_PACKAGE, {}).get("latest")
+        self._latest_framework_cache = (latest, stamp)
+        return latest
 
     def log_database_failure(self, operation, code, error=None):
         """同类请求持续遇到同一数据库错误时，每分钟最多记录一次。"""
@@ -492,6 +506,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "revision": self.server.revision, "database_maintenance": maintenance})
                 return
             self.reply(200, {"status": "ok", "service": "nova-issues-server", "protocol": 1,
+                             "heartbeat_support": True, "monitor_api": True,
                              "automatic_reporting": automatic, "codex_telemetry": True, "compiler_context": True,
                              "project_snapshot_details": True, "git_user_name_reporting": True,
                              "gitlab_username_reporting": True, "snapshot_gitlab_identity": True,
@@ -501,6 +516,7 @@ class Handler(BaseHTTPRequestHandler):
                              "snapshot_hook_events": True, "snapshot_codex_runtime": True, "snapshot_prompt_delivery": True,
                              "snapshot_hook_failure_details": True, "snapshot_hook_probe_stage": True, "pipify_failure_reason": True,
                              "hook_activity": True, "implementation_tracking": True,
+                             "unified_snapshots": True, "snapshot_schema": 2,
                              "execution_evidence": True, "feedback_timings": True, "play_call_counts": True,
                              "play_call_times": True, "usage_drivers": True,
                              "compact_reports": True, "unity_mcp_monitoring": True,
@@ -522,6 +538,10 @@ class Handler(BaseHTTPRequestHandler):
             self.report_receipt(event, db.ingest(project, event, token))
         elif method == "POST" and path == "/api/v1/auto-reports":
             self.automatic_report()
+        elif method == "POST" and path == "/api/v1/heartbeats":
+            self.automatic_heartbeat()
+        elif method == "GET" and path.startswith("/api/read/"):
+            self.read_api(path)
         elif method == "GET" and (match := re.fullmatch(r"/api/v1/issues/([0-9]{1,15})", path)):
             project, token = self.project_credentials()
             if not db.authorize_project(project, token):
@@ -552,6 +572,50 @@ class Handler(BaseHTTPRequestHandler):
             project, event, token, automatic_name=name,
             allow_registration=lambda: self.server.enrollment_limits.allow(self.client_address[0]),
         ))
+
+    def automatic_heartbeat(self):
+        """接收协议 v2 心跳，权限与自动上报一致，只写入监控层数据。"""
+        if not self.allows_automatic_reporting():
+            raise HttpError(403, "心跳上报只对局域网开放。")
+        project, token = self.project_credentials()
+        if not project.startswith("auto-") or not UUID.fullmatch(project[5:]):
+            raise InvalidInput("自动登记项目标识无效。")
+        data = obj(self.body(), ("name", "report"))
+        label(data["name"], 100)
+        event = validate_event(data["report"])
+        if event["kind"] != "heartbeat":
+            raise InvalidInput("该接口只接收心跳上报。")
+        self.server.monitor.record_heartbeat(project, event)
+        self.reply(201, {"accepted": True, "id": event["id"], "received_at": int(time.time())})
+
+    def read_api(self, path):
+        """供 AI 同事与自动化工具使用的只读接口，凭 API Token 访问。"""
+        scheme, sep, token = self.headers.get("Authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not sep or not self.server.monitor.authorize(token):
+            raise HttpError(401, "API 凭据无效。")
+        monitor = self.server.monitor
+        database = self.server.database
+        if path == "/api/read/overview":
+            result = database.overview(14, include_lists=False)
+            result["monitor"] = monitor.alerts_summary()
+        elif path == "/api/read/alerts":
+            result = monitor.alerts()
+        elif path == "/api/read/projects":
+            result = monitor.alerts_summary()
+        elif (match := re.fullmatch(r"/api/read/projects/([^/]+)", path)):
+            project_id = key(match[1])
+            detail = database.project_detail(project_id)
+            if detail is None:
+                raise HttpError(404, "没有找到对应项目。")
+            heartbeat = monitor.project_health(project_id, detail["name"], detail.get("team") or "",
+                                               monitor._latest_heartbeat(monitor.connect(), project_id))
+            result = {"detail": detail, "health": heartbeat,
+                      "alerts": [item for item in monitor.alerts()["alerts"] if item["project"] == project_id]}
+        elif path == "/api/read/issues":
+            result = {"issues": database.list_issues(page=(1, 50))[0]}
+        else:
+            raise HttpError(404, "找不到请求的入口。")
+        self.reply(200, result)
 
     def report_receipt(self, event, result):
         """返回约定回执，记录已存在时也带回原接收时间。"""
@@ -654,6 +718,42 @@ class Handler(BaseHTTPRequestHandler):
         """处理使用维护账号会话授权的查询和修改。"""
         db = self.server.database
         path = url.path.removeprefix("/api/maintainer/")
+        if method == "GET" and path == "workbench":
+            self.reply(200, self.server.monitor.workbench())
+            return
+        if method == "POST" and path == "alert-action":
+            data = obj(self.body(), ("id", "action"), ("assignee", "note", "days"))
+            action = enum(data["action"], tuple(Monitor.ALERT_ACTIONS))
+            label(data["id"], 200)
+            current = next((item for item in self.server.monitor.alerts()["alerts"]
+                            if item["id"] == data["id"]), None)
+            if current is None:
+                raise HttpError(404, "告警已不存在或已自动核销。")
+            days = int_range(int(data.get("days", 7)), 1, 90)
+            assignee = label(data["assignee"], 80, empty=True) if data.get("assignee") else None
+            note = label(data["note"], 500, empty=True) if data.get("note") else None
+            state = self.server.monitor.act(data["id"], action, actor, title=current["title"],
+                                            project_name=current["project_name"],
+                                            assignee=assignee, note=note, days=days)
+            self.reply(200, {"ok": True, "state": state})
+            return
+        if method == "GET" and path == "alerts":
+            self.reply(200, self.server.monitor.alerts())
+            return
+        if method == "GET" and path == "alerts-summary":
+            self.reply(200, self.server.monitor.alerts_summary())
+            return
+        if method == "GET" and path == "api-tokens":
+            self.reply(200, {"tokens": self.server.monitor.list_tokens()})
+            return
+        if method == "POST" and path == "api-tokens":
+            data = obj(self.body(), ("name",))
+            token = self.server.monitor.create_token(label(data["name"], 60), actor)
+            self.reply(201, {"token": token})
+            return
+        if method == "DELETE" and (match := re.fullmatch(r"api-tokens/([0-9]{1,12})", path)):
+            self.reply(200, {"deleted": self.server.monitor.revoke_token(int(match[1]))})
+            return
         if path in ("disk-cleanup", "disk-cleanup/preview"):
             self.reply(200, self.disk_cleanup(method, path, actor))
             return
@@ -663,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path in ("changes", "page"):
             query = parse_qs(url.query)
             view = "changes" if path == "changes" else enum(query.get("view", [""])[0],
-                ("overview", "projects", "issues", "analysis", "usage"))
+                ("overview", "workbench", "projects", "issues", "alerts", "reports", "settings", "analysis", "usage"))
             period = query.get("days", ["14"])[0]
             if not period.isdecimal() or len(period) > 3:
                 raise InvalidInput("时间范围无效。")
@@ -893,6 +993,11 @@ def main():
             backup(db_path, args.backup)
             print("数据库备份完成。")
             return 0
+        # 从终端、CI 或 launchd 继承的信号掩码可能屏蔽停止信号；服务启动时主动解除。
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM})
+        except (AttributeError, OSError):
+            pass
         signal.signal(signal.SIGTERM, stop_on_signal)
         signal.signal(signal.SIGINT, stop_on_signal)
         service_log(f"启动 nova-issues-server，数据库={db_path.absolute()}，监听={args.host}:{args.port}，"

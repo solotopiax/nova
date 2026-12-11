@@ -16,12 +16,16 @@ using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
 using Newtonsoft.Json;
+using NovaFramework.Runtime;
 using IOPath = System.IO.Path;
 
 namespace NovaFramework.Editor
 {
     internal static partial class NetworkBuiltinWorkbook
     {
+        /// <summary>旧指令表固定四行表头后的首条数据行号（一基）。</summary>
+        private const int c_FirstCmdDataRow = 5;
+
         /// <summary>只读预览的展示数据；提交时重新从原始快照推导实际写入内容。</summary>
         internal sealed class LegacyAnalysis
         {
@@ -298,7 +302,11 @@ namespace NovaFramework.Editor
             return row >= start.line && row <= end.line && keys.Any(k => Parse(k).col >= start.col && Parse(k).col <= end.col);
         }
 
-        /// <summary>只有已确认归属并迁出的行会清空数据值，保留行号、样式及其他所有 ZIP 成员；零迁移时字节级拷贝原表。</summary>
+        /// <summary>
+        /// 只有已确认归属并迁出的行会从项目表删除；数据行随后上移，避免留下成片空行。
+        /// 工作表含跨数据行的合并、批注、筛选、图形或公式时，保留原行号并只清空迁出行的值，防止引用错位。
+        /// 零迁移时字节级拷贝原表。
+        /// </summary>
         private static void WriteProjectCopy(byte[] bytes, List<LegacyRow> moved, Stream file)
         {
             file.Write(bytes, 0, bytes.Length);
@@ -310,20 +318,162 @@ namespace NovaFramework.Editor
                 ZipArchiveEntry entry = zip.GetEntry(sheet.Key);
                 XDocument document;
                 using (var reader = entry.Open()) document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
-                var lines = new HashSet<int>(sheet.Select(r => r.RowNumber));
-                foreach (var row in document.Root.Element(s_Main + "sheetData").Elements(s_Main + "row").Where(r => lines.Contains((int)r.Attribute("r"))))
-                {
-                    foreach (var cell in row.Elements(s_Main + "c"))
-                    {
-                        cell.Element(s_Main + "v")?.Remove();
-                        cell.Element(s_Main + "is")?.Remove();
-                        cell.Attribute("t")?.Remove();
-                    }
-                }
+                RemoveMovedRows(document, sheet.First().Sheet, new HashSet<int>(sheet.Select(r => r.RowNumber)));
                 using var writer = entry.Open();
                 writer.SetLength(0);
                 document.Save(writer, SaveOptions.DisableFormatting);
             }
+        }
+
+        /// <summary>删除迁出的物理行并上移后续数据行；无法安全重排时退回清空值并提示。</summary>
+        private static void RemoveMovedRows(XDocument document, string sheetName, HashSet<int> moved)
+        {
+            XElement data = document.Root.Element(s_Main + "sheetData");
+            List<XElement> rows = data?.Elements(s_Main + "row").ToList();
+            if (rows == null || rows.Count == 0 || moved.Count == 0) return;
+            if (rows.Any(row => row.Attribute("r") == null) || HasDataRowReferences(document, data))
+            {
+                ClearMovedRows(rows, moved);
+                Log.Warning(LogTag.Editor,
+                    "网络指令表 {0} 含跨数据行的合并、批注、筛选、图形或公式，迁移后保留迁出行的空位以保护引用；请清理这些格式或手动删除空行。",
+                    sheetName);
+                return;
+            }
+
+            foreach (XElement row in rows) row.Remove();
+            int next = c_FirstCmdDataRow;
+            foreach (XElement row in rows.OrderBy(row => (int)row.Attribute("r")))
+            {
+                int line = (int)row.Attribute("r");
+                if (line >= c_FirstCmdDataRow && moved.Contains(line)) continue;
+                int target = line < c_FirstCmdDataRow ? line : next++;
+                RenumberRow(row, target);
+                data.Add(row);
+            }
+            UpdateDimension(document.Root, data);
+        }
+
+        /// <summary>保留原行号时只清空迁出行的值，样式、批注和行高保持不动。</summary>
+        private static void ClearMovedRows(IEnumerable<XElement> rows, HashSet<int> moved)
+        {
+            foreach (XElement row in rows)
+            {
+                if ((int?)row.Attribute("r") is not int line || !moved.Contains(line)) continue;
+                foreach (XElement cell in row.Elements(s_Main + "c"))
+                {
+                    cell.Element(s_Main + "v")?.Remove();
+                    cell.Element(s_Main + "is")?.Remove();
+                    cell.Attribute("t")?.Remove();
+                }
+            }
+        }
+
+        /// <summary>同步改写行号与单元格引用，列字母保持不变。</summary>
+        private static void RenumberRow(XElement row, int line)
+        {
+            row.SetAttributeValue("r", line);
+            foreach (XElement cell in row.Elements(s_Main + "c"))
+            {
+                string reference = (string)cell.Attribute("r");
+                if (string.IsNullOrEmpty(reference)) continue;
+                int split = 0;
+                while (split < reference.Length && char.IsLetter(reference[split])) split++;
+                if (split == 0) continue;
+                cell.SetAttributeValue("r", reference.Substring(0, split) + line.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        /// <summary>按重排后的实际单元格更新工作表使用范围。</summary>
+        private static void UpdateDimension(XElement root, XElement data)
+        {
+            int lastColumn = 0, lastRow = 1;
+            foreach (XElement row in data.Elements(s_Main + "row"))
+            {
+                lastRow = Math.Max(lastRow, (int)row.Attribute("r"));
+                foreach (XElement cell in row.Elements(s_Main + "c"))
+                {
+                    string reference = (string)cell.Attribute("r");
+                    if (string.IsNullOrEmpty(reference)) continue;
+                    int column = 0, index = 0;
+                    while (index < reference.Length && char.IsLetter(reference[index]))
+                        column = column * 26 + char.ToUpperInvariant(reference[index++]) - 'A' + 1;
+                    lastColumn = Math.Max(lastColumn, column);
+                }
+            }
+            XElement dimension = root.Element(s_Main + "dimension");
+            if (dimension != null && lastColumn > 0)
+                dimension.SetAttributeValue("ref", $"A1:{ColumnName(lastColumn)}{lastRow.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        /// <summary>把一基列序号转成 Excel 列字母。</summary>
+        private static string ColumnName(int column)
+        {
+            var name = new Stack<char>();
+            while (column > 0)
+            {
+                column--;
+                name.Push((char)('A' + column % 26));
+                column /= 26;
+            }
+            return new string(name.ToArray());
+        }
+
+        /// <summary>判断工作表是否有会随数据行上移而错位的引用；仅覆盖表头区域时仍可安全重排。</summary>
+        private static bool HasDataRowReferences(XDocument document, XElement data)
+        {
+            if (data.Descendants(s_Main + "f").Any()) return true;
+            foreach (XElement element in document.Root.Descendants())
+            {
+                switch (element.Name.LocalName)
+                {
+                    case "mergeCell":
+                    case "hyperlink":
+                    case "autoFilter":
+                    case "dataValidation":
+                    case "conditionalFormatting":
+                        if (IntersectsDataRows((string)element.Attribute("ref") ?? (string)element.Attribute("sqref"))) return true;
+                        break;
+                    case "tablePart":
+                    case "drawing":
+                    case "legacyDrawing":
+                    case "oleObject":
+                    case "control":
+                        return true;
+                    case "brk":
+                        if (int.TryParse((string)element.Attribute("id"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int row) &&
+                            row >= c_FirstCmdDataRow)
+                            return true;
+                        break;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>解析单元格或区域引用，判断是否覆盖数据行；整列引用按覆盖处理。</summary>
+        private static bool IntersectsDataRows(string reference)
+        {
+            if (string.IsNullOrWhiteSpace(reference)) return false;
+            foreach (string area in reference.Split(new[] { ' ', ',' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] ends = area.Replace("$", "").Split(':');
+                bool lettersOnly = true;
+                int first = int.MaxValue, last = int.MinValue;
+                foreach (string end in ends)
+                {
+                    int index = 0;
+                    while (index < end.Length && char.IsLetter(end[index])) index++;
+                    if (index == end.Length) continue;
+                    lettersOnly = false;
+                    if (int.TryParse(end.Substring(index), NumberStyles.Integer, CultureInfo.InvariantCulture, out int line))
+                    {
+                        first = Math.Min(first, line);
+                        last = Math.Max(last, line);
+                    }
+                }
+                if (lettersOnly && ends.Length > 1) return true;
+                if (first != int.MaxValue && last >= c_FirstCmdDataRow) return true;
+            }
+            return false;
         }
     }
 }
