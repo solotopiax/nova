@@ -448,12 +448,12 @@ namespace NovaFramework.Editor
                 return RunHostProvisioningProcess(context, codex, new[] { "-C", context.ProjectRoot }.Concat(arguments).ToArray(), timeoutMs, cancellationToken);
             }
 
-            /// <summary>执行本工具链专用有界进程，后台排空输出；取消或超时会结束进程树。</summary>
+            /// <summary>执行本工具链专用有界进程，后台排空输出；取消或超时会终止进程树并关闭重定向流。</summary>
             /// <param name="context">工作目录和主机环境。</param>
             /// <param name="executable">直接执行的程序或平台解释器路径。</param>
             /// <param name="arguments">逐项参数，统一进行标准引号转义。</param>
             /// <param name="timeoutMs">整个命令的最大等待时间。</param>
-            /// <param name="cancellationToken">取消信号，同时绑定进程终止。</param>
+            /// <param name="cancellationToken">取消信号，同时绑定进程树终止和重定向流关闭。</param>
             /// <returns>退出状态与供内部解析的受限输出。</returns>
             private static HostProvisioningProcessResult RunHostProvisioningProcess(HostProvisioningContext context, string executable, string[] arguments, int timeoutMs, CancellationToken cancellationToken)
             {
@@ -480,9 +480,11 @@ namespace NovaFramework.Editor
                 startInfo.EnvironmentVariables["UNITY_NO_PAGER"] = "1";
                 startInfo.EnvironmentVariables["UNITY_CLI_CDN_BASE"] = "https://public-cdn.cloud.unity3d.com/hub/prod/cli/";
                 startInfo.EnvironmentVariables["CODEX_NON_INTERACTIVE"] = "1";
+                Process process = null;
+                bool processDisposed = false;
                 try
                 {
-                    using var process = new Process { StartInfo = startInfo };
+                    process = new Process { StartInfo = startInfo };
                     var stdout = new StringBuilder();
                     var stderr = new StringBuilder();
                     bool stdoutClosed = false;
@@ -499,9 +501,9 @@ namespace NovaFramework.Editor
                         else AppendHostProvisioningOutput(stderr, eventArgs.Data, outputGate, result);
                     };
                     if (!process.Start()) { result.Stderr = "进程未能启动。"; return result; }
-                    try
+                    using (cancellationToken.Register(() => AbortHostProvisioningProcess(process, context.Windows)))
                     {
-                        using (cancellationToken.Register(() => StopHostProvisioningProcessTree(process, context.Windows)))
+                        try
                         {
                             process.StandardInput.Close();
                             process.BeginOutputReadLine();
@@ -534,18 +536,42 @@ namespace NovaFramework.Editor
                                 result.Stderr = stderr.ToString();
                             }
                         }
-                    }
-                    finally
-                    {
-                        StopHostProvisioningProcessTree(process, context.Windows);
-                        // 中止剩余读取，不让异常安装后代持续占用输出回调。
-                        try { process.CancelOutputRead(); } catch (Exception) { }
-                        try { process.CancelErrorRead(); } catch (Exception) { }
+                        finally
+                        {
+                            AbortHostProvisioningProcess(process, context.Windows);
+                            // 在取消回调仍注册时释放进程；若 Mono 正等待输出读取结束，重载取消仍可终止进程并关闭管道。
+                            try { process.Dispose(); }
+                            finally { processDisposed = true; }
+                        }
                     }
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception exception) { result.Stderr = exception.Message; }
+                finally
+                {
+                    if (process != null && !processDisposed)
+                    {
+                        AbortHostProvisioningProcess(process, context.Windows);
+                        try { process.Dispose(); }
+                        catch (Exception exception) { if (string.IsNullOrEmpty(result.Stderr)) result.Stderr = exception.Message; }
+                    }
+                }
                 return result;
+            }
+
+            /// <summary>终止进程树并关闭重定向流，确保 Mono 的异步读取能收到结束信号。</summary>
+            /// <param name="process">本工具启动的子进程。</param>
+            /// <param name="windows">是否使用 Windows 进程树终止命令。</param>
+            private static void AbortHostProvisioningProcess(Process process, bool windows)
+            {
+                if (process == null) return;
+                StopHostProvisioningProcessTree(process, windows);
+                // CancelOutputRead 只取消回调交付；关闭底层管道才能唤醒挂起的 Mono 异步读。
+                try { process.CancelOutputRead(); } catch (Exception) { }
+                try { process.CancelErrorRead(); } catch (Exception) { }
+                try { process.StandardOutput?.BaseStream?.Close(); } catch (Exception) { }
+                try { process.StandardError?.BaseStream?.Close(); } catch (Exception) { }
+                try { process.StandardInput?.Close(); } catch (Exception) { }
             }
 
             /// <summary>把常见 GUI 遗漏目录补入本轮子进程 PATH，不修改系统或项目的持久 PATH 配置。</summary>

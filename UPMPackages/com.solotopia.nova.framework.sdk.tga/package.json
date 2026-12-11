@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.sdk.tga",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "license": "SEE LICENSE IN LICENSE.md",
   "coreVersion": "3.4.6-m1",
   "displayName": "Nova Framework - SDK - TGA",
@@ -26,6 +26,6 @@
     "com.solotopia.nova.framework.kit.network.gamelogin": "0.1.18"
   },
   "nova": {
-    "releaseTime": "2026-12-08T11:15:12Z"
+    "releaseTime": "2026-12-11T05:39:22Z"
   }
 }

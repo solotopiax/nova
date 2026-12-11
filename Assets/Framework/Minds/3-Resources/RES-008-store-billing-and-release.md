@@ -9,7 +9,7 @@ date: 2026-12-08
 source: 商店官方文档、移动支付服务端对接口径与 Nova Mobile IAP 源码
 author: Nova team
 aliases: [内购平台确认规则, 沙盒商品不可见, 新增计费点上架]
-keywords: [Google Play Billing, acknowledge, PENDING, StoreKit, Paid Apps Agreement, Sandbox, RTDN, query_pending_order, VERIFIED, OnPurchaseDeferred, 补单, 订单留存, 计费商品目录, product-catalogs, catalog_hash, 后台发布审核]
+keywords: [Google Play Billing, acknowledge, PENDING, StoreKit, Paid Apps Agreement, Sandbox, RTDN, query_pending_order, VERIFIED, OnPurchaseDeferred, 补单, 订单留存, 计费商品目录, product-catalogs, catalog_hash, 后台发布审核, 订阅升降级, UpgradeDowngradeSubscription, 替换模式, 待确认单枚举兜底, 多计费点ReceiptParam]
 tags: [resource, sdk, iap, store]
 related:
   - "[[MOC-SDK]]"
@@ -67,3 +67,14 @@ Google Play 的 `PENDING` 表示付款尚未完成。据项目接入口径，家
 - 发版顺序：先在 Play Console / App Store Connect 配好商品（Apple 首项随版本提审）→ 上传冻结目录 → 后台发布审核生效。目录先传后传不影响上传本身，但未在商店配好的商品玩家下不了单。
 
 **两套环境分别验收。** 按 2026-12-08 服务端确认的发版流程，Debug、Release 各上传一次，各自留存本环境的收妥回执及发布审核结果。客户端每次提交只对应一个环境；Debug 的 2xx 不能用来确认 Release 已收件。可在 `com.solotopia.nova.framework.sdk.iap` 包内的 `Nova/Doc/IAPProductCatalogProtocol.md` 核对环境与单次提交规则。[定位已安装的 IAP 包](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
+
+## 2026-12-10 · 同组订阅升降级当前是未接通占位（线上无项目使用）
+
+- 现网没有项目使用「同一订阅组多档商品」的 Android 升降级购买（嬴政：「这个没人用」）。框架升降级分支发起购买仍走普通 `PurchaseProduct(新商品)`，旧订阅 token 与 `SetSubscriptionReplaceMode` 都没带进 Google 换订阅接口，Unity IAP 5.4.4 的正规入口 `UpgradeDowngradeSubscription(旧商品, 新商品, 替换模式)` 未被调用；包内 `MobileStore.md` 也注明不能据设置成功声称升降级策略已生效。
+- 因此该路径按「**未实战、未真机验**的能力」对待：以后真有业务做多档升降级，需显式传旧订阅订单 + 替换模式走换订阅接口，并补真机验证。
+- **注释勘误**：默认替换模式注释写 `0=ImmediateWithTimeProration`，与 Unity IAP 5.4.4 枚举不符（`0=UnknownReplacementMode`、`1=WithTimeProration`）。真接时以 5.4.4 枚举为准。（嬴政 2026-12-10 10:17/10:18 确认线上无人用；代码与枚举为我侧自查）
+
+## 2026-12-10 · 待确认单靠商店全量枚举兜底，本地凭据槽不是唯一来源
+
+- 恢复购买 / 补单时 `QueryPendingOrder` 会向商店枚举该账号所有未确认、未 ack 的平台单，每笔自带 purchaseToken，并带着当初编码进 `ObfuscatedAccountId`（iOS `AppAccountToken`）的身份，解 GUID 即可还原 `(uid, tableId, ReceiptParam)` 逐笔验单发货。即使同键的本地凭据槽被后一笔覆盖，前一笔仍会被商店全量拉回——本地存档只是第二条路，不靠本地槽兜底。嬴政确认 Google、Apple 等**所有商店都有这套机制，正常不会丢单**。
+- 线上**确实存在**「同一商店 SKU 对应多个礼包/计费点、靠业务透传不同 ReceiptParam 区分并发在途单」的真实用法，不是纯防御性设计。业务接入硬规矩：同一商品行对应多个计费点必须传不同 ReceiptParam，详见 [[ADR-077-mobile-iap-order-key-tableid-receiptparam|ADR-077]] 与 [[ADR-072-iap-mobile-passthrough-param-layout|ADR-072]]。（嬴政 2026-12-10 16:17/16:21）

@@ -9,7 +9,7 @@ date: 2026-12-08
 source: 平台官方文档、投放接入团队 2026-12-07 确认与 Nova SDK 源码
 author: Nova team
 aliases: [投放归因与转化对账, TE 后台验收]
-keywords: [AppsFlyer, lookback, 再营销, ThinkingData, OpenAPI, GA4, Google Ads, 关键事件, 受众, Push API, te_ads_object, user_setOnce, SRN, SKAN, 付费出价, report-tga, tga_distinct_id, user.bind, 支付服务端事件, 客户端直报为准]
+keywords: [AppsFlyer, lookback, 再营销, ThinkingData, OpenAPI, GA4, Google Ads, 关键事件, 受众, Push API, te_ads_object, user_setOnce, SRN, SKAN, 付费出价, report-tga, tga_distinct_id, user.bind, 支付服务端事件, 客户端直报为准, custom_data, Custom Data, setAdditionalData, 消息字段勾选, Select All, sdk-v3-event, afpush_install, S2S空数据, 历史回填, organic空media_source]
 tags: [resource, sdk, analytics, attribution]
 related:
   - "[[MOC-SDK]]"
@@ -88,3 +88,22 @@ Nova 的 AppsFlyer 适配器也提供通用 `TrackEvent` 能力。核对当前 I
 3. 服务端补支付类服务器事件（见上一节）时，身份字段应是直接读取该 UID 记录里存下的两个标识随事件带给数数，没有额外的绑定动作；这一尾点已请服务端顺手确认，未回复前不据此扩展结论。
 
 排查含义：数数后台看不到账号与访客的绑定关系时，不是绑定失败或时机不对，而是这条链路本来就只做字段存储；身份关联以客户端 SDK 的账号设置和服务端支付事件携带的标识为准。
+
+## 2026-12-10 · Push API 漏勾 Custom Data 让 S2S 归因全年空（Pets 案例）
+
+**案例事实。** Pets Harbor 安卓（AppsFlyer server_app_id 90）业务归因查询接口长期返回空 `{}`，服务端归因写入表全年无记录。客户端在 `AppsFlyer.startSDK()` 之前已正确调用 `setCustomerUserId` 与 `setAdditionalData(ta_distinct_id / ta_devices_id / app_id)`，时序和字段都对，客户端无责。根因在 AppsFlyer 后台该应用的 Push API 端点：「消息必须包含的字段」只留了必选项，**漏勾 Custom Data（Customer User ID、App Version、SDK Version 同理）**。Push API 只回传端点里勾选的字段，没勾 Custom Data，安装回调里就不带 `custom_data`；自研接收服务解析不到关联字段，写库前直接丢弃，下游归因查询因此恒为空。其他应用端点勾了这些字段所以正常——这是「新建应用时就该勾、漏勾了」的后台配置问题，不是 SDK、客户端或归因延迟。
+
+**接入硬规范（每个应用都要；安卓 / iOS / 测试服各自的 server_app_id 端点分别配置）。**
+
+1. 新建 AppsFlyer 应用先在 Push API 端点把消息字段 Select All，至少含 Custom Data、Customer User ID、AppsFlyer ID、App Version、SDK Version；
+2. 客户端在 startSDK 前 `setCustomerUserId` + `setAdditionalData`（ta_distinct_id / ta_devices_id / app_id；需要服务端账号关联时再带 ta_account_id）；
+3. 上线后用一台全新设备走一次安装，确认接收服务落库、归因查询接口非空，再放量。
+
+**排查路径。** 归因接口返回空时，先分清是请求报错还是查无数据；再沿 `AF 安装回调 → 接收服务（sdk-v3-event 解析 custom_data）→ 归因写入表（afpush_install_<server_app_id>）→ 读取服务（tiny-game-lable，/en/user/attribute）` 逆向定位，并与一个正常应用的原始回调对比是否带 custom_data，可快速区分「单应用后台漏配」与「代码缺陷」。
+
+**两个易混点。**
+
+- 自然量（Organic）时 AppsFlyer 官方返回的 media_source 本就是空字符串，属正常，归一口径看 `te_ads_object.media_source`，不要误判成故障；业务自定义的 `af_media_source` 与官方 `te_ads_object.media_source` 两套字段口径要和数据侧统一。
+- 补勾字段**只对生效后新产生的安装回调有效、不回补历史**；老设备要恢复归因只能卸载重装触发新安装回调，或从 AppsFlyer 后台导出安装数据做历史回填。AF 不区分测试与正式环境，多个 server_app_id（如安卓 90 / iOS 91 / 测试 124）端点要分别勾，容易只勾一个漏其他。
+
+来源：2026-12-10「AF归因问题」群嬴政、凌治、陶侃、沐月联合排查（客户端 AFHelper.cs、AF 后台 Push 字段配置截图、勾选后回调与写库验证）。
