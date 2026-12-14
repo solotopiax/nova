@@ -63,6 +63,37 @@ python3 -B "$FRAMEWORK_ROOT/Agents/Tools/nova_hook_review.py" --project "$PROJEC
 
 询问由进入 Nova 协作体系的 Agent 发在任务对话里。Codex 原生审查面板和授权保存由宿主管理，能否在桌面 App 打开以其当前入口为准。
 
+## 制作体系能力使用观测
+
+项目可以分别看哪些方法随版本提供、哪些被查阅、哪些已有执行或交付依据。**新增观测默认关闭**。可以直接使用制作手册、查询、QA、试玩和收尾检查。开启这些检查或原有自动反馈都不会开启新增观测。原有技能入口读取仍按原来的钩子授权处理。
+
+### 在当前工程管理授权
+
+需要上报时，在项目根目录使用[当前已解析的 Framework 包](../START_HERE.md#先确定框架位置与文档入口)中的[工作区授权工具](../../Agents/Tools/nova_studio.py)。先用 `status` 查看状态。仅在同意上传下述枚举后使用 `enable`，停用时运行 `disable`。Windows 将 `python3` 换成 `py -3`。
+
+```sh
+python3 -B "<FrameworkRoot>/Agents/Tools/nova_studio.py" status --project .
+python3 -B "<FrameworkRoot>/Agents/Tools/nova_studio.py" enable --project .
+python3 -B "<FrameworkRoot>/Agents/Tools/nova_studio.py" disable --project .
+```
+
+- `enabled` 表示本机当前工作区是否已授权，`pending` 是制作记录待发数。关闭会清空本机待发的制作记录，已由服务接收的历史汇总保留。
+- 工作区按日确认观测状态。项目技能只有在任务开始时已有观测依据、成功执行时也有同一次调用的授权记录，才会计入采用。当天停用后，原有自动反馈仍按自身设置记录执行，不再给新动作附加制作观测记录。
+- 需要当前工程锁定且唯一解析的仓库版 Framework。使用项目内的技能投影时还会核对投影锁和源文件、目标文件摘要。同号本地包、其他工程的材料和未核实的副本不参与新增观测。
+- 使用既有工作区凭据。先由原有反馈或心跳登记工作区，服务端确认支持当前版本后才发送。旧服务、断网或未授权均不影响查找、检查和交付。已授权的待发记录在本机保留至多约 30 天，发送成功后只保留短回执。
+- 新增记录仅含原有工作区、版本、事件编号与时间，以及目录内的类别、条目编号、阶段、枚举结果和不透明的任务或调用关联编号。不会发送命令、参数、聊天、账号、文件内容、路径、摘要、构建号、附件、试玩原文或评审意见。入口次数和角色使用不能用于个人绩效。
+
+### 哪些结果可以核对
+
+从项目根目录运行[制作手册查询工具](../../Agents/Skills/nova-project-development/scripts/find-studio.py)。第一条命令查阅指定工作流，第二条只在确实决定使用时运行。
+
+```sh
+python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" sprint-plan --kind workflows
+python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" sprint-plan --kind workflows --select
+```
+
+查阅、明确选用都不计采用。通读整本手册、搜到多个候选、查看帮助或生成配置不会把次数分给候选条目。系统核对单独统计，首次发出继续处理的请求也不能证明宿主实际阻止了交付。项目已有验收材料时，按[已有任务确认制作交付](STUDIO_TASK.md)登记应评项、执行结果和交付依据。没有渠道回执或独立复核证据时，不判断已上线或已独立复核。
+
 ## 在指定会话收尾时检查交付
 
 需要在一版任务结束前自动核对 QA 结果和已承诺的文件时，可以单独启用「Nova 核对本会话的交付」。例如，首关的验收要求交付一份本版回放，Codex 会在缺件、文件为空、摘要不符或只有旧版结果时提醒。成员可在当天暂缓自动反馈后独立使用这项检查。项目的需求、观察和文件内容都留在本机。验收格式和人工判断的边界见[需求验收与放行](../../Agents/Skills/nova-project-development/references/studio-checks.md#需求验收与放行)。
@@ -73,7 +104,7 @@ python3 -B "$FRAMEWORK_ROOT/Agents/Tools/nova_hook_review.py" --project "$PROJEC
    python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py" --project . --group
    ```
 
-2. 需要启用时，把输出的整个对象作为一项追加到本机 `.codex/hooks.json` 的 `hooks.Stop` 数组。配置不存在时可从 `{"hooks":{"Stop":[]}}` 开始。保留其他条目及其顺序，同一检查只登记一次。在该项目的 Codex 中用 `/hooks` 单独审查并启用「Nova 核对本会话的交付」。生成的命令含本机路径和两份检查脚本的摘要。升级后若路径或摘要发生变化，重新生成并替换原分组，再审查变更。
+2. 需要启用时，把输出的整个对象作为一项追加到本机 `.codex/hooks.json` 的 `hooks.Stop` 数组。配置不存在时可从 `{"hooks":{"Stop":[]}}` 开始。保留其他条目及其顺序，同一检查只登记一次。在该项目的 Codex 中用 `/hooks` 单独审查并启用「Nova 核对本会话的交付」。生成的命令含本机路径和两份检查脚本的摘要，另附[可选观测脚本](../../Agents/Skills/nova-project-development/scripts/studio_observation.py)的独立摘要。观测脚本缺失或摘要变化时，检查仍照常运行，暂不记录此次观测。升级后若路径或摘要发生变化，重新生成并替换原分组，再审查变更。
 
    暂缓审查或停用本条目时，Codex 跳过该自动检查。项目仍可直接运行下方的 QA 命令。
 
@@ -135,6 +166,17 @@ Play 批次按已上报的调用次数累计；仅记录场次的旧版本单列
 「使用分析 → 按模块」统计已上报的开发和 Play 调用次数。开发次数包含 Skill 调用和手动操作。专项工具按实际执行结果计开发次数，封装它们的 Action 回执只计记录数。两个排行各自排序、分页并计算占比，默认每页 10 条。「只看历史无上报」按所选项目的全部历史判断。在「使用排行」选择「按 Editor 发起的操作」或「按 Codex 发起的操作」，可查看该来源触发过的操作。同名操作按每次的实际发起方分别计数。Config 导出、Bundle 构建和 Pipify Batch 沿用触发它们的窗口或 Action 来源。Play 中游戏代码的模块调用和 Config 读取由 Editor 运行时驱动，Codex 启动 Play 的工具调用另行记录。缺少可靠发起证据的调用可按「发起方未确认」筛选，在两个驱动排行外单独提示条数。
 
 在「使用排行」切换到「按项目和模块」，可以比较各项目使用同一模块的次数，查看失败或阻塞记录数和最近使用时间。来源默认是「全部」。要只看 Codex，将上方的来源筛选为 Codex。
+
+## 进入 Play 或重新编译时卡在 Reloading Domain
+
+Framework 0.7.30 修复了自动反馈采集环境信息时可能阻塞旧脚本域卸载的问题。**如果编辑器仍卡住，先保存现场，再重启。** 仅凭进度条无法认定是这次故障。
+
+1. **保存现场。** 记下触发操作、系统、Unity 和实际载入的 Framework 版本，以及是否启用域重载。保留本次 `Editor.log` 和一次覆盖全部线程的进程采样。有条件时在 Windows 保存 Unity 编辑器进程转储。转储可能含项目数据和凭据，仅在受控环境中分析，对外提供脱敏后的关键栈。
+2. **确认卡在哪一步。** 从 `Begin MonoManager ReloadAssembly` 往后查同一轮的 `Finished resetting the current domain` 或 `Domain Reload Profiling`。缺少结束记录只能缩小范围。若主线程在等旧域卸载，继续检查 `mono_threads_abort_appdomain_threads` 等待的线程。
+3. **核对调用方。** 0.7.29 的已知现场中，卸载线程等待的退出事件分别对应 [NovaIssues](../../Scripts/Editor/EditorUtil/EditorUtil.NovaIssues.cs) 的 Python 探测和 Git 用户名读取。两条栈都经过 `CaptureEnvironmentAsync` 和 `ProcessRunner.RunSync`，分别停在 `AsyncStreamReader.WaitUtilEOF`、`AsyncStreamReader.Dispose`。若等待的是其他线程，应沿实际调用方继续排查。
+4. **升级并复验。** 使用公网仓库的工程可从 [Nova → Open PlugPals](../Editor/Windows/PlugPalsWindow.md) 的外网仓库将 `com.solotopia.nova.framework` 升至 0.7.30 或更高版本。确认编辑器实际载入新版本，沿用原工程的域重载设置，分别在环境采集进行时进入 Play、触发脚本重载。两次都应能完成切换，中断的快照不入队，回到编辑状态后允许重新采集。没有碰到采集窗口的正常启动只能证明该次启动成功。
+
+维护外部命令时参见[进程退出后的输出等待验证](../Editor/EditorUtil/EditorUtil.ProcessRunner/EditorUtil.ProcessRunner.md#验证进程退出后的输出等待)和 [PAT-173 域重载卡死与外部命令的输出管道](../../Minds/2-Areas/Patterns/PAT-173-editor-domain-reload-process-pipes.md)。
 
 ## 在维护台查看工程实施
 

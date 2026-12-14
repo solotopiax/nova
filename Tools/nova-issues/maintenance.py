@@ -16,6 +16,7 @@ import time
 from traceback import walk_tb
 from uuid import uuid4
 
+import studio
 from capacity_monitor import CapacityMonitor
 from compact_usage import maintain_rollups
 from database import (
@@ -669,7 +670,7 @@ class DatabaseMaintenance:
                 with maintenance_step("整理使用统计"), self.database.connect() as db:
                     check_progress()
                     db.execute("BEGIN IMMEDIATE")
-                    if not maintain_rollups(db, stamp, BATCH_SIZE):
+                    if not studio.compact(db, stamp, BATCH_SIZE) and not maintain_rollups(db, stamp, BATCH_SIZE):
                         break
                 self.stop.wait(.02)
             while True:

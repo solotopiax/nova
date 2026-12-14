@@ -1,0 +1,1492 @@
+{
+  "schemaVersion": 1,
+  "groups": [
+    {
+      "versions": [
+        "0.6.11",
+        "0.6.12",
+        "0.6.13",
+        "0.6.14"
+      ],
+      "skills": {
+        "nova-project-check-readiness": [],
+        "nova-project-data-driven-ui": [],
+        "nova-project-router": [],
+        "nova-project-ui-create-view": []
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.6.15"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [],
+        "nova-project-build-player": [],
+        "nova-project-check-readiness": [],
+        "nova-project-configure-runtime": [],
+        "nova-project-data-driven-ui": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-integrate-network-api": [],
+        "nova-project-integrate-resource": [],
+        "nova-project-integrate-sound": [],
+        "nova-project-integrate-table": [],
+        "nova-project-refresh-hotfix-dlls": [],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [],
+        "nova-project-update-localization": [],
+        "nova-project-update-ui-view": []
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.6.16"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [],
+        "nova-project-build-player": [],
+        "nova-project-check-readiness": [],
+        "nova-project-configure-runtime": [],
+        "nova-project-data-driven-ui": [],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-generate-hybridclr-artifacts": [],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [],
+        "nova-project-integrate-persistence": [],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [],
+        "nova-project-integrate-sound": [],
+        "nova-project-integrate-table": [],
+        "nova-project-integrate-vibration": [],
+        "nova-project-manage-upm-package": [],
+        "nova-project-onboard-sdk-kit": [],
+        "nova-project-preflight-build": [],
+        "nova-project-refresh-hotfix-dlls": [],
+        "nova-project-resolve-android-dependencies": [],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [],
+        "nova-project-update-localization": [],
+        "nova-project-update-ui-view": [],
+        "nova-project-upgrade-framework": []
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.6.17",
+        "0.6.18",
+        "0.6.19",
+        "0.6.20",
+        "0.6.21",
+        "0.6.22",
+        "0.6.23",
+        "0.6.24",
+        "0.6.25"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [],
+        "nova-project-build-player": [],
+        "nova-project-check-readiness": [
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export"
+        ],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [],
+        "nova-project-integrate-sound": [
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.validate-coordinate",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [],
+        "nova-project-update-localization": [
+          "nova.project.localization.export"
+        ],
+        "nova-project-update-ui-view": [],
+        "nova-project-upgrade-framework": []
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.6.26",
+        "0.6.27",
+        "0.6.28",
+        "0.6.29",
+        "0.6.30",
+        "0.6.31",
+        "0.6.32",
+        "0.6.33",
+        "0.6.34",
+        "0.6.35",
+        "0.6.36",
+        "0.6.37",
+        "0.6.38"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export"
+        ],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [],
+        "nova-project-integrate-sound": [
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.validate-coordinate",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [],
+        "nova-project-update-localization": [
+          "nova.project.localization.export"
+        ],
+        "nova-project-update-ui-view": [],
+        "nova-project-upgrade-framework": []
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.6.39"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export"
+        ],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [],
+        "nova-project-integrate-sound": [
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.validate-coordinate",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [],
+        "nova-project-update-localization": [
+          "nova.project.localization.export"
+        ],
+        "nova-project-update-ui-view": [],
+        "nova-project-upgrade-framework": [],
+        "nova-project-upload-google-play": [
+          "nova.project.pipify.run-batch"
+        ]
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.7.1",
+        "0.7.2",
+        "0.7.3",
+        "0.7.4",
+        "0.7.5",
+        "0.7.6"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-pipeline": [
+          "nova.project.pipify.configure-batch",
+          "nova.project.pipify.inspect-settings",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-coordinate",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export",
+          "nova.project.ui.export"
+        ],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-edit-settings": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-build-defines",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [
+          "nova.project.persistence.inspect-data",
+          "nova.project.persistence.migrate-encryption",
+          "nova.project.persistence.recover-maintenance"
+        ],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [
+          "nova.project.config.generate-resource-keys",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.patch-panels",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-sound": [
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target",
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate",
+          "nova.project.iap.upload-product-catalog",
+          "nova.project.tracks.generate-registry",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [
+          "nova.project.ui.export"
+        ],
+        "nova-project-update-localization": [
+          "nova.project.localization.export",
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-update-ui-view": [
+          "nova.project.ui.export"
+        ],
+        "nova-project-upgrade-framework": [],
+        "nova-project-upload-google-play": [
+          "nova.project.pipify.run-batch"
+        ]
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.7.7",
+        "0.7.8"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-pipeline": [
+          "nova.project.pipify.configure-batch",
+          "nova.project.pipify.inspect-settings",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-coordinate",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export",
+          "nova.project.ui.export"
+        ],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-edit-settings": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-build-defines",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [
+          "nova.project.persistence.inspect-data",
+          "nova.project.persistence.migrate-encryption",
+          "nova.project.persistence.recover-maintenance"
+        ],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [
+          "nova.project.config.generate-resource-keys",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.patch-panels",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-sound": [
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target",
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate",
+          "nova.project.iap.upload-product-catalog",
+          "nova.project.tracks.generate-registry",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-psd2ugui": [
+          "nova.project.psd2ugui.inspect",
+          "nova.project.psd2ugui.run"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [
+          "nova.project.ui.export"
+        ],
+        "nova-project-update-localization": [
+          "nova.project.localization.export",
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-update-ui-view": [
+          "nova.project.ui.export"
+        ],
+        "nova-project-upgrade-framework": [],
+        "nova-project-upload-google-play": [
+          "nova.project.pipify.run-batch"
+        ]
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.7.9",
+        "0.7.10",
+        "0.7.11"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-pipeline": [
+          "nova.project.pipify.configure-batch",
+          "nova.project.pipify.inspect-settings",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-coordinate",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export",
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-development": [],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-edit-settings": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-build-defines",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [
+          "nova.project.persistence.inspect-data",
+          "nova.project.persistence.migrate-encryption",
+          "nova.project.persistence.recover-maintenance"
+        ],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [
+          "nova.project.config.generate-resource-keys",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.patch-panels",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-sound": [
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target",
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate",
+          "nova.project.iap.upload-product-catalog",
+          "nova.project.tracks.generate-registry",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-psd2ugui": [
+          "nova.project.psd2ugui.inspect",
+          "nova.project.psd2ugui.run"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-update-localization": [
+          "nova.project.localization.export",
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-update-ui-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-upgrade-framework": [],
+        "nova-project-upload-google-play": [
+          "nova.project.pipify.run-batch"
+        ]
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.7.12",
+        "0.7.13",
+        "0.7.14",
+        "0.7.15",
+        "0.7.16",
+        "0.7.17",
+        "0.7.18",
+        "0.7.19",
+        "0.7.20",
+        "0.7.21",
+        "0.7.22"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-pipeline": [
+          "nova.project.pipify.configure-batch",
+          "nova.project.pipify.inspect-settings",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-coordinate",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export",
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-development": [],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-edit-settings": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-build-defines",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [
+          "nova.project.persistence.inspect-data",
+          "nova.project.persistence.migrate-encryption",
+          "nova.project.persistence.recover-maintenance"
+        ],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [
+          "nova.project.config.generate-resource-keys",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.patch-panels",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-sound": [
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target",
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate",
+          "nova.project.iap.upload-product-catalog",
+          "nova.project.tracks.generate-registry",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-psd2ugui": [
+          "nova.project.psd2ugui.inspect",
+          "nova.project.psd2ugui.run"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [],
+        "nova-project-ui-create-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-update-localization": [
+          "nova.project.localization.export",
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-update-ui-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-upgrade-framework": [],
+        "nova-project-upload-google-play": [
+          "nova.project.pipify.run-batch"
+        ]
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.7.23",
+        "0.7.24"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.build.inspect-readiness",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-pipeline": [
+          "nova.project.pipify.configure-batch",
+          "nova.project.pipify.inspect-settings",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-coordinate",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export",
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-development": [],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-edit-settings": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-build-defines",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [
+          "nova.project.persistence.inspect-data",
+          "nova.project.persistence.migrate-encryption",
+          "nova.project.persistence.recover-maintenance"
+        ],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [
+          "nova.project.config.generate-resource-keys",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.patch-panels",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-sound": [
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target",
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate",
+          "nova.project.iap.upload-product-catalog",
+          "nova.project.tracks.generate-registry",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-psd2ugui": [
+          "nova.project.psd2ugui.inspect",
+          "nova.project.psd2ugui.run"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-ui-create-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-update-localization": [
+          "nova.project.localization.export",
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-update-ui-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-upgrade-framework": [],
+        "nova-project-upload-google-play": [
+          "nova.project.pipify.run-batch"
+        ]
+      },
+      "methods": {}
+    },
+    {
+      "versions": [
+        "0.7.25",
+        "0.7.26",
+        "0.7.27",
+        "0.7.28",
+        "0.7.29",
+        "0.7.30",
+        "0.7.31"
+      ],
+      "skills": {
+        "nova-project-build-bundles": [
+          "nova.project.bundle.build-asset",
+          "nova.project.bundle.build-raw-file"
+        ],
+        "nova-project-build-player": [
+          "nova.project.pipify.run-batch",
+          "nova.project.player.build"
+        ],
+        "nova-project-check-readiness": [
+          "nova.project.build.inspect-readiness",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-plugin-types"
+        ],
+        "nova-project-configure-pipeline": [
+          "nova.project.pipify.configure-batch",
+          "nova.project.pipify.inspect-settings",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-configure-runtime": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-coordinate",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate"
+        ],
+        "nova-project-data-driven-ui": [
+          "nova.project.table.export",
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-development": [],
+        "nova-project-diagnose-build": [],
+        "nova-project-diagnose-device-runtime": [],
+        "nova-project-diagnose-startup": [],
+        "nova-project-edit-settings": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-build-defines",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-export-tables": [
+          "nova.project.table.export"
+        ],
+        "nova-project-generate-hybridclr-artifacts": [
+          "nova.project.hotfix.generate-artifacts",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-content-scene": [],
+        "nova-project-integrate-event": [],
+        "nova-project-integrate-network-api": [
+          "nova.project.network.export"
+        ],
+        "nova-project-integrate-persistence": [
+          "nova.project.persistence.inspect-data",
+          "nova.project.persistence.migrate-encryption",
+          "nova.project.persistence.recover-maintenance"
+        ],
+        "nova-project-integrate-procedure": [],
+        "nova-project-integrate-resource": [
+          "nova.project.config.generate-resource-keys",
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.patch-panels",
+          "nova.project.pipify.run-batch"
+        ],
+        "nova-project-integrate-sound": [
+          "nova.project.config.inspect-bundle-collector",
+          "nova.project.sound.export"
+        ],
+        "nova-project-integrate-table": [
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target",
+          "nova.project.table.export"
+        ],
+        "nova-project-integrate-vibration": [
+          "nova.project.vibration.export"
+        ],
+        "nova-project-manage-upm-package": [
+          "nova.project.upm.manage-latest",
+          "nova.project.upm.uninstall-direct"
+        ],
+        "nova-project-onboard-sdk-kit": [
+          "nova.project.config.ensure-panel-references",
+          "nova.project.config.ensure-plugin-instances",
+          "nova.project.config.export-runtime",
+          "nova.project.config.inspect-panel",
+          "nova.project.config.inspect-plugin-types",
+          "nova.project.config.normalize-master",
+          "nova.project.config.patch-panels",
+          "nova.project.config.validate-coordinate",
+          "nova.project.iap.upload-product-catalog",
+          "nova.project.tracks.generate-registry",
+          "nova.project.upm.manage-latest"
+        ],
+        "nova-project-preflight-build": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-psd2ugui": [
+          "nova.project.psd2ugui.inspect",
+          "nova.project.psd2ugui.run"
+        ],
+        "nova-project-refresh-hotfix-dlls": [
+          "nova.project.hotfix.refresh-game-dlls"
+        ],
+        "nova-project-resolve-android-dependencies": [
+          "nova.project.android.resolve-dependencies"
+        ],
+        "nova-project-router": [],
+        "nova-project-setup-entry-scene": [
+          "nova.project.build.inspect-readiness"
+        ],
+        "nova-project-ui-create-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-update-localization": [
+          "nova.project.localization.export",
+          "nova.project.settings.inspect-target",
+          "nova.project.settings.patch-target"
+        ],
+        "nova-project-update-ui-view": [
+          "nova.project.ui.configure-bindings",
+          "nova.project.ui.export",
+          "nova.project.ui.inspect-bindings"
+        ],
+        "nova-project-upgrade-framework": [],
+        "nova-project-upload-google-play": [
+          "nova.project.pipify.run-batch"
+        ]
+      },
+      "methods": {
+        "workflow": {
+          "adopt": [],
+          "architecture-decision": [],
+          "architecture-review": [],
+          "art-bible": [],
+          "asset-audit": [],
+          "asset-spec": [],
+          "balance-check": [],
+          "brainstorm": [],
+          "bug-report": [],
+          "bug-triage": [],
+          "code-review": [],
+          "consistency-check": [],
+          "content-audit": [],
+          "create-architecture": [],
+          "create-control-manifest": [],
+          "create-epics": [],
+          "create-stories": [],
+          "cut": [],
+          "day-one-patch": [],
+          "design-review": [],
+          "design-system": [],
+          "dev-story": [],
+          "estimate": [],
+          "gate-check": [],
+          "hotfix": [],
+          "launch-checklist": [],
+          "localize": [],
+          "map-systems": [],
+          "milestone-review": [],
+          "next-step": [
+            "help"
+          ],
+          "onboard": [],
+          "patch-notes": [],
+          "perf-profile": [],
+          "playtest-report": [],
+          "project-settings": [
+            "settings"
+          ],
+          "project-stage-detect": [],
+          "propagate-design-change": [],
+          "prototype": [],
+          "qa-plan": [],
+          "quick-design": [],
+          "regression-suite": [],
+          "release-checklist": [],
+          "retrospective": [],
+          "reverse-document": [],
+          "review-all-gdds": [],
+          "scope-check": [],
+          "security-audit": [],
+          "setup-engine": [],
+          "skill-improve": [],
+          "skill-test": [],
+          "smoke-check": [],
+          "soak-test": [],
+          "sprint-plan": [],
+          "sprint-status": [],
+          "start": [],
+          "story-done": [],
+          "story-readiness": [],
+          "team-audio": [],
+          "team-combat": [],
+          "team-level": [],
+          "team-live-ops": [],
+          "team-narrative": [],
+          "team-polish": [],
+          "team-qa": [],
+          "team-release": [],
+          "team-ui": [],
+          "tech-debt": [],
+          "test-evidence-review": [],
+          "test-flakiness": [],
+          "test-helpers": [],
+          "test-setup": [],
+          "ux-design": [],
+          "ux-review": [],
+          "vertical-slice": [],
+          "write-changelog": [
+            "changelog"
+          ]
+        },
+        "genre": {
+          "action-adventure": [],
+          "action-roguelite": [],
+          "action-rpg": [],
+          "arcade-classic": [],
+          "arcade-sports": [],
+          "async-multiplayer": [],
+          "auto-battler": [],
+          "battle-royale": [],
+          "beat-em-up": [],
+          "board-and-abstract": [],
+          "card-battler": [],
+          "character-action": [],
+          "city-builder": [],
+          "co-op": [],
+          "colony-sim": [],
+          "competitive-multiplayer": [],
+          "cozy-cleanup": [],
+          "creature-collector": [],
+          "detective": [],
+          "dungeon-crawler": [],
+          "endless-runner": [],
+          "extraction": [],
+          "factory-automation": [],
+          "falling-block-puzzle": [],
+          "farming-life-sim": [],
+          "fighting": [],
+          "first-person-shooter": [],
+          "fishing": [],
+          "flight": [],
+          "grid-puzzle": [],
+          "hidden-object": [],
+          "idle-incremental": [],
+          "level-maker": [],
+          "logic-puzzle": [],
+          "management-tycoon": [],
+          "metroidvania": [],
+          "mining": [],
+          "mmo": [],
+          "moba": [],
+          "parkour": [],
+          "party-game": [],
+          "pet-raising": [],
+          "physics-puzzle": [],
+          "platformer": [],
+          "point-and-click": [],
+          "puzzle-platformer": [],
+          "racing": [],
+          "real-time-strategy": [],
+          "rhythm": [],
+          "roguelike-deckbuilder": [],
+          "sailing": [],
+          "sandbox": [],
+          "shoot-em-up": [],
+          "skate-and-surf": [],
+          "soulslike": [],
+          "stealth": [],
+          "survival-crafting": [],
+          "survival-horror": [],
+          "survivors-like": [],
+          "tactical-rpg": [],
+          "tower-defense": [],
+          "traditional-roguelike": [],
+          "trivia-quiz": [],
+          "turn-based-jrpg": [],
+          "turn-based-strategy": [],
+          "twin-stick-shooter": [],
+          "visual-novel": [],
+          "walking-sim": [],
+          "word-game": []
+        },
+        "role": {
+          "accessibility-specialist": [],
+          "ai-programmer": [],
+          "analytics-engineer": [],
+          "art-director": [],
+          "audio-director": [],
+          "community-manager": [],
+          "creative-director": [],
+          "devops-engineer": [],
+          "economy-designer": [],
+          "engine-programmer": [],
+          "game-designer": [],
+          "gameplay-programmer": [],
+          "godot-csharp-specialist": [],
+          "godot-gdextension-specialist": [],
+          "godot-gdscript-specialist": [],
+          "godot-shader-specialist": [],
+          "godot-specialist": [],
+          "lead-programmer": [],
+          "level-designer": [],
+          "live-ops-designer": [],
+          "localization-lead": [],
+          "narrative-director": [],
+          "network-programmer": [],
+          "performance-analyst": [],
+          "producer": [],
+          "prototyper": [],
+          "qa-lead": [],
+          "qa-tester": [],
+          "release-manager": [],
+          "security-engineer": [],
+          "sound-designer": [],
+          "systems-designer": [],
+          "technical-artist": [],
+          "technical-director": [],
+          "tools-programmer": [],
+          "ue-blueprint-specialist": [],
+          "ue-gas-specialist": [],
+          "ue-replication-specialist": [],
+          "ue-umg-specialist": [],
+          "ui-programmer": [],
+          "unity-addressables-specialist": [],
+          "unity-dots-specialist": [],
+          "unity-shader-specialist": [],
+          "unity-specialist": [],
+          "unity-ui-specialist": [],
+          "unreal-specialist": [],
+          "ux-designer": [],
+          "world-builder": [],
+          "writer": []
+        },
+        "template": {
+          "accessibility-requirements": [],
+          "adoption-plan": [],
+          "adoption-summary": [],
+          "architecture-decision-record": [],
+          "architecture-doc-from-code": [],
+          "architecture-traceability": [],
+          "art-bible": [],
+          "bug-closure-record": [],
+          "bug-report": [],
+          "certification-console": [],
+          "certification-itch": [],
+          "certification-none": [],
+          "certification-steam": [],
+          "certification-unknown": [],
+          "changelog-internal": [],
+          "changelog-template": [],
+          "concept-doc-from-prototype": [],
+          "design-doc-from-implementation": [],
+          "difficulty-curve": [],
+          "economy-model": [],
+          "faction-design": [],
+          "game-brief": [],
+          "game-concept": [],
+          "game-design-document": [],
+          "game-pillars": [],
+          "help-escalation": [],
+          "help-where-you-are": [],
+          "help-where-you-are-minimal": [],
+          "hud-design": [],
+          "incident-response": [],
+          "interaction-pattern-library": [],
+          "launch-checklist": [],
+          "level-design-document": [],
+          "milestone-definition": [],
+          "narrative-character-sheet": [],
+          "patch-notes-brief": [],
+          "patch-notes-commentary": [],
+          "pitch-document": [],
+          "player-journey": [],
+          "post-mortem": [],
+          "project-stage-report": [],
+          "prototype-report": [],
+          "quick-design-change": [],
+          "quick-design-new-system": [],
+          "quick-design-tuning": [],
+          "release-checklist-template": [],
+          "release-notes": [],
+          "release-platform-requirements": [],
+          "risk-register-entry": [],
+          "session-state": [],
+          "SKILL-CONTRACT-TEMPLATE": [],
+          "soak-test-protocol": [],
+          "sound-bible": [],
+          "sprint-plan": [],
+          "start-paths": [],
+          "story": [],
+          "systems-index": [],
+          "technical-design-document": [],
+          "test-evidence": [],
+          "test-plan": [],
+          "ux-spec": [],
+          "vertical-slice-report": []
+        },
+        "review": {
+          "AD-ART-BIBLE": [],
+          "AD-CONCEPT-VISUAL": [],
+          "AD-PHASE-GATE": [],
+          "AD-VISUAL": [],
+          "CD-GDD-ALIGN": [],
+          "CD-NARRATIVE": [],
+          "CD-PHASE-GATE": [],
+          "CD-PILLARS": [],
+          "CD-PLAYTEST": [],
+          "CD-SYSTEMS": [],
+          "LP-CODE-REVIEW": [],
+          "LP-FEASIBILITY": [],
+          "ND-CONSISTENCY": [],
+          "PR-EPIC": [],
+          "PR-MILESTONE": [],
+          "PR-PHASE-GATE": [],
+          "PR-SCOPE": [],
+          "PR-SPRINT": [],
+          "QL-STORY-READY": [],
+          "QL-TEST-COVERAGE": [],
+          "TD-ADR": [],
+          "TD-ARCHITECTURE": [],
+          "TD-CHANGE-IMPACT": [],
+          "TD-ENGINE-RISK": [],
+          "TD-FEASIBILITY": [],
+          "TD-MANIFEST": [],
+          "TD-PHASE-GATE": [],
+          "TD-SYSTEM-BOUNDARY": []
+        }
+      }
+    }
+  ]
+}

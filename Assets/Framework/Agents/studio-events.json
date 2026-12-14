@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "categories": {
+    "skill": {
+      "select": ["confirmed"]
+    },
+    "workflow": {
+      "read": ["observed"],
+      "select": ["confirmed"],
+      "start": ["confirmed"],
+      "execute": ["success", "failed", "partial"],
+      "verify": ["success", "failed"],
+      "deliver": ["milestone"]
+    },
+    "genre": {
+      "read": ["observed"],
+      "select": ["confirmed"],
+      "execute": ["experiment", "playtest"],
+      "deliver": ["validated", "rejected"]
+    },
+    "role": {
+      "read": ["observed"],
+      "select": ["confirmed"],
+      "required": ["applicable"],
+      "deliver": ["accepted"]
+    },
+    "template": {
+      "read": ["observed"],
+      "select": ["confirmed"],
+      "deliver": ["validated"]
+    },
+    "review": {
+      "read": ["observed"],
+      "select": ["confirmed"],
+      "required": ["applicable", "not_applicable"],
+      "execute": ["passed", "returned", "uncertain"],
+      "verify": ["passed", "returned", "uncertain"]
+    }
+  },
+  "checks": {
+    "studio": {"observation": ["enabled"]},
+    "qa": {"execute": ["ready", "not_assessed", "failed", "invalid"]},
+    "playtest": {"execute": ["ready", "pending", "failed", "invalid"]},
+    "delivery-stop": {
+      "execute": ["ready", "not_assessed", "failed", "invalid", "wrong_build", "deliverables", "hash_mismatch", "updated", "unavailable", "timeout", "config_error"],
+      "decision": ["block", "reminder", "allow"]
+    }
+  }
+}

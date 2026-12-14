@@ -29,6 +29,8 @@ HOOK_ACTIVITY_REPORT_KEY = "codex_hook_activity_report"
 HOOK_ACTIVITY_INTERVAL = 3600
 # 共享队列只按已确认的服务能力产生新版正文，已入队的报告按原内容重试。
 COMPACT_REPORTS_KEY = "compact_reports"
+# 仅显式启用时保存当前工作区标识。普通自动反馈、工具安装和检查配置都不授予此权限。
+STUDIO_CONSENT = "studio_usage_consent_v1"
 ENVIRONMENT_REPORT_KEY = "editor_environment_report"
 ENVIRONMENT_CHECK_INTERVAL = 3600
 RECEIPT_RETENTION_SECONDS = 30 * 86400
@@ -197,32 +199,37 @@ CREATE TRIGGER IF NOT EXISTS discard_turn_findings AFTER DELETE ON turns
 BEGIN
     DELETE FROM turn_findings WHERE turn_id=OLD.id;
 END;
-CREATE TABLE IF NOT EXISTS outbox (
-    id TEXT PRIMARY KEY, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-    ready_at INTEGER NOT NULL, accepted INTEGER, issue_id INTEGER, error TEXT
-);
-CREATE INDEX IF NOT EXISTS ready_reports ON outbox(accepted, ready_at);
 CREATE TABLE IF NOT EXISTS report_receipts (
     id TEXT PRIMARY KEY, kind TEXT NOT NULL, accepted INTEGER NOT NULL, issue_id INTEGER
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS report_receipts_by_time ON report_receipts(accepted);
-CREATE TRIGGER IF NOT EXISTS skip_delivered_report BEFORE INSERT ON outbox
+"""
+
+# 沿用相同账本、回执与重送逻辑，独立分表，避免旧版 Editor 直接发送未探测能力的新事件。
+OUTBOX_SCHEMA = """
+CREATE TABLE IF NOT EXISTS {prefix}outbox (
+    id TEXT PRIMARY KEY, payload TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    ready_at INTEGER NOT NULL, accepted INTEGER, issue_id INTEGER, error TEXT
+);
+CREATE INDEX IF NOT EXISTS {prefix}ready_reports ON {prefix}outbox(accepted, ready_at);
+CREATE TRIGGER IF NOT EXISTS {prefix}skip_delivered_report BEFORE INSERT ON {prefix}outbox
 WHEN EXISTS (SELECT 1 FROM report_receipts WHERE id=NEW.id)
 BEGIN
     SELECT RAISE(IGNORE);
 END;
-CREATE TRIGGER IF NOT EXISTS discard_delivered_report AFTER UPDATE OF accepted ON outbox
+CREATE TRIGGER IF NOT EXISTS {prefix}discard_delivered_report AFTER UPDATE OF accepted ON {prefix}outbox
 WHEN NEW.accepted IS NOT NULL
 BEGIN
     INSERT OR IGNORE INTO report_receipts (id,kind,accepted,issue_id)
         VALUES (NEW.id,COALESCE(json_extract(NEW.payload,'$.kind'),'unknown'),NEW.accepted,NEW.issue_id);
-    DELETE FROM outbox WHERE id=NEW.id;
+    DELETE FROM {prefix}outbox WHERE id=NEW.id;
 END;
 """
+SCHEMA += OUTBOX_SCHEMA.format(prefix="") + OUTBOX_SCHEMA.format(prefix="studio_")
 
 # 与 Unity Editor 的待发查询一致，已停用的试验记录和缺少回执的自动入口遗漏保留在本机。
 SENDABLE_REPORT_FILTER = f"""
-    json_extract(payload,'$.kind')!='task'
+    json_extract(payload,'$.kind') NOT IN ('task','studio_usage')
     AND COALESCE(json_extract(payload,'$.data.stage'),'') NOT IN
         ('sdk-device','sdk-preload','startup-stage','framework-upgrade','pipify-step')
     AND NOT (COALESCE(json_extract(payload,'$.data.stage'),'')='player-build'
@@ -458,7 +465,8 @@ def nova_project(cwd):
 
 
 @contextmanager
-def ledger(folder):
+def ledger(folder, *, timeout=0.8):
+    """打开共享账本。独立检查脚本使用短等待，遇到锁争用时不拖延检查结果。"""
     database = folder / "agent.sqlite3"
     try:
         handle = os.open(database, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -466,7 +474,7 @@ def ledger(folder):
         pass
     else:
         os.close(handle)
-    db = sqlite3.connect(database, timeout=0.8)
+    db = sqlite3.connect(database, timeout=timeout)
     db.row_factory = sqlite3.Row
     try:
         db.execute("PRAGMA journal_mode=WAL")
@@ -546,6 +554,9 @@ def automatic_credentials(root, db):
 
 def enqueue(db, kind, value, report_id=None, observed_at=None):
     """写入固定的上报正文，只有兼容旧服务时才附带旧必填字段。"""
+    studio = kind == "studio_usage"
+    if studio and not studio_enabled(db):
+        return False
     if kind == "snapshot" and state(db, COMPACT_REPORTS_KEY) is True:
         value = {**value, "packages": [
             {key: item[key] for key in ("id", "version", "source", "latest_compatible") if key in item}
@@ -555,15 +566,18 @@ def enqueue(db, kind, value, report_id=None, observed_at=None):
         value = {key: item for key, item in value.items() if key != "priority"}
 
     identifier = report_id or uuid.uuid4().hex
-    event = {"version": 1, "id": identifier, "workspace": state(db, "workspace"),
+    event = {"version": 2 if studio else 1, "id": identifier, "workspace": state(db, "workspace"),
              "observed_at": observed_at or now(), "kind": kind, "data": value}
-    return db.execute("INSERT OR IGNORE INTO outbox (id,payload,ready_at) VALUES (?,?,?)",
+    table = "studio_outbox" if studio else "outbox"
+    return db.execute(f"INSERT OR IGNORE INTO {table} (id,payload,ready_at) VALUES (?,?,?)",
                       (identifier, compact(event), now())).rowcount == 1
 
 
 def prune_delivered_reports(db):
     """把旧版已确认正文迁为短回执，并清理到期的回执。"""
     db.execute("UPDATE outbox SET accepted=accepted WHERE accepted IS NOT NULL")
+    db.execute("DELETE FROM studio_outbox WHERE NOT json_valid(payload) OR json_extract(payload,'$.observed_at')<?",
+               (now() - RECEIPT_RETENTION_SECONDS,))
     db.execute("DELETE FROM report_receipts WHERE accepted<?", (now() - RECEIPT_RETENTION_SECONDS,))
 
 
@@ -659,6 +673,110 @@ def resolved_nova_package(root, package, *, allow_unlocked_local=False):
         if metadata.get("name") == package and installed != "unknown" and expected in (None, installed):
             matches.append((installed, candidate.resolve()))
     return matches[0] if len(matches) == 1 else (None, None)
+
+
+def studio_enabled(db):
+    """授权只对本工作区有效，复制了授权值但工作区已变更时不继续采集。"""
+    workspace = state(db, "workspace")
+    return bool(re.fullmatch("[a-f0-9]{32}", string(workspace)) and db.execute(
+        "SELECT 1 FROM state WHERE key=? AND value=?", (STUDIO_CONSENT, compact(workspace))).fetchone())
+
+
+def studio_catalog(root):
+    """只接受当前唯一解析的仓库包及同版本清单。同号本地包、旧缓存与缺失目录均不归因。"""
+    _, locks = package_data(root)
+    entry = locks.get(FRAMEWORK)
+    if not isinstance(entry, dict) or entry.get("source") != "registry" or (root / "Packages" / FRAMEWORK).exists():
+        return None
+    framework, package = resolved_nova_package(root, FRAMEWORK)
+    if not package or package.parent != root / "Library/PackageCache":
+        return None
+    agents = package / "Agents"
+    catalog_file, rules_file = agents / "studio-catalog.json", agents / "studio-events.json"
+    if any(p.is_symlink() for p in (agents, catalog_file, rules_file)):
+        return None
+    catalog, rules = read_json(catalog_file), read_json(rules_file)
+    if (catalog.get("schemaVersion") != 1 or catalog.get("framework") != framework or
+            not isinstance(catalog.get("items"), list) or not catalog["items"] or
+            rules.get("version") != 1 or not isinstance(rules.get("categories"), dict)
+            or not isinstance(rules.get("checks"), dict)):
+        return None
+    return framework, agents, catalog["items"], rules
+
+
+def studio_data_valid(catalog, data):
+    """入队和发送共用目录、协议枚举与关联编号校验，不透传脚本输入或自由文本。"""
+    if not catalog or not isinstance(data, dict) or set(data) != {
+            "framework", "category", "asset_id", "stage", "outcome", "trace"}:
+        return False
+    framework, _, items, rules = catalog
+    if (data["framework"] != framework or not all(identity(value) for value in data.values())
+            or not re.fullmatch("[a-f0-9]{32}", data["trace"])):
+        return False
+    category, asset = data["category"], data["asset_id"]
+    if category == "check":
+        stages = rules["checks"].get(asset)
+    else:
+        if not any(item.get("category") == category and item.get("id") == asset for item in items):
+            return False
+        stages = rules["categories"].get(category)
+    outcomes = stages.get(data["stage"]) if isinstance(stages, dict) else None
+    return isinstance(outcomes, list) and data["outcome"] in outcomes
+
+
+def enqueue_studio(db, catalog, category, asset_id, stage, outcome, trace, invocation):
+    """同一工作区、调用、资产和阶段只产生一条报告。调用键只接受不透明编号。"""
+    data = {"framework": catalog[0], "category": category, "asset_id": asset_id,
+            "stage": stage, "outcome": outcome, "trace": trace}
+    if not re.fullmatch("[a-f0-9]{32}", string(invocation)) or not studio_data_valid(catalog, data):
+        raise ValueError("制作观测的条目、阶段、结果或调用编号不合法")
+    identifier = event_id("studio_usage", state(db, "workspace"), invocation, category, asset_id, stage)
+    return enqueue(db, "studio_usage", data, identifier)
+
+
+def studio_ready(root, db, limit):
+    """在正常发送时登记每日观测资格，独立限额只占用原有发送批次的剩余名额。"""
+    if not studio_enabled(db):
+        return []
+    try:
+        catalog = studio_catalog(root)
+        if not catalog:
+            # 同号本地包或回滚到无清单版本时保留短期待发，不让后台进程一直空转。
+            db.execute("""UPDATE studio_outbox SET error='server-upgrade-required'
+                          WHERE COALESCE(error,'')!='server-upgrade-required'""")
+            return []
+        trace = event_id("studio-observation", state(db, "workspace"), catalog[0], now() // 86400)
+        enqueue_studio(db, catalog, "check", "studio", "observation", "enabled", trace, trace)
+        return db.execute("""
+            SELECT id, payload, attempts, 'studio_usage' AS kind FROM studio_outbox
+            WHERE accepted IS NULL AND ready_at<=? ORDER BY ready_at,rowid LIMIT ?
+            """, (now(), limit)).fetchall()
+    except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
+        # 制作目录损坏、包切换或本地异常都不能影响普通反馈。
+        return []
+
+
+def studio_deliver(root, db, health, project, token, row):
+    """发出前再次核对授权、待发原文及服务目录，停用或切包时跳过已取出的批次。"""
+    try:
+        support = health.get("studio_usage")
+        if (not studio_enabled(db) or not isinstance(support, dict)
+                or type(support.get("version")) is not int or support["version"] != 1
+                or not isinstance(support.get("catalogs"), list)):
+            return None, "server-upgrade-required"
+        event = json.loads(row["payload"])
+        if (set(event) != {"id", "workspace", "version", "kind", "observed_at", "data"}
+                or event["workspace"] != state(db, "workspace") or event["id"] != row["id"]
+                or not re.fullmatch("[a-f0-9]{32}", event["id"]) or type(event["observed_at"]) is not int
+                or event["version"] != 2 or event["kind"] != "studio_usage"
+                or not studio_data_valid(studio_catalog(root), event["data"])
+                or event["data"]["framework"] not in support["catalogs"]
+                or not db.execute("SELECT 1 FROM studio_outbox WHERE id=? AND payload=?",
+                                  (row["id"], row["payload"])).fetchone()):
+            return None, "server-upgrade-required"
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error):
+        return None, "server-upgrade-required"
+    return deliver(project, token, row)
 
 
 def local_framework(root, manifest, locked):
@@ -1286,7 +1404,7 @@ def observed_action_usage(db, event, framework, identifier, action, operation):
     return True
 
 
-def observe_action_workflow(db, event, turn, action, operation):
+def observe_action_workflow(db, event, turn, action, operation, *, root=None):
     """从 Action 响应关联计划、执行与 Verify，同步回执中的结果。"""
     tool_id = string(event.get("tool_use_id"), 160)
     if not tool_id or operation not in ("describe", "plan", "execute", "verify"):
@@ -1332,8 +1450,16 @@ def observe_action_workflow(db, event, turn, action, operation):
     operation_id = token[1] if token else string(data.get("operation_id"), 32)
     receipt = event_id("action", action, operation_id) if re.fullmatch(r"[a-fA-F0-9]{32}", operation_id) else job
     record_prompt_gap(db, turn)
-    record_workflow(db, turn["id"], turn["version"], "entry" if operation == "describe" else operation,
-                    action, outcome, invocation=invocation, receipt=receipt)
+    created = record_workflow(db, turn["id"], turn["version"], "entry" if operation == "describe" else operation,
+                              action, outcome, invocation=invocation, receipt=receipt)
+    # 只给授权期间新产生的执行回执附加观测凭据。重放历史回执、同日撤回后都不能补发。
+    if created and root and operation == "execute" and receipt and outcome == "success":
+        try:
+            catalog = studio_catalog(root) if studio_enabled(db) else None
+            if catalog and catalog[0] == turn["version"]:
+                enqueue_studio(db, catalog, "check", "studio", "observation", "enabled", receipt, receipt)
+        except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
+            pass  # 不影响原有执行记录。
     return True
 
 
@@ -1712,7 +1838,7 @@ def handle_hook(root, db, event, response=None):
         action_observed = False
         if action:
             pending |= observed_action_usage(db, event, framework, identifier, action, operation)
-            action_observed = observe_action_workflow(db, event, turn, action, operation)
+            action_observed = observe_action_workflow(db, event, turn, action, operation, root=root)
             pending |= action_observed
         if action and operation == "execute":
             reply = event.get("tool_response")
@@ -2319,7 +2445,7 @@ def automatic_report_health():
     """读取服务能力，旧版服务仍接收其支持的记录类型。"""
     try:
         with report_client().open(REPORT_SERVER + "/health", timeout=3) as reply:
-            response = json.loads(reply.read(4096))
+            response = json.loads(reply.read(16 << 10))
             if (isinstance(response, dict) and response.get("service") == "nova-issues-server"
                     and response.get("protocol") == 1 and response.get("automatic_reporting") is True):
                 return response
@@ -2333,8 +2459,12 @@ def deliver(project, token, row):
     from urllib.error import HTTPError
     from urllib.request import Request
 
-    payload = compact({"name": project["name"], "report": json.loads(row["payload"])})
-    request = Request(REPORT_SERVER + "/api/v1/auto-reports", data=payload.encode("utf-8"), method="POST",
+    event = json.loads(row["payload"])
+    # 制作观测只复用已登记的工作区鉴权，不携带项目名，也不触发自动登记。
+    studio = event.get("kind") == "studio_usage"
+    payload = compact(event if studio else {"name": project["name"], "report": event})
+    endpoint = "/api/v1/studio-reports" if studio else "/api/v1/auto-reports"
+    request = Request(REPORT_SERVER + endpoint, data=payload.encode("utf-8"), method="POST",
                       headers={"Content-Type": "application/json", "X-Nova-Project": project["id"],
                                "Authorization": f"Bearer {token}"})
     try:
@@ -2363,10 +2493,10 @@ def detached(args, folder):
     return subprocess.Popen(args, **options)
 
 
-def wake(root, folder):
+def wake(root, folder, *, timeout=0.8):
     """启动本地发送进程，已有运行中的发送者时由它继续处理。"""
     worker_id = uuid.uuid4().hex
-    with ledger(folder) as db:
+    with ledger(folder, timeout=timeout) as db:
         db.execute("UPDATE state SET value=value WHERE key='workspace'")
         worker = state(db, "worker", {})
         if worker.get("lease", 0) > now():
@@ -2376,7 +2506,7 @@ def wake(root, folder):
         detached([sys.executable, "-B", str(Path(__file__).resolve()), "--project", str(root),
                   "worker", "--lease", worker_id], folder)
     except OSError:
-        with ledger(folder) as db:
+        with ledger(folder, timeout=timeout) as db:
             if state(db, "worker", {}).get("id") == worker_id:
                 save(db, "worker", {})
 
@@ -2425,10 +2555,13 @@ def reconcile_receipts(root, db):
 
 
 def has_pending_reports(db):
-    """只检查当前策略允许发送的记录。"""
+    """只检查当前策略允许发送的记录。旧服务不支持时，留待下次正常唤醒再探测。"""
     return db.execute(f"""
         SELECT 1 FROM outbox WHERE accepted IS NULL AND {SENDABLE_REPORT_FILTER} LIMIT 1
-        """).fetchone() is not None
+        """).fetchone() is not None or (studio_enabled(db) and db.execute("""
+        SELECT 1 FROM studio_outbox WHERE accepted IS NULL
+          AND COALESCE(error,'') NOT IN ('server-upgrade-required','http-401','http-403') LIMIT 1
+        """).fetchone() is not None)
 
 
 def work(root, folder, worker_id, *, single=False):
@@ -2507,6 +2640,7 @@ def work(root, folder, worker_id, *, single=False):
                 AND {SENDABLE_REPORT_FILTER}
                 ORDER BY json_extract(payload,'$.kind')!='issue',ready_at,rowid LIMIT 8
                 """, (*sorted(HOOK_DETAILED_PROBE_CODES), now())).fetchall()
+            ready.extend(studio_ready(root, db, 8 - len(ready)))
             pending = has_pending_reports(db)
         health = automatic_report_health() if ready else {}
         compact_reports = health.get(COMPACT_REPORTS_KEY) is True
@@ -2518,8 +2652,12 @@ def work(root, folder, worker_id, *, single=False):
                     save(db, COMPACT_REPORTS_KEY, compact_reports)
         delivered = False
         for item in ready:
+            studio = item["kind"] == "studio_usage"
             if not health:
                 received, error = None, "service-unavailable"
+            elif studio:
+                with ledger(folder) as db:
+                    received, error = studio_deliver(root, db, health, project, token, item)
             elif item["has_compiler_context"] and health.get("compiler_context") is not True:
                 # 和 Editor 共用账本，保留报错时的原始取证，等待支持该字段的服务接收。
                 received, error = None, "server-upgrade-required"
@@ -2582,13 +2720,14 @@ def work(root, folder, worker_id, *, single=False):
             with ledger(folder) as db:
                 if state(db, "workspace") != workspace:
                     return
-                payload = json.loads(item["payload"])["data"]
+                table = "studio_outbox" if studio else "outbox"
+                payload = {} if studio else json.loads(item["payload"])["data"]
                 is_queue_event = payload.get("stage") == "queue"
                 if received:
-                    if not is_queue_event and item["attempts"] > 0 and health.get("workflow_monitoring") is True:
+                    if not studio and not is_queue_event and item["attempts"] > 0 and health.get("workflow_monitoring") is True:
                         db.execute("UPDATE state SET value=value WHERE key='workspace'")
                         recover_queue(db, item["id"], payload.get("framework", "unknown"))
-                    db.execute("UPDATE outbox SET accepted=?,issue_id=?,error=NULL WHERE id=?",
+                    db.execute(f"UPDATE {table} SET accepted=?,issue_id=?,error=NULL WHERE id=?",
                                (now(), received.get("issue_id"), item["id"]))
                     delivered = True
                 else:
@@ -2596,10 +2735,11 @@ def work(root, folder, worker_id, *, single=False):
                     if error in ("http-400", "http-401", "http-403", "http-409"):
                         delay = 300
                     elif error == "server-upgrade-required":
-                        delay = 30
-                    updated = db.execute("UPDATE outbox SET attempts=attempts+1,error=?,ready_at=? WHERE id=? AND accepted IS NULL",
+                        # 未升级的服务不应为制作观测单独常驻发送进程。
+                        delay = 300 if studio else 30
+                    updated = db.execute(f"UPDATE {table} SET attempts=attempts+1,error=?,ready_at=? WHERE id=? AND accepted IS NULL",
                                          (error, now() + delay, item["id"]))
-                    if updated.rowcount and not is_queue_event and error in ("service-unavailable", "transport"):
+                    if updated.rowcount and not studio and not is_queue_event and error in ("service-unavailable", "transport"):
                         save(db, "report_queue_interrupted", True)
         if maintenance or delivered:
             with ledger(folder) as db:

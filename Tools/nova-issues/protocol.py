@@ -1,9 +1,11 @@
 """Validation for the ingestion and maintenance APIs."""
 
 import json
+from pathlib import Path
 import re
 import time
 
+import studio_catalog
 from snapshot_reasons import REVIEW_CAUSES, SCRIPT_CAUSES
 
 
@@ -723,6 +725,28 @@ def validate_heartbeat(data):
     return data
 
 
+# 与随包客户端共用同一份有限状态表。技能入口仍由原来的 usage 投影。
+STUDIO_EVENTS = json.loads(Path(__file__).with_name("studio-events.json").read_text(encoding="utf-8"))
+
+
+def validate_studio_usage(data):
+    """只允许已登记版本、分类和编号的特定组合，拒绝备注、路径、参数和自定义结果。"""
+    obj(data, ("framework", "category", "asset_id", "stage", "outcome", "trace"))
+    key(data["trace"], UUID)
+    version = key(data["framework"], VERSION)
+    category, asset = key(data["category"]), key(data["asset_id"])
+    stage = key(data["stage"])
+    if version not in studio_catalog.SUPPORTED_VERSIONS:
+        raise InvalidInput("当前版本缺少制作体系目录。")
+    if category == "check":
+        stages = STUDIO_EVENTS["checks"].get(asset, {})
+    else:
+        stages = STUDIO_EVENTS["categories"].get(category, {})
+        if not stages or not studio_catalog.resolve(version, category, asset):
+            raise InvalidInput("制作条目不属于该版本和类别。")
+    enum(data["outcome"], stages.get(stage, ()))
+
+
 def validate_event(value):
     obj(value, ("version", "id", "workspace", "observed_at", "kind", "data"))
     int_range(value["version"], 1, 2)
@@ -732,8 +756,12 @@ def validate_event(value):
     validators = {"snapshot": validate_snapshot, "usage": validate_usage, "issue": validate_issue,
                   "task": validate_task, "hook_activity": validate_hook_activity,
                   "implementation": validate_implementation, "workflow": validate_workflow,
-                  "heartbeat": validate_heartbeat}
+                  "heartbeat": validate_heartbeat, "studio_usage": validate_studio_usage}
+    if not isinstance(value["kind"], str):
+        raise InvalidInput("上报类别无效。")
     kind = enum(value["kind"], validators)
+    if kind == "studio_usage" and value["version"] != 2:
+        raise InvalidInput("制作体系观测需要协议版本 2。")
     if kind == "heartbeat" and value["version"] != 2:
         raise InvalidInput("心跳上报需要协议版本 2。")
     validators[kind](value["data"])

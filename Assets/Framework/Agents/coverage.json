@@ -11056,7 +11056,10 @@
         "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-playtest.py",
         "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py",
         "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-qa.py",
-        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py"
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py",
+        "Assets/Framework/Agents/Tools/nova_studio.py",
+        "Assets/Framework/Agents/Tools/nova_studio_task.py",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/studio_observation.py"
       ],
       "docs": [
         "Assets/Framework/Agents/INDEX.md",
@@ -11071,7 +11074,9 @@
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-templates.md",
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-genres.md",
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-procedures.md",
-        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-reviews.md"
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-reviews.md",
+        "Assets/Framework/Docs/Onboarding/STUDIO_TASK.md",
+        "Assets/Framework/Docs/Onboarding/NOVA_ISSUES.md"
       ],
       "skills": [
         "nova-project-router",
@@ -11293,14 +11298,14 @@
           "when": "Windows 在本机只读核对同一份试玩记录、目标构建和附件引用。"
         },
         {
-          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
           "kind": "cli",
-          "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板或品类。"
+          "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。只有明确选用时才指定类别、精确编号并传入 --select。"
         },
         {
-          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
           "kind": "cli",
-          "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板或品类。"
+          "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。只有明确选用时才指定类别、精确编号并传入 --select。"
         },
         {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
@@ -11341,6 +11346,26 @@
           "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py\" --project <projectRoot> --group",
           "kind": "cli",
           "when": "Windows 显示本项目可启用的收尾检查配置，供项目审查；命令只输出配置分组。"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_studio.py\" {status,enable,disable} --project <projectRoot>",
+          "kind": "cli",
+          "when": "macOS/Linux 核实本机授权。仅在用户明确要求时开启或撤回制作观测，停用清除待发的制作记录。"
+        },
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_studio_task.py\" <scope> [<results>] [--record]",
+          "kind": "cli",
+          "when": "macOS/Linux 预览项目验收材料关联的制作条目。仅在已授权工作区按真实任务和交付证据登记时传入 --record。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_studio.py\" {status,enable,disable} --project <projectRoot>",
+          "kind": "cli",
+          "when": "Windows 核实本机授权。仅在用户明确要求时开启或撤回制作观测，停用清除待发的制作记录。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_studio_task.py\" <scope> [<results>] [--record]",
+          "kind": "cli",
+          "when": "Windows 预览项目验收材料关联的制作条目。仅在已授权工作区按真实任务和交付证据登记时传入 --record。"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -11362,7 +11387,9 @@
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-workflows.md",
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-roles.md",
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-templates.md",
-        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-genres.md"
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-genres.md",
+        "Assets/Framework/Docs/Onboarding/STUDIO_TASK.md",
+        "Assets/Framework/Docs/Onboarding/NOVA_ISSUES.md"
       ],
       "navigationInputs": [],
       "taskScope": "internal",
@@ -11372,7 +11399,8 @@
         "tracks.source.text",
         "studio.playtest.review",
         "studio.guide.lookup",
-        "studio.qa.review"
+        "studio.qa.review",
+        "studio.adoption"
       ]
     },
     {
@@ -20817,12 +20845,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres}]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
             "kind": "cli",
             "relation": "direct"
           },
@@ -20850,7 +20878,8 @@
         "conditions": [
           "用当前安装版本中的工作室原名、旧名或手册内的中文短词查询。重名条目可按类别筛选。",
           "结果只定位手册和正文。具体制作、工程写入和验收仍按项目已有入口执行。",
-          "用 --sources 找出上游路径，再用 --source 离线读取原文。上游专项执行脚本和岗位模型设置不由查询工具加载。"
+          "用 --sources 找出上游路径，再用 --source 离线读取原文。上游专项执行脚本和岗位模型设置不由查询工具加载。",
+          "关键词和多项结果只供查找。明确选用需指定 --kind 和精确编号，启用观测后可登记选择，不视为已交付。"
         ],
         "gaps": []
       },
@@ -20901,6 +20930,52 @@
       },
       "verification": {
         "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.adoption",
+      "goal": "查看、开启或停用本项目制作观测，按现有任务核对评审、职责、工作流、品类实验和模板的交付证据",
+      "skill": "nova-project-development",
+      "reference": "Assets/Framework/Docs/Onboarding/STUDIO_TASK.md",
+      "functions": [
+        "Assets/Framework/Agents/Tools/nova_studio.py#configure(root,command)",
+        "Assets/Framework/Agents/Tools/nova_studio_task.py#prepare(root,scope,results)"
+      ],
+      "execution": {
+        "mode": "external-host",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_studio.py\" {status,enable,disable} --project <projectRoot>",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_studio_task.py\" <scope> [<results>] [--record]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_studio.py\" {status,enable,disable} --project <projectRoot>",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_studio_task.py\" <scope> [<results>] [--record]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "默认关闭。Router 不代为授权，按用户要求单独管理本机开关，撤回时清空待发的制作记录。",
+          "使用同一工作区和已解析的仓库版 Framework。默认本地预览，--record 只登记已绑定真实任务的枚举，受服务版本和授权限制。",
+          "授权变更后用 status 读回。任务登记后按服务回执核对送达情况，缺少渠道发布或复核者身份回执时不判断正式上线和独立复核。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": [
+          "external"
+        ]
       }
     }
   ],

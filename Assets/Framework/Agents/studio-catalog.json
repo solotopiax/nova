@@ -1,0 +1,2559 @@
+{
+  "schemaVersion": 1,
+  "framework": "0.7.31",
+  "items": [
+    {
+      "category": "skill",
+      "id": "nova-project-build-bundles",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-build-bundles/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-build-player",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-build-player/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-check-readiness",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-check-readiness/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-configure-pipeline",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-configure-pipeline/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-configure-runtime",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-configure-runtime/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-data-driven-ui",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-data-driven-ui/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-development",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-development/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-diagnose-build",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-diagnose-build/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-diagnose-device-runtime",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-diagnose-device-runtime/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-diagnose-startup",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-diagnose-startup/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-edit-settings",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-edit-settings/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-export-tables",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-export-tables/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-generate-hybridclr-artifacts",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-generate-hybridclr-artifacts/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-content-scene",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-content-scene/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-event",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-event/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-network-api",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-network-api/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-persistence",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-persistence/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-procedure",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-procedure/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-resource",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-resource/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-sound",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-sound/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-table",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-table/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-integrate-vibration",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-integrate-vibration/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-manage-upm-package",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-manage-upm-package/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-onboard-sdk-kit",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-onboard-sdk-kit/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-preflight-build",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-preflight-build/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-psd2ugui",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-psd2ugui/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-refresh-hotfix-dlls",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-refresh-hotfix-dlls/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-resolve-android-dependencies",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-resolve-android-dependencies/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-router",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-router/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-setup-entry-scene",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-setup-entry-scene/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-ui-create-view",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-ui-create-view/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-update-localization",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-update-localization/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-update-ui-view",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-update-ui-view/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-upgrade-framework",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-upgrade-framework/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-upload-google-play",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-upload-google-play/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "adopt",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/adopt/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "architecture-decision",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/architecture-decision/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "architecture-review",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/architecture-review/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "art-bible",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/art-bible/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "asset-audit",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/asset-audit/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "asset-spec",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/asset-spec/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "balance-check",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/balance-check/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "brainstorm",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/brainstorm/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "bug-report",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/bug-report/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "bug-triage",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/bug-triage/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "code-review",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/code-review/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "consistency-check",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/consistency-check/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "content-audit",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/content-audit/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "create-architecture",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/create-architecture/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "create-control-manifest",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/create-control-manifest/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "create-epics",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/create-epics/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "create-stories",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/create-stories/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "cut",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/cut/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "day-one-patch",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/day-one-patch/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "design-review",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/design-review/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "design-system",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/design-system/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "dev-story",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/dev-story/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "estimate",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/estimate/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "gate-check",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/gate-check/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "hotfix",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/hotfix/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "launch-checklist",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/launch-checklist/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "localize",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/localize/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "map-systems",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/map-systems/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "milestone-review",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/milestone-review/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "next-step",
+      "aliases": [
+        "help"
+      ],
+      "paths": [
+        ".claude/skills/next-step/SKILL.md",
+        ".claude/skills/help/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "onboard",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/onboard/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "patch-notes",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/patch-notes/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "perf-profile",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/perf-profile/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "playtest-report",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/playtest-report/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "project-settings",
+      "aliases": [
+        "settings"
+      ],
+      "paths": [
+        ".claude/skills/project-settings/SKILL.md",
+        ".claude/skills/settings/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "project-stage-detect",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/project-stage-detect/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "propagate-design-change",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/propagate-design-change/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "prototype",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/prototype/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "qa-plan",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/qa-plan/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "quick-design",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/quick-design/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "regression-suite",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/regression-suite/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "release-checklist",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/release-checklist/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "retrospective",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/retrospective/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "reverse-document",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/reverse-document/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "review-all-gdds",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/review-all-gdds/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "scope-check",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/scope-check/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "security-audit",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/security-audit/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "setup-engine",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/setup-engine/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "skill-improve",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/skill-improve/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "skill-test",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/skill-test/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "smoke-check",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/smoke-check/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "soak-test",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/soak-test/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "sprint-plan",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/sprint-plan/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "sprint-status",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/sprint-status/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "start",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/start/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "story-done",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/story-done/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "story-readiness",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/story-readiness/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-audio",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-audio/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-combat",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-combat/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-level",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-level/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-live-ops",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-live-ops/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-narrative",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-narrative/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-polish",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-polish/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-qa",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-qa/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-release",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-release/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "team-ui",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/team-ui/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "tech-debt",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/tech-debt/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "test-evidence-review",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/test-evidence-review/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "test-flakiness",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/test-flakiness/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "test-helpers",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/test-helpers/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "test-setup",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/test-setup/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "ux-design",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/ux-design/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "ux-review",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/ux-review/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "vertical-slice",
+      "aliases": [],
+      "paths": [
+        ".claude/skills/vertical-slice/SKILL.md"
+      ]
+    },
+    {
+      "category": "workflow",
+      "id": "write-changelog",
+      "aliases": [
+        "changelog"
+      ],
+      "paths": [
+        ".claude/skills/write-changelog/SKILL.md",
+        ".claude/skills/changelog/SKILL.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "action-adventure",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/action-adventure.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "action-roguelite",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/action-roguelite.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "action-rpg",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/action-rpg.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "arcade-classic",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/arcade-classic.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "arcade-sports",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/arcade-sports.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "async-multiplayer",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/async-multiplayer.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "auto-battler",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/auto-battler.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "battle-royale",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/battle-royale.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "beat-em-up",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/beat-em-up.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "board-and-abstract",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/board-and-abstract.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "card-battler",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/card-battler.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "character-action",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/character-action.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "city-builder",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/city-builder.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "co-op",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/co-op.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "colony-sim",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/colony-sim.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "competitive-multiplayer",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/competitive-multiplayer.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "cozy-cleanup",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/cozy-cleanup.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "creature-collector",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/creature-collector.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "detective",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/detective.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "dungeon-crawler",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/dungeon-crawler.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "endless-runner",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/endless-runner.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "extraction",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/extraction.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "factory-automation",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/factory-automation.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "falling-block-puzzle",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/falling-block-puzzle.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "farming-life-sim",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/farming-life-sim.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "fighting",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/fighting.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "first-person-shooter",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/first-person-shooter.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "fishing",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/fishing.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "flight",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/flight.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "grid-puzzle",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/grid-puzzle.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "hidden-object",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/hidden-object.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "idle-incremental",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/idle-incremental.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "level-maker",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/level-maker.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "logic-puzzle",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/logic-puzzle.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "management-tycoon",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/management-tycoon.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "metroidvania",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/metroidvania.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "mining",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/mining.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "mmo",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/mmo.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "moba",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/moba.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "parkour",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/parkour.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "party-game",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/party-game.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "pet-raising",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/pet-raising.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "physics-puzzle",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/physics-puzzle.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "platformer",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/platformer.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "point-and-click",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/point-and-click.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "puzzle-platformer",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/puzzle-platformer.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "racing",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/racing.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "real-time-strategy",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/real-time-strategy.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "rhythm",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/rhythm.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "roguelike-deckbuilder",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/roguelike-deckbuilder.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "sailing",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/sailing.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "sandbox",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/sandbox.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "shoot-em-up",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/shoot-em-up.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "skate-and-surf",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/skate-and-surf.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "soulslike",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/soulslike.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "stealth",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/stealth.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "survival-crafting",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/survival-crafting.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "survival-horror",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/survival-horror.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "survivors-like",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/survivors-like.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "tactical-rpg",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/tactical-rpg.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "tower-defense",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/tower-defense.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "traditional-roguelike",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/traditional-roguelike.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "trivia-quiz",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/trivia-quiz.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "turn-based-jrpg",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/turn-based-jrpg.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "turn-based-strategy",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/turn-based-strategy.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "twin-stick-shooter",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/twin-stick-shooter.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "visual-novel",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/visual-novel.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "walking-sim",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/walking-sim.md"
+      ]
+    },
+    {
+      "category": "genre",
+      "id": "word-game",
+      "aliases": [],
+      "paths": [
+        ".claude/genres/chipsets/word-game.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "accessibility-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/accessibility-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "ai-programmer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/ai-programmer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "analytics-engineer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/analytics-engineer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "art-director",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/art-director.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "audio-director",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/audio-director.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "community-manager",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/community-manager.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "creative-director",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/creative-director.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "devops-engineer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/devops-engineer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "economy-designer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/economy-designer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "engine-programmer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/engine-programmer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "game-designer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/game-designer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "gameplay-programmer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/gameplay-programmer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "godot-csharp-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/godot-csharp-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "godot-gdextension-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/godot-gdextension-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "godot-gdscript-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/godot-gdscript-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "godot-shader-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/godot-shader-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "godot-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/godot-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "lead-programmer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/lead-programmer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "level-designer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/level-designer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "live-ops-designer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/live-ops-designer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "localization-lead",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/localization-lead.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "narrative-director",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/narrative-director.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "network-programmer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/network-programmer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "performance-analyst",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/performance-analyst.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "producer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/producer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "prototyper",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/prototyper.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "qa-lead",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/qa-lead.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "qa-tester",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/qa-tester.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "release-manager",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/release-manager.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "security-engineer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/security-engineer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "sound-designer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/sound-designer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "systems-designer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/systems-designer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "technical-artist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/technical-artist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "technical-director",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/technical-director.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "tools-programmer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/tools-programmer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "ue-blueprint-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/ue-blueprint-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "ue-gas-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/ue-gas-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "ue-replication-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/ue-replication-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "ue-umg-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/ue-umg-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "ui-programmer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/ui-programmer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "unity-addressables-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/unity-addressables-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "unity-dots-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/unity-dots-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "unity-shader-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/unity-shader-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "unity-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/unity-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "unity-ui-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/unity-ui-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "unreal-specialist",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/unreal-specialist.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "ux-designer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/ux-designer.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "world-builder",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/world-builder.md"
+      ]
+    },
+    {
+      "category": "role",
+      "id": "writer",
+      "aliases": [],
+      "paths": [
+        ".claude/agents/writer.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "accessibility-requirements",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/accessibility-requirements.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "adoption-plan",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/adoption-plan.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "adoption-summary",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/adoption-summary.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "architecture-decision-record",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/architecture-decision-record.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "architecture-doc-from-code",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/architecture-doc-from-code.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "architecture-traceability",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/architecture-traceability.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "art-bible",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/art-bible.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "bug-closure-record",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/bug-closure-record.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "bug-report",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/bug-report.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "certification-console",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/certification-console.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "certification-itch",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/certification-itch.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "certification-none",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/certification-none.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "certification-steam",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/certification-steam.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "certification-unknown",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/certification-unknown.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "changelog-internal",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/changelog-internal.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "changelog-template",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/changelog-template.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "concept-doc-from-prototype",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/concept-doc-from-prototype.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "design-doc-from-implementation",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/design-doc-from-implementation.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "difficulty-curve",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/difficulty-curve.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "economy-model",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/economy-model.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "faction-design",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/faction-design.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "game-brief",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/game-brief.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "game-concept",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/game-concept.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "game-design-document",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/game-design-document.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "game-pillars",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/game-pillars.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "help-escalation",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/help-escalation.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "help-where-you-are",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/help-where-you-are.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "help-where-you-are-minimal",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/help-where-you-are-minimal.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "hud-design",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/hud-design.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "incident-response",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/incident-response.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "interaction-pattern-library",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/interaction-pattern-library.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "launch-checklist",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/launch-checklist.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "level-design-document",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/level-design-document.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "milestone-definition",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/milestone-definition.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "narrative-character-sheet",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/narrative-character-sheet.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "patch-notes-brief",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/patch-notes-brief.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "patch-notes-commentary",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/patch-notes-commentary.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "pitch-document",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/pitch-document.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "player-journey",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/player-journey.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "post-mortem",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/post-mortem.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "project-stage-report",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/project-stage-report.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "prototype-report",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/prototype-report.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "quick-design-change",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/quick-design-change.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "quick-design-new-system",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/quick-design-new-system.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "quick-design-tuning",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/quick-design-tuning.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "release-checklist-template",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/release-checklist-template.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "release-notes",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/release-notes.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "release-platform-requirements",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/release-platform-requirements.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "risk-register-entry",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/risk-register-entry.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "session-state",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/session-state.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "SKILL-CONTRACT-TEMPLATE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/SKILL-CONTRACT-TEMPLATE.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "soak-test-protocol",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/soak-test-protocol.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "sound-bible",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/sound-bible.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "sprint-plan",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/sprint-plan.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "start-paths",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/start-paths.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "story",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/story.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "systems-index",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/systems-index.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "technical-design-document",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/technical-design-document.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "test-evidence",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/test-evidence.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "test-plan",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/test-plan.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "ux-spec",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/ux-spec.md"
+      ]
+    },
+    {
+      "category": "template",
+      "id": "vertical-slice-report",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/templates/vertical-slice-report.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "AD-ART-BIBLE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/ad-art-bible.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "AD-CONCEPT-VISUAL",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/ad-concept-visual.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "AD-PHASE-GATE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/ad-phase-gate.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "AD-VISUAL",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/ad-visual.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "CD-GDD-ALIGN",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/cd-gdd-align.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "CD-NARRATIVE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/cd-narrative.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "CD-PHASE-GATE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/cd-phase-gate.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "CD-PILLARS",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/cd-pillars.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "CD-PLAYTEST",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/cd-playtest.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "CD-SYSTEMS",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/cd-systems.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "LP-CODE-REVIEW",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/lp-code-review.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "LP-FEASIBILITY",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/lp-feasibility.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "ND-CONSISTENCY",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/nd-consistency.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "PR-EPIC",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/pr-epic.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "PR-MILESTONE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/pr-milestone.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "PR-PHASE-GATE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/pr-phase-gate.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "PR-SCOPE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/pr-scope.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "PR-SPRINT",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/pr-sprint.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "QL-STORY-READY",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/ql-story-ready.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "QL-TEST-COVERAGE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/ql-test-coverage.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-ADR",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-adr.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-ARCHITECTURE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-architecture.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-CHANGE-IMPACT",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-change-impact.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-ENGINE-RISK",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-engine-risk.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-FEASIBILITY",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-feasibility.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-MANIFEST",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-manifest.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-PHASE-GATE",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-phase-gate.md"
+      ]
+    },
+    {
+      "category": "review",
+      "id": "TD-SYSTEM-BOUNDARY",
+      "aliases": [],
+      "paths": [
+        ".claude/docs/director-gates/td-system-boundary.md"
+      ]
+    }
+  ]
+}

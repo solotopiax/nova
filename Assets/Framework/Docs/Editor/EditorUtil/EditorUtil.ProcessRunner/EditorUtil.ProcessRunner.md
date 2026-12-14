@@ -95,6 +95,21 @@ public ProcessResult(int exitCode, string stdout, string stderr, bool timedOut)
 2. 到期时即使直接进程已退出，只要后代仍持有输出写端，也返回 `ExitCode = -1`、`TimedOut = true`，保留已读取的内容。释放时关闭读取端，不再无限等待输出结束。
 3. [自动反馈](../../../Onboarding/NOVA_ISSUES.md)和 [AI 工具链](../EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)在框架内部复用可取消的执行路径。取消由执行线程处理，命令会抛出 `OperationCanceledException`。使用启动器的探针与安装工具会尝试一并终止仍可定位的后代，系统辅助命令有单独的清理时限。已脱离根进程的后代不保证被终止。
 
+### 验证进程退出后的输出等待
+
+Framework 0.7.29 的 `RunSync` 在 `WaitForExit(timeoutMs)` 返回后还会调用无参 `WaitForExit()` 等待异步输出。直接进程已经退出时，第二次等待仍可能超过时限。要区分进程慢和输出未结束，在独立测试进程中运行以下对照，给整个测试另设超时保护。
+
+让直接进程打印并刷新 `ready`，启动一个静默等待 3 秒的后代后立即退出。两组都向 `RunSync` 传入 `750` 毫秒，记录直接进程退出时间、方法返回时间和结果。
+
+| 后代的标准输出与错误输出 | 预期结果 |
+|---|---|
+| 两路均转到空设备 | 直接进程正常退出且输出读完后即可成功返回，后代仍在运行。 |
+| 两路继承直接进程的管道 | 等待到期就返回 `TimedOut = true`、`ExitCode = -1`，保留 `ready`。无需等后代退出。 |
+
+另测直接进程本身超时，以及两路同时大量输出、末行无换行的正常完成路径。检查返回值和输出完整性，不能只看耗时。测试结束时回收测试启动的后代。上述结论只适用于指定有限超时的同步调用，`RunAsync` 不提供相同的超时与取消保证。
+
+**命令超时和域卸载要分别验证。** 前面的对照只测命令返回。另在后台命令已启动、尚未结束时触发域卸载，观察重载能否完成、旧任务是否退出。开发仓的 `NovaIssuesProcessTests` 分别覆盖命令等待、进入 Play 时取消两条模拟探测，以及独立脚本重载时取消采集。真实工程的复验还要核对[自动反馈的采集窗口和现场线程](../../../Onboarding/NOVA_ISSUES.md#进入-play-或重新编译时卡在-reloading-domain)。等待关系及反模式见 [PAT-173](../../../../Minds/2-Areas/Patterns/PAT-173-editor-domain-reload-process-pipes.md)。
+
 ---
 
 ## §10 常见误区

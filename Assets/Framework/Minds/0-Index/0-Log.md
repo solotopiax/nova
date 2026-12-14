@@ -261,3 +261,7 @@ date: 2026-06-05
 
 ## [2026-12-14 11:35] append | RES-010 太极 IAA 入库三关确认
 RES-010（external，不新增编号、计数仍 24 条）追加「2026-12-14」小节：①IAA 完整幂等键=app_id+uid+UTC 日+IAA+report_id，按 UTC 日窗口去重、report_id 非永久唯一；跨北京 08:00（UTC 零点）且当天未入库的重试 duplicate=false 计新一天、可能再触发事件，累计总量不失真；②入库非裸信客户端 price_usd——单笔上限默认 100 美元（taijiv2.max-iaa-price-usd 可调）+单日容量上限，超标不入库、污染不到阈值与三平台，合法范围忠实入库；③事实落库后 S2S 失败/skipped 不重投，三平台展示缺一笔，但太极「落库即计入累计」、规则阈值自动化不受影响，可由运维基于库内事实人工/脚本补报；对账以太极库内事实为准，三平台=尽力一次+可人工补。keywords 补按日幂等/金额上限/单日容量/S2S 补报/落库即计入。来源 2026-12-14 11:07/11:11 框架前后端对接群 Kite 确认（om_x100b7ec1967decacb31b91c03c47536、om_x100b7ec1ab78bca8ce1a57cbecab1df），11:12 群里复述闭环。
+
+## 2026-12-14 新增 PAT-173
+
+将 [Unity 域重载卡死与外部命令的输出管道](../2-Areas/Patterns/PAT-173-editor-domain-reload-process-pipes.md) 纳入编辑器模式索引，与自动反馈排障和进程超时验证互链。

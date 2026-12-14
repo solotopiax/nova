@@ -5,6 +5,7 @@
 """
 
 from contextlib import closing
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
@@ -619,18 +620,54 @@ class Monitor:
                    AND substr(alert_id,instr(alert_id,':')+1) IN (SELECT value FROM json_each(?))
                    ORDER BY updated_at DESC LIMIT 50""", (since, json.dumps(visible)))]
 
-    def workbench(self):
-        """工作台聚合：待办告警、已忽略、待处理问题与闭环历史，一次拉取。"""
-        result = self.snapshot(board=True)
-        now = int(time.time())
+    @staticmethod
+    def _pending_alerts(alerts, now):
         active, ignored = [], []
-        for alert in result["alerts"]:
+        for alert in alerts:
             if alert["state"] == "resolved":
                 continue
             if alert["state"] == "ignored" and (alert["until"] or 0) > now:
                 ignored.append(alert)
             else:
                 active.append(alert)
+        return active, ignored
+
+    def period_report(self, days):
+        """本轮风险沿用工作台。期间的发现、核销、忽略按实际事件统计，复验和备注不重复计数。"""
+        snapshot = self.snapshot(board=True)
+        now = int(time.time())
+        since = (now // 86400 - days + 1) * 86400
+        active, _ = self._pending_alerts(snapshot["alerts"], now)
+        names = {p["id"]: p["name"] for p in snapshot["registry"]}
+        args = {"since": since, "now": now, "projects": json.dumps(list(names))}
+        scope = """e.created_at BETWEEN :since AND :now
+                   AND substr(e.alert_id,instr(e.alert_id,':')+1) IN (SELECT value FROM json_each(:projects))"""
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            totals = {r["day"]: r for r in db.execute(f"""
+                SELECT e.created_at / 86400 AS day, SUM(e.action='discovered') AS found,
+                       SUM(e.action IN ('resolve','resolved')) AS resolved, SUM(e.action='ignore') AS ignored
+                FROM alert_events e WHERE {scope}
+                  AND e.action IN ('discovered','resolve','resolved','ignore') GROUP BY day""", args)}
+            history = [dict(r, project_name=names[r["id"].partition(":")[2]]) for r in db.execute(f"""
+                SELECT e.alert_id AS id, s.title, e.action, e.actor, e.created_at
+                FROM alert_events e LEFT JOIN alert_states s ON s.alert_id=e.alert_id
+                WHERE {scope} AND e.action IN ('resolve','resolved','ignore')
+                ORDER BY e.created_at DESC,e.id DESC LIMIT 50""", args)]
+        daily = []
+        for timestamp in range(since, now + 1, 86400):
+            row = totals.get(timestamp // 86400)
+            day = datetime.fromtimestamp(timestamp, timezone.utc).date().isoformat()
+            daily.append({"date": day, **{k: row[k] if row else 0 for k in ("found", "resolved", "ignored")}})
+        with self.database.connect() as main:
+            issues = self.database.issue_counts(main)
+        return {"through": now, "overview": patrol_report.overview(snapshot), "projects": snapshot["projects"],
+                "alerts": active, "issue_counts": issues, "daily": daily, "history": history}
+
+    def workbench(self):
+        """工作台聚合：待办告警、已忽略、待处理问题与闭环历史，一次拉取。"""
+        result = self.snapshot(board=True)
+        active, ignored = self._pending_alerts(result["alerts"], int(time.time()))
         issues, pagination = self.database.list_issues(status="open", sort="latest", page=(1, 20))
         history = self.alert_history(7)
         summary = {

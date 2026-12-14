@@ -85,7 +85,7 @@ const hookEventFacts = {
   access_denied: "校验脚本时读取被拒绝，请检查文件权限",
   io_error: "校验脚本时发生读写错误，请检查该工作区的反馈文件",
 };
-const titles = { workbench: "工作台", alerts: "告警中心", projects: "项目", issues: "问题", reports: "报告", settings: "设置", analysis: "使用分析", usage: "使用记录", disk: "磁盘清理", overview: "总览" };
+const titles = { workbench: "工作台", alerts: "告警", projects: "项目", issues: "问题", reports: "报告", settings: "设置", analysis: "使用分析", usage: "使用记录", studio: "制作体系能力使用观测", disk: "磁盘清理", overview: "总览" };
 const sortOptions = [["latest", "最新时间"], ["count", "触发次数"]];
 const pageSizes = [10, 50, 100, 200];
 const listPages = new Map();
@@ -101,6 +101,8 @@ const usageDimensions = [["module", "按模块"], ["project_modules", "按项目
   ["codex_operations", "按 Codex 发起的操作"], ["entry", "按操作类型"]];
 const operationDrivers = { editor_operations: "editor", codex_operations: "codex" };
 const usageChart = { dimension: "module", search: "", historyOnly: false };
+const studioDefaults = { days: 30, team: "", project: "", section: "assets", category: "", search: "" };
+const studioFilters = { ...studioDefaults };
 let session = null;
 let data = null;
 let readProgress = {};
@@ -108,6 +110,8 @@ let unreadRows = {};
 let unreadUsageIds = new Set();
 const displayedUsageGroups = new Set();
 let view = "workbench";
+let workbenchDetail = "";
+const workbenchTitles = { stream: "上报断流", versions: "框架版本分布", cross: "跨组项目" };
 let loadCounter = 0;
 let refreshing = false;
 const diskCleanupPath = "/api/maintainer/disk-cleanup";
@@ -124,6 +128,7 @@ const diskScopes = {
 };
 let disk = {};
 let days = 14;
+let reportDays = 7;
 let paintLists = null;
 let paintUnreadList = null;
 let unreadListNeedsPaint = false;
@@ -210,6 +215,18 @@ function showError(element, message) {
 
 function stamp(value) {
   return value ? date.format(new Date(value * 1000)) : "暂无";
+}
+
+/** 列表保留完整年月日和本地时间，避免拆散日期或省略跨年信息。 */
+function tableTime(value) {
+  if (!value) return "暂无";
+  const at = new Date(value * 1000);
+  const two = n => String(n).padStart(2, "0");
+  const day = [at.getFullYear(), two(at.getMonth() + 1), two(at.getDate())].join("-");
+  const time = node("time", day + " " + two(at.getHours()) + ":" + two(at.getMinutes()));
+  time.dateTime = at.toISOString();
+  time.title = preciseStamp(value);
+  return time;
 }
 
 function projectName(id) {
@@ -437,6 +454,7 @@ function addUnreadIndicator(item, section, key) {
 }
 
 /** 清除上一会话的页面数据与临时已读进度。 */
+/** 切换账号时丢弃上个账号的筛选、缓存和进行中的页面请求。 */
 function setSession(value) {
   saveDisplayedUsage();
   displayedUsageGroups.clear();
@@ -454,6 +472,14 @@ function setSession(value) {
   resetUsageFilters(analysisFilters, days);
   resetUsageFilters(timelineFilters, days);
   Object.assign(usageChart, { dimension: "module", search: "", historyOnly: false });
+  Object.assign(studioFilters, studioDefaults);
+  reportDays = 7;
+  workbenchDetail = "";
+  Object.assign(alertFilters, alertDefaults);
+  Object.assign(highAlertFilters, alertDefaults);
+  byId("sidebar-status").hidden = true;
+  byId("nav-alert-count").hidden = true;
+  byId("nav-workbench").removeAttribute("title");
   paintLists = null;
   paintUnreadList = null;
   unreadListNeedsPaint = false;
@@ -485,17 +511,27 @@ function snapshotToolStatus(item) {
 
 function table(headers, rows) {
   if (!rows.length) return node("p", "暂无符合条件的记录", "empty");
-  const wrapper = node("div", null, "scroll");
+  const wrapper = node("div", null, headers.length >= 5 ? "scroll data-grid" : "scroll compact-grid");
   const element = node("table");
   const head = element.createTHead().insertRow();
-  headers.forEach((title) => head.append(node("th", title)));
+  headers.forEach((title, i) => {
+    const th = node("th", title, typeof rows[0][i] === "number" ? "number-cell" : "");
+    th.scope = "col";
+    head.append(th);
+  });
   const body = element.createTBody();
   for (const row of rows) {
     const tr = body.insertRow();
-    for (const cell of row) {
+    for (const [index, cell] of row.entries()) {
       const td = tr.insertCell();
+      td.setAttribute("data-label", headers[index]);
       if (cell instanceof Node) td.append(cell);
-      else td.textContent = cell ?? "—";
+      else {
+        const text = String(cell ?? "—");
+        td.textContent = text;
+        if (typeof cell === "number") td.className = "number-cell";
+        else if (text.length <= 8 || /^\d{4}年\d{1,2}月\d{1,2}日\s/.test(text)) td.className = "short-cell";
+      }
     }
   }
   wrapper.append(element);
@@ -786,7 +822,7 @@ function projectReporter(project) {
 
 /** 汇总项目环境和实施状态，并标记新登记或收到新上报的项目。 */
 function projectRows(projects) {
-  const result = table(["项目", "团队", "Framework版本", "Unity", "实施状态", "最近上报人", "最近快照", "下载诊断", "屏蔽"], projects.map((project) => {
+  const result = table(["项目", "团队", "Framework", "Unity", "实施状态", "最近上报人", "最近快照", "下载诊断", "屏蔽"], projects.map((project) => {
     const name = unreadButton("projects", project.id, project.name, (ids) => openProject(project.id, ids));
     const download = node("a", "内部排查附件", "diagnostic-download");
     download.href = `/api/maintainer/projects/${encodeURIComponent(project.id)}/diagnostics.md`;
@@ -796,7 +832,7 @@ function projectRows(projects) {
     return [
       name, teamControl(project), project.framework || "待上报", project.unity || "暂无",
       implementationSummary(project.id, project.hasImplementation), projectReporter(project),
-      stamp(project.snapshotAt), download, screening,
+      tableTime(project.snapshotAt), download, screening,
     ];
   }));
   result.classList?.add("projects-table");
@@ -878,31 +914,82 @@ function failureCodeName(code) {
   return failureCodeNames[code] || (code?.startsWith("http-") ? `服务端拒绝（${code.slice(5)}）` : code);
 }
 
-function monitorCard(label, value, sub, color) {
-  const entry = button(null, () => openView("workbench"), "monitor-card");
+function monitorCard(label, value, sub, color, open) {
+  const entry = button(null, open, "monitor-card");
   entry.style.setProperty("--card-color", color);
-  entry.append(node("strong", value), node("span", label));
+  entry.append(node("span", label), node("strong", value));
   if (sub) entry.append(node("small", sub));
   return entry;
+}
+
+function showAllProjects() {
+  filters.projectActivity = "";
+  resetUsageFilters(projectListFilters);
+  unreadOnly.delete("projects");
+  resetListPage("projects");
+  openView("projects");
+}
+
+function showHighAlerts() {
+  // 顶部数字按本轮命中计算，包含已处置仍命中的告警，排除仅存在于历史中的告警。
+  Object.assign(highAlertFilters, alertDefaults, { severity: "high", current: "true" });
+  resetListPage("high-alerts");
+  openView("alerts", "high");
+}
+
+/** 只使用同轮巡检的项目明细。尚未巡检的项目没有心跳结论，仍需计入版本分布。 */
+function workbenchCollection(result, section) {
+  const { cards, generated_at: at } = result.overview;
+  const projects = result.projects || [];
+  const time = node("p", at ? "巡检时间 " + stamp(at) : "等待首次巡检", "muted");
+  if (section === "stream") {
+    const broken = projects.filter(p => p.heartbeat_at && p.heartbeat_stale);
+    const missing = projects.filter(p => !p.heartbeat_at);
+    return [
+      panel(`上报断流 · ${broken.length} 个项目`, time,
+        broken.length ? healthTable(broken) : node("p", "本轮没有上报断流的项目。", "empty")),
+      panel(`从未收到心跳 · ${missing.length} 个项目`,
+        node("p", "这些项目单独列出，不计入断流。请先核对编辑器版本和上报配置。", "muted"),
+        missing.length ? healthTable(missing) : node("p", "本轮没有缺少心跳记录的项目。", "empty")),
+    ];
+  }
+  if (section === "cross") {
+    const cross = projects.filter(p => p.cross_group);
+    return [panel(`近 30 天有跨组访问 · ${cross.length} 个项目`, time,
+      cross.length ? healthTable(cross) : node("p", "本轮没有发现跨组访问。", "empty"))];
+  }
+  const groups = new Map();
+  for (const card of cards) {
+    const version = reportedVersion(card.framework, "版本待确认");
+    if (!groups.has(version)) groups.set(version, []);
+    groups.get(version).push(card);
+  }
+  const versions = [...groups].sort(([a], [b]) =>
+    Number(a === "版本待确认") - Number(b === "版本待确认") || b.localeCompare(a, "zh-CN", { numeric: true }));
+  const rows = versions.map(([version, items]) => {
+    const links = node("div", null, "version-projects");
+    for (const item of items) links.append(button(item.name, () => openProject(item.id), "link"));
+    return [version, items.length, links];
+  });
+  return [panel(`框架版本分布 · ${cards.length} 个项目`, time,
+    rows.length ? table(["框架版本", "项目数", "项目"], rows) : node("p", "暂无可见项目。", "empty"))];
 }
 
 /** 总览、项目卡和待办共用一次巡检结果，避免重复读取。 */
 function overviewPanel(result, strip) {
   const { cards, summary: totals, generated_at: at } = result.overview;
-  const summary = data => Object.entries(data).map(([key, n]) => `${key} × ${n}`).join(" · ");
+  const summary = data => Object.entries(data).map(([key, n]) => `${reportedVersion(key)} × ${n}`).join(" · ");
   const failures = Object.entries(totals.failures).map(([key, n]) => `${failureCodeName(key)} × ${n}`).join(" · ");
   strip.replaceChildren(
-    monitorCard("可见项目", totals.projects, `${totals.pending} 个待巡检`, "var(--accent)"),
-    monitorCard("上报断流", totals.stream_broken, `另有 ${totals.no_heartbeat} 个无心跳`, "var(--danger)"),
-    monitorCard("高危告警", totals.high, "按本轮命中计数", "var(--danger)"),
-    monitorCard("跨组项目", totals.cross_group, "近 30 天活跃工作区", "var(--info)"),
-    monitorCard("框架版本", Object.keys(totals.versions).length, "含版本待确认项目", "var(--warn)"));
-  const unhealthy = cards.some(c => ["high", "medium"].includes(c.health));
-  const dot = byId("sidebar-status").querySelector(".live-dot");
-  dot.classList.toggle("bad", unhealthy);
-  dot.classList.toggle("warn", !unhealthy && cards.some(c => c.health === "low"));
-  byId("sidebar-status-text").textContent = unhealthy ? "巡检 · 需关注" : at ? "巡检 · 已更新" : "等待巡检";
-  byId("sidebar-status").hidden = false;
+    monitorCard("可见项目", totals.projects, `${totals.pending} 个待巡检`, "var(--accent)", showAllProjects),
+    monitorCard("上报断流", totals.stream_broken, `另有 ${totals.no_heartbeat} 个无心跳`, "var(--danger)",
+      () => openView("workbench", "stream")),
+    monitorCard("高危告警", totals.high, "按本轮命中计数", "var(--danger)", showHighAlerts),
+    monitorCard("框架版本", Object.keys(totals.versions).length, "含版本待确认项目", "var(--warn)",
+      () => openView("workbench", "versions")));
+  const header = node("div", null, "overview-heading");
+  header.append(node("h2", "全局总览"),
+    button(`跨组项目 · ${totals.cross_group}`, () => openView("workbench", "cross"), "link"));
   const grid = node("div", null, "project-cards");
   for (const card of cards) {
     const tile = button(null, () => openProject(card.id), "project-card severity-" + card.health);
@@ -921,7 +1008,7 @@ function overviewPanel(result, strip) {
     grid.append(tile);
   }
   if (!cards.length) grid.append(node("p", "暂无可见项目。", "empty"));
-  return panel("全局总览", node("p", `巡检时间 ${stamp(at)} · 告警数含已处置但本轮仍命中的条件`, "muted"),
+  return panel(null, header, node("p", `巡检时间 ${stamp(at)} · 告警数含已处置但本轮仍命中的条件`, "muted"),
     node("p", "版本分布  " + (summary(totals.versions) || "暂无"), "muted"),
     node("p", "心跳反馈的失败分布  " + (failures || "暂无记录"), "muted"), grid);
 }
@@ -933,36 +1020,45 @@ function workbenchPage() {
   const box = node("div", null, "workbench-page");
   box.append(node("p", "正在读取项目巡检…", "empty"));
   void loadWorkbench(box, strip);
-  return [strip, box];
+  return workbenchDetail ? [box] : [strip, box];
 }
 
 const alertGroups = { pending: "待处理", processing: "处理中", ignored: "已忽略", closed: "已闭环" };
-const alertFilters = { group: "", severity: "", project: "" };
+const alertDefaults = { group: "", severity: "", project: "", current: "" };
+const alertFilters = { ...alertDefaults };
+const highAlertFilters = { ...alertDefaults };
 
 function alertsPage() {
   paintLists = () => {};
+  // 工作台的快捷筛选和分页只在这次查看期间生效，不覆盖侧栏「告警」中手动选择的条件。
+  const fromCard = workbenchDetail === "high";
+  const selection = fromCard ? highAlertFilters : alertFilters;
   const box = node("div", "正在读取告警…", "workbench-page");
   void request("/api/maintainer/alert-center").then(result => {
     if (!box.isConnected) return;
-    const toolbar = node("div", null, "toolbar");
-    const list = paginatedList("alert-center", "告警中心", 10, (page, size) =>
-      localListPage(result.alerts.filter(a => Object.entries(alertFilters).every(([key, value]) =>
-        !value || a[key] === value)), page, size), rows => {
+    const toolbar = node("div", null, "toolbar alert-toolbar");
+    const list = paginatedList(fromCard ? "high-alerts" : "alert-center", titles.alerts, 10, (page, size) =>
+      localListPage(result.alerts.filter(a => Object.entries(selection).every(([key, value]) =>
+        !value || String(a[key]) === value)), page, size), rows => {
       const items = node("div", null, "alert-list");
       for (const row of rows) items.append(workbenchAlertItem(row));
-      if (!rows.length) items.append(node("p", "没有符合条件的告警。", "empty"));
+      if (!rows.length) {
+        const high = selection.current && selection.severity === "high" && !selection.project && !selection.group;
+        items.append(node("p", high ? "本轮没有高危告警。" : "没有符合条件的告警。", "empty"));
+      }
       return items;
     });
     const select = (field, label, options) => {
-      if (!options.some(([key]) => alertFilters[field] === key)) alertFilters[field] = "";
-      return control(label, alertFilters[field], [["", "全部"], ...options], value => {
-        alertFilters[field] = value;
+      if (!options.some(([key]) => selection[field] === key)) selection[field] = "";
+      return control(label, selection[field], [["", "全部"], ...options], value => {
+        selection[field] = value;
         list.paint({ reset: true });
       });
     };
     toolbar.append(select("group", "状态", Object.entries(alertGroups)), select("severity", "级别", Object.entries(severityNames)),
-      select("project", "项目", data.projects.map(p => [p.id, p.name])));
-    box.replaceChildren(panel("全部告警", toolbar, node("p",
+      select("project", "项目", data.projects.map(p => [p.id, p.name])),
+      select("current", "巡检范围", [["true", "本轮命中"]]));
+    box.replaceChildren(panel("告警列表", toolbar, node("p",
       "按项目和规则显示最新状态，历史轮次可查时间线。巡检时间 " + stamp(result.generated_at), "muted"), list.element));
     list.paint();
   }).catch(error => { box.textContent = error.message; });
@@ -1017,31 +1113,31 @@ function workbenchAlertItem(alert) {
   const resolve = button("核销", () => {
     if (window.confirm("确认该告警已处理完成？条件消失时也会自动核销。")) void alertAction(alert, "resolve");
   }, "secondary");
-  const copy = button("复制对外诊断", async () => {
+  const copy = button("复制完整诊断", async () => {
     let text;
     try {
-      const result = await fetch(`/api/maintainer/projects/${encodeURIComponent(alert.project)}/diagnosis/external.md`, { cache: "no-store" });
+      const result = await fetch(diagnosisPath(alert.project) + ".md", { cache: "no-store" });
       if (!result.ok || !result.headers.get("Content-Type")?.startsWith("text/markdown")) throw new Error();
       text = await result.text();
     } catch {
-      showError(byId("page-error"), "读取对外诊断失败，请刷新后重试。");
+      showError(byId("page-error"), "读取完整诊断失败，请刷新后重试。");
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
       copy.textContent = "已复制";
-      setTimeout(() => { copy.textContent = "复制对外诊断"; }, 1500);
+      setTimeout(() => { copy.textContent = "复制完整诊断"; }, 1500);
     } catch {
-      window.prompt("复制本项目的对外诊断", text);
+      window.prompt("复制本项目的完整诊断，仅供维护使用", text);
     }
   }, "secondary");
+  copy.title = "包含项目归属和排查证据，仅供维护使用";
   const open = button("项目详情", () => openProject(alert.project), "link");
-  if (alert.state === "resolved" || alert.current === false) {
-    actions.append(open);
-  } else if (alert.state === "ignored") {
+  const active = alert.state !== "resolved" && alert.current !== false;
+  if (active && alert.state === "ignored") {
     const reopen = button("恢复待办", () => void alertAction(alert, "reopen"), "secondary");
-    actions.append(reopen, resolve, open);
-  } else {
+    actions.append(reopen, resolve);
+  } else if (active) {
     const assign = button("指派", () => {
       const name = window.prompt("指派给（负责人姓名）：", alert.assignee || "");
       if (name === null || !name.trim()) return;
@@ -1049,27 +1145,52 @@ function workbenchAlertItem(alert) {
     }, "secondary");
     const notified = button("已通知", () => void alertAction(alert, "notify"), "secondary");
     const ignore = button("忽略 7 天", () => void alertAction(alert, "ignore", { days: 7 }), "secondary");
-    actions.append(assign, notified, ignore, resolve, copy, open);
+    actions.append(assign, notified, ignore, resolve, copy);
   }
   actions.append(button("备注", () => {
     const note = window.prompt("添加处理备注（最多 500 字）", "");
     if (note?.trim()) void alertAction(alert, "note", { note: note.trim() });
-  }), button("时间线", () => openAlertTimeline(alert), "link"));
+  }), open, button("时间线", () => openAlertTimeline(alert), "link"));
   item.append(head, foot);
   if (alert.note) item.append(node("p", "备注 · " + alert.note));
   item.append(actions);
   return item;
 }
 
+/** 侧栏按项目的最高风险分级，与待办告警条数和未读上报数分开。 */
+function updatePatrolStatus({ cards, generated_at: at }) {
+  const status = byId("sidebar-status");
+  const level = ["high", "medium", "low"].find(key => cards.some(card => card.health === key));
+  const pending = cards.filter(card => card.health === "unknown").length;
+  let text;
+  if (level) {
+    const count = cards.filter(card => card.health === level).length;
+    text = `${severityNames[level]} · ${count} 个项目`;
+  } else if (!cards.length) text = "暂无可见项目";
+  else if (!at || pending) text = `${pending} 个项目待巡检`;
+  else text = "未发现异常";
+  status.dataset.level = level || (pending || !cards.length ? "unknown" : "healthy");
+  status.title = at ? `巡检时间 ${stamp(at)}。按本轮最高风险统计项目数，含已处置但仍命中的项目。` : "等待首次巡检";
+  byId("sidebar-status-label").textContent = level ? "巡检最高风险" : "巡检状态";
+  byId("sidebar-status-text").textContent = text;
+  status.hidden = false;
+}
+
 async function loadWorkbench(box, strip) {
   try {
     const result = await request("/api/maintainer/workbench");
     if (view !== "workbench" || !box.isConnected) return;
+    updatePatrolStatus(result.overview);
     const counts = result.summary || {};
     const badge = byId("nav-alert-count");
     if (badge) {
       badge.textContent = counts.active || "";
       badge.hidden = !counts.active;
+      byId("nav-workbench").title = `待办告警 ${counts.active || 0} 条`;
+    }
+    if (workbenchDetail) {
+      box.replaceChildren(...workbenchCollection(result, workbenchDetail));
+      return;
     }
     const children = [overviewPanel(result, strip)];
     if (!(result.alerts || []).length && !(result.issues || []).length) {
@@ -1130,14 +1251,13 @@ async function loadWorkbench(box, strip) {
 
 function healthTable(projects) {
   const rows = projects.map(project => {
-    const row = node("tr");
-    const name = node("td", project.name);
-    const team = node("td", project.team || "未分组");
+    const name = button(project.name, () => openProject(project.id), "link");
+    const team = project.team || "未分组";
     const age = project.heartbeat_age;
     const state = project.heartbeat_stale ? "bad" : project.heartbeat_warning ? "warn" : "ok";
     const beatWrap = node("span", heartbeatAgeText(age), "health-state");
     beatWrap.prepend(node("span", null, `status-dot ${state}`));
-    const beat = node("td", null);
+    const beat = node("div", null);
     beat.append(beatWrap);
     const quality = project.quality;
     if (quality) {
@@ -1145,7 +1265,7 @@ function healthTable(projects) {
       coverage.title = `最近 ${quality.window_seconds} 秒，按项目统计有心跳的时段，编辑器关闭期间也计入分母。`;
       beat.append(coverage);
     }
-    const version = node("td", project.framework || "—", "mono");
+    const version = node("div", project.framework || "—", "mono");
     if (project.known_defect) {
       const tag = node("span", project.known_defect.label, "pill warning");
       tag.title = `${project.known_defect.reason} 修复版本：${project.known_defect.fixedIn}`;
@@ -1158,7 +1278,7 @@ function healthTable(projects) {
         ...(lag.missed_fixes || [])].join("；");
       version.append(" ", tag);
     }
-    const failures = node("td");
+    const failures = node("div");
     if (project.failure_codes?.length) {
       const pills = node("div", null, "failure-pills");
       for (const code of project.failure_codes) pills.append(node("span", failureCodeName(code), "pill urgent"));
@@ -1166,30 +1286,18 @@ function healthTable(projects) {
     } else {
       failures.append(node("span", "无", "muted"));
     }
-    const cross = node("td");
+    const cross = node("div");
     const ratio = project.cross_group_ratio;
     if (ratio) {
       cross.append(node("span", `${ratio.external}/${ratio.active}（${(ratio.ratio * 100).toFixed(1)}%）`,
         ratio.exceeded ? "cross-group-tag" : "muted"));
       cross.title = `近 ${ratio.window_days} 天活跃工作区，含待认领 ${ratio.unclaimed} 个`;
     } else cross.append(node("span", project.cross_group ? "存在" : "—", "muted"));
-    row.append(name, team, beat, version, failures, cross);
-    return row;
+    return [name, team, beat, version, failures, cross];
   });
   if (!rows.length) return node("p", "还没有已登记的项目。", "empty");
-  const table = node("table");
-  const head = node("thead");
-  const headRow = node("tr");
-  for (const label of ["项目", "团队", "最近心跳", "框架版本", "本地上报失败", "跨组访问"]) {
-    headRow.append(node("th", label));
-  }
-  head.append(headRow);
-  table.append(head, node("tbody"));
-  table.querySelector("tbody").append(...rows);
-  const scroll = node("div", null, "scroll");
-  scroll.append(table);
   const wrapper = node("div", null, "health-table");
-  wrapper.append(scroll);
+  wrapper.append(table(["项目", "团队", "最近心跳", "框架版本", "本地上报失败", "跨组访问"], rows));
   return wrapper;
 }
 
@@ -1202,11 +1310,13 @@ async function renderTokens() {
     placeholder.remove();
     const note = node("p", "供 AI 同事与自动化工具访问 /api/read/* 只读接口，凭据只在创建时显示一次。", "muted");
     const create = node("div", null, "token-create");
+    const nameField = node("label", "凭据名称");
     const input = node("input");
-    input.placeholder = "凭据名称，例如 ci-bot / 数据分析";
+    input.placeholder = "例如 ci-bot / 数据分析";
     input.maxLength = 60;
+    nameField.append(input);
     const scope = control("读取范围", "", [["", "请选择范围"], ["*", "全局只读（内部）"],
-      ...data.projects.map(p => [p.id, p.name + " · 仅对外诊断"])]);
+      ...data.projects.map(p => [p.id, p.name + " · 仅本项目摘要"])]);
     const createButton = button("创建凭据", async () => {
       const name = input.value.trim();
       if (!name) return;
@@ -1231,12 +1341,12 @@ async function renderTokens() {
         createButton.disabled = false;
       }
     }, "primary");
-    create.append(input, scope, createButton);
+    create.append(nameField, scope, createButton);
     const list = node("div");
     for (const token of tokens) {
       const row = node("div", null, "token-row");
       const meta = node("div", null, "token-meta");
-      meta.append(node("span", token.name + " · " + (token.project_id ? projectName(token.project_id) + " 对外诊断" : "全局只读")),
+      meta.append(node("span", token.name + " · " + (token.project_id ? projectName(token.project_id) + " 项目摘要" : "全局只读")),
         node("small", `由 ${token.created_by} 创建 · ${stamp(token.created_at)} · 最近使用 ${stamp(token.last_used_at)}`));
       const revoke = button("吊销", async () => {
         if (!window.confirm(`确定吊销凭据「${token.name}」吗？使用该凭据的服务会立即失去访问。`)) return;
@@ -1265,73 +1375,124 @@ async function renderTokens() {
 
 /* ================= 报告：周期性产物，可导出 ================= */
 
+/** 维护台的预览、复制和两种下载使用同一个完整报告。项目只读接口仍由服务端限定范围。 */
+function diagnosisPath(id) {
+  return `/api/maintainer/projects/${encodeURIComponent(id)}/diagnosis/internal`;
+}
+
+function diagnosisSummary(report) {
+  const heading = node("div", null, "diagnosis-summary");
+  const tone = { high: "urgent", medium: "warning", low: "info", healthy: "success" };
+  const when = report.generated_at ? "巡检于 " + stamp(report.generated_at) : "等待首次巡检";
+  heading.append(pill(report.conclusion, tone[report.health] || "quiet"),
+    node("span", `Framework ${reportedVersion(report.framework)}`, "mono"),
+    node("span", when, "muted"));
+  const rows = node("div", null, "diagnosis-checks");
+  const labels = { risk: "需关注", clear: "未触发", unknown: "证据不足" };
+  const balance = node("div", null, "check-balance");
+  const marks = node("div", null, "check-marks");
+  marks.setAttribute("aria-hidden", "true");
+  for (const [key, label] of Object.entries(labels)) {
+    const count = report.checks.filter(check => check.status === key).length;
+    for (let i = 0; i < count; i++) marks.append(node("i", null, key));
+    balance.append(node("span", label + " " + count, key));
+  }
+  balance.prepend(marks);
+  const priority = report.checks.find(check => check.code === report.risks?.[0] && check.status === "risk");
+  if (priority) balance.append(node("strong", "优先核对" + priority.title));
+  for (const check of report.checks) {
+    const row = node("article", null, "diagnosis-check");
+    const status = check.status === "risk" ? tone[check.severity] || "warning"
+      : check.status === "clear" ? "success" : "quiet";
+    const badge = pill(labels[check.status], status);
+    if (check.severity) badge.title = severityNames[check.severity];
+    const description = node("div", null, "check-copy");
+    description.append(node("p", check.summary));
+    if (check.action) {
+      const action = node("p", null, "check-advice");
+      action.append(node("strong", "建议"), check.action);
+      description.append(action);
+    }
+    row.append(node("h3", check.title), badge, description);
+    rows.append(row);
+  }
+  const facts = node("details", null, "diagnosis-evidence");
+  facts.append(node("summary", "查看巡检配置与原始证据"),
+    node("pre", JSON.stringify({ settings: report.settings, checks: report.checks.map(
+      ({ title, severity, evidence }) => ({ title, severity, evidence })) }, null, 2)));
+  return [heading, balance, rows, facts];
+}
+
 function diagnosisPanel(projects, selected = "") {
-  const actions = node("div", null, "toolbar");
-  const preview = node("div");
-  const selector = control("项目", selected || projects[0]?.id || "", projects.map(p => [p.id, p.name]), load);
-  const audience = control("报告用途", "external", [["external", "对外版"], ["internal", "内部版"]], load);
+  const header = node("div", null, "diagnosis-head");
+  header.append(node("h2", "自动诊断报告"));
+  const preview = node("div", null, "diagnosis-preview");
+  preview.setAttribute("aria-live", "polite");
   const exports = node("div", null, "actions");
-  if (!selected) actions.append(selector);
-  actions.append(audience, exports);
+  if (!selected && projects.length) {
+    header.append(control("项目", projects[0].id, projects.map(p => [p.id, p.name]), load));
+  }
+  header.append(exports);
   let run = 0;
-  async function load() {
+  async function load(id) {
     const current = ++run;
-    const id = selector.querySelector("select").value;
-    const mode = audience.querySelector("select").value;
     exports.replaceChildren();
     if (!id) {
       preview.replaceChildren(node("p", "暂无可见项目。", "empty"));
       return;
     }
     preview.replaceChildren(node("p", "正在读取本轮诊断…", "muted"));
-    const path = `/api/maintainer/projects/${encodeURIComponent(id)}/diagnosis/${mode}`;
+    const path = diagnosisPath(id);
     try {
       const report = await request(path);
       if (current !== run || !preview.isConnected) return;
+      preview.replaceChildren(...diagnosisSummary(report));
       for (const [extension, name] of [["md", "Markdown"], ["json", "JSON"]]) {
         const link = node("a", "下载 " + name, "diagnostic-download");
         link.href = path + "." + extension;
+        link.title = "含项目归属和排查证据，仅供维护使用";
         exports.append(link);
       }
-      const checks = report.checks.map(item => [
-        item.title, { risk: "需关注", clear: "未触发", unknown: "证据不足" }[item.status],
-        item.summary, item.action || "—"]);
-      preview.replaceChildren(node("p", mode === "external" ? "对外版 · 仅含本项目接入与使用建议" : "内部版 · 包含归属、阈值和排查证据，请勿对外转发", "muted"),
-        node("h3", `${report.project} · ${report.conclusion}`),
-        node("p", `Framework ${reportedVersion(report.framework)} · 巡检时间 ${stamp(report.generated_at)}`, "muted"),
-        table(["检查项", "结论", "依据", "建议动作"], checks));
     } catch (error) {
-      if (current === run) preview.textContent = error.message;
+      if (current === run) preview.replaceChildren(node("p", error.message, "error"));
     }
   }
-  void load();
-  return panel("自动诊断报告", actions, preview);
+  void load(selected || projects[0]?.id);
+  const box = panel(null, header, preview);
+  box.classList.add("diagnosis-panel");
+  return box;
 }
 
 function projectUsageBoard(result) {
   const modules = result.project_module_evidence || [];
   const ranking = (key, label) => {
     const rows = modules.filter(row => row[key] > 0).sort((a, b) => b[key] - a[key] || b.last_use - a.last_use);
-    return panel(label, table(["模块", "次数", "最近调用"], rows.map(m => [m.module, m[key], stamp(m.last_use)])));
+    return panel(label, table(["模块", "次数", "最近调用"], rows.map(m => [m.module, usageNumber.format(m[key]), tableTime(m.last_use)])));
   };
-  const grid = node("div", null, "settings-grid");
+  const grid = node("div", null, "settings-grid project-rankings");
   grid.append(ranking("development_calls", "开发排行 · 近 30 天"), ranking("play_calls", "Play 排行 · 近 30 天"));
   return grid;
 }
 
 function projectActivityPanel(path) {
   const box = node("div", "正在读取工作区和告警…");
-  const tableFor = rows => table(["成员", "工作区", "团队", "归属", "开发", "Play", "最近调用", "最近出现"], rows.map(w => {
-    const ws = node("span", w.workspace.slice(0, 10), "mono");
-    ws.title = w.workspace;
-    return [w.reporter || "未识别", ws, w.member_team || "—",
-      { local: "同组", unclaimed: "待认领", "cross-group": "跨组" }[w.classification],
-      w.development_calls, w.play_calls, stamp(w.last_used), stamp(w.last_seen)];
-  }));
+  const calls = value => Number.isFinite(value) ? usageNumber.format(value) : "—";
+  const badges = { local: ["同组", "success"], unclaimed: ["待认领", "warning"], "cross-group": ["跨组", "info"] };
+  const tableFor = rows => {
+    const result = table(["成员", "工作区", "团队", "归属", "开发", "Play", "最近调用", "最近出现"], rows.map(w => {
+      const ws = node("code", w.workspace.slice(0, 10));
+      ws.title = w.workspace;
+      return [w.reporter || node("span", "未识别", "muted"), ws, w.member_team || "—",
+        pill(...(badges[w.classification] || ["未知", "quiet"])),
+        calls(w.development_calls), calls(w.play_calls), tableTime(w.last_used), tableTime(w.last_seen)];
+    }));
+    if (rows.length) result.classList.add("workspace-table");
+    return result;
+  };
   void request(path + "/activity").then(({ workspaces, alerts }) => {
     if (!box.isConnected) return;
     box.replaceChildren(panel("成员与工作区 · 近 30 天",
-      node("p", "按工作区当前归属汇总，无法逐次确认操作人。待认领计入项目，跨组单列。", "muted"),
+      node("p", "按工作区当前归属汇总。待认领计入项目，跨组单列。无法逐次确认操作人。", "muted"),
       tableFor(workspaces.filter(w => w.classification !== "cross-group"))),
       panel("跨组访问 · 近 30 天", tableFor(workspaces.filter(w => w.classification === "cross-group"))),
       panel("告警记录", table(["规则", "级别", "状态", "最近变化", "记录"], alerts.map(a =>
@@ -1341,84 +1502,274 @@ function projectActivityPanel(path) {
   return box;
 }
 
+/** 将项目等级、当前待办和期间事件分开统计，预览和下载复用同一份结果。 */
+function reportAnalysis(report) {
+  const { overview: { cards }, alerts, daily } = report;
+  const levels = { ...severityNames, healthy: "未发现异常", unknown: "待巡检" };
+  const health = Object.entries(levels).map(([key, label]) => ({
+    key, label, count: cards.filter(c => c.health === key).length,
+  })).filter(item => item.count || ["high", "medium", "low"].includes(item.key));
+  const groups = new Map();
+  const byProject = new Map();
+  for (const a of alerts) {
+    const rule = ruleNames[a.rule] || a.title;
+    groups.set(rule, (groups.get(rule) || 0) + 1);
+    if (!byProject.has(a.project)) byProject.set(a.project, []);
+    byProject.get(a.project).push(a);
+  }
+  const rules = [...groups].sort((a, b) => b[1] - a[1]);
+  const affected = new Set(alerts.map(a => a.project)).size;
+  const mainTypes = rules.filter(([, count]) => count === rules[0][1]).map(([label]) => label);
+  const distribution = !rules.length ? "当前没有待办告警。" :
+    `涉及 ${affected} 个项目，${mainTypes.slice(0, 2).join("、")}${mainTypes.length > 2 ? "等 " + mainTypes.length + " 类" : ""}` +
+    (mainTypes.length === 1 ? "最多。" : "并列最多。");
+  const priority = Object.keys(severityNames).find(key => alerts.some(a => a.severity === key));
+  const ranked = [...byProject.values()].map(items => ({
+    items, urgent: items.filter(a => a.severity === priority),
+  })).sort((a, b) => b.urgent.length - a.urgent.length || b.items.length - a.items.length);
+  const first = ranked[0];
+  const focus = first?.urgent[0];
+  let advice = "当前没有待办告警。";
+  if (focus) {
+    advice = `${focus.project_name} 有 ${first.items.length} 条待办，其中 ${first.urgent.length} 条为${severityNames[priority]}。优先核对「${focus.title}」。`;
+  } else if (!cards.length) advice = "暂无可见项目。";
+  else if (!report.overview.generated_at) advice = "等待首次巡检，暂时无法判断项目风险。";
+  else if (cards.some(c => c.alerts.high || c.alerts.medium || c.alerts.low)) {
+    advice += "本轮仍有项目命中风险，请复核已处置或已忽略的记录。";
+  }
+  const sum = key => daily.reduce((total, d) => total + d[key], 0);
+  const found = sum("found"), resolved = sum("resolved"), ignored = sum("ignored");
+  const peak = daily.reduce((best, d) => d.found > best.found ? d : best);
+  const period = found ? `单日最多发现 ${peak.found} 次告警，出现在 ${peak.date.slice(5)}。` : "期间未记录到新发现的告警。";
+  return { health, rules, focus, advice, distribution, found, resolved, ignored, peak, period };
+}
+
+function riskDistribution(health, total) {
+  const box = node("div", null, "report-risk");
+  box.append(node("h3", "项目风险分布"));
+  const chart = node("div", null, "risk-distribution");
+  const ring = node("div", null, "risk-ring");
+  const center = node("div");
+  center.append(node("strong", total), node("span", "可见项目"));
+  ring.append(center);
+  const legend = node("div", null, "risk-legend");
+  const stops = [];
+  let used = 0;
+  for (const level of health) {
+    const color = `var(--risk-${level.key})`;
+    if (level.count) {
+      const start = used / total * 100;
+      used += level.count;
+      stops.push(`${color} ${start}% ${used / total * 100}%`);
+    }
+    const row = node("div");
+    row.style.setProperty("--series", color);
+    row.append(node("span", level.label), node("strong", level.count + " 个"));
+    legend.append(row);
+  }
+  if (stops.length) ring.style.setProperty("--ring", "conic-gradient(" + stops.join(",") + ")");
+  chart.append(ring, legend);
+  box.append(chart, node("p", "按本轮最高风险分级，每个项目只计一次。", "muted"));
+  return box;
+}
+
+function pendingDistribution({ rules, distribution }, total) {
+  const box = node("div", null, "report-pending");
+  box.append(node("h3", `待办告警 · ${total} 条`));
+  if (!total) {
+    box.append(node("p", "当前没有待办告警。已核销和有效期内已忽略的记录不计入待办。", "muted"));
+    return box;
+  }
+  for (const [label, count] of rules) {
+    const row = node("div", null, "rule-bar");
+    const track = node("div", null, "usage-chart-track");
+    const bar = node("span");
+    bar.style.setProperty("width", count / total * 100 + "%");
+    track.append(bar);
+    row.append(node("span", label), track, node("strong", count + " 条"),
+      node("span", usagePercent.format(count / total), "muted"));
+    box.append(row);
+  }
+  box.append(node("p", distribution, "muted"));
+  return box;
+}
+
+/** 每天两根柱子共用同一刻度。文字读数支持鼠标、触屏和键盘。 */
+function reportTrend(daily, analysis) {
+  const box = node("div", null, "report-trend");
+  const heading = node("div", null, "period-head");
+  heading.append(node("h3", "告警变化"),
+    node("span", `发现 ${analysis.found} 次`, "found"),
+    node("span", `核销 ${analysis.resolved} 次`, "resolved"),
+    node("span", `忽略 ${analysis.ignored} 次`, "muted"));
+  const dates = `${daily[0].date} 至 ${daily.at(-1).date} · UTC`;
+  box.append(heading, node("p", dates + "，今天统计到当前时间。", "muted"));
+  const max = Math.max(...daily.map(d => Math.max(d.found, d.resolved)));
+  if (!max) {
+    box.append(node("p", analysis.ignored ? "期间只有忽略操作，没有发现或核销记录。" :
+      "所选日期内没有发现、核销或忽略记录。", "empty"));
+    return box;
+  }
+  const plot = node("div", null, "daily-plot");
+  const ceiling = Math.ceil(max / 3) * 3;
+  const ticks = node("div", null, "daily-scale");
+  ticks.setAttribute("aria-hidden", "true");
+  for (let n = 3; n >= 0; n--) ticks.append(node("span", n * ceiling / 3));
+  plot.append(ticks);
+  const caption = node("p", null, "daily-readout");
+  let selected;
+  const step = Math.ceil(daily.length / 7);
+  for (const [index, d] of daily.entries()) {
+    const label = `${d.date} · 发现 ${d.found} 次，核销 ${d.resolved} 次，忽略 ${d.ignored} 次`;
+    const show = () => {
+      selected?.removeAttribute("aria-pressed");
+      selected = day;
+      day.setAttribute("aria-pressed", "true");
+      caption.textContent = label;
+    };
+    const day = button(null, show, "plot-day");
+    day.setAttribute("aria-label", label);
+    day.addEventListener("mouseenter", show);
+    day.addEventListener("focus", show);
+    for (const key of ["found", "resolved"]) {
+      const bar = node("i", null, key);
+      bar.style.setProperty("height", 100 * d[key] / ceiling + "%");
+      day.append(bar);
+    }
+    const left = daily.length - 1 - index;
+    if (!left || (index % step === 0 && left >= step * 0.75)) {
+      const minor = left && (index / step % 2 || left < step * 1.5);
+      day.append(node("span", d.date.slice(5).replace("-", "/"), minor ? "minor-tick" : ""));
+    }
+    plot.append(day);
+    if (analysis.found ? d === analysis.peak : index === daily.length - 1) show();
+  }
+  box.append(plot, caption, node("p", analysis.period + " 发现和核销按发生次数统计，可能涉及不同批次的告警。", "muted"));
+  return box;
+}
+
+function periodPreview(report, analysis) {
+  const current = node("div", null, "report-current");
+  current.append(riskDistribution(analysis.health, report.overview.cards.length),
+    pendingDistribution(analysis, report.alerts.length));
+  const note = node("div", null, "report-advice");
+  note.append(node("strong", analysis.focus ? "建议先看" : "巡检提示"), node("span", analysis.advice));
+  if (analysis.focus) note.append(button("查看项目", () => openProject(analysis.focus.project), "link"));
+  return [current, note, reportTrend(report.daily, analysis)];
+}
+
+/** 使用可离线阅读的字符图，保留准确数字。 */
+function periodMarkdown(report, analysis) {
+  const { daily, overview, alerts, issue_counts: counts } = report;
+  const safe = value => String(value).replace(/[\r\n]+/g, " ").replace(/[\\`*_[\]<>|]/g, "\\$&");
+  const bar = (n, total) => n ? "█".repeat(Math.max(1, Math.round(12 * n / total))) : "—";
+  const lines = [`# Nova 采集与协作周报（最近 ${daily.length} 天）`, "",
+    `统计日期 ${daily[0].date} 至 ${daily.at(-1).date}（UTC）`,
+    `数据截至 ${stamp(report.through)} · 最近巡检 ${stamp(overview.generated_at)}`, "",
+    "## 一、上报概览", "",
+    `当前可见项目 ${overview.cards.length} 个，待处理问题 ${counts.active} 条，已处理 ${counts.handled} 条。`, "",
+    safe(analysis.advice), "",
+    "### 本轮项目风险", "", "每个项目按最高风险计一次，含已处置但仍命中的告警。", "",
+    "| 等级 | 项目数 | 占比 | 分布 |", "| --- | ---: | ---: | --- |"];
+  const share = (label, count, total) =>
+    `| ${safe(label)} | ${count} | ${total ? usagePercent.format(count / total) : "—"} | ${bar(count, total)} |`;
+  for (const item of analysis.health) lines.push(share(item.label, item.count, overview.cards.length));
+  lines.push("", `### 待办告警分布 · ${alerts.length} 条`, "");
+  if (alerts.length) {
+    lines.push(safe(analysis.distribution), "", Object.entries(severityNames).map(([key, label]) =>
+      `${label} ${alerts.filter(a => a.severity === key).length} 条`).join(" · "), "");
+    lines.push("| 类型 | 条数 | 占比 | 分布 |", "| --- | ---: | ---: | --- |");
+    for (const [label, count] of analysis.rules) lines.push(share(label, count, alerts.length));
+  } else lines.push("暂无待办告警。");
+  lines.push("", "### 期间告警变化", "",
+    `发现 ${analysis.found} 次，核销 ${analysis.resolved} 次，忽略 ${analysis.ignored} 次。${analysis.period}`, "",
+    "按实际事件统计，发现和核销可能涉及不同批次。两列图示使用相同刻度。", "",
+    "| 日期（UTC） | 发现 | 核销 | 忽略 |", "| --- | --- | --- | ---: |");
+  const max = Math.max(...daily.map(d => Math.max(d.found, d.resolved)));
+  for (const d of daily) lines.push(
+    `| ${d.date} | ${d.found} ${bar(d.found, max)} | ${d.resolved} ${bar(d.resolved, max)} | ${d.ignored} |`);
+  lines.push("", "## 二、项目健康", "");
+  for (const p of report.projects) {
+    const flags = [];
+    if (p.heartbeat_stale) flags.push(p.heartbeat_at == null ? "暂无心跳" : "心跳超时");
+    if (p.known_defect) flags.push(p.known_defect.label + "，" + p.known_defect.reason);
+    if (p.version_lag) flags.push(`版本滞后 → 建议 ${p.version_lag.latest}`);
+    if (p.failure_codes?.length) flags.push("本地上报失败 " + p.failure_codes.map(failureCodeName).join("、"));
+    if (p.cross_group) flags.push("存在跨组访问");
+    lines.push("- " + safe(`${p.name}（${p.team || "未分组"}） Framework ${p.framework || "待上报"}，心跳 ${heartbeatAgeText(p.heartbeat_age)}，${flags.join("、") || "未发现链路异常"}`));
+  }
+  for (const card of overview.cards) if (card.health === "unknown") lines.push("- " + safe(card.name) + " 待巡检");
+  if (!overview.cards.length) lines.push("- 暂无可见项目");
+  lines.push("", "## 三、待办告警", "");
+  for (const a of alerts) {
+    const state = { open: "未处置", assigned: "已指派 " + (a.assignee || ""), notified: "已通知", ignored: "忽略到期" };
+    lines.push("- " + safe(`【${severityNames[a.severity]}】${a.project_name} · ${a.title} ${a.detail}（${state[a.state] || a.state}）`));
+  }
+  if (!alerts.length) lines.push("- 当前没有待办告警");
+  lines.push("", `## 四、近 ${daily.length} 天处置记录`, "");
+  if (analysis.resolved + analysis.ignored > report.history.length) lines.push("以下列出最近 50 条，趋势图包含该周期全部记录。", "");
+  for (const h of report.history) {
+    const action = { resolve: "手动核销", resolved: "自动核销", ignore: "忽略" }[h.action];
+    lines.push("- " + safe(`${action} · ${h.project_name} ${h.title || h.id}（${h.actor}，${stamp(h.created_at)}）`));
+  }
+  if (!report.history.length) lines.push("- 暂无处置记录");
+  return lines.join("\n") + "\n";
+}
+
+function periodPanel() {
+  const preview = node("div");
+  const status = node("p", null, "muted");
+  status.setAttribute("role", "status");
+  let run = 0;
+  let markdown;
+  const download = button("下载周报", () => {
+    const link = node("a");
+    link.href = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+    link.download = `Nova-周报-${reportDays}天-${new Date().toISOString().slice(0, 10)}.md`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }, "primary");
+  download.title = "下载当前图文分析和项目明细（Markdown），仅供内部复盘";
+  const range = control("统计周期", reportDays, [7, 14, 30].map(d => [String(d), `最近 ${d} 天`]), load);
+  const heading = node("div", null, "period-head");
+  heading.append(node("h2", "周期报告"), range, download);
+  const box = panel(null, heading, status, preview);
+  box.classList.add("period-panel");
+  async function load(value) {
+    const current = ++run;
+    reportDays = Number(value);
+    download.disabled = true;
+    status.className = "muted";
+    status.textContent = "正在汇总巡检和告警记录…";
+    preview.replaceChildren();
+    try {
+      const report = await request("/api/maintainer/period-report?days=" + reportDays);
+      if (current !== run || !box.isConnected) return;
+      const analysis = reportAnalysis(report);
+      markdown = periodMarkdown(report, analysis);
+      preview.replaceChildren(...periodPreview(report, analysis));
+      status.textContent = `最近巡检 ${stamp(report.overview.generated_at)} · 风险和待办为当前情况，所选周期用于告警变化及处置记录。`;
+      download.disabled = false;
+    } catch (error) {
+      if (current !== run || !box.isConnected) return;
+      status.className = "error";
+      status.textContent = error.message || "读取报告失败";
+      preview.replaceChildren(button("重新读取", () => load(reportDays)));
+    }
+  }
+  void load(reportDays);
+  return box;
+}
+
+/** 报告页集中提供巡检分析、单项目诊断和内部统计入口。 */
 function reportsPage() {
   paintLists = () => {};
   paintUnreadList = null;
-  const intro = node("p", "周报汇总时间窗口内的项目健康、待办告警与处置闭环情况，仅供内部复盘。向项目组同步时请选择上方的单项目对外版。", "muted");
-  const range = node("select");
-  for (const d of [7, 14, 30]) {
-    const opt = node("option", `最近 ${d} 天`);
-    opt.value = String(d);
-    if (d === 7) opt.selected = true;
-    range.append(opt);
-  }
-  const status = node("p", null, "muted");
-  const download = button("生成并下载周报", async () => {
-    download.disabled = true;
-    status.textContent = "正在汇总数据…";
-    try {
-      const windowDays = Number(range.value);
-      const query = new URLSearchParams({ view: "overview", days: String(windowDays) });
-      const [pageData, workbench, health] = await Promise.all([
-        request(`/api/maintainer/page?${query}`),
-        request("/api/maintainer/workbench"),
-        request("/api/maintainer/alerts-summary"),
-      ]);
-      const lines = [];
-      lines.push(`# Nova 采集与协作周报（最近 ${windowDays} 天）`);
-      lines.push("");
-      lines.push(`生成时间：${stamp(workbench.generated_at)}`);
-      lines.push("");
-      lines.push("## 一、上报概览");
-      const projects = pageData.projects || [];
-      const counts = pageData.issue_counts || {};
-      lines.push(`- 登记项目 ${projects.length} 个，待处理问题 ${counts.active ?? "—"} 条，已处理 ${counts.handled ?? "—"} 条`);
-      const s = workbench.summary || {};
-      lines.push(`- 当前待办告警 ${s.active || 0} 条（高危 ${s.high || 0} / 中危 ${s.medium || 0} / 低危 ${s.low || 0} / 提示 ${s.info || 0}），近 7 天已核销 ${s.resolved_week || 0} 条`);
-      lines.push("");
-      lines.push("## 二、项目健康");
-      for (const p of health.projects || []) {
-        const flags = [];
-        if (p.heartbeat_stale) flags.push(p.heartbeat_at == null ? "暂无心跳" : "心跳超时");
-        if (p.known_defect) flags.push(p.known_defect.label + "，" + p.known_defect.reason);
-        if (p.version_lag) flags.push(`版本滞后 → 建议 ${p.version_lag.latest}`);
-        if (p.failure_codes?.length) flags.push(`本地上报失败：${p.failure_codes.map(failureCodeName).join("、")}`);
-        if (p.cross_group) flags.push("存在跨组访问");
-        lines.push(`- ${p.name}（${p.team || "未分组"}）：Framework ${p.framework || "待上报"}，心跳 ${heartbeatAgeText(p.heartbeat_age)}${flags.length ? "；" + flags.join("；") : "；链路正常"}`);
-      }
-      if (!(health.projects || []).length) lines.push("- 暂无已登记项目");
-      lines.push("");
-      lines.push("## 三、待办告警");
-      for (const a of workbench.alerts || []) {
-        lines.push(`- [${severityNames[a.severity]}] ${a.project_name}：${a.title}——${a.detail}（${a.state === "open" ? "未处置" : a.state === "assigned" ? `已指派 ${a.assignee || ""}` : a.state === "notified" ? "已通知" : a.state}）`);
-      }
-      if (!(workbench.alerts || []).length) lines.push("- 当前没有待办告警");
-      lines.push("");
-      lines.push("## 四、近 7 天闭环记录");
-      for (const h of workbench.history || []) {
-        lines.push(`- ${h.status === "resolved" ? "已核销" : "已忽略"}：${h.project_name || ""} ${h.title || h.id}（${h.updated_by || ""}，${stamp(h.updated_at)}）`);
-      }
-      if (!(workbench.history || []).length) lines.push("- 暂无闭环记录");
-      lines.push("");
-      const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = `Nova-周报-${new Date().toISOString().slice(0, 10)}.md`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-      status.textContent = "周报已下载。";
-    } catch (error) {
-      status.textContent = error.message || "生成失败，请重试。";
-      status.className = "error";
-    } finally {
-      download.disabled = false;
-    }
-  }, "primary");
-  const actions = node("div", null, "report-actions");
-  actions.append(range, download);
-  const reportPanel = panel("周期报告", intro, actions, status);
+  const reportPanel = periodPanel();
   const entries = node("div", null, "settings-grid");
   entries.append(
+    panel("制作体系", node("p", "查看各项目可用的能力、实际查阅的入口和有执行或交付证据的采用情况。", "muted"),
+      button("打开制作体系", () => openView("studio"), "secondary")),
     panel("跨组访问", node("p", "查看已从项目统计排除的外组访问，以及对应开发和 Play 调用。", "muted"),
       button("查看跨组访问", () => openIdentity("cross"), "secondary")),
     panel("使用分析", node("p", "模块与操作的周期性使用统计，用于版本复盘，不占日常待办。", "muted"),
@@ -1426,7 +1777,283 @@ function reportsPage() {
     panel("使用记录", node("p", "逐条上报记录检索，用于追溯具体项目的上报行为。", "muted"),
       button("打开使用记录", () => openView("usage"), "secondary")),
   );
-  return [diagnosisPanel(data.projects), reportPanel, entries];
+  return [reportPanel, diagnosisPanel(data.projects), entries];
+}
+
+/* ================= 报告 · 制作体系能力使用观测 ================= */
+
+const studioCategories = {
+  skill: "项目技能", workflow: "制作工作流", genre: "玩法品类卡",
+  role: "角色分工", template: "制作模板", review: "专业评审",
+};
+const studioNoRate = "暂无可比数据";
+
+/** 仅展示有分母的比例，保留原始分子、分母，避免舍入成虚假的零或全通过。 */
+function studioRate(value, count, total) {
+  if (!Number.isFinite(value) || !total) return studioNoRate;
+  const rate = value > 0 && value < .001 ? "<0.1%" : value < 1 && value > .999 ? ">99.9%" : usagePercent.format(value);
+  return `${rate} · ${count}/${total}`;
+}
+
+/** 条目与类别均使用后端去重后的项目数，跨类别不能相加。 */
+function studioPenetration(row) {
+  const label = node("span", studioRate(row.penetration, row.adopted, row.observable), "studio-rate");
+  if (Number.isFinite(row.penetration) && row.observable) {
+    const bar = node("progress");
+    bar.value = row.penetration;
+    bar.setAttribute("aria-hidden", "true");
+    label.append(bar);
+  }
+  return label;
+}
+
+/** 复用维护台分页，按需生成当前页，避免一次性展开整个目录或全部趋势。 */
+function studioList(id, title, headers, rows, format) {
+  const list = paginatedList(`studio-${id}`, title, 10, (page, size) => localListPage(rows, page, size),
+    items => table(headers, items.map(format)));
+  list.paint({ reset: true });
+  return panel(title, list.element);
+}
+
+/** 仅按当前类别和编号取趋势，相同短名在不同手册中分别展示。 */
+function studioTrend(result, item) {
+  const matches = row => row.category === item.category && row.asset_id === item.asset_id;
+  const rows = (source, key) => source.filter(matches).sort((a, b) => b[key].localeCompare(a[key]));
+  const parts = [
+    node("p", item.observable
+      ? `本期可观测 ${item.observable} 个项目，采用渗透率为 ${studioRate(item.penetration, item.adopted, item.observable)}。`
+      : "本期缺少可观测项目，无法计算采用渗透率。"),
+    node("p", "按 UTC 日期分项目列出有回执的时段。技能入口读取和工作流入口事件分别统计，缺少回执的时段不补零。", "muted"),
+    studioList("daily", "每日查阅", ["日期", "项目", "查阅次数"], rows(result.daily, "day"),
+      row => [row.day, projectName(row.project_id), row.reads]),
+  ];
+  if (["skill", "workflow"].includes(item.category)) {
+    parts.push(node("p", `本期共启动 ${item.started} 次，执行 ${item.executed} 次，成功 ${item.success} 次，复验 ${item.verified} 次。`),
+      studioList("weekly", "每周执行", ["周一", "项目", "启动", "执行", "成功", "复验"], rows(result.weekly, "week"),
+        row => [row.week, projectName(row.project_id), row.started, row.executed, row.success, row.verified]));
+  }
+  openDialog(`${studioCategories[item.category]} · ${item.asset_id}`, parts, { closeOnBackdrop: true });
+}
+
+/** 展示可用、查阅、选用、执行及交付五种证据。查阅次数不会替代采用项目数。 */
+function studioAssets(result) {
+  const toolbar = node("div", null, "toolbar");
+  const search = node("input");
+  search.type = "search";
+  search.placeholder = "搜索编号或类别";
+  search.value = studioFilters.search;
+  const searchBox = node("label", "能力条目", "search");
+  searchBox.append(search);
+  const headers = ["可用 / 活跃", "部分覆盖", "不支持", "待核实", "查阅", "选用", "执行", "交付", "渗透率 · 采用 / 可观测"];
+  const measures = row => [
+    result.active ? `${row.available}/${result.active}` : "—", row.partial, row.unsupported, row.unknown,
+    row.reads, row.selected, row.executed, row.delivered, studioPenetration(row),
+  ];
+  const category = control("类别", studioFilters.category, [["", "全部类别"], ...Object.entries(studioCategories)], value => {
+    studioFilters.category = value;
+    list.paint({ reset: true });
+  });
+  const rows = [...result.items].sort((a, b) => b.adopted - a.adopted || b.executed - a.executed ||
+    b.reads - a.reads || b.selected - a.selected || a.asset_id.localeCompare(b.asset_id));
+  const list = paginatedList("studio-items", "能力条目", 10, (page, size) => {
+    const query = studioFilters.search.trim().toLowerCase();
+    return localListPage(rows.filter(item => (!studioFilters.category || studioFilters.category === item.category) &&
+      `${item.asset_id} ${studioCategories[item.category]}`.toLowerCase().includes(query)), page, size);
+  }, items => table(["编号与趋势", ...headers], items.map(item => {
+    const title = node("div", null, "studio-asset");
+    title.append(button(item.asset_id, () => studioTrend(result, item), "link"), node("small", studioCategories[item.category], "muted"));
+    return [title, ...measures(item)];
+  })));
+  search.addEventListener("input", () => {
+    studioFilters.search = search.value;
+    list.paint({ reset: true });
+  });
+  toolbar.append(category, searchBox);
+  list.paint();
+  const funnel = node("details");
+  funnel.append(node("summary", "项目技能与制作工作流的执行情况"),
+    table(["类别", "启动", "执行", "成功", "复验"], result.categories.filter(row => ["skill", "workflow"].includes(row.category))
+      .map(row => [studioCategories[row.category], row.started, row.executed, row.success, row.verified])),
+    node("p", "技能执行需同轮确定目标和有效动作回执，无法归因到唯一目标的动作另列在观测缺口。", "muted"));
+  return [
+    panel("六类能力", node("p", "版本覆盖按项目数统计，查阅、选用、执行和交付按次数统计。渗透率的分母是具备该能力且可观测的活跃项目数。同一项目可使用多类能力，各类项目数不可相加。", "muted"),
+      table(["类别", "条目", ...headers], result.categories.map(row => [studioCategories[row.category], row.total, ...measures(row)])), funnel),
+    panel("能力条目", toolbar, node("p", "点击编号查看分项目的每日查阅和技能、工作流的每周执行趋势。", "muted"), list.element),
+  ];
+}
+
+/** 项目按目标团队汇总，证据不足与确认采用分开标注。 */
+function studioProjects(result) {
+  const coverage = { full: "完整覆盖", partial: "部分覆盖", unsupported: "仅旧版技能", unknown: "待核实" };
+  return [
+    node("p", "按项目当前所属团队统计。待认领的工作区保留标记，跨组访问仅在观测缺口中列示。", "muted"),
+    studioList("teams", "团队", ["团队", "活跃项目", "可观测项目", "查阅次数", "渗透率 · 采用 / 可观测"], result.teams,
+      team => [team.team || "未设置团队", team.active, team.observable, team.reads, studioPenetration(team)]),
+    studioList("projects", "活跃项目", ["项目", "团队", "Framework", "版本覆盖", "可用 / 部分 / 待核实", "查阅", "选用", "执行", "交付", "采用证据"],
+      result.projects, project => {
+        const name = node("div", project.name);
+        if (project.unclaimed) name.append(" ", pill("有待认领", "warning"));
+        return [name, project.team || "未设置团队", project.versions.join("、") || "待核实", coverage[project.coverage],
+          `${project.available} / ${project.partial} / ${project.unknown}`, project.reads, project.selected, project.executed,
+          project.delivered, project.adopted ? pill("已观察采用", "success") : project.observable ? "暂无采用证据" : "缺观测回执"];
+      }),
+  ];
+}
+
+/** 核对脚本只产生系统检查结果，专业评审以应评清单和结论为准。 */
+function studioDelivery(result) {
+  const names = { qa: "QA 核对", playtest: "试玩核对", "delivery-stop": "交付检查" };
+  const outcomes = {
+    ready: "就绪", not_assessed: "待补充", pending: "待验", failed: "未通过", invalid: "输入无效",
+    wrong_build: "构建不一致", deliverables: "交付材料缺失", hash_mismatch: "交付材料不匹配",
+    updated: "脚本有更新", unavailable: "未能核对", timeout: "超时", config_error: "配置错误",
+  };
+  const { reviews, roles, genres } = result;
+  const checks = result.checks.map(check => {
+    const states = node("div", null, "studio-states");
+    for (const [outcome, count] of Object.entries(check.outcomes)) {
+      if (count) states.append(pill(`${outcomes[outcome]} ${count}`, outcome === "ready" ? "success" : "warning"));
+    }
+    return [names[check.asset_id], check.total, states.childElementCount ? states : "暂无记录",
+      check.asset_id === "delivery-stop" ? studioRate(check.block_rate, check.blocked, check.first) : "不适用"];
+  });
+  const cards = node("div", null, "studio-breakdown");
+  cards.append(
+    panel("专业评审", fields([
+      ["有效执行", `${reviews.executed} 项`],
+      ["应评且适用", reviews.required ? `${reviews.required} 项` : "暂无适用项"],
+      ["执行率", studioRate(reviews.execution_rate, reviews.completed, reviews.required)],
+      ["首次退回率", studioRate(reviews.return_rate, reviews.first_returned, reviews.completed)],
+      ["复验通过率", studioRate(reviews.recheck_rate, reviews.passed, reviews.rechecked)],
+    ]), node("p", "每个任务的同一评审项只计一次。通过、退回、有据存疑均为有效结论。", "muted")),
+    panel("角色分工", fields([
+      ["已接收职责", `${roles.distinct} 种`],
+      ["必需职责覆盖率", studioRate(roles.coverage, roles.fulfilled, roles.required)],
+      ["单人多视角", roles.single ?? "缺少证据"],
+      ["独立复核", roles.independent ?? "缺少证据"],
+    ]), node("p", "仅统计有接收回执的职责交付。分工描述和岗位不能证明独立复核。", "muted")),
+    panel("品类卡验证", fields([
+      ["选卡项目", `${genres.selected} 个`],
+      ["实验或试玩", `${genres.validated} 个`],
+      ["有判断", `${genres.judged} 个`],
+      ["确认正式发布", genres.released ?? "缺渠道回执"],
+      ["上线转化率", Number.isFinite(genres.conversion_rate) ? usagePercent.format(genres.conversion_rate) : studioNoRate],
+    ]), node("p", "跟踪选卡后同项目、同卡的验证。上线还需同一玩法任务与渠道正式发布回执。", "muted")),
+  );
+  return [
+    panel("系统检查", table(["检查项", "核对次数", "结果分布", "首次阻断请求率"], checks),
+      node("p", "只计有效首次核对中发出的阻断请求，同一交付的后续提醒不重复计入。实际拦停需宿主确认。系统检查不计入能力目录或专业评审。", "muted")),
+    cards,
+  ];
+}
+
+/** 展示版本及观测盲区，跨组和待认领保留工作区编号以便核对归属。 */
+function studioGaps(result) {
+  const { gaps } = result;
+  const earliest = gaps.first_read_at
+    ? `最早可核对的查阅日期为 ${new Date(gaps.first_read_at * 1000).toISOString().slice(0, 10)}（UTC）。`
+    : "本期暂无可核对的查阅记录。";
+  const workspaces = (key, title) => studioList(key, title, ["目标项目", "所属团队", "工作区", "事件数", "查阅次数"],
+    result[key], row => [row.name, row.team || "未设置团队", node("code", row.workspace), row.events, row.reads]);
+  const actions = node("div", null, "actions");
+  actions.append(button("核对待认领工作区", () => openIdentity("unclaimed")), button("核对跨组访问", () => openIdentity("cross")));
+  return [
+    panel("观测缺口", table(["统计范围", "数量", "如何理解"], [
+      ["版本待核实", gaps.unknown_version, "缺少可匹配的发布版本。"],
+      ["包来源待核实", gaps.unverified, "同版本号的本地包或来源未确认，不能直接套用发布目录。"],
+      ["部分覆盖", gaps.partial, "同一项目使用的版本所含能力不一致。"],
+      ["仅支持技能", gaps.unsupported, "旧版本尚未包含其他五类制作资料。"],
+      ["反馈入口未授权或停用", gaps.unapproved, "仅反映已明确的反馈钩子状态。"],
+      ["缺制作体系观测回执", gaps.unobserved, "可能缺授权、版本支持或有效证据，无法据此判断是否采用。"],
+      ["未归因动作", gaps.unmatched_actions, "按动作计数，缺少同轮唯一目标时不分摊给技能。"],
+    ]), node("p", `项目可能同时存在多种缺口。${earliest}没有原始证据的历史时段无法补算。`, "muted"), actions),
+    workspaces("unclaimed", "待认领 · 计入目标项目，按当前归属重算"),
+    workspaces("cross_group", "跨组访问 · 不计入目标项目"),
+  ];
+}
+
+/** 切换报告内容时复用同一份项目统计，只有时间、团队或项目变化才重新读取。 */
+function studioSummary(result) {
+  const totals = node("div", null, "usage-analysis-totals");
+  for (const [title, value] of [
+    ["活跃项目", result.active], ["观测覆盖 · 可观测 / 活跃", studioRate(result.observable / result.active, result.observable, result.active)],
+    ["已观察采用项目", result.observable ? result.adopted : studioNoRate],
+    ["渗透率 · 采用 / 可观测", studioRate(result.penetration, result.adopted, result.observable)],
+  ]) {
+    const tile = node("div", null, "usage-analysis-metric");
+    tile.append(node("span", title), node("strong", value));
+    totals.append(tile);
+  }
+  const tabs = node("div", null, "usage-analysis-dimensions");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "制作体系统计内容");
+  const body = node("div");
+  const sections = [
+    ["assets", "能力清单", studioAssets], ["projects", "项目与团队", studioProjects],
+    ["delivery", "交付与评审", studioDelivery], ["gaps", "观测缺口", studioGaps],
+  ];
+  const controls = sections.map(([key, title]) => button(title, () => {
+    studioFilters.section = key;
+    show();
+  }));
+  /** 同步当前分区和按钮选中状态。 */
+  function show() {
+    const index = sections.findIndex(([key]) => key === studioFilters.section);
+    controls.forEach((item, i) => item.setAttribute("aria-pressed", String(i === index)));
+    body.replaceChildren(...sections[index][2](result));
+  }
+  tabs.append(...controls);
+  show();
+  return [totals, node("p", result.active
+    ? "活跃项目有心跳、快照或有效使用记录。查阅和选用不计采用，采用需有效执行或交付证据。入口查阅及角色使用不得用于个人绩效。"
+    : "所选范围内暂无活跃项目。只有登记或配置的项目不计入统计，仍可查阅能力清单。", "muted"), tabs, body];
+}
+
+/** 团队筛选联动项目范围。请求序号和页面挂载状态共同阻止较晚返回的旧结果覆盖最新选择。 */
+function studioPage() {
+  const box = node("div", null, "studio-page");
+  const toolbar = node("div", null, "toolbar");
+  const result = node("div");
+  const teamKey = project => project.team || "__unclaimed__";
+  const teams = [...new Set(data.projects.map(teamKey))].sort();
+  if (!teams.includes(studioFilters.team)) studioFilters.team = "";
+  const period = control("时间", studioFilters.days, usagePeriods.map(value => [value, `近 ${value} 天`]), value => {
+    studioFilters.days = Number(value);
+    paintLists();
+  });
+  const team = control("团队", studioFilters.team, [["", "全部团队"], ...teams.map(key => [key, key === "__unclaimed__" ? "未设置团队" : key])], value => {
+    studioFilters.team = value;
+    studioFilters.project = "";
+    syncProjects();
+    paintLists();
+  });
+  /** 屏蔽、归属更正或筛选变动后清除失效的项目选项。 */
+  function syncProjects() {
+    const projects = data.projects.filter(p => !studioFilters.team || studioFilters.team === teamKey(p));
+    if (!projects.some(p => p.id === studioFilters.project)) studioFilters.project = "";
+    const project = control("项目", studioFilters.project, [["", "全部项目"], ...projects.map(p => [p.id, p.name])], value => {
+      studioFilters.project = value;
+      paintLists();
+    });
+    toolbar.replaceChildren(period, team, project);
+  }
+  syncProjects();
+  box.append(toolbar, result);
+  let revision = 0;
+  paintLists = async () => {
+    const run = ++revision;
+    const query = new URLSearchParams({ days: studioFilters.days });
+    if (studioFilters.team) query.set("team", studioFilters.team);
+    if (studioFilters.project) query.set("project", studioFilters.project);
+    result.replaceChildren(node("p", "正在汇总制作体系使用情况…", "empty"));
+    try {
+      const response = await request(`/api/maintainer/studio?${query}`);
+      if (run === revision && box.isConnected) result.replaceChildren(...studioSummary(response));
+    } catch (error) {
+      if (run === revision && box.isConnected) result.replaceChildren(node("p", error.message, "error"), button("重试", () => paintLists()));
+    }
+  };
+  return box;
 }
 
 /* ================= 设置：凭据、磁盘与项目维护 ================= */
@@ -1568,7 +2195,7 @@ function settingsPage() {
 
 /** 项目列表与总览共用 24 小时上报口径，切换筛选时只刷新表格。 */
 function projectsPage() {
-  const toolbar = node("div", null, "toolbar");
+  const toolbar = node("div", null, "toolbar project-toolbar");
   const list = projectReportList("projects", "项目", projectListFilters, project =>
     (filters.projectActivity !== "24h" || activeProject(project)) &&
     (!unreadOnly.has("projects") || unreadRows.projects?.has(project.id)));
@@ -1578,8 +2205,9 @@ function projectsPage() {
     (page, size) => localListPage(data.screened_projects || [], page, size), screenedProjectRows);
   paintLists = (options) => { list.paint(options); screened.paint(options); };
   paintUnreadList = list.paint;
+  toolbar.append(list.controls);
   return [
-    panel("当前项目", toolbar, list.controls,
+    panel("当前项目", toolbar,
       node("p", `近 24 小时上报项目快照 ${usageNumber.format(data.snapshot_count_24h)} 份`, "muted"), list.element),
     panel("已屏蔽项目", node("p", "屏蔽后，项目上报不会显示，也不会计入使用记录、问题和统计；可随时解除屏蔽。", "muted"), screened.element),
   ];
@@ -2476,8 +3104,9 @@ function usagePage(readOnOpenThrough) {
   return [controls.element, records];
 }
 
+/** 制作体系是报告下的二级页面，保留侧栏的归属提示。 */
 function pageHeading() {
-  byId("page-title").textContent = titles[view];
+  byId("page-title").textContent = workbenchTitles[workbenchDetail] || titles[view];
   for (const item of byId("nav").querySelectorAll("button")) {
     if (item.dataset.view === view) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -2759,7 +3388,7 @@ function confirmDisk(preview, run) {
   openDialog(option.name + "预览", [...parts, actions]);
 }
 
-/** 更新当前栏目，使用记录可在首次显示时确认点击前已收到的记录。 */
+/** 挂载当前栏目后再触发列表查询，使用记录可在首次显示时确认点击前已收到的记录。 */
 function render(readOnOpenThrough) {
   if (!session || !data || view === "disk") return;
   byId("updated").textContent = `最近刷新 ${stamp(data.server_time)}`;
@@ -2775,7 +3404,9 @@ function render(readOnOpenThrough) {
     actions.append(markAll);
   }
   if (view === "projects") actions.append(button("添加项目", registerProject, "primary"));
-  const pages = { workbench: workbenchPage, alerts: alertsPage, issues: issuesPage, projects: projectsPage, reports: reportsPage, settings: settingsPage, analysis: analysisPage, usage: () => usagePage(readOnOpenThrough) };
+  if (view === "studio") actions.append(button("返回报告", () => openView("reports")));
+  if (workbenchDetail) actions.append(button("返回工作台", () => openView("workbench")));
+  const pages = { workbench: workbenchPage, alerts: alertsPage, issues: issuesPage, projects: projectsPage, reports: reportsPage, settings: settingsPage, analysis: analysisPage, studio: studioPage, usage: () => usagePage(readOnOpenThrough) };
   paintUnreadList = null;
   unreadListNeedsPaint = false;
   const content = pages[view]();
@@ -2831,14 +3462,16 @@ async function refresh(refreshPage = false, readOnOpenThrough = 0) {
 }
 
 /** 打开共用弹窗，按当前内容设置遮罩关闭和草稿检查。 */
-function openDialog(title, children, { closeOnBackdrop = false, hasEdits = null } = {}) {
+function openDialog(title, children, { closeOnBackdrop = false, hasEdits = null, navigation = null } = {}) {
   projectLive = null;
   dialogHasEdits = hasEdits;
   const dialog = byId("details");
   dialog.toggleAttribute("data-close-on-backdrop", closeOnBackdrop);
   byId("detail-title").textContent = title;
+  byId("detail-nav").replaceChildren(...(navigation ? [navigation] : []));
   byId("detail-body").replaceChildren(...children);
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
 }
 
 function reportedVersion(value, missing = "待上报") {
@@ -3694,20 +4327,43 @@ async function openProject(id, receiptIds) {
     };
     teamField.append(teamControl(result.project, true));
     paintProjectChanges(current, result);
-    const records = node("div", null, "toolbar");
-    records.append(button("协作记录", () => openWorkflow(result.project)));
+    const profile = node("div", null, "project-profile");
+    profile.append(current.basics, button("协作记录", () => openWorkflow(result.project)));
+    const diagnosis = diagnosisPanel([result.project], id);
+    const activity = projectActivityPanel(path);
+    const navigation = node("nav", null, "project-sections");
+    navigation.setAttribute("aria-label", "项目详情定位");
+    // 排行和实施状态会原位刷新，跳转时使用当前节点。
+    const sections = [["诊断报告", () => diagnosis], ["成员与工作区", () => activity],
+      ["模块排行", () => current.rankings], ["实施状态", () => current.implementation], ["项目快照", () => current.snapshotSection]];
+    const header = byId("detail-nav").parentElement;
+    for (const [label, target] of sections) {
+      navigation.append(button(label, () => {
+        const section = target();
+        section.tabIndex = -1;
+        section.focus({ preventScroll: true });
+        const dialog = byId("details");
+        dialog.scrollTop = section === diagnosis ? 0 :
+          dialog.scrollTop + section.getBoundingClientRect().top - header.getBoundingClientRect().bottom - 14;
+      }, "link"));
+    }
+    current.updateSection = () => {
+      const top = header.getBoundingClientRect().bottom + 16;
+      const selected = Math.max(0, sections.findLastIndex(([, section]) => section().getBoundingClientRect().top <= top));
+      [...navigation.children].forEach((entry, index) => {
+        if (index === selected) entry.setAttribute("aria-current", "location");
+        else entry.removeAttribute("aria-current");
+      });
+    };
     openDialog(result.project.name, [
-      current.basics,
-      records,
-      diagnosisPanel([result.project], id),
-      current.rankings,
-      projectActivityPanel(path),
+      profile, diagnosis, activity, current.rankings,
       current.implementation,
       current.snapshotSection,
       deleteAction(path, `确定删除项目「${result.project.name}」吗？项目的上报和仅由该项目上报的问题会一并删除。此操作不可撤销。今后的自动上报仍可重新登记该项目。`),
-    ], options);
+    ], { ...options, navigation });
     projectLive = current;
     current.snapshots.paint();
+    current.updateSection();
     return true;
   } catch (failure) {
     if (session && loading.isConnected && byId("details").open) {
@@ -3894,6 +4550,7 @@ async function openIssue(id) {
 let pointerDownOnBackdrop = false;
 const detailDialog = byId("details");
 byId("detail-close").addEventListener("click", closeDialog);
+detailDialog.addEventListener("scroll", () => projectLive?.updateSection(), { passive: true });
 detailDialog.addEventListener("cancel", (event) => {
   event.preventDefault();
   closeDialog();
@@ -3902,6 +4559,9 @@ detailDialog.addEventListener("close", () => {
   if (!detailDialog.open) {
     projectLive = null;
     dialogHasEdits = null;
+    byId("detail-nav").replaceChildren();
+    byId("detail-body").replaceChildren();
+    byId("detail-title").textContent = "";
     if (unreadListNeedsPaint) {
       unreadListNeedsPaint = false;
       refreshUnreadList(view);
@@ -3917,7 +4577,7 @@ detailDialog.addEventListener("click", (event) => {
 });
 
 /** 打开栏目时固定使用记录的接收上限，加载期间的新上报继续提醒。 */
-function openView(next) {
+function openView(next, detail = "") {
   visibleUsageGroups?.disconnect();
   if (view === "disk") {
     disk.previewing = false;
@@ -3925,10 +4585,12 @@ function openView(next) {
   }
   showError(byId("page-error"), "");
   view = next;
+  workbenchDetail = detail;
   paintLists = paintUnreadList = null;
   pageHeading();
   byId("page-actions").replaceChildren();
   byId("content").replaceChildren(node("p", "正在读取…", "empty"));
+  window.scrollTo(0, 0);
   void refresh(true, next === "usage" ? data?.activity.latest : 0);
 }
 

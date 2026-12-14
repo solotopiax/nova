@@ -34,6 +34,52 @@ class DashboardTest(unittest.TestCase):
         data = self.call("/api/maintainer/api-tokens", {"name": "仅项目甲", "project_id": "project-a"}, expected=201)
         return {"Authorization": "Bearer " + data["token"]}
 
+    def test_report_days_and_visible_alert_actions(self):
+        path = "/api/maintainer/period-report"
+        self.call(path, headers=self.headers, expected=401)
+        for query in ("days=8", "days=7&days=14", "days="):
+            self.call(path + "?" + query, expected=400)
+        empty = self.call(path)
+        self.assertEqual(len(empty["daily"]), 7)
+        self.assertEqual(empty["overview"]["summary"]["pending"], 1)
+        self.assertEqual(empty["history"], [])
+        now = self.f.now
+        start = now // DAY * DAY - 13 * DAY
+        self.f.beat(start - 3 * DAY)
+        self.f.patrol(start - 1)
+        with patch("monitor.time.time", return_value=start):
+            self.monitor.act("stream-broken:project-a", "resolve", "甲")
+        self.f.beat(start)
+        self.f.patrol(start)
+        self.f.patrol(now - 2 * DAY)
+        with patch("monitor.time.time", return_value=now - DAY):
+            self.monitor.act("stream-broken:project-a", "ignore", "乙")
+            self.monitor.act("stream-broken:project-a", "note", "乙", note="不重复计数")
+        self.f.beat()
+        self.f.patrol(now)
+        with patch("monitor.time.time", return_value=now):
+            week, fortnight, month = [self.call(path + f"?days={n}") for n in (7, 14, 30)]
+        self.assertEqual(fortnight["daily"][-7:], week["daily"])
+        self.assertEqual(fortnight["daily"][0]["resolved"], 1)
+        self.assertEqual(week["daily"][-1]["resolved"], 1)
+        self.assertEqual(sum(r["found"] for r in month["daily"]), 2)
+        self.assertEqual(sum(r["found"] for r in fortnight["daily"]), 1)
+        self.assertEqual(sum(r["ignored"] for r in week["daily"]), 1)
+        self.assertEqual([row["action"] for row in fortnight["history"]], ["resolved", "ignore", "resolve"])
+        self.db.set_project_screening("project-a", True, False)
+        screened = self.call(path + "?days=30")
+        self.assertFalse(screened["history"] or screened["overview"]["cards"])
+        self.assertFalse(any(row["found"] or row["resolved"] or row["ignored"] for row in screened["daily"]))
+
+    def test_period_totals_are_not_limited_to_the_history_preview(self):
+        self.f.patrol()
+        with closing(self.monitor.connect()) as db, db:
+            for _ in range(53):
+                self.monitor._event(db, "no-heartbeat:project-a", "ignore", "甲", "", self.f.now)
+        report = self.call("/api/maintainer/period-report")
+        self.assertEqual(sum(d["ignored"] for d in report["daily"]), 53)
+        self.assertEqual(len(report["history"]), 50)
+
     def test_empty_and_registered_after_patrol(self):
         initial = self.call("/api/maintainer/workbench")["overview"]
         self.assertEqual(initial["summary"]["pending"], 1)
@@ -81,6 +127,13 @@ class DashboardTest(unittest.TestCase):
             self.monitor.act(alerts["stream-broken"]["id"], "assign", "taoye", assignee="负责人")
             self.assertEqual(report, self.call(self.path + "internal.json"))
             markdown = self.call(self.path + "internal.md").decode()
+            self.assertIn("完整诊断", markdown)
+            self.assertIn("每格一项", markdown)
+            self.assertIn("优先核对 **", markdown)
+            self.assertIn("项目标识 project-a", markdown)
+            self.assertIn("告警级别 高危", markdown)
+            self.assertEqual(json.loads(markdown.split("仅供维护使用，包含项目归属和排查证据。")[-1]),
+                             report["settings"])
             for check in checks.values():
                 self.assertIn(check["title"], markdown)
             card, = self.call("/api/maintainer/workbench")["overview"]["cards"]

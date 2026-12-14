@@ -15,6 +15,7 @@ import time
 
 import compact_usage
 import identity
+import studio
 from protocol import INSPECTOR_OPERATIONS, RETIRED_SDK_ISSUE, VERSION, retired_feedback, validate_issue_attribution
 from registries import package_version
 from snapshot_reasons import snapshot_reasons
@@ -828,7 +829,7 @@ class Database:
             if version not in range(20):
                 raise ValueError("数据库版本不受支持。")
             db.execute("PRAGMA journal_mode=WAL")
-            db.executescript(SCHEMA + compact_usage.SCHEMA)
+            db.executescript(SCHEMA + compact_usage.SCHEMA + studio.SCHEMA)
             if version < 19:
                 db.execute("BEGIN IMMEDIATE")
                 version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -1342,7 +1343,13 @@ class Database:
         payload_hash = digest(content)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if automatic_name is None:
+            if event["kind"] == "studio_usage":
+                # 制作观测没有项目名称和自动登记权限，必须先由原上报或心跳完成工作区绑定。
+                bound = db.execute("SELECT token_hash FROM automatic_workspaces WHERE project_id=? AND workspace=?",
+                                   (project_id, event["workspace"])).fetchone()
+                if bound is None or not hmac.compare_digest(bound["token_hash"], digest(token)):
+                    raise PermissionError()
+            elif automatic_name is None:
                 auth = db.execute("SELECT token_hash FROM projects WHERE id=?", (project_id,)).fetchone()
                 if auth is None or not hmac.compare_digest(auth["token_hash"], digest(token)):
                     raise PermissionError()
@@ -1363,6 +1370,11 @@ class Database:
                 if existing["digest"] != payload_hash:
                     raise Conflict("同一个记录标识已经关联到不同内容。")
                 return (False, existing["issue_id"], existing["received_at"])
+            if event["kind"] == "studio_usage":
+                created = studio.record(db, project_id, event, payload_hash, stamp)
+                if created and visible_project:
+                    db.execute("UPDATE dashboard_clock SET revision=revision+1 WHERE id=1")
+                return created, None, stamp
             if event["kind"] == "issue":
                 validate_issue_attribution(event["data"])
             historical_detail = event["kind"] in ("task", "workflow") or compact_usage.applies(event["kind"], event["data"])

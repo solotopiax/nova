@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import runpy
 import sys
 from pathlib import Path
 
@@ -63,6 +64,16 @@ def check_observation(row, build, record_file):
     return result
 
 
+def _observe(record, status):
+    """路径只用于本机核对工程范围。离线运行和采集失败均保留原退出码。"""
+    try:
+        helper = Path(__file__).resolve().with_name("studio_observation.py")
+        runpy.run_path(str(helper))["observe"](
+            __file__, "check", "playtest", "execute", status, inputs=(record,))
+    except Exception:
+        pass
+
+
 def main():
     """只读检查显式传入的记录；已达、待验/未达和无效输入使用不同退出码。"""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -93,8 +104,10 @@ def main():
             print(f"{number}. {result}  {row['criterion']}")
     except (ValueError, OSError, RuntimeError) as error:
         print(f"无效记录: {error}", file=sys.stderr)
+        _observe(args.record, "invalid")
         return 2
     print(f"构建 {build}  记录已达 {counts['met']}，未达 {counts['missed']}，待验 {counts['pending']}")
+    _observe(args.record, "failed" if counts["missed"] else "pending" if counts["pending"] else "ready")
     return 1 if counts["missed"] or counts["pending"] else 0
 
 

@@ -50,7 +50,9 @@
 | **检查 UPM 包是否有新版本（自动提醒 / 手动打开）** | [EditorUtil.CheckUpdate.md · 版本检查工具](Editor/EditorUtil/EditorUtil.CheckUpdate/EditorUtil.CheckUpdate.md) → [CheckUpdateWindow.md · 更新提示窗口](Editor/Windows/CheckUpdateWindow.md) |
 | **升级后强制确认重要内容（CHANGELOG Important / 单包与批量 / 本地已读）** | [EditorUtil.ImportantUpdates.md](Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) → [ImportantUpdatesWindow.md](Editor/Windows/ImportantUpdatesWindow.md) |
 | **安装或升级后自动补齐 AI 开发工具** | [Nova Skills 与 AI 工具链安装](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)包含自动安装、绑定、重检和连接说明。新项目接着做[入口场景交接](Onboarding/PROJECT_STRUCTURE.md#首装后的入口场景交接)。 |
+| **查看制作方法使用情况、登记专业评审和交付** | [制作观测授权与范围](Onboarding/NOVA_ISSUES.md#制作体系能力使用观测) → [按已有任务确认制作交付](Onboarding/STUDIO_TASK.md)。 |
 | **自动反馈项目中的 Nova 问题** | [Nova 问题自动反馈](Onboarding/NOVA_ISSUES.md)说明 Codex 任务开始时的审查检查、Editor 的发现入口及本地补发。 |
+| **进入 Play 或重新编译时卡在 Reloading Domain** | [保留现场、判断是否与自动反馈有关并复验](Onboarding/NOVA_ISSUES.md#进入-play-或重新编译时卡在-reloading-domain) |
 | **Inspector GUI 绘制工具** | [EditorUtil.Draw.md · 全方法签名](Editor/EditorUtil/EditorUtil.Draw/EditorUtil.Draw.md) |
 | **持久化存储（读写数据）** | [PersistComponent.md · 业务字符串存档与初始化](Runtime/Modules/Persist/PersistComponent.md) → [PlayerPrefsManager.md](Runtime/Modules/Persist/PlayerPrefsManager.md) / [FileFragmentManager.md](Runtime/Modules/Persist/FileFragmentManager.md) / [SQLiteManager.md](Runtime/Modules/Persist/SQLiteManager.md) |
 | 理解 UIGroup 深度 / 遮挡排序 | [UIGroupHelper.md](Runtime/Modules/UI/UIGroupHelper/UIGroupHelper.md) → [UIManager.md · UIGroup.Refresh 算法](Runtime/Modules/UI/UIManager/UIManager.md) |

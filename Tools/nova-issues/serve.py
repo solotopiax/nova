@@ -28,6 +28,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import identity
 import patrol_report
+import studio
 from database import (
     ACTIVITY_SECTIONS, RECENT_REPORT_DAYS, TIMELINE_FIELDS, WORKFLOW_GAPS,
     Conflict, Database, EnrollmentLimit,
@@ -91,7 +92,8 @@ def runtime_revision(assets=None, descriptions=None, modules=None):
     """用服务端源码和实际加载的 Web 内容生成可核对的版本标识。"""
     digest = hashlib.sha256()
     for name in ("serve.py", "monitor.py", "patrol_rules.py", "patrol_report.py", "identity.py", "database.py", "maintenance.py", "capacity_monitor.py", "project_diagnostics.py", "diagnostic_export.py",
-                 "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py"):
+                 "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py",
+                 "studio.py", "studio_catalog.py", "studio_metrics.py", "studio-catalog.json", "studio-events.json"):
         digest.update(hashlib.sha256((ROOT / name).read_bytes()).digest())
     if assets is None:
         assets = load_web_assets()
@@ -519,7 +521,7 @@ class Handler(BaseHTTPRequestHandler):
                                  "revision": self.server.revision, "database_maintenance": maintenance})
                 return
             self.reply(200, {"status": "ok", "service": "nova-issues-server", "protocol": 1,
-                             "heartbeat_support": True, "monitor_api": True,
+                             "heartbeat_support": True, "monitor_api": True, "studio_usage": studio.capabilities(),
                              "monitor_settings": self.server.monitor.settings,
                              "last_patrol_at": self.server.monitor.last_patrol,
                              "patrol_error": self.server.monitor.last_error,
@@ -551,6 +553,16 @@ class Handler(BaseHTTPRequestHandler):
         elif method == "POST" and path == "/api/v1/reports":
             project, token = self.project_credentials()
             event = validate_event(self.body())
+            if event["kind"] == "studio_usage":
+                raise InvalidInput("制作观测请使用工作区观测接口。")
+            self.report_receipt(event, db.ingest(project, event, token))
+        elif method == "POST" and path == "/api/v1/studio-reports":
+            if not self.allows_automatic_reporting():
+                raise HttpError(403, "自动上报只对局域网开放。")
+            project, token = self.project_credentials()
+            event = validate_event(self.body())
+            if event["kind"] != "studio_usage":
+                raise InvalidInput("该接口仅接收制作观测。")
             self.report_receipt(event, db.ingest(project, event, token))
         elif method == "POST" and path == "/api/v1/auto-reports":
             self.automatic_report()
@@ -584,6 +596,8 @@ class Handler(BaseHTTPRequestHandler):
         data = obj(self.body(), ("name", "report"))
         name = label(data["name"], 100)
         event = validate_event(data["report"])
+        if event["kind"] == "studio_usage":
+            raise InvalidInput("制作观测请使用工作区观测接口。")
         self.report_receipt(event, self.server.database.ingest(
             project, event, token, automatic_name=name,
             allow_registration=lambda: self.server.enrollment_limits.allow(self.client_address[0]),
@@ -631,9 +645,14 @@ class Handler(BaseHTTPRequestHandler):
         if scope is None:
             raise HttpError(401, "API 凭据无效。")
         report = re.fullmatch(r"/api/read/projects/([^/]+)/diagnosis(?:\.(json|md))?", path)
+        studio_report = re.fullmatch(r"/api/read/projects/([^/]+)/studio", path)
         # 项目凭据只允许本项目的对外报告。先校验范围，再进入既有全局只读分发。
-        if scope["project_id"] is not None and (not report or report[1] != scope["project_id"]):
+        destination = report or studio_report
+        if scope["project_id"] is not None and (not destination or destination[1] != scope["project_id"]):
             raise HttpError(403, "该凭据无权读取此内容。")
+        if studio_report:
+            self.reply_found(studio.report(monitor, 30, project=key(studio_report[1]), external=True))
+            return
         if report:
             self.diagnosis(key(report[1]), "external", report[2])
             return
@@ -819,6 +838,12 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "workbench":
             self.reply(200, self.server.monitor.workbench())
             return
+        if method == "GET" and path == "period-report":
+            days = parse_qs(url.query, keep_blank_values=True).get("days", ["7"])
+            if len(days) != 1 or days[0] not in ("7", "14", "30"):
+                raise InvalidInput("报告周期可选 7、14 或 30 天。")
+            self.reply(200, self.server.monitor.period_report(int(days[0])))
+            return
         if method == "POST" and path == "alert-action":
             data = obj(self.body(), ("id", "action"), ("assignee", "note", "days"))
             action = enum(data["action"], tuple(Monitor.ALERT_ACTIONS))
@@ -874,10 +899,20 @@ class Handler(BaseHTTPRequestHandler):
         project_path = re.fullmatch(r"projects/([^/]+)(?:/([^/]+))?", path)
         if project_path and project_path[2] != "screening" and not db.project_visible(key(project_path[1])):
             raise HttpError(404, "没有找到对应项目。")
+        if method == "GET" and path == "studio":
+            query = parse_qs(url.query)
+            period = query.get("days", ["30"])[0]
+            if len(period) > 3 or not period.isdecimal():
+                raise InvalidInput("时间范围无效。")
+            project = key(query["project"][0]) if "project" in query else ""
+            team = label(query["team"][0], 100) if "team" in query else ""
+            self.reply_found(studio.report(self.server.monitor, int_range(int(period), 1, RECENT_REPORT_DAYS),
+                                           project=project, team=team))
+            return
         if method == "GET" and path in ("changes", "page"):
             query = parse_qs(url.query)
             view = "changes" if path == "changes" else enum(query.get("view", [""])[0],
-                ("overview", "workbench", "projects", "issues", "alerts", "reports", "settings", "analysis", "usage"))
+                ("overview", "workbench", "projects", "issues", "alerts", "reports", "studio", "settings", "analysis", "usage"))
             period = query.get("days", ["14"])[0]
             if not period.isdecimal() or len(period) > 3:
                 raise InvalidInput("时间范围无效。")

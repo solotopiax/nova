@@ -152,10 +152,23 @@ def markdown(report):
     external = report["audience"] == "external"
     at = report["generated_at"]
     stamp = datetime.fromtimestamp(at, timezone.utc).isoformat() if at is not None else "待巡检"
-    lines = ["# " + inline_text(report["project"]) + " · " + ("接入诊断" if external else "内部诊断"),
+    lines = ["# " + inline_text(report["project"]) + " · " + ("接入诊断" if external else "完整诊断"),
              "", f"巡检时间 {stamp} · Framework {inline_text(report['framework'] or '待确认')}",
-             "", "## 整体结论", "", report["conclusion"], "", "## 风险与建议", ""]
+             "", "## 整体结论", "", report["conclusion"], ""]
     checks = {item["code"]: item for item in report["checks"]}
+    if not external:
+        counts = Counter(item["status"] for item in report["checks"])
+        lines.extend(["| 检查结果 | 项数 | 分布（每格一项） |", "| --- | ---: | --- |"])
+        for key in ("risk", "clear", "unknown"):
+            count = counts[key]
+            bar = "■" * count + "□" * (len(checks) - count)
+            lines.append(f"| {STATUS[key]} | {count} | {bar} |")
+        lines.append("")
+        if report["risks"]:
+            lines.extend(["优先核对 **" + checks[report["risks"][0]]["title"] + "**。", ""])
+        elif counts["unknown"]:
+            lines.extend(["证据不足的检查项仍需补充记录，不能据此判断正常。", ""])
+    lines.extend(["## 风险与建议", ""])
     for code in report["risks"]:
         item = checks[code]
         lines.append("- **" + item["title"] + "** " + inline_text(item["summary"]) + " " + item["action"])
@@ -164,6 +177,16 @@ def markdown(report):
     lines.extend(["", "## 检查依据", ""])
     for item in report["checks"]:
         lines.append(f"- {item['title']}（{STATUS[item['status']]}） " + inline_text(item["summary"]))
-        if not external and item["evidence"]:
-            lines.append("  - " + inline_text(json.dumps(item["evidence"], ensure_ascii=False, sort_keys=True)))
+        if not external:
+            if item.get("severity"):
+                level = {"high": "高危", "medium": "中危", "low": "低危", "info": "提示"}[item["severity"]]
+                lines.append("  - 告警级别 " + level)
+            if item["evidence"]:
+                lines.append("  - " + inline_text(json.dumps(item["evidence"], ensure_ascii=False, sort_keys=True)))
+    if not external:
+        lines.extend(["", "## 巡检配置", "", "项目标识 " + inline_text(report["project_id"]), "",
+                      "仅供维护使用，包含项目归属和排查证据。", ""])
+        # 缩进代码块保留阈值和列表结构，配置中的文本不能结束代码块。
+        lines.extend("    " + line for line in json.dumps(
+            report["settings"], ensure_ascii=False, sort_keys=True, indent=2).splitlines())
     return "\n".join(lines) + "\n"

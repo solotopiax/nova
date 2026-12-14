@@ -8,6 +8,20 @@
 
 ## [Unreleased]
 
+## [0.7.31] - 2026-12-14
+
+### Added
+
+- 制作体系能力使用观测覆盖项目技能、工作流、品类卡、职责、模板和专业评审。Framework 发布时核对制作目录和允许记录的结果，维护台按实际版本区分入口查阅与有执行或交付依据的采用。
+
+- 游戏制作手册支持按编号查询和选用专业评审。可用[已有的 QA 清单和结果](Assets/Framework/Docs/Onboarding/STUDIO_TASK.md)核对每项评审的执行和交付情况，默认只在本机预览。
+
+### Changed
+
+- 会话交付检查能区分配置错误和检查超时。已启用该检查的项目升级后需[重新生成并替换原分组](Assets/Framework/Docs/Onboarding/NOVA_ISSUES.md#在指定会话收尾时检查交付)，再到 Codex 的 `/hooks` 审查启用。
+
+- 补充[编辑器域重载卡死的排查与复验步骤](Assets/Framework/Docs/Onboarding/NOVA_ISSUES.md#进入-play-或重新编译时卡在-reloading-domain)，涵盖现场保留、外部命令输出等待的判断和 0.7.30 修复的复验。
+
 ## [0.7.30] - 2026-12-14
 
 ### Fixed

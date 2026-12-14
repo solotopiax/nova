@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.7.31] - 2026-12-14
+
+### Added
+
+- 制作手册查询、QA、试玩和收尾检查支持按工作区记录查阅、选用、执行和交付结果。新增观测默认关闭，按[制作体系能力使用观测](Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)开启，停用会清空本机待发的制作记录。旧服务和未授权项目仍可正常使用这些工具。
+
+- 游戏制作手册现在可以按编号查询专业评审。用 [find-studio.py](Agents/Skills/nova-project-development/scripts/find-studio.py) 查询时指定 `--kind reviews`，确定选用后再加 `--select`。查阅和选用都不计为已执行。[已有的 QA 清单和结果](Docs/Onboarding/STUDIO_TASK.md)可关联到具体评审，默认只在本机预览。
+
+### Changed
+
+- 会话交付检查现在能区分配置错误和检查超时。已启用「Nova 核对本会话的交付」的项目，升级后请按[收尾检查说明](Docs/Onboarding/NOVA_ISSUES.md#在指定会话收尾时检查交付)用 `--group` 重新生成并替换原分组，再到 Codex 的 `/hooks` 审查启用。旧分组绑定了旧脚本，无法核对新版结果。未启用的项目无需操作。
+
+- 补充[编辑器卡在 Reloading Domain 的排查步骤](Docs/Onboarding/NOVA_ISSUES.md#进入-play-或重新编译时卡在-reloading-domain)，说明如何在重启前保留现场、定位仍在等待外部命令输出的线程，并复验 0.7.30 的修复。
+
 ## [0.7.30] - 2026-12-14
 
 ### Fixed

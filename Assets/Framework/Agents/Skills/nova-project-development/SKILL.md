@@ -27,11 +27,15 @@ description: 在 Nova 项目设计玩法、关卡或数值，组织内容制作�
 | “我一人怎么做”“另一名成员怎么接手” | 从[岗位与交付](references/studio-roles.md)确定谁决策、谁制作、谁复核；把同一版本的入口、复现和待办填入[交接记录](references/task-templates.md#交接或恢复)。 |
 | “QA 说测完了，这一版能放行吗” | 用[需求验收与放行](references/studio-checks.md#需求验收与放行)对照原需求和同版结果。列明已观察到的失败、漏测的阻断项和可后续处理的建议。项目负责人决定放行。 |
 
-按原名或中文短词定位材料时，可使用随包的[游戏制作手册查询](scripts/find-studio.py)。例如在脚本所在目录运行 `python3 -B find-studio.py sprint-plan` 或 `python3 -B find-studio.py 数值平衡 --kind workflows`。Windows 将 `python3` 换成 `py -3`。同名条目可按岗位、工作流、模板或品类区分。结果给出相应手册和行号，项目组也可直接使用上表。
+按原名或中文短词定位材料时，可使用随包的[游戏制作手册查询](scripts/find-studio.py)。例如在脚本所在目录运行 `python3 -B find-studio.py sprint-plan` 或 `python3 -B find-studio.py 数值平衡 --kind workflows`。Windows 将 `python3` 换成 `py -3`。同名条目可按岗位、工作流、模板、品类或专业评审区分。结果给出相应手册和行号，项目组也可直接使用上表。
+
+项目已确定本次要用的方法时，指定类别和精确原名，另外加 `--select`。例如 `python3 -B find-studio.py sprint-plan --kind workflows --select` 选用工作流，`python3 -B find-studio.py QL-STORY-READY --kind reviews --select` 选用评审。选用只确认本次选择，不修改项目资料，也不表示已执行或通过。查找候选时省略 `--select`。
 
 要查看原版的完整字段或对照判断条件，可在同一目录运行 `python3 -B find-studio.py --sources accessibility` 搜索随包原文，再用 `python3 -B find-studio.py --source .claude/docs/templates/accessibility-requirements.md` 打印整份原表。两步都可离线使用。原文中的模型、路径和命令属于原作者的项目，Nova 项目的执行方式按本项目规则决定。
 
 团队约定了一版必须交哪些文件时，在[需求验收](references/studio-checks.md#需求验收与放行)中逐件列出，单人项目也可用同一份记录自查。希望 Codex 收尾时自动核对的项目可按[会话交付检查](../../../Docs/Onboarding/NOVA_ISSUES.md#在指定会话收尾时检查交付)启用，未启用时可以直接运行验收脚本。
+
+查询、选用和检查都可离线运行。启用交付检查不会同时授权上报。仅在工程另行授权且服务支持时，[Nova 自动反馈](../../../Docs/Onboarding/NOVA_ISSUES.md)才会记录可唯一定位的查阅、显式选用和检查状态。使用关键词、列出原件或生成检查配置不会计为采用。要把项目已有的 QA 记录和交付证据关联到具体方法时，按需使用[按已有任务确认制作交付](../../../Docs/Onboarding/STUDIO_TASK.md)。
 
 ## 梳理与交接
 

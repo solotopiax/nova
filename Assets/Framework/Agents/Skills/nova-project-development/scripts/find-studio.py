@@ -4,6 +4,7 @@ import argparse
 import gzip
 import json
 import re
+import runpy
 import sys
 import zlib
 from pathlib import Path
@@ -15,9 +16,11 @@ GUIDES = {
     "roles": ("岗位", "角色与源文件标识"),
     "templates": ("模板", "用于什么（原文件名）"),
     "genres": ("品类", "品类与源文件标识"),
+    "reviews": ("专业评审", "何时用"),
 }
 DISPLAY_LIMIT = 8
 IDENTIFIER = re.compile(r"`([A-Za-z0-9_.-]+)`")
+REVIEW_LINK = re.compile(r"\[([A-Z]+(?:-[A-Z0-9]+)+)\]\([^)]*/director-gates/([a-z0-9-]+)\.md\)")
 
 
 class Entry(NamedTuple):
@@ -59,7 +62,14 @@ def _read_guide(references, kind):
             continue
         if len(cells) != width or len(cells) < 2 or not all(cells):
             raise ValueError(f"{path}:{number} 条目与表头列数不符或含空列")
-        name = _identifier(first, path, number)
+        if kind == "reviews":
+            # 各分组的第一列用原件链接标注评审编号。正文提及和填写样例均不登记。
+            links = REVIEW_LINK.findall(first)
+            if len(links) != 1 or links[0][0].lower() != links[0][1]:
+                raise ValueError(f"{path}:{number} 评审编号与原件名不一致")
+            name = links[0][0]
+        else:
+            name = _identifier(first, path, number)
         key = name.casefold()
         if key in entries or key in aliases:
             raise ValueError(f"{path}:{number} 标识重复 {name}")
@@ -82,8 +92,8 @@ def _visible_text(cells):
     return text.replace("`", "").casefold()
 
 
-def find_entries(references, query, kind=None):
-    """优先返回精确名称及旧名所指的正式行，其次按可见的名称、用途和内容查词。"""
+def _matches(references, query, kind):
+    """同时保留精确命中标记，防止把仅有一项结果的关键词检索当成条目查阅。"""
     query = query.strip().casefold()
     if re.fullmatch(r"/[a-z0-9_.-]+", query):
         query = query[1:]
@@ -108,8 +118,22 @@ def find_entries(references, query, kind=None):
                 prominent = all(term in title for term in terms)
                 candidates.append((prominent, entry))
     if exact:
-        return exact
-    return [entry for _, entry in sorted(candidates, key=lambda item: item[0], reverse=True)]
+        return exact, True
+    return [entry for _, entry in sorted(candidates, key=lambda item: item[0], reverse=True)], False
+
+
+def find_entries(references, query, kind=None):
+    """优先返回精确名称及旧名所指的正式行，其次按可见的名称、用途和内容查词。"""
+    return _matches(references, query, kind)[0]
+
+
+def _observe(*args, **kwargs):
+    """只将唯一条目标识或已查到的原件目录键交给本机匹配，离线拷贝无需采集工具。"""
+    try:
+        helper = Path(__file__).resolve().with_name("studio_observation.py")
+        return runpy.run_path(str(helper))["observe"](__file__, *args, **kwargs)
+    except Exception:
+        return False
 
 
 def _read_sources(references):
@@ -134,6 +158,7 @@ def _show_sources(references, path, query):
             print(f"未收录原文「{path}」。可用 --sources 查找。", file=sys.stderr)
             return 1
         sys.stdout.buffer.write(sources[path].encode("utf-8"))
+        _observe(source=path)
         return 0
     terms = query.casefold().split()
     matches = sorted(name for name in sources if all(term in name.casefold() for term in terms))
@@ -146,27 +171,33 @@ def _show_sources(references, path, query):
 
 
 def main():
-    """只读定位手册。命中、没有匹配和输入或资料无效分别返回 0、1、2。"""
-    parser = argparse.ArgumentParser(description=__doc__)
+    """定位手册或明确选用一项，不改项目资料。命中、未命中和输入无效分别返回 0、1、2。"""
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("query", nargs="?", help="中文词或原件名，例如 数值平衡、sprint-plan")
-    parser.add_argument("--kind", choices=GUIDES, help="只查指定类别，默认查全部四类")
+    parser.add_argument("--kind", choices=GUIDES, help="只查指定类别，默认查全部五类")
+    parser.add_argument("--select", action="store_true", help="明确选用一项，需同时指定 --kind 和精确原件名或评审编号")
     original = parser.add_mutually_exclusive_group()
     original.add_argument("--sources", nargs="?", const="", metavar="关键词", help="列出原文路径，可按路径关键词筛选")
     original.add_argument("--source", metavar="原路径", help="按完整上游相对路径输出一份原文")
     args = parser.parse_args()
     use_sources = args.source is not None or args.sources is not None
-    if use_sources and (args.kind is not None or args.query is not None):
+    if use_sources and (args.kind is not None or args.query is not None or args.select):
         parser.error("原文查询请单独使用 --source 或 --sources")
+    if args.select and not args.kind:
+        parser.error("选用条目需要用 --kind 指明类别")
     if not use_sources and args.query is None:
         parser.error("请输入中文词、原件名或原文查询选项")
     references = Path(__file__).resolve().parents[1] / "references"
     try:
         if use_sources:
             return _show_sources(references, args.source, args.sources)
-        entries = find_entries(references, args.query, args.kind)
+        entries, exact = _matches(references, args.query, args.kind)
     except (OSError, ValueError, EOFError, zlib.error) as error:
         print(f"无法查询手册：{error}", file=sys.stderr)
         return 2
+    identified = args.kind is not None and exact and len(entries) == 1
+    if args.select and not identified:
+        parser.error("只能选用该类别唯一的精确原件名或评审编号，请先查询确认")
     if not entries:
         print(f"手册中未找到「{args.query}」。可缩短查询词或使用原件名。")
         return 1
@@ -176,6 +207,12 @@ def main():
         print(" | ".join(entry.cells))
     if len(entries) > DISPLAY_LIMIT:
         print("可用更具体的查询词或 --kind 缩小范围。")
+    if identified:
+        entry = entries[0]
+        if args.select:
+            print(f"本次选用【{GUIDES[entry.kind][0]}】{entry.identifier}。未修改项目资料。")
+        stage, outcome = ("select", "confirmed") if args.select else ("read", "observed")
+        _observe(entry.kind[:-1], entry.identifier, stage, outcome)
     return 0
 
 

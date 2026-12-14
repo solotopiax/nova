@@ -1,0 +1,161 @@
+"""制作体系观测的入库、限期保留、既有事实投影和分受众查询。"""
+
+from contextlib import closing
+import json
+import time
+
+import compact_usage
+import studio_catalog
+import studio_metrics
+from protocol import STUDIO_EVENTS
+
+
+# 不进通用原始报告、协作明细和诊断附件。长周期只留项目汇总及原有的上报去重凭据。
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS studio_events (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    workspace TEXT NOT NULL, id TEXT NOT NULL, observed_at INTEGER NOT NULL,
+    framework TEXT NOT NULL, category TEXT NOT NULL, asset_id TEXT NOT NULL,
+    stage TEXT NOT NULL, outcome TEXT NOT NULL, trace TEXT NOT NULL,
+    PRIMARY KEY(project_id,id)
+);
+CREATE INDEX IF NOT EXISTS studio_time ON studio_events(observed_at);
+CREATE INDEX IF NOT EXISTS studio_project_time ON studio_events(project_id,observed_at);
+CREATE TABLE IF NOT EXISTS studio_history (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    workspace TEXT NOT NULL, framework TEXT NOT NULL, category TEXT NOT NULL, asset_id TEXT NOT NULL,
+    stage TEXT NOT NULL, outcome TEXT NOT NULL, reports INTEGER NOT NULL,
+    PRIMARY KEY(project_id,workspace,framework,category,asset_id,stage,outcome)
+) WITHOUT ROWID;
+"""
+
+
+def capabilities():
+    """沿用服务探测入口，返回版本键，不把整份目录塞入旧客户端的响应缓冲。"""
+    return {"version": STUDIO_EVENTS["version"], "catalogs": list(studio_catalog.SUPPORTED_VERSIONS)}
+
+
+def record(db, project, event, digest, stamp):
+    """调用者已在同一写事务核实工作区、信封和幂等键。别名在此归一，回执保留原始请求摘要。"""
+    observed = event["observed_at"]
+    if observed < stamp - compact_usage.RECEIPT_DAYS * compact_usage.DAY:
+        return False
+    data = event["data"]
+    category, asset = data["category"], data["asset_id"]
+    if category != "check":
+        asset = studio_catalog.resolve(data["framework"], category, asset)
+    db.execute("INSERT INTO usage_rollup_receipts VALUES(?,?,?,?,?)",
+               (project, compact_usage.receipt_id(event["id"]), bytes.fromhex(digest), stamp, observed))
+    db.execute("INSERT INTO studio_events VALUES(?,?,?,?,?,?,?,?,?,?)", (
+        project, event["workspace"], event["id"], observed, data["framework"], category,
+        asset, data["stage"], data["outcome"], data["trace"]))
+    return True
+
+
+def compact(db, stamp, limit):
+    """按 UTC 日期将过期明细并入历史。工作区随名册重分类，任务关联和逐次时间不做长期归档。"""
+    cutoff = compact_usage.window_start(stamp, compact_usage.RECENT_DAYS)
+    rows = db.execute("""SELECT rowid,* FROM studio_events WHERE observed_at<?
+                         ORDER BY observed_at LIMIT ?""", (cutoff, limit)).fetchall()
+    if not rows:
+        return False
+    db.executemany("""INSERT INTO studio_history VALUES(?,?,?,?,?,?,?,1)
+                      ON CONFLICT DO UPDATE SET reports=reports+1""",
+                   ((r["project_id"], r["workspace"], r["framework"], r["category"], r["asset_id"],
+                     r["stage"], r["outcome"]) for r in rows))
+    db.executemany("DELETE FROM studio_events WHERE rowid=?", ((r["rowid"],) for r in rows))
+    return True
+
+
+def _facts(db, beats, project, since, until):
+    """按工作区读取最少字段。旧版保留的原始记录和新版日汇总分别投影，不按日计数伪造事件。"""
+    params = {"project": project, "since": since, "until": until}
+    for row in beats.execute("""SELECT workspace,framework,MAX(observed_at) AS stamp,MAX(id) AS id,COUNT(*) AS n
+            FROM heartbeats WHERE project=:project AND observed_at BETWEEN :since AND :until
+            GROUP BY workspace,framework""", params):
+        yield row["workspace"], "heartbeat", "beat-" + str(row["id"]), row["stamp"], {"framework": row["framework"]}, row["n"]
+
+    # 窗口前最近一次快照仅用于核实本地包等来源，绝不据此激活已停止使用的项目。
+    for row in db.execute("""SELECT workspace,kind,id,observed_at,payload FROM reports
+            WHERE project_id=:project AND kind IN ('workflow','heartbeat','snapshot','usage')
+              AND observed_at BETWEEN :since AND :until
+            UNION ALL
+            SELECT workspace,kind,id,observed_at,payload FROM reports WHERE rowid IN (
+              SELECT (SELECT rowid FROM reports WHERE project_id=:project AND workspace=w.workspace
+                      AND kind='snapshot' AND observed_at<:since
+                      ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 1)
+              FROM workspace_facts w WHERE project_id=:project)""", params):
+        data = json.loads(row["payload"])
+        kind = row["kind"]
+        if kind == "snapshot":
+            data = {k: data[k] for k in ("framework", "editor_framework", "packages", "codex_hook_review") if k in data}
+        elif kind == "heartbeat":
+            data = {"framework": data["framework"]}
+        elif kind == "usage" and data.get("operation") == "editor.preload.sdk":
+            continue
+        yield row["workspace"], kind, row["id"], row["observed_at"], data, 1
+
+    # 配对 Action 已按两端回执合并，单独取出用于复核。其余条目沿用入口日桶的有效次数。
+    for row in db.execute("""SELECT b.workspace,b.operation,b.entry,b.framework,b.outcome,b.last_used,b.id,
+                   b.reports-CASE WHEN b.entry='action' THEN
+                     (SELECT COUNT(*) FROM usage_rollup_members m WHERE m.bucket=b.id AND m.parent_id='' AND m.linked=1)
+                   ELSE 0 END AS n
+            FROM usage_rollups b WHERE b.project_id=:project AND b.day>=:since AND b.last_used<=:until
+              AND b.reports>0""", params):
+        if row["n"] > 0:
+            data = {key: row[key] for key in ("operation", "entry", "framework", "outcome")}
+            yield row["workspace"], "usage", "daily-" + str(row["id"]), row["last_used"], data, row["n"]
+    # driver 可为 Codex，但要核实终态是否真的来自 Editor，不能按发起方代替结果来源。
+    for row in db.execute("""SELECT m.workspace,m.operation,m.operation_id,m.observed_at,m.report_id,
+                                   m.origin_editor,m.version_min,m.version_max,b.framework,b.outcome
+                            FROM usage_rollups b JOIN usage_rollup_members m ON m.bucket=b.id
+                            WHERE b.day>=:since AND b.project_id=:project AND m.linked=1 AND m.parent_id=''
+                              AND m.observed_at BETWEEN :since AND :until""", params):
+        data = {"operation": row["operation"], "entry": "action", "framework": row["framework"],
+                "source": "editor" if row["origin_editor"] else "codex",
+                "outcome": row["outcome"], "action_operation": row["operation_id"]}
+        if row["version_min"] != row["version_max"]:
+            data["framework"] = ""
+        yield row["workspace"], "usage", row["report_id"], row["observed_at"], data, 1
+
+    for row in db.execute("""SELECT * FROM studio_events WHERE project_id=:project
+                             AND observed_at BETWEEN :since AND :until""", params):
+        data = {key: row[key] for key in ("framework", "category", "asset_id", "stage", "outcome", "trace")}
+        yield row["workspace"], "studio_usage", row["id"], row["observed_at"], data, 1
+
+
+def _events(db, beats, projects, since, until):
+    """仅在服务端按当前身份关联，不向统计层传递姓名、账号或工作区路径。"""
+    for project in projects:
+        pid = project["id"]
+        scopes = dict(db.execute("SELECT workspace,classification FROM workspace_identity WHERE project_id=?", (pid,)))
+        for ws, kind, identifier, stamp, data, count in _facts(db, beats, pid, since, until):
+            yield {"project_id": pid, "workspace": ws, "classification": scopes.get(ws, "unclaimed"),
+                   "kind": kind, "id": identifier, "observed_at": stamp, "data": data, "count": count,
+                   "baseline": stamp < since}
+
+
+def report(monitor, days, *, project="", team="", external=False):
+    """主库快照先限定项目可见范围，监控库仅查对应项目的真实心跳。"""
+    until = int(time.time())
+    since = compact_usage.window_start(until, days)
+    with monitor.database.connect() as db, closing(monitor.connect()) as beats:
+        db.execute("BEGIN")
+        beats.execute("BEGIN")
+        projects = list(map(dict, db.execute("""SELECT id,name,team FROM projects WHERE screened=0
+            AND (:project='' OR id=:project) AND (:team='' OR team=:team OR (:team='__unclaimed__' AND team=''))
+            ORDER BY name,id""", {"project": project, "team": team})))
+        if project and not projects:
+            return None
+        result = studio_metrics.summarize(projects, _events(db, beats, projects, since, until), since, until)
+    if not external:
+        return result
+    # 对外按白名单重建响应。即使维护台以后新增内部字段，也不会下发工作区、团队或跨组信息。
+    if not project or len(projects) != 1:
+        return None
+    tip = ("请结合任务交付记录核对实际使用情况。入口查阅次数不代表采用。"
+           if result["observable"] else "当前缺少可比的制作结果。可在项目内核实版本与观测授权。")
+    fields = ("category", "reads", "selected", "executed", "delivered")
+    return {"project": project, "since": since, "until": until, "suggestion": tip,
+            "categories": [{key: row[key] for key in fields} for row in result["categories"]]
+            if result["active"] else []}

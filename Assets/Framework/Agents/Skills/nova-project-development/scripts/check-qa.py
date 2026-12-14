@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import re
+import runpy
 import stat
 import sys
 from pathlib import Path, PureWindowsPath
@@ -294,12 +295,21 @@ def main():
     parser.add_argument("scope", type=Path, help="含目标构建和验收条件的项目清单")
     parser.add_argument("results", type=Path, help="按条件编号记录的 QA 观察")
     parser.add_argument("--build", help="接手人实际打开的目标构建号")
+    parser.add_argument("--delivery-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
         report = evaluate(args.scope, args.results, args.build)
     except (OSError, ValueError, RuntimeError) as error:
         report = {"status": "invalid", "reason": str(error)}
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    # 收尾脚本负责自己的结果与请求。内部的 QA 子进程不再记为一次手工核对。
+    if not args.delivery_child:
+        try:
+            helper = Path(__file__).resolve().with_name("studio_observation.py")
+            runpy.run_path(str(helper))["observe"](
+                __file__, "check", "qa", "execute", report["status"], inputs=(args.scope, args.results))
+        except Exception:
+            pass  # 单独复制、未授权或账本暂不可用时仍按原有结果交付。
     return {"ready": 0, "not_assessed": 1, "failed": 1, "invalid": 2}[report["status"]]
 
 
