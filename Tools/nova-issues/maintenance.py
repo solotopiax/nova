@@ -254,6 +254,19 @@ def archive_batch(database, stamp):
             SELECT project_id,module,stage,source,'play',observed_at,outcome,play_calls,workspace,NULL
             FROM implementation WHERE play_session OR play_calls IS NOT NULL
             """)
+        # 旧累计表保持原语义。另存可归属的工作区增量，名册调整后历史仍可重新分类。
+        db.execute(f"""
+            INSERT INTO workspace_archive
+            SELECT project_id,workspace,module,operation,source,entry,COUNT(*),SUM(operation_id IS NULL),
+                   SUM(CASE WHEN entry IN {DEVELOPMENT_ENTRIES} THEN {MODULE_DEVELOPMENT_CALL} ELSE 0 END),
+                   COALESCE(SUM(play_calls),0),MAX(observed_at),
+                   MAX(CASE WHEN outcome='success' AND entry!='skill' THEN observed_at ELSE 0 END)
+            FROM archive_usage GROUP BY project_id,workspace,module,operation,source,entry
+            ON CONFLICT(project_id,workspace,module,operation,source,entry) DO UPDATE SET
+                reports=reports+excluded.reports,unlinked=unlinked+excluded.unlinked,
+                development_calls=development_calls+excluded.development_calls,play_calls=play_calls+excluded.play_calls,
+                last_used=MAX(last_used,excluded.last_used),last_success=MAX(last_success,excluded.last_success)
+            """)
         db.execute(f"""
             INSERT INTO archived_usage_history
             SELECT project_id,module,operation,source,entry,COUNT(*),

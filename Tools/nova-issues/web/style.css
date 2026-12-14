@@ -314,7 +314,7 @@ input, select, textarea { font-weight: 400; }
 /* ---------- 监控卡片（总览） ---------- */
 .monitor-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: 0.9rem;
   margin-bottom: 1.1rem;
 }
@@ -559,7 +559,7 @@ table { width: 100%; border-collapse: collapse; font-size: 0.9rem; text-align: l
 thead { background: rgba(255, 255, 255, 0.035); color: var(--muted); }
 th, td { padding: 0.68rem 0.75rem; vertical-align: top; border-bottom: 1px solid var(--line); }
 th { white-space: nowrap; font-weight: 660; font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; }
-td { overflow-wrap: anywhere; }
+td { overflow-wrap: normal; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr { transition: background 0.12s ease; }
 tbody tr:hover { background: rgba(255, 255, 255, 0.035); }
@@ -889,3 +889,56 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.05rem; margin-bottom: 1.05rem; }
 .settings-grid .panel { margin-bottom: 0; }
 .settings-grid .panel p { font-size: 0.85rem; }
+
+/* ---- 表格排版：密度、列宽与防挤压 ---- */
+.projects-table td, .issues-table td, .health-table td { vertical-align: middle; padding: 0.6rem 0.75rem; }
+
+/* 项目表：名称/版本/时间/操作不折行，长名字截断 */
+.projects-table td:first-child { min-width: 9rem; max-width: 15rem; }
+.projects-table td:first-child button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; text-align: left; }
+.projects-table td:nth-child(2) { white-space: nowrap; }
+.projects-table td:nth-child(2) .project-team { display: flex; align-items: baseline; gap: 0.5rem; }
+.projects-table td:is(:nth-child(3), :nth-child(4)) { white-space: nowrap; font-family: var(--mono); font-size: 0.84rem; }
+.projects-table td:nth-child(5) { white-space: nowrap; }
+.projects-table td:nth-child(6) { max-width: 12rem; }
+.projects-table td:nth-child(6) > span { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.projects-table td:is(:nth-child(7), :nth-child(8)) { white-space: nowrap; }
+.projects-table td:last-child { width: 1%; white-space: nowrap; }
+.projects-table td:last-child button { white-space: nowrap; padding: 0.32rem 0.75rem; font-size: 0.8rem; }
+
+/* 问题表：标题列允许断行，其余列保持一行（倒数定位兼容选择列） */
+.issues-table td:first-child button { text-align: left; }
+.issues-table td:nth-last-child(5) { overflow-wrap: anywhere; min-width: 9rem; }
+.issues-table td:is(:nth-last-child(2), :nth-last-child(3), :nth-last-child(4), :last-child) { white-space: nowrap; }
+.issues-table td .pill { white-space: nowrap; }
+
+/* 工作区健康表：版本与心跳不折行 */
+.health-table td:first-child { white-space: nowrap; }
+.health-table td:nth-child(4) { white-space: nowrap; }
+.health-table .failure-pills { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+
+/* 告警条目：详情整行，时间弱化，动作区留白 */
+.alert-item-foot { display: block; }
+.alert-item-foot .alert-detail { display: block; line-height: 1.6; color: var(--muted); }
+.alert-item-foot .alert-time { display: block; margin-top: 0.25rem; font-size: 0.76rem; color: var(--faint); }
+.alert-item .todo-actions { padding-top: 0.55rem; border-top: 1px dashed var(--line); }
+.alert-item-head strong { overflow-wrap: normal; }
+
+/* 使用记录等长文本列维持可断行 */
+.usage-details-table td, .timeline-table td { overflow-wrap: anywhere; }
+
+/* 项目巡检卡片使用现有告警颜色，按钮文字同时给出状态。 */
+.project-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.8rem; }
+.project-card {
+  display: grid; gap: 0.6rem; min-width: 0; padding: 1rem; text-align: left;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+  border-top: 3px solid var(--rail, var(--faint)); border-radius: var(--radius-sm);
+  font-size: 0.85rem; overflow-wrap: anywhere;
+}
+.project-card.severity-healthy { --rail: var(--accent); }
+.project-card:hover { background: var(--surface-raise); border-color: var(--rail, var(--line-strong)); }
+.project-card-header, .project-card-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
+.project-card-header { justify-content: space-between; }
+.project-card-header strong { font-size: 1rem; }
+.card-conclusion { color: var(--rail, var(--muted)); }
+.token-create label { max-width: 100%; }

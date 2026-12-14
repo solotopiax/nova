@@ -3,7 +3,7 @@
 **类签名**：`public static class EditorUtil.ProcessRunner`
 **命名空间**：`NovaFramework.Editor`
 
-统一外部进程调用器，封装 stdout/stderr 全异步读取、超时 Kill、退出码判断，避免同步管道读取造成的常见死锁；同步调用仍会阻塞编辑器。
+同步命令在调用线程收集标准输出和错误输出，进程与输出共用等待时限。流式命令通过后台回调逐行交付。
 
 ---
 
@@ -46,14 +46,13 @@ EditorUtil (public static partial class)
 
 ```csharp
 /// <summary>
-/// 执行外部进程并等待完成。
-/// stdout 和 stderr 均使用异步事件驱动读取，避免缓冲区满导致的死锁。
-/// 超时后自动 Kill 进程。
+/// 同步执行命令，进程退出及标准输出、错误输出读完共用一个时限。
+/// 超时时尝试终止直接子进程，保留已读取的输出。
 /// </summary>
 /// <param name="fileName">可执行文件路径。</param>
 /// <param name="arguments">命令行参数。</param>
-/// <param name="timeoutMs">超时时间（毫秒），默认 120 秒。</param>
-/// <returns>进程执行结果。</returns>
+/// <param name="timeoutMs">毫秒，默认 120 秒，-1 表示调用方明确要求无限等待。</param>
+/// <returns>两个输出流均已结束才采用实际退出码。</returns>
 public static ProcessResult RunSync(string fileName, string arguments, int timeoutMs = c_DefaultTimeoutMs)
 
 /// <summary>
@@ -82,7 +81,7 @@ public ProcessResult(int exitCode, string stdout, string stderr, bool timedOut)
 
 ## §7 线程模型
 
-- `RunSync` 在调用线程同步阻塞，直到进程退出或超时；stdout/stderr 通过 `BeginOutputReadLine` / `BeginErrorReadLine` 在**线程池线程**异步读取，通过 `lock(gate)` 写入 `StringBuilder`，主线程 `WaitForExit()` 返回后统一读取
+- `RunSync` 阻塞调用线程，交替读取两个管道中已就绪的数据。每条管道单独解码 UTF-8，保留跨块字符和没有换行符的末行。释放时无须等待 Mono 的异步输出回调。
 - `RunAsync` 立即返回，进程输出回调（`onStdout` / `onStderr`）在**线程池线程**触发，调用方需自行处理线程安全问题（不得在回调中直接调用 Unity API）
 - `RunAsync` 的 `Exited` 事件先调 `p.WaitForExit()` 确保异步输出全部排干后再 `Dispose`，防止丢失最后几行或触发 `ObjectDisposedException`
 
@@ -92,10 +91,9 @@ public ProcessResult(int exitCode, string stdout, string stderr, bool timedOut)
 
 ### RunSync 超时处理
 
-1. 调用 `process.WaitForExit(timeoutMs)` 等待进程退出
-2. 返回 `false`（超时）时调用 `process.Kill()`，再次 `WaitForExit()` 确保进程已终止
-3. Kill 失败仅输出 Warning 日志，不抛出异常
-4. 超时结果：`ExitCode = -1`、`TimedOut = true`，已收集的输出仍可读取
+1. 进程退出和两条管道结束使用同一个计时器。每轮读取后检查剩余时间，只有进程退出且两个写端都已关闭、数据都已读完才返回实际退出码。
+2. 到期时即使直接进程已退出，只要后代仍持有输出写端，也返回 `ExitCode = -1`、`TimedOut = true`，保留已读取的内容。释放时关闭读取端，不再无限等待输出结束。
+3. [自动反馈](../../../Onboarding/NOVA_ISSUES.md)和 [AI 工具链](../EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)在框架内部复用可取消的执行路径。取消由执行线程处理，命令会抛出 `OperationCanceledException`。使用启动器的探针与安装工具会尝试一并终止仍可定位的后代，系统辅助命令有单独的清理时限。已脱离根进程的后代不保证被终止。
 
 ---
 
@@ -104,7 +102,7 @@ public ProcessResult(int exitCode, string stdout, string stderr, bool timedOut)
 | 误区 | 正确理解 |
 |------|---------|
 | 在 `RunAsync` 回调中调用 Unity API | 回调在线程池线程执行，不可直接调用 Unity API；需通过 `EditorApplication.delayCall` 转主线程 |
-| 认为 `RunSync` 不会死锁 | 正确：stdout/stderr 均异步读取，避免了传统同步读取的缓冲区死锁 |
+| 只检查进程退出就使用输出 | 先检查 `TimedOut` 和 `Success`，避免把不完整的输出当成有效结果 |
 | `ProcessResult.Success = false` 但没有 `Stderr` | 可能是进程启动失败（`Stderr` 为空时查看 `ExitCode`） |
 
 ---
@@ -146,7 +144,7 @@ EditorUtil.ProcessRunner.RunAsync(
 
 ## 结果、参数与调用责任
 
-`RunSync` 仍阻塞调用线程；默认 120000 毫秒，`-1` 表示无限等待。stdout/stderr 异步收集减少管道阻塞，超时只尝试 Kill 当前进程，随后排干输出，不保证终止整个子进程树。Start 返回 null 也使用 `ExitCode=-1, TimedOut=true`，普通异常使用 `-1/false`；不能仅凭 TimedOut 推断一定经过完整超时时间。没有同步版本的工作目录或取消参数。
+`RunSync` 仍阻塞调用线程；默认 120000 毫秒，`-1` 表示无限等待。公开入口在超时时只尝试终止直接子进程。Start 返回 null 也使用 `ExitCode=-1, TimedOut=true`，普通异常使用 `-1/false`；不能仅凭 TimedOut 推断一定经过完整超时时间。公开的同步接口没有工作目录或取消参数。
 
 `RunAsync` 的 true 仅表示进程获准启动，输出委托可在后台线程执行且其异常没有统一保护；它没有等待完成、超时、取消和成功收据。可选 workingDirectory 为空时继承进程默认目录。退出回调等待输出排干再释放进程。命令行参数由调用方构造，本工具不转义业务参数或限制可执行文件。
 

@@ -56,4 +56,11 @@ related:
 
 先查平台文档，确定这一状态的原单是否仍可查询、何时需要确认，再回到 Nova 源码看平台回调、恢复查询、游戏服验单和业务发货分别落在哪一步。Google Play 从 `PURCHASED` 开始计算通常三天的确认期限，非消耗品可用 `acknowledgePurchase`，消耗品成功消费也满足确认要求；恢复连接后可用 `queryPurchasesAsync` 异步发现购买。Apple StoreKit 要在持久记录并交付后结束交易（finish），未结束的交易仍可再处理。某条即时回调中断时，先核查平台恢复路径，再用同一原单的商店记录、服务端验单和权益流水判断是否真有漏发。只有静态代码推演时，将结论保留为待验证，拿到原单证据后再提交缺陷。[Google Play 购买生命周期](https://developer.android.com/google/play/billing/integrate) · [Apple 结束交易](https://developer.apple.com/documentation/storekit/finishing-a-transaction)
 
+## 2026-12-14 · ThirdPay 同一 client_order_id 多笔并存时，客户端按首行收敛（代码已核实，服务端排序待确认）
+
+- 本地待发存档以 client_order_id 为唯一键（`ThirdPayOrderRecord` 不存 pay_order_id）；验单上送 client_order_id 列表，`ThirdPayOrderValidationService.FindResponse` 顺序取响应中第一个同 id 行，**不优先选 Paid**；补单 `MergeRecoverableOrders`、Android 购前 `SelectOrdersForProduct` 同样用 HashSet 按 client_order_id 去重，同 id 多行只留第一。
+- **单轮不会重复发货**：一个本地槽位至多产出一个结果；Paid 发货后即删本地单，Delivered/失败/NotFound 终态也删；成功事件 `IAPResult.OrderId` 取服务端 server_order_id（pay_order_id，空才回退 client_order_id），但业务发奖幂等仍由项目侧记账保证（ThirdPayStore.md：重复发奖幂等须在目标环境联调）。
+- **理论弱点是漏发/卡单，不是重发或资损**：绕过前置预检重放造成同 id 一空一真付时，若验单响应空单行排在前，客户端按非付终态删单且不发货，真付那笔被忽略。query_pending_order 只查「支付成功未验」订单，恢复窗内（AndroidOrderRecoveryWindowMinutes，按 tableId+receiptParam 的 OrderRecoveryCreateTimes）大概率把真付单捞回补发；窗口外才落客诉人工补单。
+- 待网页支付服务端确认（2026-12-14 已问）：验单对同一 client_order_id 多笔是多行返回还是一行、有无排序；若服务端只回/优先回成功行，此弱点不可达，直接关闭。服务端事实见 [[RES-014-thirdpay-server-order-lifecycle|RES-014]]。
+
 **Google 真机回归的中断点。** 用许可测试账号购买一次性商品。确认商店交易已成功，且 Unity IAP 已将这笔交易交给 `OnPurchasePending`；在游戏服的 `VerifyGoogleIap` 请求发出之前断网并结束 App 进程。保留原单标识，恢复联网并重启后，对照该单是否重新进入验单、商店确认和发货流程，以及权益是否只增加一次。若在购买回调之前就中断，仅凭回调缺失无法证明已经扣款或订单未成立。若验单已经发出，则要核实服务端是否收到，不能将该次样本计为「已购未验」。回调入口和验单发送分别可在 `com.solotopia.nova.framework.sdk.iap.mobile` 包内的 `Nova/Scripts/Runtime/Services/Purchase/MobilePurchaseService.cs`、`Nova/Scripts/Runtime/Services/Net/MobileIapNetService.cs` 核对。[定位已安装的支付包](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)

@@ -9,7 +9,7 @@ date: 2026-12-08
 source: 商店官方文档、移动支付服务端对接口径与 Nova Mobile IAP 源码
 author: Nova team
 aliases: [内购平台确认规则, 沙盒商品不可见, 新增计费点上架]
-keywords: [Google Play Billing, acknowledge, PENDING, StoreKit, Paid Apps Agreement, Sandbox, RTDN, query_pending_order, VERIFIED, OnPurchaseDeferred, 补单, 订单留存, 计费商品目录, product-catalogs, catalog_hash, 后台发布审核, 订阅升降级, UpgradeDowngradeSubscription, 替换模式, 待确认单枚举兜底, 多计费点ReceiptParam]
+keywords: [Google Play Billing, acknowledge, PENDING, StoreKit, Paid Apps Agreement, Sandbox, RTDN, query_pending_order, VERIFIED, OnPurchaseDeferred, 补单, 订单留存, 计费商品目录, product-catalogs, catalog_hash, 后台发布审核, 订阅升降级, UpgradeDowngradeSubscription, 替换模式, 待确认单枚举兜底, 多计费点ReceiptParam, StoreKit2, App Store Server API, transactionId, verifyReceipt弃用, JWS不上送, 订阅零流量待验, miniOS15, IAP4弃用邮件]
 tags: [resource, sdk, iap, store]
 related:
   - "[[MOC-SDK]]"
@@ -42,7 +42,7 @@ Google 实时开发者通知（RTDN）提示购买状态发生变化；完整状
 - 退款等商店通知由服务端接收，处理范围**限于订单状态**：服务端不回收、不扣减已发放的道具或权益。本框架对接的是存档型小游戏，道具与经济数据保存在客户端存档，服务端没有回滚道具的能力，这与服务端托管账本的重度后台游戏不同。
 - 订阅续费、过期、续费失败等生命周期事件同理：服务端只落订单状态，不触发权益动作。
 - 客户端要判断订阅是否仍有效，重新走订阅验单；服务端会实时向商店重新查询该订单信息，而不是只返回本地记录的状态。
-- 因此客户端在退款 / 撤销场景没有强制的权益回收协议要接，订阅状态以重验单时服务端代查商店的结果为准。Google RTDN 与 Apple 通知 V2 两家是否均已接入未逐家确认，排查具体事件时先与服务端核对。原单归属与断点重放见 [[PAT-171-payment-fulfillment-reconciliation|PAT-171]]
+- 因此客户端在退款 / 撤销场景没有强制的权益回收协议要接，订阅状态以重验单时服务端代查商店的结果为准。Google RTDN 与 Apple 通知 V2 **两家均已接入**（2026-12-14 与系统中台服务端 Kite 确认，凌治转办）；但 Apple 订阅近 30 天零线上流量，续费/退款/撤销等通知事件的处理从未被真实事件跑过，首个订阅项目上线前须连同通知一起全链路验证，排查具体事件先与服务端核对。原单归属与断点重放见 [[PAT-171-payment-fulfillment-reconciliation|PAT-171]]
 
 ## 范围与 Nova 实现
 
@@ -78,3 +78,14 @@ Google Play 的 `PENDING` 表示付款尚未完成。据项目接入口径，家
 
 - 恢复购买 / 补单时 `QueryPendingOrder` 会向商店枚举该账号所有未确认、未 ack 的平台单，每笔自带 purchaseToken，并带着当初编码进 `ObfuscatedAccountId`（iOS `AppAccountToken`）的身份，解 GUID 即可还原 `(uid, tableId, ReceiptParam)` 逐笔验单发货。即使同键的本地凭据槽被后一笔覆盖，前一笔仍会被商店全量拉回——本地存档只是第二条路，不靠本地槽兜底。嬴政确认 Google、Apple 等**所有商店都有这套机制，正常不会丢单**。
 - 线上**确实存在**「同一商店 SKU 对应多个礼包/计费点、靠业务透传不同 ReceiptParam 区分并发在途单」的真实用法，不是纯防御性设计。业务接入硬规矩：同一商品行对应多个计费点必须传不同 ReceiptParam，详见 [[ADR-077-mobile-iap-order-key-tableid-receiptparam|ADR-077]] 与 [[ADR-072-iap-mobile-passthrough-param-layout|ADR-072]]。（嬴政 2026-12-10 16:17/16:21）
+
+## 2026-12-11 · Apple StoreKit2 服务端验单现状（一次性内购免改，订阅零流量待验）
+
+- 背景：Unity 发来「IAP 4 即将弃用、需迁移」的批量提醒邮件。核实后可归档：主干与所有已发布包均为 Unity Purchasing **5.4.4**（`iap.mobile`/`iap.thirdpay` package.json、工程 manifest、packages-lock 四处一致），Google 侧已用 IAP5 的 `GooglePlayReplacementMode`，客户端不直接解析 Apple 票据，Amazon/UWP 用不到；Unity 6000.4.2f1 将来升 6.7 也能正常构建。
+- 与中台原生 IAP 支付服务端（凌治）确认 Nova 对应的 Apple 验单链路：
+  1. 服务端**已迁移到「客户端上送 transactionId + App Store Server API」**方案，不再用旧 `appStoreReceipt`（PKCS7 整体票据）调 `verifyReceipt`。
+  2. StoreKit2 交易：客户端**只上送 `Transaction.id`**，服务端即兼容；**不支持**把客户端 JWS 编码交易（`Transaction.jsonRepresentation` / JWS 签名串）直接当验单请求上送。Unity IAP 5.4.4 取 transactionId 上送正好对上该契约。
+  3. **一次性（消耗型/非消耗型）内购线上运行正常**。
+- 唯一空心点：**近 30 天线上没有 Apple 订阅验单流量**，订阅链路目前只有代码支持、没有真实样本背书。首个订阅项目上线前，必须在沙盒 / TestFlight 用真实订阅交易把 **购买 / 续费 / 恢复 / 退款（含 App Store Server Notifications V2）** 全链路验一遍，不能仅凭「代码支持」判定稳定。Apple 通知 V2 与 Google RTDN 两家服务端均已接入（2026-12-14 Kite 确认，见上文「商店状态通知」），结合订阅零流量，通知的续费/退款/撤销处理同样无真实样本，与首个订阅项目一起在沙盒/TestFlight 全链路验。
+- 客户端前瞻：StoreKit2 要求 **min iOS 15**，框架不强制该下限，以各业务工程 Player Settings 为准；若还有项目卡 iOS 14 及以下需单独评估。
+- 结论：**不需要为 StoreKit2 改动 Nova 对应服务端或客户端**；Unity IAP4 弃用邮件对本项目无行动项。内部原生 IAP 验单后端按框架代际分多套（solar 两套、nova 一套），Nova 只对应最新这套，旧代际与 Nova 无关（内部服务拓扑见云端 knowledge `payment/payment-server-topology.md`，不入公开库）。

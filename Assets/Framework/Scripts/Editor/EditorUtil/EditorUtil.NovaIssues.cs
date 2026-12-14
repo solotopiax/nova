@@ -50,6 +50,9 @@ namespace NovaFramework.Editor
             // 单次 facts 控制在 20 条，给包清单和 SDK 状态留出请求体空间；其余留到下一份快照。
             private const int c_SnapshotFactLimit = 20;
             private const int c_HeartbeatInterval = 1800;
+            private const int c_HeartbeatCooldown = 300;
+            // SessionState 仅在本次 Editor 会话内保留，脚本重载后仍能识别刚发起的尝试。
+            private const string c_LastHeartbeatKey = "Nova.Issues.LastHeartbeatAttempt";
             private const int c_HeartbeatFailureLimit = 10;
             // 两个发送端均按服务确认的能力决定新报告的格式，已入队的正文固定不变。
             private const string c_CompactReportsKey = "compact_reports";
@@ -63,6 +66,7 @@ namespace NovaFramework.Editor
             private static readonly Regex s_Private = new(@"(?:https?|ssh|file)://|[A-Z]:[\\/]|/(?:Users|home|private|tmp)/|\b(?:api[_-]?key|access[_-]?token|password|secret)\s*[:=]|\bbearer\s|PRIVATE KEY", RegexOptions.IgnoreCase);
             private static readonly HttpClient s_Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
             {
+                // 退出心跳在主线程同步执行，单次 HTTP 超时必须短，避免断网时长时间卡住 Editor。
                 Timeout = TimeSpan.FromSeconds(3),
                 MaxResponseContentBufferSize = 4096
             };
@@ -73,10 +77,13 @@ namespace NovaFramework.Editor
             private static bool s_FrameworkFromRegistry;
             private static double s_NextWorkspaceCheck;
             private static double s_NextHeartbeat;
+            private static (string Framework, string Unity, string Os, string Identifier) s_HeartbeatSnapshot;
             private static readonly ConcurrentDictionary<string, (string Code, long Stamp)> s_HeartbeatFailures = new();
             private static long s_LastEnvironmentCheck = -1;
             private static long s_QueuedEnvironmentCheck;
-            private static bool s_CapturingEnvironment;
+            // 由 Editor 主线程持有。每轮独立取消，禁用域重载时旧续体也不能接管下一轮。
+            private static CancellationTokenSource s_EnvironmentCapture;
+            private static bool s_EnvironmentSuspended;
             private static bool s_UnifiedSnapshots;
             private static bool s_HasPendingSnapshotFacts;
             private static int s_Sending;
@@ -136,7 +143,7 @@ namespace NovaFramework.Editor
                 long lastSnapshot = Math.Max(lastCheck, s_QueuedEnvironmentCheck);
                 bool factsDue = Volatile.Read(ref s_HasPendingSnapshotFacts) &&
                                 now - lastSnapshot >= c_FactsSnapshotInterval;
-                if (!s_CapturingEnvironment && lastCheck >= 0 &&
+                if (lastCheck >= 0 &&
                     (now - lastSnapshot >= c_EnvironmentCheckInterval || factsDue))
                     CaptureEnvironmentAsync().Forget();
                 try
@@ -173,27 +180,62 @@ namespace NovaFramework.Editor
             {
                 if (stamp < s_NextHeartbeat || EditorApplication.isCompiling || EditorApplication.isUpdating)
                     return;
+                if (!PrepareHeartbeat(stamp))
+                    return;
                 s_NextHeartbeat = stamp + c_HeartbeatInterval;
+                var snapshot = s_HeartbeatSnapshot;
                 _ = Task.Run(() =>
                 {
-                    try { SendHeartbeatOnce(); }
+                    try { SendHeartbeatOnce(snapshot); }
                     catch (Exception) { /* 心跳失败不打断 Editor，诊断留在下次心跳。 */ }
                 });
             }
 
-            private static void SendHeartbeatOnce()
+            /// <summary>仅在主线程预约尝试，发送失败也计入节流，避免退出与后台任务重复发送。</summary>
+            private static bool PrepareHeartbeat(double stamp)
             {
-                var storage = LedgerPath();
+                double previous = SessionState.GetFloat(c_LastHeartbeatKey, -c_HeartbeatCooldown);
+                if (stamp - previous < c_HeartbeatCooldown)
+                    return false;
+                SessionState.SetFloat(c_LastHeartbeatKey, (float)stamp);
+
+                // Update 和 quitting 均在主线程。构建目标、PlayerSettings 及 Application 的读取
+                // 统一留在这里，不假设 Unity 原生属性可跨线程；后台只使用值元组副本和不可变字符串。
+                string unity = "unknown", os = "unknown", identifier = null;
+                try
+                {
+                    unity = ReadVersion(Application.unityVersion);
+                    os = Application.platform switch
+                    {
+                        RuntimePlatform.OSXEditor => "macos",
+                        RuntimePlatform.WindowsEditor => "windows",
+                        RuntimePlatform.LinuxEditor => "linux",
+                        _ => "unknown"
+                    };
+                    identifier = (string)CaptureApplicationIdentifiers().Properties()
+                        .Select(item => item.Value).OfType<JValue>()
+                        .FirstOrDefault(value => value.Type == JTokenType.String);
+                }
+                catch (Exception) { /* 退出时部分设置可能已不可用，未知包名按协议省略。 */ }
+                s_HeartbeatSnapshot = (s_FrameworkVersion ?? "unknown", unity, os, identifier);
+                return true;
+            }
+
+            /// <summary>用主线程快照和解码后的本地凭据发送心跳，不再访问 Unity API。</summary>
+            private static void SendHeartbeatOnce((string Framework, string Unity, string Os, string Identifier) snapshot,
+                CancellationToken cancellation = default)
+            {
+                var storage = LedgerPath(cancellation);
                 if (storage.Path == null)
                     return;
                 using var db = new SQLiteConnection(storage.Path, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex);
                 db.BusyTimeout = TimeSpan.FromMilliseconds(250);
                 string workspace = RawState(db, "workspace");
                 JObject project = ReadState(db, "automatic_project") as JObject;
-                string token = RawState(db, "automatic_token");
+                string token = (string)ReadState(db, "automatic_token");
                 if (workspace == null || project == null || token == null)
-                    return; // 尚未完成自动登记的项目不产生心跳。
-                JObject health = Request(HttpMethod.Get, "/health");
+                    return; // 尚未生成本地工作区和凭据。
+                JObject health = Request(HttpMethod.Get, "/health", cancellation);
                 if ((bool?)health?["automatic_reporting"] != true || (bool?)health?["heartbeat_support"] != true)
                     return;
                 var failures = new JArray(s_HeartbeatFailures.Take(c_HeartbeatFailureLimit)
@@ -202,32 +244,16 @@ namespace NovaFramework.Editor
                         ["code"] = pair.Value.Code, ["target"] = pair.Key,
                         ["last_observed_at"] = pair.Value.Stamp,
                     }));
-                string operatingSystem = Application.platform switch
-                {
-                    RuntimePlatform.OSXEditor => "macos",
-                    RuntimePlatform.WindowsEditor => "windows",
-                    RuntimePlatform.LinuxEditor => "linux",
-                    _ => "unknown"
-                };
-                string identifier = null;
-                foreach (var property in CaptureApplicationIdentifiers().Properties())
-                {
-                    if (property.Value is JValue value && value.Type == JTokenType.String)
-                    {
-                        identifier = (string)value;
-                        break;
-                    }
-                }
-                string reporter = ReadGitUserName(s_Project);
+                string reporter = ReadGitUserName(s_Project, cancellation);
                 var data = new JObject
                 {
-                    ["framework"] = s_FrameworkVersion ?? "unknown",
-                    ["unity"] = ReadVersion(Application.unityVersion),
+                    ["framework"] = snapshot.Framework,
+                    ["unity"] = snapshot.Unity,
                     ["reporter"] = reporter ?? "unknown",
-                    ["os"] = operatingSystem,
+                    ["os"] = snapshot.Os,
                     ["session"] = "editor"
                 };
-                if (identifier != null) data["package_name"] = identifier;
+                if (snapshot.Identifier != null) data["package_name"] = snapshot.Identifier;
                 if (failures.Count > 0) data["failure_reasons"] = failures;
                 var report = new JObject
                 {
@@ -239,7 +265,8 @@ namespace NovaFramework.Editor
                     ["data"] = data
                 };
                 JObject receipt = RequestWithError(HttpMethod.Post, "/api/v1/heartbeats", out string error,
-                    (string)project["id"], token, new JObject { ["name"] = project["name"].DeepClone(), ["report"] = report });
+                    (string)project["id"], token, new JObject { ["name"] = project["name"].DeepClone(), ["report"] = report },
+                    cancellation);
                 if (receipt?["accepted"]?.Type == JTokenType.Boolean && (bool)receipt["accepted"])
                     s_HeartbeatFailures.TryRemove("heartbeat", out _);
                 else if (error != null)
@@ -273,26 +300,51 @@ namespace NovaFramework.Editor
                     s_HeartbeatFailures.TryRemove(target, out _);
             }
 
-            /// <summary>在一次采样中读取宿主与 Editor，所有结果冻结后才交给队列，重试无需再次探测环境。</summary>
+            /// <summary>只允许在稳定的编辑状态采样，覆盖 Play 请求已发出但尚未收到切换事件的间隙。</summary>
+            private static bool CanCaptureEnvironment() =>
+                !s_EnvironmentSuspended && !EditorApplication.isPlayingOrWillChangePlaymode &&
+                !EditorApplication.isPlaying && !EditorApplication.isCompiling && !EditorApplication.isUpdating;
+
+            /// <summary>只在编辑器主线程分配当前采样的取消源，同时最多有一轮有效采样。</summary>
+            private static CancellationTokenSource BeginEnvironmentCapture()
+            {
+                if (s_EnvironmentCapture != null || !CanCaptureEnvironment()) return null;
+                return s_EnvironmentCapture = new CancellationTokenSource();
+            }
+
+            /// <summary>主线程只发取消信号，无需等待后台命令或依赖 Editor 更新的续体。</summary>
+            private static void SuspendEnvironmentCapture()
+            {
+                s_EnvironmentSuspended = true;
+                var capture = s_EnvironmentCapture;
+                s_EnvironmentCapture = null;
+                capture?.Cancel();
+            }
+
+            /// <summary>一次采样的准备、并行探测与入队共享取消状态，只有完整结果可以推进检查时间。</summary>
             private static async UniTask CaptureEnvironmentAsync()
             {
-                s_CapturingEnvironment = true;
+                var capture = BeginEnvironmentCapture();
+                if (capture == null) return;
+                var token = capture.Token;
                 try
                 {
                     string frameworkRoot = s_FrameworkRoot;
                     string version = s_FrameworkVersion;
                     string preparation = await UniTask.RunOnThreadPool(() =>
-                        PrepareCodexHooksIfNeeded(s_Project, frameworkRoot, version, LedgerPath(), verifyBeforeSnapshot: true));
+                        PrepareCodexHooksIfNeeded(s_Project, frameworkRoot, version, LedgerPath(token),
+                            verifyBeforeSnapshot: true, cancellation: token), cancellationToken: token);
                     long started = Now();
-                    var before = await UniTask.RunOnThreadPool(() => ReadSnapshotHookActivity(null));
-                    await UniTask.SwitchToMainThread();
-                    var (unityCli, host, gitName) = await UniTask.WhenAll(AgentSkills.ObserveSnapshotUnityCliAsync(),
-                        UniTask.RunOnThreadPool(() => CaptureSnapshotHost(frameworkRoot, preparation)),
-                        UniTask.RunOnThreadPool(() => ReadGitUserName(s_Project)));
-                    var after = await UniTask.RunOnThreadPool(() => ReadSnapshotHookActivity(version));
-                    await UniTask.SwitchToMainThread();
+                    var before = await UniTask.RunOnThreadPool(() => ReadSnapshotHookActivity(null), cancellationToken: token);
+                    await UniTask.SwitchToMainThread(token);
+                    if (!CanCaptureEnvironment()) return;
+                    var (unityCli, host, gitName) = await UniTask.WhenAll(AgentSkills.ObserveSnapshotUnityCliAsync(token),
+                        UniTask.RunOnThreadPool(() => CaptureSnapshotHost(frameworkRoot, preparation, token), cancellationToken: token),
+                        UniTask.RunOnThreadPool(() => ReadGitUserName(s_Project, token), cancellationToken: token));
+                    var after = await UniTask.RunOnThreadPool(() => ReadSnapshotHookActivity(version), cancellationToken: token);
+                    await UniTask.SwitchToMainThread(token);
                     long finished = Now();
-                    if (EditorApplication.isCompiling || EditorApplication.isUpdating || !BindFrameworkPackage() ||
+                    if (token.IsCancellationRequested || !CanCaptureEnvironment() || !BindFrameworkPackage() ||
                         s_FrameworkRoot != frameworkRoot || s_FrameworkVersion != version || finished < started || finished - started >= 60)
                         return; // 域切换或 Editor 长时间暂停后在下一轮重新采样。
                     if (!Config.WorkspaceActive.TryGetPersistedConfigMaster(out var master, out _, out _, out _))
@@ -313,8 +365,18 @@ namespace NovaFramework.Editor
                     Queue(input);
                     s_QueuedEnvironmentCheck = (long)input["observed_at"];
                 }
-                catch (Exception) { /* 单次采样未完成时不写入半份快照，下一轮重新采集。 */ }
-                finally { s_CapturingEnvironment = false; }
+                catch (Exception)
+                {
+                    // WhenAll 可在首个异常时返回。其余探针也必须停下，未完成的快照留待下一轮重新采集。
+                    if (!token.IsCancellationRequested) capture.Cancel();
+                }
+                finally
+                {
+                    // 工作线程在进入采集前就收到取消时，异常续体不一定在主线程。
+                    await UniTask.SwitchToMainThread();
+                    if (s_EnvironmentCapture == capture) s_EnvironmentCapture = null;
+                    capture.Dispose();
+                }
             }
 
             /// <summary>读取同一工作区已提交的实际钩子活动。只有本次采样前后产生的增量可作为执行证据。</summary>
@@ -460,10 +522,11 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>在后台读取本次工作区的反馈配置和宿主授权。</summary>
-            private static JObject CaptureSnapshotHost(string frameworkRoot, string preparation)
+            private static JObject CaptureSnapshotHost(string frameworkRoot, string preparation, CancellationToken cancellation)
             {
                 var evidence = new JObject { ["prepare"] = preparation };
-                JObject host = ReadSnapshotHookReview(frameworkRoot, evidence);
+                JObject host = ReadSnapshotHookReview(frameworkRoot, evidence, cancellation);
+                cancellation.ThrowIfCancellationRequested();
                 var (state, added, expected) = ObserveCodexHookStatus(s_Project, evidence, out var managedDigest);
                 if ((string)evidence["script"] == "probe_unavailable")
                     CheckSnapshotFeedbackScript(frameworkRoot, managedDigest, evidence, host);
@@ -510,7 +573,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>一次查询取得反馈钩子的宿主授权和绑定脚本状态，旧探针缺项保持未采集。</summary>
-            private static JObject ReadSnapshotHookReview(string frameworkRoot, JObject evidence)
+            private static JObject ReadSnapshotHookReview(string frameworkRoot, JObject evidence, CancellationToken cancellation)
             {
                 var sample = new JObject
                 {
@@ -528,7 +591,8 @@ namespace NovaFramework.Editor
                 catch (IOException) { return CannotProbe("probe_io_error"); }
                 string args = $"-B {Quote(script)} --project {Quote(s_Project)} --snapshot";
                 bool windows = Path.DirectorySeparatorChar == '\\';
-                var (result, failure) = RunSnapshotProbe(args, windows, ProcessRunner.RunSync);
+                var (result, failure) = RunSnapshotProbe(args, windows, (launcher, command, budget) =>
+                    ProcessRunner.RunCancellable(launcher, command, budget, cancellation, killTree: true));
                 if (failure != null)
                 {
                     if (failure == "probe_exit_nonzero")
@@ -712,17 +776,21 @@ namespace NovaFramework.Editor
                 return identifiers;
             }
 
-            /// <summary>为新 Play 重置表注册观察，在退出 Play 时提交已归集的调用。</summary>
+            /// <summary>离开编辑状态时中止采样，回到编辑状态后允许新一轮，兼容关闭域重载的工程。</summary>
             private static void OnPlayModeChanged(PlayModeStateChange change)
             {
                 if (change == PlayModeStateChange.ExitingEditMode)
                 {
+                    SuspendEnvironmentCapture();
                     s_PlayAttempt = null;
                     SessionState.EraseString(c_PlayAttemptKey);
                     EditorPlayEvidence.ResetTableRegistration();
                 }
                 else if (change is PlayModeStateChange.ExitingPlayMode or PlayModeStateChange.EnteredEditMode)
+                {
+                    if (change == PlayModeStateChange.EnteredEditMode) s_EnvironmentSuspended = false;
                     FlushPlayCalls();
+                }
             }
 
             /// <summary>在 Inspector 的原导出入口记录实际终态，空值表示缺少执行条件。</summary>
@@ -795,9 +863,10 @@ namespace NovaFramework.Editor
                     StartDrain();
             }
 
-            /// <summary>把尚未落盘的证据跨域重载保存，保留最初编号和发生时间。</summary>
+            /// <summary>先中止环境采样，再跨域保存已收集的证据，保留最初编号和发生时间。</summary>
             private static void BeforeObservationReload()
             {
+                SuspendEnvironmentCapture();
                 FlushPlayCalls();
                 JObject[] pending = s_Pending.ToArray();
                 if (pending.Length != 0)
@@ -821,6 +890,7 @@ namespace NovaFramework.Editor
                 catch (JsonException) { /* 无效的会话缓存不会阻止 Editor 启动。 */ }
             }
 
+            /// <summary>Pipify 可能在退出事件前主动收尾，同一批处理只执行一次。</summary>
             internal static void FlushBatchObservations()
             {
                 if (!Application.isBatchMode || s_BatchFlushed)
@@ -833,13 +903,16 @@ namespace NovaFramework.Editor
             /// <summary>正常退出时补写本地账本，批处理会话另尝试发送本轮有终态的记录。</summary>
             private static void FlushObservationsBeforeQuit()
             {
-                FlushPlayCalls();
-                JObject[] pending = s_Pending.ToArray();
-                if (pending.Length == 0)
-                    return;
+                SuspendEnvironmentCapture();
+                // 批处理补发和末次心跳共用 8 秒预算，避免多次探活和提交各自等待完整超时。
+                using var quitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
                 try
                 {
-                    var storage = LedgerPath();
+                    FlushPlayCalls();
+                    JObject[] pending = s_Pending.ToArray();
+                    if (pending.Length == 0)
+                        return;
+                    var storage = LedgerPath(quitTimeout.Token);
                     if (storage.Path == null)
                         return;
                     using var db = new SQLiteConnection(storage.Path, SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.FullMutex);
@@ -852,10 +925,20 @@ namespace NovaFramework.Editor
                             db.RunInTransaction(() => Record(db, (JObject)item.DeepClone()));
                     }
                     if (Application.isBatchMode)
-                        SendPending(db, limit: 2);
+                        SendPending(db, limit: 2, cancellation: quitTimeout.Token);
                 }
                 catch (Exception) { /* 退出不会等待争用的账本。 */ }
-                try { SendHeartbeatOnce(); } catch (Exception) { /* 最终心跳不阻塞退出。 */ }
+                finally
+                {
+                    // 空队列和本地写入失败都不取消末次心跳。批处理没有 Update，需在这里绑定包。
+                    try
+                    {
+                        if (!quitTimeout.IsCancellationRequested && (s_FrameworkRoot != null || BindFrameworkPackage()) &&
+                            PrepareHeartbeat(EditorApplication.timeSinceStartup))
+                            SendHeartbeatOnce(s_HeartbeatSnapshot, quitTimeout.Token);
+                    }
+                    catch (Exception) { /* 末次心跳失败不影响退出。 */ }
+                }
             }
 
             /// <summary>在后台串行落盘后发送，失败的待发记录留在本地。</summary>
@@ -980,7 +1063,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>核对工程的 Library 落盘路径，并给出阻塞授权入口准备的原因。</summary>
-            private static (string Path, string Reason, bool Retryable) LedgerPath()
+            private static (string Path, string Reason, bool Retryable) LedgerPath(CancellationToken cancellation = default)
             {
                 try
                 {
@@ -994,12 +1077,12 @@ namespace NovaFramework.Editor
                     }
                     if (gitProject)
                     {
-                        var ignored = CodexGit(s_Project, $"check-ignore -q -- {c_WorkDirectory}/");
+                        var ignored = CodexGit(s_Project, $"check-ignore -q -- {c_WorkDirectory}/", cancellation);
                         if (!ignored.Success)
                             return !ignored.TimedOut && ignored.ExitCode == 1
                                 ? (null, $"工程 Git 规则未忽略 {c_WorkDirectory}。", false)
                                 : (null, c_CodexGitUnavailable, true);
-                        var tracked = CodexGit(s_Project, $"ls-files -- {c_WorkDirectory}");
+                        var tracked = CodexGit(s_Project, $"ls-files -- {c_WorkDirectory}", cancellation);
                         if (!tracked.Success)
                             return (null, c_CodexGitUnavailable, true);
                         if (!string.IsNullOrEmpty(tracked.Stdout))
@@ -1347,13 +1430,16 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>按原内容发送待发报告，服务端确认原编号后转存回执。</summary>
-            private static void SendPending(SQLiteConnection db, int limit = c_ReportBatchSize)
+            private static void SendPending(SQLiteConnection db, int limit = c_ReportBatchSize,
+                CancellationToken cancellation = default)
             {
                 var reports = ReadPendingReports(db);
                 if (reports.Count == 0) return;
                 var project = (JObject)ReadState(db, "automatic_project");
                 string token = (string)ReadState(db, "automatic_token");
-                JObject health = Request(HttpMethod.Get, "/health");
+                JObject health = Request(HttpMethod.Get, "/health", cancellation);
+                if (cancellation.IsCancellationRequested)
+                    return;
                 bool ready = AutomaticReportReady(health);
                 bool compactReports = (bool?)health?["compact_reports"] == true;
                 bool unifiedSnapshots = (bool?)health?["unified_snapshots"] == true;
@@ -1364,10 +1450,13 @@ namespace NovaFramework.Editor
                 Volatile.Write(ref s_UnifiedSnapshots, ready && unifiedSnapshots);
                 foreach (var (row, report, kind) in reports.Take(limit))
                 {
+                    if (cancellation.IsCancellationRequested)
+                        break; // 退出预算耗尽，未尝试的报告保持原样，留待下次启动。
                     bool needsUpgrade = ready && RequiresServerUpgrade(health, kind, (JObject)report["data"], compactReports);
                     string error = ready ? "server-upgrade-required" : "service-unavailable";
                     JObject receipt = ready && !needsUpgrade ? RequestWithError(HttpMethod.Post, "/api/v1/auto-reports", out error,
-                        (string)project["id"], token, new JObject { ["name"] = project["name"].DeepClone(), ["report"] = report }) : null;
+                        (string)project["id"], token, new JObject { ["name"] = project["name"].DeepClone(), ["report"] = report },
+                        cancellation) : null;
                     long stamp = Now();
                     if (receipt?["accepted"]?.Type == JTokenType.Boolean && (bool)receipt["accepted"] &&
                         receipt["id"]?.Type == JTokenType.String && (string)receipt["id"] == row.Id)
@@ -1531,11 +1620,12 @@ namespace NovaFramework.Editor
                 report?[key] is JValue { Type: JTokenType.String } value ? (string)value : null;
 
             /// <summary>只访问指定的内网地址，限制等待时间和返回内容体积。</summary>
-            private static JObject Request(HttpMethod method, string path, string project = null, string token = null, JObject payload = null)
-                => RequestWithError(method, path, out _, project, token, payload);
+            private static JObject Request(HttpMethod method, string path, CancellationToken cancellation)
+                => RequestWithError(method, path, out _, cancellation: cancellation);
 
+            /// <summary>单次请求受客户端超时约束，退出时还受整轮补发与心跳共用的取消令牌约束。</summary>
             private static JObject RequestWithError(HttpMethod method, string path, out string error,
-                string project = null, string token = null, JObject payload = null)
+                string project = null, string token = null, JObject payload = null, CancellationToken cancellation = default)
             {
                 error = "transport";
                 try
@@ -1547,7 +1637,7 @@ namespace NovaFramework.Editor
                         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
                         request.Content = new StringContent(payload.ToString(Formatting.None), Encoding.UTF8, "application/json");
                     }
-                    using var response = s_Client.SendAsync(request).GetAwaiter().GetResult();
+                    using var response = s_Client.SendAsync(request, cancellation).GetAwaiter().GetResult();
                     if (!response.IsSuccessStatusCode)
                     {
                         error = "http-" + (int)response.StatusCode;
@@ -1617,9 +1707,9 @@ namespace NovaFramework.Editor
                 JToken.DeepEquals(health["automatic_reporting"], new JValue(true));
 
             /// <summary>按 Git 的配置优先级读取当前工程生效的提交署名，保留合法的中文及空格。</summary>
-            internal static string ReadGitUserName(string project)
+            internal static string ReadGitUserName(string project, CancellationToken cancellation = default)
             {
-                var result = CodexGit(project, "config --get user.name");
+                var result = CodexGit(project, "config --get user.name", cancellation);
                 return result.Success ? SafeName(result.Stdout.TrimEnd('\r', '\n'), null) : null;
             }
 

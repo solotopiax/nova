@@ -692,7 +692,7 @@ def validate_issue_attribution(data):
 
 
 HEARTBEAT_SESSIONS = ("editor", "codex", "cli")
-HEARTBEAT_OPERATING_SYSTEMS = ("macos", "windows", "linux")
+HEARTBEAT_OPERATING_SYSTEMS = ("macos", "windows", "linux", "unknown")
 HEARTBEAT_FAILURE_TARGETS = ("snapshot", "usage", "issue", "task", "workflow", "hook", "heartbeat")
 HEARTBEAT_FAILURE_CODES = RETRY_ERRORS + ("offline-queue-full", "host-blocked", "unknown")
 
@@ -708,9 +708,15 @@ def validate_heartbeat(data):
         enum(data["session"], HEARTBEAT_SESSIONS)
     if "package_name" in data:
         key(data["package_name"], APPLICATION_IDENTIFIER)
-    for failure in data.get("failure_reasons", ()):
+    failures = data.get("failure_reasons", [])
+    if not isinstance(failures, list):
+        raise InvalidInput("心跳失败原因必须为列表。")
+    for failure in failures:
         obj(failure, ("code", "target"), ("last_observed_at",))
-        enum(failure["code"], HEARTBEAT_FAILURE_CODES)
+        # 旧版 Editor 发送具体状态码，保留已有枚举，其他标识只存归类结果。
+        code = key(failure["code"])
+        if code not in HEARTBEAT_FAILURE_CODES:
+            failure["code"] = code[:6] + "xx" if re.fullmatch(r"http-[45][0-9]{2}", code) else "other"
         enum(failure["target"], HEARTBEAT_FAILURE_TARGETS)
         if "last_observed_at" in failure:
             int_range(failure["last_observed_at"], 1, int(time.time()) + 86400)

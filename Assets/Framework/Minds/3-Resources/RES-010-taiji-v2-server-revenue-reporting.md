@@ -9,7 +9,7 @@ date: 2026-12-08
 source: 云端服务器团队 2026-12-04 说明与《Taiji v2 收入规则 2.5/3.0 约定》
 author: Nova team
 aliases: [太极收入规则, Taiji v2 统一收入上报]
-keywords: [IAA, IAP, Firebase, AppsFlyer, TGA, S2S, ad_ilrd, pay_success, nova_price, 阈值, 金额精度, 打点流水, 跨链路去重, 运营自配事件]
+keywords: [IAA, IAP, Firebase, AppsFlyer, TGA, S2S, ad_ilrd, pay_success, nova_price, 阈值, 金额精度, 打点流水, 跨链路去重, 运营自配事件, 按日幂等, report_id, 金额上限, 单日容量, S2S 补报, 落库即计入]
 tags: [resource, sdk, analytics, revenue]
 related:
   - "[[RES-007-acquisition-and-analytics-platforms|RES-007]]"
@@ -76,3 +76,13 @@ IAA 计划可按广告类型筛选，包括 `rewarded`（激励视频）、`inte
 2. 不存在同一笔收入两路都报、由 Firebase/AppsFlyer 按 transaction_id、订单号或 report_id 自动跨链路去重的机制；接入太极也不要求关闭客户端的收入直报。
 3. 核对数据按用途选通道：运营配置事件看太极后台，广告与内购看客户端插件对应的平台，AppsFlyer 内购付费另走游戏服 S2S（见 [[RES-007-acquisition-and-analytics-platforms|RES-007]]）；两路数字不混算、不相加。
 4. IAA 上报协议的 report_id 仅保证同一上报请求重试的按日幂等，不是跨链路对齐键。
+
+## 2026-12-14 · IAA 入库三关：按日幂等键、金额双上限、S2S 失败不重投但可人工补
+
+服务端确认（框架前后端对接群，Kite 11:07/11:11）：
+
+1. **去重键与按日窗口。** IAA 收入的完整幂等键为 `app_id + uid + UTC 日 + IAA + report_id`，按 UTC 日窗口去重，`report_id` 不是永久唯一键。同一个 `report_id` 的客户端重试若跨过 UTC 零点（北京时间 08:00）且当日尚未入库，会按新一天的收入计入、返回 `duplicate=false`，并可能再次触发一次收入事件；正常秒级重试够不着这个窗口。跨天理论上存在「同一笔计两天」，但累计总量不失真，按已知边界记录，不做严格幂等。
+2. **入库金额有防护，不是裸信客户端。** 单笔金额有上限（默认 100 美元，配置 `taijiv2.max-iaa-price-usd` 可调），同时有单日容量上限；超标的收入进不了库，也就污染不到太极阈值和 Firebase/AF/TGA 三平台数据。合法范围内忠实按客户端上送金额入库。
+3. **落库后 S2S 失败不重投，但账不丢。** 收入事实落库后，异步 S2S 投递失败或因平台配置缺失被 `skipped`，都不会重新投递，三平台展示侧会缺这笔事件；但太极自身的规则与自动阈值累计是「落库即计入」，不依赖 S2S 是否成功，自动化判断不受影响、整体数据仍准确。需要三平台账也严丝合缝时，运维可基于库内收入事实人工或脚本补报。
+
+**对账口径：以太极库内收入事实/累计为准，三平台是「尽力一次 + 可人工补」。**

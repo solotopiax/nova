@@ -102,7 +102,7 @@ public static bool RunLubanProtoPipeline(string lubanConfPath, string lubanTarge
 
 - 所有方法在编辑器主线程同步执行
 - `RunProtoc` 通过 `ProcessRunner.RunSync` 调用 `protoc` 进程，阻塞直到进程退出或超时
-- stdout/stderr 由 `ProcessRunner` 内部异步读取，调用方无需处理线程问题
+- [ProcessRunner](../EditorUtil.ProcessRunner/EditorUtil.ProcessRunner.md) 在同一时限内交替读取 stdout 和 stderr。进程退出后输出未能按时读完也算超时。
 - 不建议在大规模 .proto 场景下频繁调用，长时间阻塞会冻结 Unity 编辑器
 
 ---

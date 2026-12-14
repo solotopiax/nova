@@ -1,0 +1,288 @@
+"""从真实 HTTP 入口验证 v2 心跳、工作区凭据、断流和只读项目详情。"""
+
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import threading
+import time
+import unittest
+from unittest.mock import patch
+import uuid
+
+from monitor import Monitor
+import test_nova_issues as fixtures
+
+
+class HeartbeatTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixtures.IssuesTest.setUpClass()
+
+    def setUp(self):
+        self.service = fixtures.IssuesTest()
+        self.addCleanup(self.service.doCleanups)
+        # 监控库与主库共用测试临时目录，避免写入本机数据或访问真实包仓库。
+        with patch("serve.Monitor", lambda database, path, latest_framework, framework_releases:
+                   Monitor(database, database.path.with_name(path.name))):
+            self.service.setUp()
+        self.monitor = self.service.server.monitor
+        self.project = "auto-" + uuid.uuid4().hex
+        self.workspace = uuid.uuid4().hex
+        self.token = "a" * 64
+
+    def send(self, *, token=None, project=None, workspace=None, stamp=None, failures=None, ordinary=False,
+             framework="0.7.29", os="macos"):
+        event = self.service.sample_issue()
+        event["workspace"] = workspace or self.workspace
+        if not ordinary:
+            event.update(version=2, kind="heartbeat", observed_at=stamp or int(time.time()),
+                         data={"framework": framework, "unity": "6000.4.2f1", "reporter": "tester",
+                               "os": os, "session": "editor"})
+            if failures is not None:
+                event["data"]["failure_reasons"] = failures
+        path = "/api/v1/auto-reports" if ordinary else "/api/v1/heartbeats"
+        return self.service.http(path, {"name": "心跳项目", "report": event},
+                                 {"X-Nova-Project": project or self.project,
+                                  "Authorization": "Bearer " + (token or self.token)})[0]
+
+    def test_registered_workspace_requires_matching_bearer(self):
+        self.assertEqual(self.send(ordinary=True), 201)
+        self.assertEqual(self.send(token=f'"{self.token}"'), 401)
+        self.assertEqual(self.send(token="b" * 64), 401)
+        self.assertEqual(self.send(project="auto-" + uuid.uuid4().hex), 401)
+        self.assertEqual(self.send(), 201)
+        with closing(self.monitor.connect()) as db:
+            rows = db.execute("SELECT project, workspace FROM heartbeats")
+            self.assertEqual(list(map(tuple, rows)), [(self.project, self.workspace)])
+
+    def test_first_heartbeat_enrolls_once_and_binds_later_reports(self):
+        with patch.object(self.service.server.enrollment_limits, "allow", side_effect=[False, True]) as allow:
+            self.assertEqual(self.send(), 429)
+            self.assertIsNone(self.service.database.project_detail(self.project))
+            self.assertEqual(self.send(), 201)
+            with self.service.database.connect() as db:
+                row = db.execute("SELECT token_hash FROM automatic_workspaces WHERE workspace=?",
+                                 (self.workspace,)).fetchone()
+                self.assertEqual(row["token_hash"], fixtures.digest(self.token))
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 0)
+            self.assertEqual(self.send(ordinary=True, token="b" * 64), 401)
+            self.assertEqual(self.send(ordinary=True), 201)
+            self.assertEqual(allow.call_count, 2)
+
+    def test_failure_reasons_are_normalized_before_storage(self):
+        codes = ["http-500", "http-404", "http-401", "http-403", "http-429", "transport", "future-error"]
+        failures = [{"code": code, "target": "usage"} for code in codes]
+        self.assertEqual(self.send(failures=failures), 201)
+        with closing(self.monitor.connect()) as db:
+            stored = json.loads(db.execute("SELECT failure_reasons FROM heartbeats").fetchone()[0])
+        self.assertEqual([item["code"] for item in stored],
+                         ["http-5xx", "http-4xx", "http-401", "http-403", "http-429", "transport", "other"])
+        for invalid in ([{"code": 500, "target": "usage"}], [{"code": "http-500", "target": "invalid"}], {}):
+            self.assertEqual(self.send(failures=invalid), 400)
+
+    def test_read_project_details_require_read_token(self):
+        self.assertEqual(self.send(ordinary=True), 201)
+        stamp = int(time.time())
+        self.assertEqual(self.send(stamp=stamp, failures=[{"code": "transport", "target": "usage"}]), 201)
+        self.monitor.patrol()
+        token = self.monitor.create_token("只读测试", "taoye")
+        for project, name, team in [(self.project, "心跳项目", ""), ("project-a", "项目甲", "QA")]:
+            path = "/api/read/projects/" + project
+            self.assertEqual(self.service.http(path, headers={"Authorization": "Bearer " + self.token})[0], 401)
+            status, body, _ = self.service.http(path, headers={"Authorization": "Bearer " + token})
+            self.assertEqual(status, 200)
+            self.assertEqual(body["detail"]["project"]["id"], project)
+            health = body["health"]
+            self.assertEqual((health["name"], health["team"]), (name, team))
+            self.assertEqual(health["heartbeat_at"], stamp if project == self.project else None)
+            rule = "send-failures" if project == self.project else "no-heartbeat"
+            self.assertEqual([(item["project"], item["rule"]) for item in body["alerts"]], [(project, rule)])
+
+    def test_stream_broken_only_while_all_workspaces_are_stale(self):
+        now = int(time.time())
+        self.assertEqual(self.send(stamp=now - 26 * 3600), 201)
+        self.assertEqual(self.send(workspace=uuid.uuid4().hex, token="b" * 64, stamp=now - 25 * 3600), 201)
+        self.monitor.patrol()
+        broken = [item for item in self.monitor.alerts()["alerts"] if item["rule"] == "stream-broken"]
+        self.assertEqual([(item["project"], item["severity"]) for item in broken], [(self.project, "high")])
+        self.assertEqual(broken[0]["evidence"]["last_heartbeat_at"], now - 25 * 3600)
+        self.assertEqual(self.send(stamp=now), 201)
+        self.monitor.patrol()
+        self.assertFalse(any(item["rule"] == "stream-broken" for item in self.monitor.alerts()["alerts"]))
+
+    def read(self, path):
+        token = self.monitor.create_token("诊断", "taoye")
+        status, body, _ = self.service.http("/api/read/" + path, headers={"Authorization": "Bearer " + token})
+        self.assertEqual(status, 200)
+        return body
+
+    def test_monitor_settings_default_override_and_validation(self):
+        health = self.service.http("/health")[1]
+        self.assertEqual(health["monitor_settings"], {
+            "heartbeat_interval_seconds": 1800, "heartbeat_stale_seconds": 86400,
+            "heartbeat_warning_seconds": 14400, "patrol_interval_seconds": 300,
+            "version_lag_releases": 3, "cross_group_percent": 20, "cold_module_days": 30, "major_fix_versions": []})
+        config = self.monitor.path.with_name("monitor.json")
+        for bad in ({"heartbeat_interval_seconds": 0}, {"patrol_interval_seconds": True}, {"typo": 1}, []):
+            config.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                Monitor(self.service.database, self.monitor.path)
+        settings = {"heartbeat_stale_seconds": 60, "heartbeat_interval_seconds": 10,
+                    "heartbeat_warning_seconds": 30, "patrol_interval_seconds": 5}
+        config.write_text(json.dumps(settings))
+        self.monitor = self.service.server.monitor = Monitor(self.service.database, self.monitor.path)
+        self.assertEqual(self.service.http("/health")[1]["monitor_settings"], health["monitor_settings"] | settings)
+        self.assertEqual(self.send(stamp=int(time.time()) - 61, os="unknown", framework="0.7.30"), 201)
+        self.monitor.patrol()
+        health = self.read("projects/" + self.project)["health"]
+        self.assertTrue(health["heartbeat_stale"])
+        self.assertEqual(health["quality"]["expected_slots"], 6)
+        self.assertIsNone(health["quality"]["clean_heartbeat_rate"])
+        self.assertTrue(any(item["rule"] == "stream-broken" for item in self.read("alerts")["alerts"]))
+
+    def test_quality_groups_by_code_target_and_counts_distinct_intervals(self):
+        now = int(time.time())
+        self.assertEqual(self.send(stamp=now-90000, failures=[{"code": "transport", "target": "hook"}]), 201)
+        self.assertEqual(self.send(stamp=now-2000, failures=[
+            {"code": "http-500", "target": "usage"}, {"code": "http-503", "target": "issue"}]), 201)
+        self.assertEqual(self.send(stamp=now-100, failures=[
+            {"code": "http-502", "target": "usage", "last_observed_at": now-200}]), 201)
+        self.assertEqual(self.send(stamp=now), 201)
+        self.monitor.patrol()
+        project = self.read("projects/" + self.project)["health"]
+        quality = project["quality"]
+        self.assertEqual(project["failure_codes"], [])
+        self.assertEqual(quality["failure_reasons"], [
+            {"code": "http-5xx", "target": "issue", "count": 1, "last_observed_at": now-2000},
+            {"code": "http-5xx", "target": "usage", "count": 2, "last_observed_at": now-200}])
+        self.assertEqual((quality["heartbeat_count"], quality["received_slots"]), (3, 2))
+        self.assertEqual(quality["heartbeat_delivery_rate"], round(2 / 48, 4))
+        self.assertEqual(quality["clean_heartbeat_rate"], round(1 / 3, 4))
+        self.assertIn(project, self.read("projects")["projects"])
+
+    def test_ordinary_v2_report_contributes_once_across_patrols(self):
+        event = self.service.sample_issue()
+        event.update(version=2, kind="heartbeat",
+                     data={"framework": "0.7.30", "unity": "6000.4.2f1", "reporter": "local", "os": "macos",
+                           "failure_reasons": [{"code": "http-500", "target": "snapshot"}]})
+        self.assertEqual(self.service.ingest(event)[0], 201)
+        self.monitor.patrol()
+        self.monitor.patrol()
+        result = self.read("projects/project-a")
+        self.assertEqual(result["health"]["heartbeat_at"], event["observed_at"])
+        self.assertEqual(result["health"]["quality"]["heartbeat_count"], 1)
+        self.assertEqual(result["health"]["failure_codes"], ["http-5xx"])
+        self.assertEqual([item["rule"] for item in result["alerts"]], ["send-failures"])
+        with closing(self.monitor.connect()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM heartbeats").fetchone()[0], 0)
+
+    def test_missing_heartbeat_uses_loaded_snapshot_version_and_recovery(self):
+        event = self.service.sample_issue()
+        event.update(kind="snapshot", data={"framework": "0.7.30", "editor_framework": "0.7.27",
+                                            "unity": "6000.4.2f1", "packages": [], "tools": {}, "coverage": {}})
+        self.assertEqual(self.service.ingest(event)[0], 201)
+        self.monitor.patrol()
+        result = self.read("projects/project-a")
+        self.assertIsNone(result["health"]["heartbeat_at"])
+        alert, = result["alerts"]
+        self.assertEqual((alert["rule"], alert["title"]), ("no-heartbeat", "疑似已知缺陷版本"))
+        self.assertIn("401", alert["detail"])
+        self.assertEqual(alert["evidence"]["framework_source"], "snapshot")
+        self.assertIn("待发布", alert["evidence"]["known_defect"]["fixedIn"])
+        self.assertEqual(self.send(framework="0.7.27"), 201)
+        self.monitor.patrol()
+        self.assertEqual(self.read("projects/" + self.project)["health"]["known_defect"]["version"], "0.7.27")
+        self.assertEqual(self.send(framework="0.7.30"), 201)
+        self.monitor.patrol()
+        self.assertIsNone(self.read("projects/" + self.project)["health"]["known_defect"])
+
+    def test_patrol_snapshot_survives_restart_and_rollback_with_live_actions(self):
+        self.assertEqual(self.send(stamp=int(time.time()) - 90000), 201)
+        self.monitor.patrol()
+        first = self.read("alerts")
+        broken = next(item for item in first["alerts"] if item["rule"] == "stream-broken")
+        self.assertIn("401", broken["detail"])
+        self.monitor.act(broken["id"], "assign", "tester", assignee="tester")
+        self.assertEqual(self.send(), 201)
+        restored = Monitor(self.service.database, self.monitor.path)
+        self.assertEqual(restored.last_patrol, first["generated_at"])
+        with patch.object(restored, "_projects", side_effect=AssertionError("读取不得重新巡检")):
+            self.assertEqual(restored.workbench()["alerts"][0]["state"], "assigned")
+            self.assertEqual(restored.alerts(), self.read("alerts"))
+        with patch.object(restored, "_auto_resolve", side_effect=sqlite3.OperationalError("busy")):
+            with self.assertRaises(sqlite3.OperationalError):
+                restored.patrol()
+        self.assertEqual(self.read("alerts")["alerts"][0]["state"], "assigned")
+        restored.patrol()
+        self.assertFalse(any(a["id"] == broken["id"] for a in self.read("alerts")["alerts"]))
+        self.assertEqual(restored.alert_history()[0]["updated_by"], "system")
+        self.service.database.set_project_screening("project-a", True, False)
+        self.assertFalse(self.read("alerts")["alerts"])
+
+    def test_background_patrol_retries_and_stops_without_requests(self):
+        completed = threading.Event()
+        patrol = self.monitor.patrol
+        attempts = []
+
+        def run():
+            attempts.append(1)
+            if len(attempts) == 1:
+                raise sqlite3.OperationalError("busy")
+            patrol()
+            completed.set()
+
+        self.monitor.settings["patrol_interval_seconds"] = 1
+        with patch.object(self.monitor, "patrol", run), self.assertLogs(level="ERROR"):
+            self.monitor.start()
+            try:
+                self.assertTrue(completed.wait(5))
+            finally:
+                self.monitor.close()
+        self.assertFalse(self.monitor.thread.is_alive())
+        self.assertIsNone(self.monitor.last_error)
+        self.assertEqual(self.service.http("/health")[1]["last_patrol_at"], self.monitor.last_patrol)
+        self.assertEqual(self.read("alerts")["alerts"][0]["rule"], "no-heartbeat")
+
+    def test_patrol_covers_cross_group_and_version_lag(self):
+        for _ in range(2):
+            self.assertEqual(self.send(framework="0.7.30"), 201)
+        other = "auto-" + uuid.uuid4().hex
+        self.assertEqual(self.send(project=other, workspace=uuid.uuid4().hex, framework="0.7.26"), 201)
+        # 两个自动登记项目起初都没有团队，只有补齐团队后才能验证跨组告警。
+        self.service.database.update_team(self.project, "O组", "")
+        self.service.database.update_team(other, "L组", "")
+        self.monitor.latest_framework = lambda: "0.7.30"
+        self.monitor.framework_releases = lambda: ("0.7.26", "0.7.27", "0.7.28", "0.7.29", "0.7.30")
+        self.monitor.patrol()
+        self.assertEqual([item["rule"] for item in self.read("projects/" + other)["alerts"]],
+                         ["version-lag", "cross-group"])
+
+
+class HeartbeatEditorContractTest(unittest.TestCase):
+    def test_editor_reserves_attempt_before_dispatch_and_finally_flushes_once(self):
+        # Python 服务测试不启动 Unity，锁定两个退出订阅、预约时机和只读快照边界。
+        source = (Path(__file__).resolve().parents[2] /
+                  "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.NovaIssues.cs").read_text(encoding="utf-8")
+        self.assertIn("c_HeartbeatInterval = 1800;", source)
+        self.assertIn("c_HeartbeatCooldown = 300;", source)
+        self.assertRegex(source, r"quitting \+= FlushBatchObservations;\s+return;")
+        self.assertEqual(source.count("quitting += FlushObservationsBeforeQuit;"), 1)
+        dispatch = source.split("void MaybeSendHeartbeat(", 1)[1].split("bool PrepareHeartbeat(", 1)[0]
+        self.assertLess(dispatch.index("PrepareHeartbeat(stamp)"), dispatch.index("Task.Run"))
+        gate, send = source.split("bool PrepareHeartbeat(", 1)[1].split("void SendHeartbeatOnce(", 1)
+        self.assertLess(gate.index("stamp - previous < c_HeartbeatCooldown"), gate.index("SessionState.SetFloat"))
+        self.assertIn("CaptureApplicationIdentifiers()", gate)
+        self.assertIn("value.Type == JTokenType.String", gate)
+        self.assertIn("Timeout = TimeSpan.FromSeconds(3)", source)
+        self.assertIn("s_Client.SendAsync(request, cancellation)", source)
+        self.assertNotRegex(send.split("string HeartbeatTarget(", 1)[0], r"Application\.|PlayerSettings|CaptureApplicationIdentifiers")
+        batch, quit_body = source.split("void FlushBatchObservations()", 1)[1].split("void FlushObservationsBeforeQuit()", 1)
+        self.assertIn("|| s_BatchFlushed", batch)
+        self.assertLess(batch.index("s_BatchFlushed = true"), batch.index("FlushObservationsBeforeQuit();"))
+        self.assertLess(quit_body.index("pending.Length == 0"), quit_body.index("finally"))
+        self.assertLess(quit_body.index("finally"), quit_body.index("PrepareHeartbeat(EditorApplication.timeSinceStartup)"))
+        self.assertEqual(quit_body.count("SendHeartbeatOnce("), 1)
+        self.assertIn("new CancellationTokenSource(TimeSpan.FromSeconds(8))", quit_body)
+        self.assertIn("SendPending(db, limit: 2, cancellation: quitTimeout.Token)", quit_body)
+        self.assertIn("SendHeartbeatOnce(s_HeartbeatSnapshot, quitTimeout.Token)", quit_body)

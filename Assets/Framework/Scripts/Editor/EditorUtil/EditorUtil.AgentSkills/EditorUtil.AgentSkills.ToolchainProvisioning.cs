@@ -99,13 +99,14 @@ namespace NovaFramework.Editor
                 };
             }
 
-            /// <summary>现场核对 Unity CLI 的安装和指定工程的连接；只执行版本和状态查询。</summary>
-            internal static async UniTask<string> ObserveSnapshotUnityCliAsync()
+            /// <summary>现场只读核对 Unity CLI 版本和连接，采样中止时同步通知正在执行的查询。</summary>
+            internal static async UniTask<string> ObserveSnapshotUnityCliAsync(CancellationToken cancellation)
             {
                 var context = CaptureHostProvisioningContext();
                 return await UniTask.RunOnThreadPool(() =>
                 {
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(25));
                     string state = "unverified";
                     try
                     {
@@ -117,7 +118,7 @@ namespace NovaFramework.Editor
                     }
                     catch (Exception) { /* 只保留此次探测已经核实的状态。 */ }
                     return state;
-                });
+                }, cancellationToken: cancellation);
             }
 
             /// <summary>在同一后台线程持有跨进程互斥锁，避免多个 Editor 或重载后的新调用重复安装主机工具。</summary>
@@ -448,12 +449,12 @@ namespace NovaFramework.Editor
                 return RunHostProvisioningProcess(context, codex, new[] { "-C", context.ProjectRoot }.Concat(arguments).ToArray(), timeoutMs, cancellationToken);
             }
 
-            /// <summary>执行本工具链专用有界进程，后台排空输出；取消或超时会终止进程树并关闭重定向流。</summary>
+            /// <summary>保留工具链的命令环境和输出上限，复用限时读取及进程树清理。</summary>
             /// <param name="context">工作目录和主机环境。</param>
             /// <param name="executable">直接执行的程序或平台解释器路径。</param>
             /// <param name="arguments">逐项参数，统一进行标准引号转义。</param>
             /// <param name="timeoutMs">整个命令的最大等待时间。</param>
-            /// <param name="cancellationToken">取消信号，同时绑定进程树终止和重定向流关闭。</param>
+            /// <param name="cancellationToken">取消信号，由执行命令的线程清理进程和管道。</param>
             /// <returns>退出状态与供内部解析的受限输出。</returns>
             private static HostProvisioningProcessResult RunHostProvisioningProcess(HostProvisioningContext context, string executable, string[] arguments, int timeoutMs, CancellationToken cancellationToken)
             {
@@ -480,98 +481,13 @@ namespace NovaFramework.Editor
                 startInfo.EnvironmentVariables["UNITY_NO_PAGER"] = "1";
                 startInfo.EnvironmentVariables["UNITY_CLI_CDN_BASE"] = "https://public-cdn.cloud.unity3d.com/hub/prod/cli/";
                 startInfo.EnvironmentVariables["CODEX_NON_INTERACTIVE"] = "1";
-                Process process = null;
-                bool processDisposed = false;
-                try
-                {
-                    process = new Process { StartInfo = startInfo };
-                    var stdout = new StringBuilder();
-                    var stderr = new StringBuilder();
-                    bool stdoutClosed = false;
-                    bool stderrClosed = false;
-                    object outputGate = new object();
-                    process.OutputDataReceived += (_, eventArgs) =>
-                    {
-                        if (eventArgs.Data == null) { lock (outputGate) { stdoutClosed = true; } }
-                        else AppendHostProvisioningOutput(stdout, eventArgs.Data, outputGate, result);
-                    };
-                    process.ErrorDataReceived += (_, eventArgs) =>
-                    {
-                        if (eventArgs.Data == null) { lock (outputGate) { stderrClosed = true; } }
-                        else AppendHostProvisioningOutput(stderr, eventArgs.Data, outputGate, result);
-                    };
-                    if (!process.Start()) { result.Stderr = "进程未能启动。"; return result; }
-                    using (cancellationToken.Register(() => AbortHostProvisioningProcess(process, context.Windows)))
-                    {
-                        try
-                        {
-                            process.StandardInput.Close();
-                            process.BeginOutputReadLine();
-                            process.BeginErrorReadLine();
-                            var timer = Stopwatch.StartNew();
-                            while (!process.WaitForExit(100))
-                            {
-                                cancellationToken.ThrowIfCancellationRequested();
-                                if (timer.ElapsedMilliseconds < timeoutMs) continue;
-                                result.TimedOut = true;
-                                StopHostProvisioningProcessTree(process, context.Windows);
-                                break;
-                            }
-                            cancellationToken.ThrowIfCancellationRequested();
-                            if (process.WaitForExit(2000)) result.ExitCode = process.ExitCode;
-                            // 有界排空管道：异常后代继承输出句柄时也不能卡住整个自动接力。
-                            var drainTimer = Stopwatch.StartNew();
-                            while (drainTimer.ElapsedMilliseconds < 2000)
-                            {
-                                bool drained;
-                                lock (outputGate) { drained = stdoutClosed && stderrClosed; }
-                                if (drained) break;
-                                cancellationToken.ThrowIfCancellationRequested();
-                                Thread.Sleep(10);
-                            }
-                            lock (outputGate)
-                            {
-                                if (!stdoutClosed || !stderrClosed) result.OutputTruncated = true;
-                                result.Stdout = stdout.ToString();
-                                result.Stderr = stderr.ToString();
-                            }
-                        }
-                        finally
-                        {
-                            AbortHostProvisioningProcess(process, context.Windows);
-                            // 在取消回调仍注册时释放进程；若 Mono 正等待输出读取结束，重载取消仍可终止进程并关闭管道。
-                            try { process.Dispose(); }
-                            finally { processDisposed = true; }
-                        }
-                    }
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception exception) { result.Stderr = exception.Message; }
-                finally
-                {
-                    if (process != null && !processDisposed)
-                    {
-                        AbortHostProvisioningProcess(process, context.Windows);
-                        try { process.Dispose(); }
-                        catch (Exception exception) { if (string.IsNullOrEmpty(result.Stderr)) result.Stderr = exception.Message; }
-                    }
-                }
+                var command = ProcessRunner.RunRedirected(startInfo, timeoutMs, cancellationToken, true,
+                    c_ProvisioningOutputLimit, out result.OutputTruncated);
+                result.ExitCode = command.ExitCode;
+                result.TimedOut = command.TimedOut;
+                result.Stdout = command.Stdout;
+                result.Stderr = command.Stderr;
                 return result;
-            }
-
-            /// <summary>终止进程树并关闭重定向流，确保 Mono 的异步读取能收到结束信号。</summary>
-            /// <param name="process">本工具启动的子进程。</param>
-            /// <param name="windows">是否使用 Windows 进程树终止命令。</param>
-            private static void AbortHostProvisioningProcess(Process process, bool windows)
-            {
-                if (process == null) return;
-                StopHostProvisioningProcessTree(process, windows);
-                // CancelOutputRead 只取消回调交付；关闭底层管道才能唤醒挂起的 Mono 异步读。
-                try { process.CancelOutputRead(); } catch (Exception) { }
-                try { process.CancelErrorRead(); } catch (Exception) { }
-                try { process.StandardOutput?.BaseStream?.Close(); } catch (Exception) { }
-                try { process.StandardError?.BaseStream?.Close(); } catch (Exception) { }
-                try { process.StandardInput?.Close(); } catch (Exception) { }
             }
 
             /// <summary>把常见 GUI 遗漏目录补入本轮子进程 PATH，不修改系统或项目的持久 PATH 配置。</summary>
@@ -591,103 +507,6 @@ namespace NovaFramework.Editor
                 if (context.Mac) directories.Add("/opt/homebrew/bin");
                 directories.AddRange(context.ProcessPath.Split(Path.PathSeparator));
                 return string.Join(Path.PathSeparator.ToString(), directories.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.Ordinal));
-            }
-
-            /// <summary>排空进程每一行输出但限制内存占用，超限后禁止把被截断 JSON 作为成功证据。</summary>
-            /// <param name="builder">标准输出或错误缓冲区。</param>
-            /// <param name="line">进程返回的一行。</param>
-            /// <param name="gate">同步输出回调与结果快照的锁。</param>
-            /// <param name="result">记录截断状态。</param>
-            private static void AppendHostProvisioningOutput(StringBuilder builder, string line, object gate, HostProvisioningProcessResult result)
-            {
-                if (line == null) return;
-                lock (gate)
-                {
-                    int remaining = c_ProvisioningOutputLimit - builder.Length;
-                    if (remaining <= 0) { result.OutputTruncated = true; return; }
-                    if (line.Length >= remaining) { builder.Append(line, 0, remaining); result.OutputTruncated = true; }
-                    else builder.AppendLine(line);
-                }
-            }
-
-            /// <summary>取消或超时时结束安装进程树，兼容 Unity Mono 未提供 Kill(bool) 的运行时。</summary>
-            /// <param name="process">本工具启动且尚未释放的根进程。</param>
-            /// <param name="windows">是否使用 Windows 进程树终止命令。</param>
-            private static void StopHostProvisioningProcessTree(Process process, bool windows)
-            {
-                try
-                {
-                    if (process.HasExited) return;
-                    var killTree = typeof(Process).GetMethod("Kill", new[] { typeof(bool) });
-                    if (killTree != null)
-                    {
-                        try { killTree.Invoke(process, new object[] { true }); return; }
-                        catch (Exception) { }
-                    }
-                    if (windows)
-                    {
-                        string systemDirectory = System.Environment.GetFolderPath(System.Environment.SpecialFolder.System);
-                        using var killer = Process.Start(new ProcessStartInfo
-                        {
-                            FileName = Path.Combine(systemDirectory, "taskkill.exe"),
-                            Arguments = "/PID " + process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) + " /T /F",
-                            UseShellExecute = false,
-                            CreateNoWindow = true,
-                        });
-                        if (killer != null && !killer.WaitForExit(2000)) killer.Kill();
-                    }
-                    else
-                    {
-                        KillHostProvisioningUnixChildren(process.Id);
-                    }
-                    if (!process.HasExited) process.Kill();
-                }
-                catch (Exception) { }
-            }
-
-            /// <summary>用系统进程父子表结束本轮安装的 Unix 后代，避免安装脚本退出后下载器继续运行。</summary>
-            /// <param name="parentId">本工具直接启动的安装根进程编号。</param>
-            private static void KillHostProvisioningUnixChildren(int parentId)
-            {
-                try
-                {
-                    using var listing = Process.Start(new ProcessStartInfo
-                    {
-                        FileName = File.Exists("/bin/ps") ? "/bin/ps" : "/usr/bin/ps",
-                        Arguments = "-axo pid=,ppid=",
-                        UseShellExecute = false,
-                        RedirectStandardOutput = true,
-                        CreateNoWindow = true,
-                    });
-                    if (listing == null) return;
-                    var lines = new List<string>();
-                    object gate = new object();
-                    listing.OutputDataReceived += (_, eventArgs) => { if (eventArgs.Data != null) lock (gate) { lines.Add(eventArgs.Data); } };
-                    listing.BeginOutputReadLine();
-                    if (!listing.WaitForExit(1000)) { listing.Kill(); return; }
-                    var children = new Dictionary<int, List<int>>();
-                    lock (gate)
-                    {
-                        foreach (string line in lines)
-                        {
-                            string[] columns = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                            if (columns.Length != 2 || !int.TryParse(columns[0], out int pid) || !int.TryParse(columns[1], out int ppid)) continue;
-                            if (!children.TryGetValue(ppid, out List<int> group)) children.Add(ppid, group = new List<int>());
-                            group.Add(pid);
-                        }
-                    }
-                    var descendants = new List<int> { parentId };
-                    for (int index = 0; index < descendants.Count && index < 10000; index++)
-                    {
-                        if (children.TryGetValue(descendants[index], out List<int> group)) descendants.AddRange(group.Where(pid => !descendants.Contains(pid)));
-                    }
-                    for (int index = descendants.Count - 1; index > 0; index--)
-                    {
-                        try { using Process child = Process.GetProcessById(descendants[index]); if (!child.HasExited) child.Kill(); }
-                        catch (Exception) { }
-                    }
-                }
-                catch (Exception) { }
             }
 
             /// <summary>把失败状态转为简短中文原因，不全量转储 stdout、stderr 或任何凭据。</summary>

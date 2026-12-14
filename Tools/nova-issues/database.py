@@ -14,6 +14,7 @@ from threading import Condition, Lock
 import time
 
 import compact_usage
+import identity
 from protocol import INSPECTOR_OPERATIONS, RETIRED_SDK_ISSUE, VERSION, retired_feedback, validate_issue_attribution
 from registries import package_version
 from snapshot_reasons import snapshot_reasons
@@ -48,13 +49,15 @@ WORKFLOW_GAPS = ("unmatched", "missing_terminal", "missing_execution_receipt")
 def workflow_traces_sql(by_framework=False):
     """普通协作记录按轮合并；版本诊断仅关联同一版本的阶段。"""
     partition = "workspace,framework,trace" if by_framework else "workspace,trace"
+    # 版本诊断读取原始事实，可用于离线报告库。项目协作统计才套用当前归属。
+    source = "reports" if by_framework else "project_events"
     return f"""
 WITH events AS (
     SELECT workspace, observed_at, received_at, rowid AS seq, json_extract(payload,'$.trace') AS trace,
            COALESCE(NULLIF(json_extract(payload,'$.framework'),''),'unknown') AS framework,
            json_extract(payload,'$.stage') AS stage, json_extract(payload,'$.reason') AS reason,
            json_extract(payload,'$.operation') AS operation, json_extract(payload,'$.outcome') AS outcome
-    FROM reports WHERE project_id=:project AND kind='workflow' AND observed_at BETWEEN :since AND :through
+    FROM {source} WHERE project_id=:project AND kind='workflow' AND observed_at BETWEEN :since AND :through
           AND json_extract(payload,'$.source')='codex'
 ), evidence AS (
     SELECT *, stage='started' AND reason IN ('prompt-matched','prompt-unmatched') AS is_prompt,
@@ -179,7 +182,7 @@ SELECT r.project_id,r.workspace,r.day,r.module,r.operation,r.source,r.entry,r.ou
        json_extract(s.payload,'$.git_user_name') AS git_user_name,
        json_extract(s.payload,'$.gitlab_username') AS gitlab_username,
        json_extract(s.payload,'$.operating_system') AS operating_system,s.observed_at AS snapshot_at
-FROM usage_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
+FROM project_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
 LEFT JOIN reports s ON s.project_id=r.project_id AND s.id=r.snapshot_id AND s.kind='snapshot'
 """
 USAGE_OCCURRENCE_ORDER = "usage.observed_at DESC,usage.activity_id DESC,usage.play_calls DESC,usage.workspace"
@@ -333,10 +336,12 @@ CREATE VIEW IF NOT EXISTS dashboard_activity AS
 SELECT id,section,item FROM maintainer_activity WHERE section!='usage'
 UNION ALL
 SELECT MAX(id),'usage',item FROM (
-    SELECT activity_id AS id,{USAGE_ATTENTION_KEY} AS item FROM maintainer_usage WHERE NOT {SUCCESSFUL_PLAY}
+    SELECT activity_id AS id,{USAGE_ATTENTION_KEY} AS item FROM project_usage WHERE NOT {SUCCESSFUL_PLAY}
     UNION ALL
-    SELECT a.id,a.project_fields FROM activity_receipts a JOIN projects p
-        ON p.id=a.project_id AND p.screened=0 WHERE a.kind='usage-group'
+    SELECT a.id,a.project_fields FROM activity_receipts a JOIN (
+        SELECT DISTINCT {USAGE_ATTENTION_KEY} AS item FROM project_rollups r
+        JOIN projects p ON p.id=r.project_id AND p.screened=0
+    ) current ON current.item=a.project_fields WHERE a.kind='usage-group'
 ) WHERE id IS NOT NULL GROUP BY item
 """
 
@@ -344,10 +349,10 @@ SELECT MAX(id),'usage',item FROM (
 RECENT_USAGE_ACTIVITY = f"""
 SELECT MAX(id) AS id,'usage' AS section,item FROM (
     SELECT activity_id AS id,{USAGE_ATTENTION_KEY} AS item
-    FROM maintainer_usage WHERE observed_at>=:usage_unread_since AND NOT {SUCCESSFUL_PLAY}
+    FROM project_usage WHERE observed_at>=:usage_unread_since AND NOT {SUCCESSFUL_PLAY}
     UNION ALL
     SELECT a.id,a.project_fields FROM activity_receipts a JOIN (
-    SELECT DISTINCT {USAGE_ATTENTION_KEY} AS item FROM usage_rollups r
+    SELECT DISTINCT {USAGE_ATTENTION_KEY} AS item FROM project_rollups r
         JOIN projects p ON p.id=r.project_id AND p.screened=0
         WHERE day>=:usage_day_since AND last_used<=:usage_until AND NOT {SUCCESSFUL_PLAY}
     ) current ON current.item=a.project_fields WHERE a.kind='usage-group'
@@ -582,7 +587,7 @@ def timeline_spans(through, scope, *, recent_only=False):
         implementations = "available_implementation"
         events = implementation_events_sql(implementation_source, "current_reports")
         ctes.append(implementations + " AS (" + IMPLEMENTATION_USAGE_SELECT.format(implementation_events=events) + ")")
-    ctes.append(f"""timeline_reports AS (
+    ctes.append(f"""all_timeline_reports AS (
         SELECT project_id,module,operation,outcome,framework,observed_at,activity_id,source,entry,workspace,
                NULL AS report_id,NULL AS reported_unity,NULL AS play_calls,{USAGE_DEVELOPMENT_CALL} AS development_call
         FROM {entries}
@@ -590,6 +595,9 @@ def timeline_spans(through, scope, *, recent_only=False):
         SELECT project_id,module,operation,outcome,framework,observed_at,activity_id,source,entry,workspace,
                report_id,unity,play_calls,development_call FROM {implementations} {implementation_cutoff}
     )""")
+    ctes.append("""timeline_reports AS (SELECT * FROM all_timeline_reports AS u
+        WHERE NOT EXISTS (SELECT 1 FROM cross_workspaces x
+                          WHERE x.project_id=u.project_id AND x.workspace=u.workspace))""")
     ctes.append(f"matching AS (SELECT * FROM timeline_reports WHERE {scope})")
     ctes.append("""spans AS (
         SELECT m.project_id,m.module,m.operation,m.outcome,m.framework,m.activity_id,m.source,m.entry,
@@ -817,11 +825,11 @@ class Database:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in range(19):
+            if version not in range(20):
                 raise ValueError("数据库版本不受支持。")
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA + compact_usage.SCHEMA)
-            if version < 17:
+            if version < 19:
                 db.execute("BEGIN IMMEDIATE")
                 version = db.execute("PRAGMA user_version").fetchone()[0]
                 if version < 2:
@@ -925,6 +933,11 @@ class Database:
             db.execute(MAINTAINER_USAGE)
             db.execute(DASHBOARD_ACTIVITY)
             self.init_dashboard_clock(db)
+            if version < 19:
+                identity.migrate(db, MODULE_DEVELOPMENT_CALL)
+                db.execute("DROP VIEW IF EXISTS dashboard_activity")
+                db.execute(DASHBOARD_ACTIVITY)
+                db.execute("PRAGMA user_version=19")
 
     @staticmethod
     def init_dashboard_clock(db):
@@ -1110,17 +1123,31 @@ class Database:
             if entry["type"] != "trigger":
                 compact.execute(entry["sql"])
         # 先保留登记，再启用登记触发器，避免把旧项目标为新到。清空历史后不再保留最近上报时间。
-        for table, cols in (("projects", "id,name,team,token_hash,created_at,last_seen,screened"),
+        for table, cols in (("teams", "id,name"),
+                            ("identity_sync", "id,heartbeat_id"),
+                            ("projects", "id,name,team,token_hash,created_at,last_seen,screened,team_id"),
                             ("automatic_workspaces", "workspace,project_id,token_hash"),
                             ("issue_sequence", "singleton,last_id"),
                             ("database_maintenance", "id,last_success"),
                             ("sqlite_sequence", "name,seq")):
             placeholders = ",".join("?" for _ in cols.split(","))
             if table == "projects":
-                rows = live.execute("SELECT id,name,team,token_hash,created_at,NULL,screened FROM projects")
+                rows = live.execute("SELECT id,name,team,token_hash,created_at,NULL,screened,team_id FROM projects")
             else:
                 rows = live.execute(f"SELECT {cols} FROM {table}")
             compact.executemany(f"INSERT INTO {table}({cols}) VALUES ({placeholders})", rows)
+        # 清理历史时保留人工名册与绑定，不恢复历史样本、推导或旧心跳。
+        compact.executemany("""INSERT INTO members(id,reporter,team_id,role,source,updated_by,updated_at)
+                               VALUES(?,?,?,?,?,?,?)""", live.execute("""
+            SELECT id,reporter,CASE WHEN source='manual' THEN team_id END,role,
+                   CASE WHEN source='manual' THEN source ELSE 'unclaimed' END,updated_by,updated_at FROM members
+            WHERE source='manual' OR id IN (SELECT manual_member_id FROM workspace_facts)"""))
+        compact.executemany("""INSERT INTO workspace_facts(project_id,workspace,manual_member_id,updated_by,updated_at)
+                               VALUES(?,?,?,?,?)""", live.execute("""
+            SELECT project_id,workspace,manual_member_id,updated_by,updated_at FROM workspace_facts
+            WHERE manual_member_id IS NOT NULL"""))
+        compact.execute("""INSERT OR IGNORE INTO workspace_facts(project_id,workspace)
+                           SELECT project_id,workspace FROM automatic_workspaces""")
         compact.executemany("INSERT INTO sessions(token_hash,username,csrf,expires_at,account_version) VALUES (?,?,?,?,?)",
                             live.execute("""SELECT token_hash,username,csrf,expires_at,account_version FROM sessions
                                  WHERE expires_at>? OR (expires_at=0 AND account_version IS NOT NULL)""", (now(),)))
@@ -1180,8 +1207,8 @@ class Database:
         token = secrets.token_urlsafe(36)
         try:
             with self.connect() as db:
-                db.execute("INSERT INTO projects(id,name,team,token_hash,created_at,last_seen) VALUES (?, ?, ?, ?, ?, NULL)",
-                           (project_id, name, team, digest(token), now()))
+                db.execute("INSERT INTO projects(id,name,team,token_hash,created_at,last_seen,team_id) VALUES (?, ?, ?, ?, ?, NULL, ?)",
+                           (project_id, name, team, digest(token), now(), identity.team_id(db, team)))
         except sqlite3.IntegrityError as exc:
             raise Conflict("该项目标识已存在。") from exc
         return token
@@ -1199,12 +1226,16 @@ class Database:
         """更新维护者填写的团队。相同结果可以重试，过期编辑需要重新读取。"""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            updated = db.execute("UPDATE projects SET team=? WHERE id=? AND screened=0 AND team IN (?,?)",
-                                 (team, project_id, previous, team))
-            if updated.rowcount:
-                return {"id": project_id, "team": team}
-            if db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is None:
+            if not db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone():
                 return None
+            updated = db.execute("UPDATE projects SET team=?,team_id=? WHERE id=? AND screened=0 AND team IN (?,?)",
+                                 (team, identity.team_id(db, team), project_id, previous, team))
+            if updated.rowcount:
+                identity.infer(db)
+                if db.execute("SELECT 1 FROM workspace_identity WHERE project_id=? AND resolved_id IS NOT NULL LIMIT 1",
+                              (project_id,)).fetchone():
+                    identity.invalidate(db)
+                return {"id": project_id, "team": team}
             raise Conflict("团队已被更新，请重新打开后再修改。")
 
     def set_project_screening(self, project_id, screened, previous):
@@ -1223,6 +1254,7 @@ class Database:
                 "SELECT DISTINCT issue_id FROM reports WHERE project_id=? AND issue_id IS NOT NULL", (project_id,))]
             db.execute("UPDATE projects SET screened=? WHERE id=?", (int(screened), project_id))
             refresh_visible_issue_fields(db, affected)
+            identity.infer(db)
             return {"id": project_id, "screened": screened}
 
     def project_visible(self, project_id):
@@ -1245,6 +1277,7 @@ class Database:
                     self._delete_issue_records(db, [issue_id])
                 else:
                     refresh_visible_issue_fields(db, [issue_id])
+            identity.infer(db)
             return bool(deleted)
 
     def authorize_project(self, project_id, token):
@@ -1294,6 +1327,13 @@ class Database:
             db.execute("INSERT INTO projects(id,name,team,token_hash,created_at,last_seen) VALUES (?, ?, ?, ?, ?, NULL)",
                        (project_id, name, "", "", now()))
         db.execute("INSERT INTO automatic_workspaces VALUES (?, ?, ?)", (workspace, project_id, token_hash))
+        db.execute("INSERT OR IGNORE INTO workspace_facts(project_id,workspace) VALUES(?,?)", (project_id, workspace))
+
+    def authorize_heartbeat(self, project_id, workspace, token, name, allow_registration):
+        """心跳可能先于普通上报抵达，按相同事务规则绑定凭据，不写入报告表。"""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.authorize_workspace(db, project_id, workspace, token, name, allow_registration)
 
     def ingest(self, project_id, event, token, *, automatic_name=None, allow_registration=None):
         """接受与凭据绑定的上报，同一项目的同一记录重复提交时复用回执。"""
@@ -1328,6 +1368,9 @@ class Database:
             historical_detail = event["kind"] in ("task", "workflow") or compact_usage.applies(event["kind"], event["data"])
             if historical_detail and event["observed_at"] < stamp - ARCHIVE_REPORT_DAYS * 86400:
                 return (False, None, stamp)
+            # 已通过鉴权、去重与时效检查；压缩写入也必须保留所属工作区。
+            identity.observe(db, project_id, event["workspace"], event["observed_at"],
+                             kind=event["kind"], data=event["data"])
             if compact_usage.record_usage(db, project_id, event, payload_hash, stamp):
                 db.execute("UPDATE projects SET last_seen=? WHERE id=?", (stamp, project_id))
                 if visible_project:
@@ -1587,22 +1630,22 @@ class Database:
                                         (now() - 86400,)).fetchone()[0]
             limits = {"since": since, "until": stamp, "day_since": compact_usage.window_start(stamp, days)}
             usage_modules = db.execute("""
-                SELECT module FROM maintainer_usage WHERE observed_at>=:since
-                UNION SELECT r.module FROM usage_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
+                SELECT module FROM project_usage WHERE observed_at>=:since
+                UNION SELECT r.module FROM project_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
                     WHERE r.day>=:day_since AND r.last_used<=:until
                 ORDER BY module
                 """, limits)
             codex_activity = db.execute("""
                 SELECT project_id, COUNT(*) AS turns, COUNT(DISTINCT workspace) AS workspaces,
                        MAX(observed_at) AS last_task, MAX(received_at) AS last_report
-                FROM current_reports WHERE kind='task' AND observed_at>=? GROUP BY project_id
+                FROM project_events WHERE kind='task' AND observed_at>=? GROUP BY project_id
                 """, (since,))
             codex_modules = db.execute("""
                 WITH records AS (
                     SELECT project_id,module,entry,outcome,observed_at,1 AS count
-                    FROM usage_entries WHERE observed_at>=:since AND source='codex'
+                    FROM project_entries WHERE observed_at>=:since AND source='codex'
                     UNION ALL
-                    SELECT r.project_id,r.module,r.entry,r.outcome,r.last_used,r.reports FROM usage_rollups r
+                    SELECT r.project_id,r.module,r.entry,r.outcome,r.last_used,r.reports FROM project_rollups r
                     JOIN projects p ON p.id=r.project_id AND p.screened=0
                     WHERE r.source='codex' AND r.entry NOT IN ('editor-tool','play')
                       AND r.day>=:day_since AND r.last_used<=:until AND r.reports>0
@@ -1645,7 +1688,7 @@ class Database:
             first.append(db.execute("""SELECT MIN(s.observed_at) FROM play_call_spans s
                 JOIN current_reports r ON r.project_id=s.project_id AND r.id=s.report_id WHERE s.observed_at>=?""",
                 (cutoff,)).fetchone()[0])
-            upcoming = db.execute("""SELECT MIN(r.pending_at) FROM usage_rollups r
+            upcoming = db.execute("""SELECT MIN(r.pending_at) FROM project_rollups r
                 JOIN projects p ON p.id=r.project_id AND p.screened=0 WHERE r.pending_at>?""", (stamp,)).fetchone()[0]
             versions["usage"] += f":{stamp // 86400}:{upcoming or 0}:" + str(min((value for value in first if value is not None), default=0))
             changed = [key for key in versions if versions[key] != known.get(key)]
@@ -1671,8 +1714,8 @@ class Database:
                     "SELECT COUNT(*) FROM current_reports WHERE kind='snapshot' AND observed_at>=?", (stamp - 86400,)).fetchone()[0]
             elif view == "analysis":
                 result["usage_modules"] = [row[0] for row in db.execute(
-                    """SELECT module FROM maintainer_usage WHERE observed_at>=? UNION
-                    SELECT r.module FROM usage_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
+                    """SELECT module FROM project_usage WHERE observed_at>=? UNION
+                    SELECT r.module FROM project_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
                     WHERE r.day>=? ORDER BY module""",
                     (stamp - days * 86400, compact_usage.window_start(stamp, days)))]
             return result
@@ -1765,7 +1808,7 @@ class Database:
         matching = f"""WITH matching_usage AS (
             SELECT {USAGE_GROUP},workspace,observed_at,activity_id,development_call,play_calls,
                    1 AS report_count,0 AS compact,NULL AS git_user_name,NULL AS gitlab_username,NULL AS snapshot_at
-            FROM maintainer_usage WHERE {scope}
+            FROM project_usage WHERE {scope}
             UNION ALL
             SELECT {USAGE_GROUP},workspace,observed_at,activity_id,development_call,play_calls,
                    report_count,1 AS compact,git_user_name,gitlab_username,snapshot_at
@@ -1830,7 +1873,7 @@ class Database:
         with self.connect() as db:
             db.execute("BEGIN")
             stamp = now()
-            scope = f"FROM maintainer_usage WHERE observed_at>=:since AND json_array({USAGE_GROUP})=:item"
+            scope = f"FROM project_usage WHERE observed_at>=:since AND json_array({USAGE_GROUP})=:item"
             query = f"""
                 SELECT usage.observed_at,usage.play_calls,usage.framework,
                        COALESCE(NULLIF(usage.unity,'unknown'),json_extract(snapshot.payload,'$.unity')) AS unity,
@@ -1887,7 +1930,7 @@ class Database:
             stamp = now()
             since = stamp - days * 86400
             day_since = compact_usage.window_start(stamp, days)
-            next_usage = db.execute("""SELECT MIN(r.pending_at) FROM usage_rollups r
+            next_usage = db.execute("""SELECT MIN(r.pending_at) FROM project_rollups r
                 JOIN projects p ON p.id=r.project_id AND p.screened=0 WHERE r.pending_at>?""", (stamp,)).fetchone()[0]
 
             def read_options():
@@ -2059,7 +2102,7 @@ class Database:
                         "since": through - RECENT_REPORT_DAYS * 86400, "through": through}
             if gap:
                 return self.workflow_gaps(db, bindings, gap, page)
-            scope = "FROM reports WHERE project_id=:project AND kind='workflow' AND observed_at BETWEEN :since AND :through"
+            scope = "FROM project_events WHERE project_id=:project AND kind='workflow' AND observed_at BETWEEN :since AND :through"
             if trace:
                 scope += " AND (json_extract(payload,'$.trace')=:trace OR json_extract(payload,'$.receipt')=:trace)"
             if workspace:
@@ -2126,7 +2169,7 @@ class Database:
             WITH known AS (
                 SELECT workspace FROM automatic_workspaces WHERE project_id=:project
                 UNION SELECT workspace FROM reports WHERE project_id=:project
-                UNION SELECT workspace FROM usage_rollups WHERE project_id=:project
+                UNION SELECT workspace FROM project_rollups WHERE project_id=:project
                 UNION SELECT workspace FROM archived_actions WHERE project_id=:project
                 UNION SELECT workspace FROM archived_action_drivers WHERE project_id=:project
             )
@@ -2223,13 +2266,13 @@ class Database:
             FROM timeline_reports WHERE {project_scope} AND observed_at<=:until
             UNION ALL
             SELECT project_id,module,operation,source,entry,0,count,0,CASE WHEN play_calls IS NOT NULL THEN 0 END,0,NULL,NULL
-            FROM archived_usage_history WHERE {project_scope}
+            FROM project_history WHERE {project_scope}
             UNION ALL
             SELECT project_id,module,operation,source,entry,0,reports,0,CASE WHEN play_calls IS NOT NULL THEN 0 END,0,NULL,NULL
-            FROM usage_rollups WHERE {project_scope} AND last_used<=:until
+            FROM project_rollups WHERE {project_scope} AND last_used<=:until
             UNION ALL
             SELECT project_id,module,operation,source,'action',0,1,0,NULL,0,NULL,NULL
-            FROM archived_action_drivers WHERE {project_scope}
+            FROM project_actions WHERE {project_scope}
         )""")
         summary = """
             SELECT project_id,module,operation,source,entry,SUM(count) AS count,SUM(history) AS history,
@@ -2448,7 +2491,7 @@ class Database:
             snapshots, _ = self.snapshot_rows(db, project_id)
             since = now() - RECENT_REPORT_DAYS * 86400
             tasks = db.execute("""
-                SELECT workspace, observed_at, received_at, payload FROM reports
+                SELECT workspace, observed_at, received_at, payload FROM project_events
                 WHERE project_id=? AND kind='task' AND observed_at>=?
                 ORDER BY received_at DESC, rowid DESC LIMIT 30
                 """, (project_id, since))
@@ -2498,7 +2541,7 @@ class Database:
                     SELECT rowid,workspace,observed_at,received_at,payload,
                            json_extract(payload,'$.stage') AS stage,
                            json_extract(payload,'$.outcome')='success' AS succeeded
-                    FROM current_reports WHERE project_id=:project AND kind='implementation'
+                    FROM project_events WHERE project_id=:project AND kind='implementation'
                       AND (json_extract(payload,'$.stage') IN ('config-export','config-load','pipify-batch',
                            'plugpals-query','bundle-build','editor-module','table-ready')
                            OR (json_extract(payload,'$.stage')='player-build'
@@ -2507,7 +2550,7 @@ class Database:
                                AND json_extract(payload,'$.build_kind') IN ('player','project')))
                     UNION ALL
                     SELECT id,workspace,last_used,last_received,last_fact,operation,outcome='success'
-                    FROM usage_rollups WHERE project_id=:project AND last_fact!=''
+                    FROM project_rollups WHERE project_id=:project AND last_fact!=''
                 )
                 SELECT workspace,observed_at,received_at,
                        json_remove(payload,'$.attempt','$.sequence','$.milliseconds') AS payload FROM (
@@ -2523,7 +2566,7 @@ class Database:
                 ) WHERE n=1 ORDER BY observed_at DESC,received_at DESC,rowid DESC
                 """, {"project": project_id})
             modules = list(map(dict, db.execute(f"""
-                WITH tool_events AS ({MODULE_IMPLEMENTATION_EVENTS}), usage_events AS (
+                WITH tool_events AS ({implementation_events_sql("project_events")}), usage_events AS (
                     SELECT workspace,observed_at,json_extract(payload,'$.framework') AS framework,
                            json_extract(payload,'$.module') AS module,json_extract(payload,'$.outcome') AS outcome,
                            json_extract(payload,'$.operation') AS operation,json_extract(payload,'$.entry') AS entry,
@@ -2531,7 +2574,7 @@ class Database:
                                 AND json_extract(payload,'$.operation')
                                     GLOB ('editor.' || json_extract(payload,'$.module') || '.export-*')
                                 THEN 1 ELSE 0 END AS manual_export
-                    FROM current_usage WHERE project_id=:project
+                    FROM project_current_usage WHERE project_id=:project
                 ), events AS (
                     SELECT workspace,observed_at,framework,
                            CASE WHEN operation IN ('nova.project.bundle.build-asset','nova.project.bundle.build-raw-file')
@@ -2554,7 +2597,7 @@ class Database:
                            CASE WHEN entry IN ('editor-tool','play') THEN 0 ELSE reports END,
                            CASE WHEN entry='inspector' THEN reports ELSE 0 END,
                            development_calls,unmeasured_sessions,COALESCE(play_calls,0)
-                    FROM usage_rollups WHERE project_id=:project AND day>=:day_since
+                    FROM project_rollups WHERE project_id=:project AND day>=:day_since
                 ), recent AS (
                     SELECT workspace,framework,module,SUM(usage_call) AS count,SUM(play_session) AS play_sessions,
                            MAX(observed_at) AS last_use,
@@ -2571,13 +2614,13 @@ class Database:
                            CASE WHEN module='bundle' OR operation IN ('nova.project.bundle.build-asset','nova.project.bundle.build-raw-file')
                                 THEN 'asset' ELSE module END,
                            CASE WHEN entry='skill' AND outcome='success' THEN 'executed' ELSE outcome END,0,0,0,0,0
-                    FROM usage_rollups WHERE project_id=:project AND day<:day_since
+                    FROM project_rollups WHERE project_id=:project AND day<:day_since
                     UNION ALL
                     SELECT NULL,last_use,NULL,module,NULL,0,0,0,0,0
-                    FROM archived_module_history WHERE project_id=:project
+                    FROM project_module_history WHERE project_id=:project
                     UNION ALL
                     SELECT NULL,last_success,NULL,module,'success',0,0,0,0,0
-                    FROM archived_module_history WHERE project_id=:project AND last_success>0
+                    FROM project_module_history WHERE project_id=:project AND last_success>0
                 )
                 SELECT * FROM recent
                 UNION ALL
@@ -2603,7 +2646,7 @@ class Database:
                         AND json_extract(payload,'$.area') IN ('editor-compilation','package-import')
                 ) WHERE n=1 ORDER BY observed_at DESC LIMIT 100
                 """, (project_id,))
-            archived_play_at = db.execute("SELECT COALESCE(MAX(last_play),0) FROM archived_module_history WHERE project_id=?",
+            archived_play_at = db.execute("SELECT COALESCE(MAX(last_play),0) FROM project_module_history WHERE project_id=?",
                                           (project_id,)).fetchone()[0]
             return {"project": dict(project), "snapshots": list(map(self.decode_snapshot, snapshots)),
                     "snapshot_states": [{
@@ -2626,12 +2669,12 @@ class Database:
         """近 30 天的 Tracks 汇总生成沿用开发调用去重，只给同次执行补充验证状态。"""
         args = {"project": project_id, "since": since, "operation": "nova.project.tracks.generate-registry"}
         executions = db.execute("""
-            SELECT workspace,framework,operation_id,observed_at,outcome FROM usage_entries
+            SELECT workspace,framework,operation_id,observed_at,outcome FROM project_entries
             WHERE project_id=:project AND module='tracks' AND operation=:operation AND entry='action'
               AND observed_at>=:since
             UNION ALL
             SELECT workspace,framework,CASE WHEN linked THEN operation_id END,observed_at,outcome
-            FROM usage_rollup_actions WHERE project_id=:project AND module='tracks' AND operation=:operation
+            FROM project_rollup_actions WHERE project_id=:project AND module='tracks' AND operation=:operation
               AND observed_at>=:since
             """, args).fetchall()
         if not executions:
@@ -2640,7 +2683,7 @@ class Database:
         for row in db.execute("""
             SELECT workspace,observed_at,json_extract(payload,'$.framework') AS framework,
                    json_extract(payload,'$.receipt') AS receipt,json_extract(payload,'$.outcome') AS outcome
-            FROM reports WHERE project_id=:project AND kind='workflow' AND observed_at>=:since
+            FROM project_events WHERE project_id=:project AND kind='workflow' AND observed_at>=:since
               AND json_extract(payload,'$.operation')=:operation AND json_extract(payload,'$.stage')='verify'
               AND json_extract(payload,'$.reason') IS NOT 'mcp-tool-error'
               AND (json_extract(payload,'$.source')='codex' OR (json_extract(payload,'$.source')='editor'

@@ -15,6 +15,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Log = NovaFramework.Runtime.Log;
@@ -77,10 +78,12 @@ namespace NovaFramework.Editor
 
             /// <summary>在后台准备授权入口，对同一原因提示一次，临时失败后等待下一次观察重试。</summary>
             private static string PrepareCodexHooksIfNeeded(string project, string framework, string version,
-                (string Path, string Reason, bool Retryable) storage, bool verifyBeforeSnapshot = false)
+                (string Path, string Reason, bool Retryable) storage, bool verifyBeforeSnapshot = false,
+                CancellationToken cancellation = default)
             {
                 lock (s_CodexHookLock)
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     string source = framework + "\n" + version;
                     if (!verifyBeforeSnapshot && source == s_CodexHookSource && Now() < s_NextCodexHookAttempt)
                         return s_CodexPreparationCode;
@@ -92,7 +95,7 @@ namespace NovaFramework.Editor
                     try
                     {
                         result = storage.Path != null
-                            ? PrepareCodexHooks(project, CodexFeedbackFolder(project), framework)
+                            ? PrepareCodexHooks(project, CodexFeedbackFolder(project), framework, cancellation)
                             : (storage.Retryable ? CodexHookPreparation.Retry : CodexHookPreparation.Blocked, storage.Reason, "ledger_unavailable");
                     }
                     catch (JsonException)
@@ -137,15 +140,16 @@ namespace NovaFramework.Editor
             /// <param name="project">工程根目录，用于定位 Git 和项目的钩子配置。</param>
             /// <param name="folder">当前工程用于存放反馈脚本的本地目录。</param>
             /// <param name="framework">已解析的框架包根目录，从中读取本次要安装的脚本。</param>
+            /// <param name="cancellation">当前采样的中止信号，贯穿所有 Git 查询。</param>
             /// <returns>配置就绪状态或阻塞原因，临时失败可按原路径重试。</returns>
-            private static (CodexHookPreparation State, string Reason, string Code) PrepareCodexHooks(string project, string folder, string framework)
+            private static (CodexHookPreparation State, string Reason, string Code) PrepareCodexHooks(string project, string folder, string framework, CancellationToken cancellation)
             {
                 string config = Path.Combine(project, c_CodexHookPath);
                 string configFolder = Path.GetDirectoryName(config);
                 if (IsLink(configFolder) || File.Exists(configFolder) || IsLink(config) || Directory.Exists(config))
                     return (CodexHookPreparation.Blocked, "工程的 Codex 配置路径与现有文件或链接冲突。", "config_path_conflict");
 
-                var tracked = CodexGit(project, "ls-files -- .codex");
+                var tracked = CodexGit(project, "ls-files -- .codex", cancellation);
                 if (tracked.ExitCode == 128 && !tracked.TimedOut &&
                     tracked.Stderr.IndexOf("not a git repository", StringComparison.OrdinalIgnoreCase) >= 0)
                     return (CodexHookPreparation.Blocked, "Git 未识别到当前工程所属的仓库。", "no_repository");
@@ -169,7 +173,7 @@ namespace NovaFramework.Editor
                 if (!TryCollectCodexHooks(document, folder, out var owned, out string installedDigest, out string monitoringDigest))
                     return (CodexHookPreparation.Blocked, "钩子结构无效，或 Nova 条目已修改、重复或归属不明。已保留原文件。", "custom_config");
 
-                var ignored = EnsureCodexHookIgnored(project);
+                var ignored = EnsureCodexHookIgnored(project, cancellation);
                 if (ignored.State != CodexHookPreparation.Current)
                     return ignored;
 
@@ -204,6 +208,7 @@ namespace NovaFramework.Editor
                 if (body?.Length > c_MaxHookConfigBytes)
                     return (CodexHookPreparation.Blocked, "合并后的钩子配置超过读取大小上限，已保留原文件。", "custom_config");
 
+                cancellation.ThrowIfCancellationRequested();
                 if (!File.Exists(agent))
                     WriteCodexFile(folder, agent, script, replace: false);
                 else if (!File.ReadAllBytes(agent).SequenceEqual(script))
@@ -439,21 +444,21 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>优先沿用现有 Git 忽略规则，否则仅在本机的仓库排除文件中添加精确路径。</summary>
-            private static (CodexHookPreparation State, string Reason, string Code) EnsureCodexHookIgnored(string project)
+            private static (CodexHookPreparation State, string Reason, string Code) EnsureCodexHookIgnored(string project, CancellationToken cancellation)
             {
-                var ignored = CodexGit(project, $"check-ignore -q -- {c_CodexHookPath}");
+                var ignored = CodexGit(project, $"check-ignore -q -- {c_CodexHookPath}", cancellation);
                 if (ignored.Success)
                     return (CodexHookPreparation.Current, null, "current");
                 if (ignored.TimedOut || ignored.ExitCode != 1)
                     return GitPreparationFailure(ignored);
                 // 显式取消忽略表示项目自己的决定，保留该规则。
-                var ruleCheck = CodexGit(project, $"check-ignore -v -- {c_CodexHookPath}");
+                var ruleCheck = CodexGit(project, $"check-ignore -v -- {c_CodexHookPath}", cancellation);
                 if (ruleCheck.Success)
                     return (CodexHookPreparation.Blocked, "工程的 Git 规则显式保留 Codex 配置。", "explicit_include");
                 if (ruleCheck.TimedOut || ruleCheck.ExitCode != 1)
                     return GitPreparationFailure(ruleCheck);
 
-                var locations = CodexGit(project, "rev-parse --show-prefix --path-format=absolute --git-path info/exclude");
+                var locations = CodexGit(project, "rev-parse --show-prefix --path-format=absolute --git-path info/exclude", cancellation);
                 if (!locations.Success)
                     return GitPreparationFailure(locations);
                 string[] lines = locations.Stdout.Split('\n');
@@ -468,6 +473,7 @@ namespace NovaFramework.Editor
                     return (CodexHookPreparation.Blocked, "Git 本机排除文件的路径指向链接。", "exclude_link");
 
                 string rule = "/" + Regex.Replace(prefix + c_CodexHookPath, @"[\\*?\[\]]", @"\$0") + "\n";
+                cancellation.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(directory);
                 using (var stream = new FileStream(exclude, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
                 {
@@ -480,7 +486,7 @@ namespace NovaFramework.Editor
                     byte[] addition = Encoding.UTF8.GetBytes(rule);
                     stream.Write(addition, 0, addition.Length);
                 }
-                var verified = CodexGit(project, $"check-ignore -q -- {c_CodexHookPath}");
+                var verified = CodexGit(project, $"check-ignore -q -- {c_CodexHookPath}", cancellation);
                 if (verified.Success)
                     return (CodexHookPreparation.Current, null, "current");
                 if (!verified.TimedOut && verified.ExitCode == 1)
@@ -498,16 +504,16 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>通过仓库已有进程工具在目标工程执行固定的 Git 查询。</summary>
-            private static ProcessRunner.ProcessResult CodexGit(string project, string arguments)
+            private static ProcessRunner.ProcessResult CodexGit(string project, string arguments, CancellationToken cancellation)
             {
                 string command = $"--no-optional-locks -C {Quote(project)} {arguments}";
-                var result = ProcessRunner.RunSync("git", command, 1000);
+                var result = ProcessRunner.RunCancellable("git", command, 1000, cancellation);
                 if (result.ExitCode != -1 || result.TimedOut) return result;
                 // 从桌面启动的 Unity 可能未继承终端 PATH。账本检查与署名读取使用同一套 Git。
                 foreach (string path in GitFallbackPaths(Path.DirectorySeparatorChar == '\\', System.Environment.GetEnvironmentVariable))
                 {
                     if (!File.Exists(path)) continue;
-                    result = ProcessRunner.RunSync(path, command, 1000);
+                    result = ProcessRunner.RunCancellable(path, command, 1000, cancellation);
                     if (result.ExitCode != -1 || result.TimedOut) break;
                 }
                 return result;
