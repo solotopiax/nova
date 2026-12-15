@@ -822,6 +822,89 @@ def recurrence_receipt(db, issue_id):
     return row[0]
 
 
+def issue_environments(db, scopes, owner, through, workspace_frameworks):
+    """按报错工作区读取最后一次采样。SDK、Kit 只认该快照中的同名包，不能用框架版本代替。"""
+    if not owner:
+        return {}
+    current = {}
+    snapshots = db.execute("""
+        SELECT r.project_id,r.workspace,r.observed_at,r.received_at,r.payload,c.checked_at
+        FROM json_each(?) s JOIN reports r ON r.rowid=(
+            SELECT rowid FROM reports WHERE kind='snapshot' AND project_id=json_extract(s.value,'$[0]')
+              AND workspace=json_extract(s.value,'$[1]') AND observed_at<=?
+            ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 1)
+        LEFT JOIN snapshot_checks c ON c.project_id=r.project_id AND c.workspace=r.workspace
+            AND c.snapshot_id=r.id AND c.heartbeat_at<=?
+        """, (encoded(list(scopes)), through, through))
+    for project, workspace, at, received, payload, checked in snapshots:
+        data = json.loads(payload)
+        if owner == FRAMEWORK_PACKAGE:
+            version = data.get("editor_framework")
+            if version in (None, "", "unknown"):
+                version = data.get("framework")
+        else:
+            versions = {p["version"] for p in data["packages"]
+                        if p["id"] == owner and p.get("evidence") != "declared"}
+            version = next(iter(versions)) if len(versions) == 1 else None
+        if package_version(version):
+            current[project, workspace] = (checked or at, received, version, "snapshot", at)
+    if owner == FRAMEWORK_PACKAGE and workspace_frameworks:
+        for scope, (at, received, version) in workspace_frameworks(scopes, through).items():
+            if package_version(version) and (at, received) >= current.get(scope, ())[:2]:
+                current[scope] = (at, received, version, "heartbeat", at)
+    return current
+
+
+def workspace_follow_up(item, fixed, review, owner, sampled_at):
+    """跟进提示只描述这个工作区，不能修改人工处理结果或替其他工作区确认恢复。"""
+    if item["recurrence"]:
+        return "recurred" if fixed and not item["recurrence"]["log"] else "new_record"
+    current = package_version(item["current_version"])
+    if not fixed:
+        return "no_fix"
+    if not current:
+        return "unknown"
+    if current < fixed:
+        return "upgrade"
+    if review and review["state"] == "recovered" and item["reported_version"]:
+        # 复验回执只携带 Framework。扩展包还需有复验前已采到该版本的证据。
+        if owner == FRAMEWORK_PACKAGE:
+            matches = review["verified_version"] == item["current_version"]
+        else:
+            matches = sampled_at <= review["verified_at"]
+        if matches:
+            return "recovered"
+    return "verify"
+
+
+def issue_project_rows(db, issue, reports, workflows, through, workspace_frameworks):
+    """每个项目一行，保留各工作区的版本分布。最近的旧版补报不能盖掉尚未核对的复发。"""
+    owner, fixed = issue["package_id"], package_version(issue["fixed_version"])
+    environments = issue_environments(db, reports, owner, through, workspace_frameworks)
+    projects = {}
+    for scope, item in reports.items():
+        latest = item.pop("latest")
+        at, _, version, source, sampled_at = environments.get(scope, (None,) * 5)
+        review = compilation_review.observation(latest, workflows)
+        log = bool(review and review["origin"] in compilation_review.LOGS)
+        # 补采时间不能证明换版。真实报错与更早的环境冲突时不沿用旧环境。
+        if at and not log and at < latest["observed_at"] and item["reported_version"] != version:
+            at = version = source = None
+        item.update(current_version=version, current_at=at, source=source, log=log,
+                    workspace=scope[1], last_seen=latest["observed_at"],
+                    verification=review and review["state"], verified_at=review and review.get("verified_at"))
+        item["follow_up"] = workspace_follow_up(item, fixed, review, owner, sampled_at)
+        project = projects.setdefault(scope[0], dict(id=scope[0], name=latest["name"], occurrences=0,
+                                      last_seen=item["last_seen"], workspaces=[]))
+        project["occurrences"] += item["occurrences"]
+        project["workspaces"].append(item)
+    priority = ("recurred", "new_record", "upgrade", "unknown", "verify", "no_fix", "recovered")
+    for project in projects.values():
+        states = {w["follow_up"] for w in project["workspaces"]}
+        project["follow_up"] = min(states, key=priority.index)
+    return sorted(projects.values(), key=lambda p: (priority.index(p["follow_up"]), p["name"], p["id"]))
+
+
 class Database:
     def __init__(self, path):
         """初始化服务库，并为历史上报补齐列表使用的接收顺序。"""
@@ -839,11 +922,11 @@ class Database:
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in range(20):
+            if version not in range(21):
                 raise ValueError("数据库版本不受支持。")
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA + compact_usage.SCHEMA + studio.SCHEMA)
-            if version < 19:
+            if version < 20:
                 db.execute("BEGIN IMMEDIATE")
                 version = db.execute("PRAGMA user_version").fetchone()[0]
                 if version < 2:
@@ -947,17 +1030,17 @@ class Database:
             db.execute(MAINTAINER_USAGE)
             db.execute(DASHBOARD_ACTIVITY)
             self.init_dashboard_clock(db)
-            if version < 19:
+            if version < 20:
                 identity.migrate(db, MODULE_DEVELOPMENT_CALL)
                 db.execute("DROP VIEW IF EXISTS dashboard_activity")
                 db.execute(DASHBOARD_ACTIVITY)
-                db.execute("PRAGMA user_version=19")
-            # 旧库的项目活跃时间曾取收件时间。用已按发生时间维护的工作区汇总纠正，避免扫描报告明细。
-            db.execute("""WITH activity AS (
-                    SELECT project_id,MAX(last_seen) AS latest FROM workspace_facts GROUP BY project_id
-                )
-                UPDATE projects SET last_seen=activity.latest FROM activity
-                WHERE projects.id=activity.project_id AND projects.last_seen IS NOT activity.latest""")
+                # 仅迁移时纠正旧库的收件时间。此后名册允许移除工作区，重启不能据此回退项目活跃时间。
+                db.execute("""WITH activity AS (
+                        SELECT project_id,MAX(last_seen) AS latest FROM workspace_facts GROUP BY project_id
+                    )
+                    UPDATE projects SET last_seen=activity.latest FROM activity
+                    WHERE projects.id=activity.project_id AND projects.last_seen IS NOT activity.latest""")
+                db.execute("PRAGMA user_version=20")
 
     @staticmethod
     def init_dashboard_clock(db):
@@ -1181,12 +1264,11 @@ class Database:
             SELECT id,reporter,CASE WHEN source='manual' THEN team_id END,role,
                    CASE WHEN source='manual' THEN source ELSE 'unclaimed' END,updated_by,updated_at FROM members
             WHERE source='manual' OR id IN (SELECT manual_member_id FROM workspace_facts)"""))
-        compact.executemany("""INSERT INTO workspace_facts(project_id,workspace,manual_member_id,updated_by,updated_at)
-                               VALUES(?,?,?,?,?)""", live.execute("""
-            SELECT project_id,workspace,manual_member_id,updated_by,updated_at FROM workspace_facts
-            WHERE manual_member_id IS NOT NULL"""))
-        compact.execute("""INSERT OR IGNORE INTO workspace_facts(project_id,workspace)
-                           SELECT project_id,workspace FROM automatic_workspaces""")
+        compact.executemany("""INSERT INTO workspace_facts(project_id,workspace,manual_member_id,binding_paused,updated_by,updated_at)
+                               VALUES(?,?,?,?,?,?)""", live.execute("""
+            SELECT project_id,workspace,manual_member_id,binding_paused,updated_by,updated_at FROM workspace_facts w
+            WHERE manual_member_id IS NOT NULL OR binding_paused=1 OR EXISTS (
+                SELECT 1 FROM automatic_workspaces a WHERE a.project_id=w.project_id AND a.workspace=w.workspace)"""))
         compact.executemany("INSERT INTO sessions(token_hash,username,csrf,expires_at,account_version) VALUES (?,?,?,?,?)",
                             live.execute("""SELECT token_hash,username,csrf,expires_at,account_version FROM sessions
                                  WHERE expires_at>? OR (expires_at=0 AND account_version IS NOT NULL)""", (now(),)))
@@ -1300,15 +1382,18 @@ class Database:
         with self.connect() as db:
             return db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is not None
 
-    def delete_project(self, project_id, *, expected_screened=False, revoke_tokens=None):
+    def delete_project(self, project_id, *, expected_screened=False, revoke_tokens=None, expected_revision=None):
         """在同一写事务中核对屏蔽状态、删除项目及其上报，并重算共享问题。"""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT screened FROM projects WHERE id=?", (project_id,)).fetchone()
+            row = db.execute("SELECT screened,name,team,created_at FROM projects WHERE id=?", (project_id,)).fetchone()
             if row is None:
                 return False
             if bool(row["screened"]) != expected_screened:
                 raise Conflict("项目屏蔽状态已被更新，请刷新后重试。")
+            if expected_revision is not None and expected_revision != identity.revision(
+                    project_id, row["name"], row["team"], row["created_at"]):
+                raise Conflict("项目登记或归属已变化，请刷新后重新核对。")
             affected = db.execute("SELECT DISTINCT issue_id FROM reports WHERE project_id=? AND issue_id IS NOT NULL",
                                   (project_id,)).fetchall()
             db.execute("DELETE FROM reports WHERE project_id=?", (project_id,))
@@ -2534,16 +2619,9 @@ class Database:
                                                    f"NOT {ISSUE_RECURRED} OR {ISSUE_FIX_MATCH}")
         return summaries, pagination
 
-    def issue_projects(self, issue_id):
-        """读取该问题全部发生记录对应的去重项目，包含较早的上报。"""
-        with self.connect() as db:
-            rows = db.execute("""
-                SELECT DISTINCT p.id,p.name FROM issues i
-                JOIN current_reports r ON r.issue_id=i.id AND r.kind='issue'
-                JOIN projects p ON p.id=r.project_id AND p.screened=0
-                WHERE i.id=? AND i.code!=? ORDER BY p.name COLLATE NOCASE,p.id
-                """, (issue_id, RETIRED_SDK_ISSUE)).fetchall()
-            return {"projects": list(map(dict, rows))} if rows else None
+    def issue_projects(self, issue_id, *, workspace_frameworks=None):
+        """与问题详情共用受影响项目统计，不返回发生原文和处理记录。"""
+        return self.issue_detail(issue_id, workspace_frameworks=workspace_frameworks, projects_only=True)
 
     @staticmethod
     def decode(row):
@@ -2874,12 +2952,52 @@ class Database:
                 WHERE r.project_id=? AND r.id=? AND r.kind='snapshot'""", (project_id, report_id)).fetchone()
             return json.loads(row["payload"]) if row is not None else None
 
-    def issue_detail(self, issue_id):
-        """从同一数据库快照读取维护状态、发生记录和处理备注。"""
+    @staticmethod
+    def issue_evidence(db, issue, through, projects_only):
+        """按记录时间倒序汇总全部可见工作区，原文仍只返回最近 200 条。"""
+        reports = db.execute("""
+            SELECT r.project_id,p.name,r.workspace,r.observed_at,r.received_at,r.payload
+            FROM current_reports r JOIN projects p ON p.id=r.project_id
+            WHERE r.issue_id=? AND r.kind='issue'
+            ORDER BY r.observed_at DESC,r.received_at DESC,r.rowid DESC
+            """, (issue["id"],))
+        occurrences, scopes, compilation_projects = [], {}, set()
+        owner, fixed = issue["package_id"], issue["fixed_version"]
+        for row in reports:
+            report = Database.decode(row)
+            data = report["data"]
+            package, error = issue_report_details(data)
+            if not projects_only and len(occurrences) < 200:
+                report.update(package=package, error_log=error)
+                occurrences.append(report)
+            if data["area"] == "editor-compilation":
+                compilation_projects.add(row["project_id"])
+            scope = row["project_id"], row["workspace"]
+            version = package["version"] if package and package["id"] == owner else None
+            if scope not in scopes:
+                scopes[scope] = dict(latest=report, reported_version=version, occurrences=0,
+                                     reported_versions={}, recurrence=None)
+            item = scopes[scope]
+            item["reported_versions"][version] = None
+            item["occurrences"] += 1
+            if (issue["recurred"] and (not item["recurrence"] or item["recurrence"]["log"])
+                    and row["observed_at"] > issue["handled_through"]
+                    and (not fixed or package_reaches_fix(package, owner, fixed))):
+                evidence = {e["source"]: e["detail"] for e in data["evidence"]}
+                log = compilation_review.origin(data, evidence) in compilation_review.LOGS
+                if not log or not item["recurrence"]:
+                    item["recurrence"] = dict(version=version, at=row["observed_at"], log=log)
+        for item in scopes.values():
+            item["reported_versions"] = list(item["reported_versions"])
+        return occurrences, scopes, compilation_review.workflows(db, compilation_projects, through)
+
+    def issue_detail(self, issue_id, *, workspace_frameworks=None, projects_only=False):
+        """从同一数据库快照读取维护状态、受影响项目、发生记录和处理备注。"""
+        through = now()
         with self.connect() as db:
             db.execute("BEGIN")
             issue = db.execute(f"""
-                SELECT id,area,title,{MAINTAINER_ISSUE_STATUS} AS status,assignee,duplicate_of,fixed_version,package_id,
+                SELECT id,area,title,{MAINTAINER_ISSUE_STATUS} AS status,assignee,duplicate_of,fixed_version,package_id,handled_through,
                        revision,first_seen,{ISSUE_DISPLAY_AT} AS last_seen,{ISSUE_RECURRED} AS recurred,{ISSUE_LATEST_PAYLOAD} AS latest_payload
                 FROM issues i WHERE id=? AND code!=? AND EXISTS (
                     SELECT 1 FROM current_reports visible WHERE visible.issue_id=i.id AND visible.kind='issue')
@@ -2887,26 +3005,22 @@ class Database:
             if issue is None:
                 return None
             summary = issue_summary(issue)
+            summary.pop("handled_through")
             if summary["recurred"]:
                 summary["recurrence_receipt"] = recurrence_receipt(db, issue_id)
-            reports = db.execute("""
-                SELECT r.project_id, p.name, r.workspace, r.observed_at, r.received_at, r.payload
-                FROM current_reports r JOIN projects p ON p.id=r.project_id AND p.screened=0 WHERE r.issue_id=?
-                ORDER BY r.observed_at DESC, r.received_at DESC, r.rowid DESC LIMIT 200
-                """, (issue_id,))
+            occurrences, scopes, events = self.issue_evidence(db, issue, through, projects_only)
+            projects = issue_project_rows(db, issue, scopes, events, through, workspace_frameworks)
+            if projects_only:
+                return dict(projects=projects, fixed_version=issue["fixed_version"], package_id=issue["package_id"])
             history = db.execute(f"""
                 SELECT actor,{MAINTAINER_ISSUE_STATUS} AS status,note,created_at FROM history
                 WHERE issue_id=? ORDER BY id DESC LIMIT 100
                 """, (issue_id,))
-            occurrences = list(map(self.decode, reports))
-            events = compilation_review.workflows(db, {r["project_id"] for r in occurrences
-                                                       if r["data"]["area"] == "editor-compilation"})
             for occurrence in occurrences:
-                occurrence["package"], occurrence["error_log"] = issue_report_details(occurrence["data"])
                 review = compilation_review.observation(occurrence, events)
                 if review:
                     occurrence["compilation"] = review
-            return {"issue": summary, "occurrences": occurrences,
+            return {"issue": summary, "projects": projects, "occurrences": occurrences,
                     "history": list(map(dict, history))}
 
     def project_issue(self, project_id, issue_id):
@@ -2945,18 +3059,31 @@ class Database:
         """单条快速处理与批量处理共用版本检查和历史记录写入。"""
         return self.manage_issues({issue_id: update["revision"]}, update, actor) is not None
 
-    def manage_issues(self, revisions, changes, actor):
+    def manage_issues(self, revisions, changes, actor, *, compilation=None):
         """锁定所选问题并核对全部版本；changes 为 None 时删除，否则逐条保留未指定的字段。"""
         ids = list(revisions)
-        slots = ",".join("?" for _ in ids)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            # 同一编号追加上报时不会改变人工处理版本，需另查打开分组时的接收进度。
+            if compilation:
+                visible = db.execute("""
+                    SELECT r.issue_id,MAX(a.id) AS latest,MAX(r.project_id=?) AS in_project
+                    FROM current_reports r JOIN activity_receipts a
+                      ON a.project_id=r.project_id AND a.report_id=r.id
+                    JOIN issues i ON i.id=r.issue_id
+                    WHERE r.issue_id IN (SELECT value FROM json_each(?))
+                      AND r.kind='issue' AND i.area='editor-compilation'
+                    GROUP BY r.issue_id
+                    """, (compilation["project_id"], encoded(ids))).fetchall()
+                if len(visible) != len(ids) or any(not row["in_project"] or row["latest"] > compilation["through"]
+                                                   for row in visible):
+                    raise Conflict("所选编译问题有新记录或归属已变更，整批未保存。请刷新后重新核对。")
             rows = db.execute(f"""
                 SELECT id,status,assignee,duplicate_of,revision,fixed_version,handled_through,
                        {ISSUE_ELIGIBLE_AT} AS eligible_at,{ISSUE_RECURRED} AS recurred
-                FROM issues i WHERE id IN ({slots}) AND code!=? AND EXISTS (
+                FROM issues i WHERE id IN (SELECT value FROM json_each(?)) AND code!=? AND EXISTS (
                     SELECT 1 FROM current_reports visible WHERE visible.issue_id=i.id AND visible.kind='issue')
-                """, [*ids, RETIRED_SDK_ISSUE]).fetchall()
+                """, (encoded(ids), RETIRED_SDK_ISSUE)).fetchall()
             if len(rows) != len(ids):
                 return None
             for row in rows:
@@ -2968,6 +3095,7 @@ class Database:
                 return self._delete_issue_records(db, ids)
             stamp = now()
             confirmed = changes.get("confirmed_receipt")
+            reviewed = set()
             note = changes.get("note", "")
             if confirmed is not None:
                 row = rows[0]
@@ -2975,12 +3103,14 @@ class Database:
                     raise Conflict("请先保存修复版本，再核对新发生记录。")
                 if not row["recurred"] or recurrence_receipt(db, row["id"]) != confirmed:
                     raise Conflict("发生记录已更新，请重新打开问题核对。")
-                note = "已核对本次新发生，保持已处理。" + ("\n" + note if note else "")
+                reviewed.add(row["id"])
+            if compilation and compilation.get("confirm_recurred"):
+                reviewed.update(row["id"] for row in rows if row["recurred"])
             updates = []
             for row in rows:
                 status = changes.get("status", row["status"])
                 through = row["handled_through"]
-                if confirmed is not None:
+                if row["id"] in reviewed:
                     # 客户端时钟可能稍快，显式核对至少覆盖维护者看到的那次发生。
                     through = max(stamp, row["eligible_at"])
                 elif status == "closed" and row["status"] != "closed":
@@ -2996,6 +3126,8 @@ class Database:
                 refresh_last_at_fix(db, rows[0]["id"])
                 version_note = "修复版本：" + (changes["fixed_version"] or "已清除")
                 note = version_note + ("\n" + note if note else "")
+            reviewed_note = "已核对本次新发生，保持已处理。" + ("\n" + note if note else "")
             db.executemany("INSERT INTO history (issue_id,actor,status,note,created_at) VALUES (?,?,?,?,?)",
-                           ((issue_id, actor, status, note, stamp) for status, _, _, _, issue_id in updates))
+                           ((issue_id, actor, status, reviewed_note if issue_id in reviewed else note, stamp)
+                            for status, _, _, _, issue_id in updates))
             return len(rows)

@@ -381,6 +381,16 @@ def inventory(root: Path, agents_root: Path | None, kind: str, feature: str | No
                 else:
                     scoped = [task for task in candidates if task['id'] in family.get('taskRefs', [])]
             candidates = [x for x in scoped if _contains_query(x, query)]
+            studio = {}
+            if kind == 'tasks' and query:
+                # 保留精确任务 ID 和普通工程匹配。制作原名优先于 adopt 等片段在无关管理项中的命中。
+                for skill, method in nova_issues_agent.studio_candidates(agents_root, query, lookup=True):
+                    studio.setdefault(skill, []).append(method)
+                specific = {x['skill']: x for x in scoped if x['skill'] in studio}
+                if specific and not any(x['id'] == query for x in candidates):
+                    candidates = [specific[s] for s in studio if s in specific] + [
+                        x for x in candidates if not x['skill'].startswith(nova_issues_agent.GAME_PREFIX)]
+                    query_status = 'related'
             if kind == 'tasks' and query and not candidates:
                 candidates = _related_tasks(scoped, query)
                 query_status = 'related' if candidates else 'no_match'
@@ -392,6 +402,9 @@ def inventory(root: Path, agents_root: Path | None, kind: str, feature: str | No
                     report = _task_report(root, agents_root, cov, index, page)
                     errors = report['errors']
                     page = [_task_summary(x) for x in report['items']] if detail == 'summary' else report['items']
+                    for item in page:
+                        if item['skill'] in studio:
+                            item['workflowCandidates'] = studio[item['skill']]
             else:
                 page = [_feature_navigation(root, item) for item in page]
                 if detail == 'summary':
@@ -489,6 +502,45 @@ class _CheckSnapshot:
         return None
 
 
+def _studio_intent_errors(agents_root: Path, skill_ids: set[str], tasks: list[dict]) -> list[str]:
+    """分发前核对手册、只读入口和提示词表。历史包没有分领域入口时沿用原检查。"""
+    prefix = nova_issues_agent.GAME_PREFIX
+    skills = {s for s in skill_ids if s.startswith(prefix)}
+    if not skills:
+        return []
+    base = agents_root / 'Skills'
+    ref = base / 'nova-project-development/references'
+    try:
+        rules = _read(ref / 'studio-intents.json')
+        if not isinstance(rules, dict) or {prefix + key for key in rules} != skills:
+            return ['制作提示分组与已登记入口不一致']
+        guide = (ref / 'studio-workflows.md').read_text(encoding='utf-8').split('## 旧名称与来源')[0]
+        names = re.findall(r'^\| `([a-z][a-z0-9-]*)` \|', guide, re.M)
+        owned = []
+        errors = []
+        for group, rows in rules.items():
+            skill = prefix + group
+            modes = [t['execution']['mode'] for t in tasks if t['skill'] == skill]
+            text = (base / skill / 'SKILL.md').read_text(encoding='utf-8')
+            if modes != ['read-only'] or not isinstance(rows, dict) or not rows:
+                errors.append('制作入口须有唯一只读任务及非空方法表：' + skill)
+                continue
+            if set(rows) != {name for name in names if f'`{name}`' in text}:
+                errors.append('制作方法与入口说明不一致：' + skill)
+            owned.extend(rows)
+            for name, cues in rows.items():
+                if (not isinstance(cues, list) or (not cues) != (name in nova_issues_agent.STUDIO_MANUAL)
+                        or any(not isinstance(c, list) or not 1 <= len(c) <= 3 or
+                               not all(isinstance(field, str) and all(t.strip() for t in field.split('|'))
+                                       for field in c) for c in cues)):
+                    errors.append('制作提示词格式或仅限点名规则错误：' + name)
+        if sorted(owned) != sorted(names):
+            errors.append('每项正式工作流必须恰好归属一个入口')
+        return errors
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return ['无法核对制作提示入口：' + str(exc)]
+
+
 def check(root: Path, agents_root: Path | None = None, *, _snapshot_data: dict | None = None) -> dict:
     """显式全量检查导航、源码/输入指纹和执行契约；不颁发人工语义或运行已审状态。"""
     if _snapshot_data is None:
@@ -533,6 +585,7 @@ def check(root: Path, agents_root: Path | None = None, *, _snapshot_data: dict |
                     errors.append('声明文档不可达：' + path)
         catalog = nova_skills.load_catalog(agents_root)
         skill_ids = {x['id'] for x in catalog['skills']}
+        errors.extend(_studio_intent_errors(agents_root, skill_ids, cov.get('userTasks', [])))
         entries = _entry_context(agents_root, functions)
         mapped_skills = set()
         for family in families:

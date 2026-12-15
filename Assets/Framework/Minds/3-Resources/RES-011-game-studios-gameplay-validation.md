@@ -85,7 +85,7 @@ related:
 
 - 在临时副本中保留 `prototype` 的标识，替换掉它的工作流说明，Nova 原有的清单检查仍通过。这个工具适合发现缺项、重名和改名。同名行把关键判断写错或删掉，需要另外的行为题才能发现。[Nova 工作流表](../../Agents/Skills/nova-project-development/references/studio-workflows.md)
 - 试玩记录的构建号不符或附件为空时，现有离线检查器会报错。把附件换成无关但非空的文件，记录仍能通过格式检查。接手人要打开附件核对它能否证明该条要求，玩家体验还要有实际观察。[试玩检查及退出码](../../Agents/Skills/nova-project-development/references/studio-checks.md#交接记录检查)
-- 当前任务目录查询“试玩”能找到只读的 `studio.playtest.review`。查询“数值平衡”“关卡设计”和 `sprint-plan` 没有直接命中。项目仍可从中文游戏制作入口按需阅读这些方法；专名检索、自然语言选路和实际执行需要各自的证据。[项目入口](../../Agents/Skills/nova-project-development/SKILL.md) · [自然语言开发](../../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md)
+- 初次接入时，任务目录只能从“试玩”找到已有检查任务，缺少数值、关卡和排期的直接入口。现可按“数值平衡”“关卡设计”和 `sprint-plan` 查到对应候选。用词接近也可能意图不同。先看用户要拿到什么，找不到合适候选时用 `find-studio.py --menu` 按用途选择。专名检索、自然语言选路和实际执行需要各自的证据。[项目入口](../../Agents/Skills/nova-project-development/SKILL.md) · [自然语言开发](../../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md)
 
 ### 建议补齐顺序
 
@@ -184,7 +184,7 @@ related:
 - **维护者改哪里。** 设计、岗位和交接方法在 Framework 里各有一份正文，简报、试玩、跨系统验收放入[复杂需求的参考目录](../../Agents/Skills/nova-project-development/references/)。反复发生且拥有独立输入、写集和完成条件的工作，再在 [Agents/Skills](../../Agents/Skills/) 定义受管任务。例如“把这份原始观察整理成项目试玩报告”若需要写盘，要能定位项目目标文件、保留人工批注，重复执行也不会生成多份报告。
 - **成果交给谁。** 静态参考按需读取；改 Prefab、导出表、运行 Player 等操作分别委托当前可用的 Nova 入口。每次交付带上实际构建或运行证据。项目组可以在通过验证的 Framework 版本中取得这些能力，同一个包版本供单人和团队使用。独立插件适合在单独的通用项目体验，其安装不作为 Nova 项目组的前置。
 
-1. **先建立覆盖基线。** 锁定上游提交和许可证，以后按差异复查。仓库维护者按下表把每项连到现有能力、拟补内容或适用范围。用户侧只展示能用的任务和必要资料。现有 Catalog 有 35 项（31 个 Operation、2 个 Workflow、2 个 Router），角色和模板可以是随包参考。已登记技能按 Catalog 全量投影，按需发生在阅读和调用时。[Nova 能力目录](../../Agents/INDEX.md) · [受管技能同步](../../Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)
+1. **先建立覆盖基线。** 锁定上游提交和许可证，以后按差异复查。仓库维护者按下表把每项连到现有能力、拟补内容或适用范围。用户侧只展示能用的任务和必要资料。初次接入时 Catalog 有 35 项（31 个 Operation、2 个 Workflow、2 个 Router）。后续把九类制作目标直接提供给模型选择，工作流之间按已有证据接续，角色和模板仍按需读取。已登记技能按 Catalog 全量投影，按需发生在阅读和调用时。[Nova 能力目录](../../Agents/INDEX.md) · [受管技能同步](../../Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)
 2. **先交付一个能玩的 Nova 纵向切片。** 复用已有只读需求路由和项目文档。需要把简报写进项目时，走已获授权的项目文档操作；进入实现后调用 UI、存档、表等原有任务。用项目本轮的真实需求走通简报、Play 验证、真人试玩、调整与复测。新项目先落实标准启动资源、ConfigMaster、Pipify、PlugPals 和已选依赖；已有工程直接从核实过的基线继续。[开工与入口](../../Docs/Onboarding/PROJECT_STRUCTURE.md) · [现有 UI 更新](../../Agents/Skills/nova-project-update-ui-view/SKILL.md) · [现有存档接入](../../Agents/Skills/nova-project-integrate-persistence/SKILL.md)
 3. **同一切片再做团队交接，并覆盖其余工作域。** 换人、换会话、在同一版本复现一项问题，核实并行与单写者安排。再补内容制作、专项 QA、里程碑、发布和运营；发现独立且反复出现的任务才新增 Operation 或 Workflow，并补真实写入范围、最小证据与适用平台。产品选择归负责人，工程结果取自项目真实工具，游戏发布和 Framework 包发布分别归各自入口。[Nova 执行模型](../../Docs/Onboarding/AI_SKILLS_ACTIONS_MCP.md) · [Player 构建](../../Agents/Skills/nova-project-build-player/SKILL.md)
 4. **最后验证分发、升级与自动化。** 在新消费项目和带自定义内容的已有项目，分别检查安装/升级后的发现、同名冲突、手改保留和版本回退。原生角色文件、钩子若需投放，应另有明确归属和撤销机制。开发仓的反馈准备器支持在本机 Git 忽略的项目配置里与第三方钩子共存，在原位置更新自己的条目。Git 已跟踪的团队配置仍受保护。接入工作室自动化时，要在实际消费版本验证双方的发现、独立授权、启停和触发结果。真正发布前同时核对随包材料、消费者安装和该项目的运行回执。[配置准备实现](../../Scripts/Editor/EditorUtil/EditorUtil.NovaIssues.CodexHooks.cs) · [Nova 自动反馈](../../Docs/Onboarding/NOVA_ISSUES.md)
@@ -207,6 +207,12 @@ related:
 | 维护工作室方法（2） | `skill-improve`、`skill-test` | 归框架维护者，用真实表达、误触发反例和实际结果检验方法，纳入既有 Nova 协作体系维护。 |
 
 三个兼容旧名保留对应关系。`help` 指向 `next-step`，`settings` 指向 `project-settings`，`changelog` 指向 `write-changelog`。若项目需要兼容旧说法，放入自然语言检索别名即可。
+
+## 自然语言入口与使用证据
+
+上游工作流通过具体名称和任务描述供模型选用，部分流程需要明确点名。[原版试玩方法](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/abc0de79d6ceb0b5d7aa693945849b3937afbe6a/.claude/skills/playtest-report/SKILL.md)先区分空白提纲和已有记录。[Codex 适配](https://github.com/JuckZ/Claude-Code-Game-Studios/blob/55aeb5bfa115beaa9a8dafac68d9abafeeaca4af/.agents/skills/playtest-report/SKILL.md)用短入口继续引用原文。归档原件能保证资料可得，无法单独保证模型在读手册前识别到任务。
+
+Nova 复用既有工程操作，并按[独立交付目标](../../Docs/START_HERE.md#日常研发的共同入口)提供只读入口。触发建议允许漏掉或被改选，同一工作区的同版本同轮次才可把建议与选用关联。用自然表达、反例、单点操作和多目标交接分别验证。提纲、玩家实测、修改完成、用户复验应保留各自证据。查阅和选用不推定执行或验收。[查询方法](../../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md#从玩家目标开始) · [观测边界](../../Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)
 
 ## 逐项内容复核
 

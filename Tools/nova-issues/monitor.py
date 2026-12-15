@@ -349,6 +349,16 @@ class Monitor:
                 WHERE p.screened=0 ORDER BY p.name,p.id""",
                 {"now": now, "snapshot": "snapshot", "implementation": "implementation", "issue": "issue"}).fetchall()
 
+    def workspace_frameworks(self, scopes, through):
+        """问题详情只取报错工作区最近一次真实心跳的 Framework 版本。"""
+        with closing(self.connect()) as db:
+            rows = db.execute("""
+                SELECT h.project,h.workspace,h.observed_at,h.received_at,h.framework
+                FROM json_each(?) s JOIN heartbeats h
+                  ON h.project=json_extract(s.value,'$[0]') AND h.workspace=json_extract(s.value,'$[1]')
+                WHERE h.observed_at<=?""", (json.dumps(list(scopes)), through))
+            return {(r[0], r[1]): (r[2], r[3], r[4]) for r in rows}
+
     def _latest_heartbeat(self, db, project, now):
         """与分版本巡检使用相同观察截止时间，未来心跳不能提前解除断流。"""
         return db.execute(
@@ -591,12 +601,14 @@ class Monitor:
             raise sqlite3.OperationalError("首次采集巡检尚未完成")
         result = json.loads(row[0]) if row else {"generated_at": None, "alerts": [], "projects": []}
         with self.database.connect() as db:
-            sql = "SELECT id,name FROM projects WHERE screened=0"
+            sql = "SELECT id,name,team FROM projects WHERE screened=0"
             if report_project:
                 sql += " AND id=?"
-            visible = {r[0]: r[1] for r in db.execute(sql + " ORDER BY name,id", (report_project,) if report_project else ())}
+            registry = db.execute(sql + " ORDER BY name,id", (report_project,) if report_project else ()).fetchall()
+        visible = {r["id"]: r["name"] for r in registry}
         if board:
-            result["registry"] = [{"id": pid, "name": name} for pid, name in visible.items()]
+            # 项目可能刚改组或尚未巡检，卡片归属以当前登记为准。
+            result["registry"] = list(map(dict, registry))
         if versions and report_project in visible:
             result["version_records"] = json.loads(versions[0])
         result["projects"] = [item for item in result["projects"] if item["id"] in visible]

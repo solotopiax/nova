@@ -74,6 +74,170 @@ class IdentityTest(unittest.TestCase):
         rows = self.db.usage_analysis(14, project_id=project, through=through)
         return sum(r["development_calls"] for r in rows), sum(r["play_calls"] or 0 for r in rows)
 
+    def roster(self):
+        status, data, _ = self.http.http("/api/maintainer/identity", headers=self.session)
+        self.assertEqual(status, 200, data)
+        return data
+
+    def remove(self, kind, row, expected=200, *, headers=None):
+        fields = {"workspace": ("project_id", "workspace"), "cross-group": ("project_id", "member_id")}
+        payload = {k: row[k] for k in fields.get(kind, ("id",))}
+        payload["revision"] = row["delete_revision"]
+        status, result, _ = self.http.http("/api/maintainer/identity/" + kind, payload,
+                                            self.session if headers is None else headers, method="DELETE")
+        self.assertEqual(status, expected, result)
+        return result
+
+    def test_team_delete_detaches_only_confirmed_links_and_preserves_roles_and_reports(self):
+        self.snapshot(self.a, self.one, "Alice")
+        self.assign("Alice", "QA", "程序")
+        self.usage(self.a, self.one)
+        team = next(t for t in self.roster()["teams"] if t["name"] == "QA")
+        self.remove("team", team, 401, headers=self.reader)
+        self.remove("team", team, 403, headers=self.session | {"X-Nova-CSRF": ""})
+        self.db.update_team(self.b, "QA", "L组")
+        self.remove("team", team, 409)
+        self.db.set_project_screening(self.b, True, False)
+        self.remove("team", team, 409)
+        self.db.set_project_screening(self.b, False, True)
+        self.db.update_team(self.b, "L组", "QA")
+        self.remove("team", team)
+        self.remove("team", team, 404)
+        info = self.roster()
+        self.assertEqual([t["name"] for t in info["teams"]], ["L组"])
+        self.assertEqual({p["id"]: p["team"] for p in info["projects"]}, {self.a: "", self.b: "L组"})
+        member, = info["unclaimed"]["members"]
+        self.assertEqual((member["role"], member["source"]), ("程序", "manual"))
+        self.assertEqual(self.counts(self.a), (1, 0))
+        with database.Database(self.db.path).connect() as db:
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM teams").fetchone()[0], 1)
+
+    def test_member_delete_recomputes_shared_workspace_and_preserves_other_bindings(self):
+        self.snapshot(self.a, self.one, "Alice")
+        self.snapshot(self.a, self.one, "Bob")
+        self.snapshot(self.a, self.two, "Alice")
+        self.snapshot(self.b, self.three, "Bob")
+        def bind(project, workspace, name):
+            self.post("identity/workspace", dict(project_id=project, workspace=workspace, reporter=name, previous_reporter=""))
+        bind(self.a, self.two, "Bob")
+        old = self.roster()["members"][0]
+        bind(self.b, self.three, "Alice")
+        self.remove("member", old, 409)
+        member = self.roster()["members"][0]
+        self.assertEqual(member["workspace_count"], 3)
+        self.db.set_project_screening(self.b, True, False)
+        self.remove("member", self.roster()["members"][0], 409)
+        self.db.set_project_screening(self.b, False, True)
+        self.remove("member", member)
+        current = self.roster()
+        self.assertEqual([m["reporter"] for m in current["members"]], ["Bob"])
+        self.assertEqual({w["workspace"]: (w["reporter"], w["manual_reporter"]) for w in current["workspaces"]},
+                         {self.one: ("Bob", None), self.two: ("Bob", "Bob"), self.three: ("Bob", None)})
+        with self.db.connect() as db:
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reports WHERE kind='snapshot'").fetchone()[0], 4)
+        self.remove("member", member, 404)
+        self.remove("member", current["members"][0])
+        self.snapshot(self.a, self.two, "Carol")
+        self.remove("member", member, 409)
+        self.post("identity/member", dict(id=member["id"], previous_reporter="Alice", team="L组",
+                                          role="", previous_team="QA", previous_role=""), 409)
+        self.assertEqual(self.read("members")[0]["reporter"], "Carol")
+
+    def test_workspace_removal_does_not_backdate_activity_on_restart(self):
+        self.snapshot(self.a, self.one, "Alice")
+        self.stamp += 30
+        self.snapshot(self.a, self.two, "Bob")
+        self.remove("workspace", self.roster()["workspaces"][0])
+        reopened = database.Database(self.db.path)
+        self.assertEqual(reopened.project_detail(self.a)["project"]["last_seen"], self.stamp)
+        self.assertEqual([r["workspace"] for r in self.roster()["workspaces"]], [self.one])
+
+    def test_workspace_delete_is_scoped_and_new_reports_can_register_again(self):
+        first = self.snapshot(self.a, self.one, "Alice")
+        self.usage(self.a, self.one)
+        self.snapshot(self.b, self.one, "Alice")
+        def workspace():
+            return next(w for w in self.roster()["workspaces"] if w["project_id"] == self.a)
+        old = workspace()
+        self.snapshot(self.a, self.one, "Alice")
+        self.remove("workspace", old, 409)
+        self.remove("workspace", workspace())
+        self.assertEqual(self.http.ingest(first)[0], 200)
+        self.assertEqual([w["project_id"] for w in self.roster()["workspaces"]], [self.b])
+        self.assertEqual(self.read("members")[0]["team"], "L组")
+        self.assertEqual(self.counts(self.a), (1, 0))
+        self.snapshot(self.a, self.one, "Alice")
+        self.assertEqual(workspace()["events"], 1)
+        project = "auto-" + uuid.uuid4().hex
+        self.db.authorize_heartbeat(project, self.two, "fixture", "自动登记", lambda: True)
+        self.remove("workspace", next(w for w in self.roster()["workspaces"] if w["workspace"] == self.two))
+        self.db.reset_history()
+        self.assertFalse(self.roster()["workspaces"])
+        with self.assertRaises(PermissionError):
+            self.db.authorize_heartbeat(project, self.two, "wrong", "自动登记", lambda: True)
+        self.db.authorize_heartbeat(project, self.two, "fixture", "自动登记", lambda: False)
+        self.monitor.record_heartbeat(project, {"workspace": self.two, "observed_at": self.stamp, "data": {
+            "reporter": "Alice", "framework": "0.7.30", "unity": "6000.4.2f1", "os": "linux"}})
+        self.assertEqual(self.roster()["workspaces"][0]["reporter"], "Alice")
+
+    def test_remove_cross_group_pauses_only_confirmed_project_member_until_reclaimed(self):
+        self.snapshot(self.b, self.one, "访客")
+        self.assign("访客", "外部")
+        self.usage(self.b, self.one)
+        self.snapshot(self.a, self.three, "访客")
+        def target():
+            return next(c for c in self.roster()["cross_group"] if c["project_id"] == self.b)
+        old = target()
+        self.usage(self.b, self.two)
+        binding = dict(project_id=self.b, workspace=self.two, reporter="访客", previous_reporter="")
+        self.post("identity/workspace", binding)
+        self.remove("cross-group", old, 409)
+        self.assertEqual(self.counts(self.b), (0, 0))
+        self.assertEqual(self.remove("cross-group", target())["workspaces"], 2)
+        self.snapshot(self.b, self.one, "访客")
+        self.assertEqual([c["project_id"] for c in self.read("cross-group")], [self.a])
+        self.assertEqual(self.counts(self.b), (2, 0))
+        pending = self.roster()["unclaimed"]["workspaces"]
+        self.assertEqual({w["workspace"] for w in pending if w["binding_paused"]}, {self.one, self.two})
+        self.post("identity/workspace", binding, 409)
+        self.post("identity/workspace", binding | {"previous_paused": True, "workspace": self.one, "reporter": ""})
+        self.assertEqual(target()["workspaces"], [self.one])
+        self.assertEqual(self.counts(self.b), (1, 0))
+        self.db.reset_history()
+        self.assertTrue(self.roster()["workspaces"][0]["binding_paused"])
+        self.post("identity/workspace", binding | {"previous_paused": True})
+        self.assertFalse(self.roster()["workspaces"][0]["binding_paused"])
+
+    def test_project_delete_from_roster_checks_assignment_before_deleting(self):
+        old = next(p for p in self.roster()["projects"] if p["id"] == self.a)
+        path = "/api/maintainer/projects/" + self.a + "?revision="
+        self.db.update_team(self.a, "L组", "QA")
+        self.assertEqual(self.http.http(path + old["delete_revision"], headers=self.session, method="DELETE")[0], 409)
+        project = next(p for p in self.roster()["projects"] if p["id"] == self.a)
+        self.assertEqual(self.http.http(path + project["delete_revision"], headers=self.session, method="DELETE")[0], 200)
+        self.assertEqual([p["id"] for p in self.roster()["projects"]], [self.b])
+
+    def test_version19_migration_preserves_manual_binding_and_evidence(self):
+        self.snapshot(self.a, self.one, "访客")
+        self.assign("访客", "L组")
+        self.post("identity/workspace", dict(project_id=self.a, workspace=self.one, reporter="访客", previous_reporter=""))
+        with self.db.connect() as db:
+            db.execute("DROP VIEW workspace_identity")
+            db.execute(identity.VIEWS[0].replace("w.binding_paused=0 AND ", ""))
+            db.execute("ALTER TABLE workspace_facts DROP COLUMN binding_paused")
+            db.execute("PRAGMA user_version=19")
+        for _ in range(2):
+            with database.Database(self.db.path).connect() as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 20)
+                workspace, = identity.directory(db)["workspaces"]
+                self.assertEqual((workspace["binding_paused"], workspace["manual_reporter"],
+                                  workspace["evidence"][0]["samples"]), (0, "访客", 1))
+                self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+        self.remove("cross-group", self.roster()["cross_group"][0])
+        self.assertFalse(self.roster()["cross_group"])
+
     def test_fresh_and_version18_migration_preserves_tokens_and_is_idempotent(self):
         path = self.http.base / "old.sqlite3"
         with closing(sqlite3.connect(path)) as db, db:
@@ -94,7 +258,7 @@ class IdentityTest(unittest.TestCase):
             old = database.Database(path)
             self.assertTrue(old.authorize_project("old", "keep"))
             with old.connect() as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 19)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 20)
                 self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM teams").fetchone()[0], 1)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM project_module_history").fetchone()[0], 1)

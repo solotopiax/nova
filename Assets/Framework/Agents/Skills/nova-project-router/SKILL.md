@@ -20,7 +20,7 @@ description: Use when 处理 Nova 消费项目的日常任务，包括普通代�
 
 ## 路由步骤
 
-日常原则已由首段共同入口统一读取，不需要先选研发 Skill。比较玩法方案、组织复杂需求或协调多个制作阶段时，转入[复杂需求梳理](../nova-project-development/SKILL.md)。例如“做出一局能玩的版本”“整理真人试玩并交给下一位成员”从该页选取玩法、试玩或交接方法。明确的单点操作直接路由对应 Operation，如“把设置页按钮改名”直接定位已有页面或文本源。
+按用户要的结果和已有上下文选入口。制作任务从[共同入口](../../../Docs/START_HERE.md#日常研发的共同入口)选对应方法。例如“做出一局能玩的版本”走[可玩原型](../nova-project-game-prototype/SKILL.md)，“整理真人试玩并交给下一位成员”先走[试玩](../nova-project-game-playtest-ux/SKILL.md)，再交给[接手人](../nova-project-game-onboarding-handoff/SKILL.md)。无需用户点名。多项取舍不清时由[制作与复杂需求梳理](../nova-project-development/SKILL.md)协调，目标明确后不重复梳理。“把设置页按钮改名”直接定位已有页面或文本源。
 
 仅项目自有普通业务源码的文案、常量等局部字面量，且不触及框架调用、配置/表源、序列化资产或生成链时，定位后结束本 Router 的只读阶段，再按项目源码编辑规则完成已授权修改和局部检查。不为这类小改强套页面 Operation 或研发 Skill；配置、资产和正式导出仍走原专用合同。
 

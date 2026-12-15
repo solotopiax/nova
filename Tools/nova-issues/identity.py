@@ -1,11 +1,12 @@
 """项目与成员的团队归属；只维护身份事实，原始使用记录和计数保持不变。"""
 
 from collections import defaultdict
+import hashlib
 import json
 import time
 
 from compact_usage import window_start
-from protocol import InvalidInput
+from protocol import InvalidInput, UUID, int_range, key, obj
 
 ROLES = ("程序", "策划", "美术")
 
@@ -23,6 +24,7 @@ TABLES = (
         machine_name TEXT, project_path TEXT, os TEXT, os_at INTEGER, last_seen INTEGER, last_heartbeat INTEGER,
         events INTEGER NOT NULL DEFAULT 0, member_id INTEGER REFERENCES members(id),
         mixed INTEGER NOT NULL DEFAULT 0, manual_member_id INTEGER REFERENCES members(id),
+        binding_paused INTEGER NOT NULL DEFAULT 0,
         updated_by TEXT, updated_at INTEGER, PRIMARY KEY(project_id,workspace))""",
     """CREATE TABLE IF NOT EXISTS workspace_members (
         project_id TEXT NOT NULL, workspace TEXT NOT NULL, member_id INTEGER NOT NULL REFERENCES members(id),
@@ -53,7 +55,7 @@ VIEWS = (
               CASE WHEN m.team_id IS NULL OR p.team_id IS NULL THEN 'unclaimed'
                    WHEN m.team_id!=p.team_id THEN 'cross-group' ELSE 'local' END AS classification
        FROM workspace_facts w JOIN projects p ON p.id=w.project_id AND p.screened=0
-       LEFT JOIN members m ON m.id=COALESCE(w.manual_member_id,w.member_id)
+       LEFT JOIN members m ON w.binding_paused=0 AND m.id=COALESCE(w.manual_member_id,w.member_id)
        LEFT JOIN teams t ON t.id=m.team_id""",
     """CREATE VIEW IF NOT EXISTS visible_members AS SELECT m.* FROM members m
         WHERE EXISTS (SELECT 1 FROM workspace_members s JOIN projects p ON p.id=s.project_id
@@ -173,6 +175,9 @@ def migrate(db, development_call):
         db.execute(statement)
     if "team_id" not in {row[1] for row in db.execute("PRAGMA table_info(projects)")}:
         db.execute("ALTER TABLE projects ADD COLUMN team_id INTEGER REFERENCES teams(id)")
+    if "binding_paused" not in {row[1] for row in db.execute("PRAGMA table_info(workspace_facts)")}:
+        db.execute("ALTER TABLE workspace_facts ADD COLUMN binding_paused INTEGER NOT NULL DEFAULT 0")
+        db.execute("DROP VIEW IF EXISTS workspace_identity")
     for statement in VIEWS:
         db.execute(statement)
     for name, source in (("project_rollups", "usage_rollups"), ("project_usage", "maintainer_usage"),
@@ -236,13 +241,15 @@ def sync_heartbeats(database, monitor):
             return
 
 
-def assign_member(db, member, team, role, previous_team, previous_role, actor, conflict):
+def assign_member(db, member, team, role, previous_team, previous_role, actor, conflict, *, previous_reporter=None):
     """保留人工清空，按原团队及角色做并发检查。"""
-    row = db.execute("""SELECT COALESCE(t.name,''),COALESCE(m.role,'') FROM visible_members m
+    row = db.execute("""SELECT COALESCE(t.name,''),COALESCE(m.role,''),m.reporter FROM visible_members m
                         LEFT JOIN teams t ON t.id=m.team_id WHERE m.id=?""", (member,)).fetchone()
     if row is None:
         return None
-    if tuple(row) not in ((previous_team, previous_role), (team, role)):
+    if previous_reporter is not None and row[2] != previous_reporter:
+        raise conflict("该成员已被删除，请刷新后重新核对。")
+    if row[:2] not in ((previous_team, previous_role), (team, role)):
         raise conflict("成员归属已变化，请刷新后重试。")
     db.execute("""UPDATE members SET team_id=?,role=?,source='manual',confidence=NULL,basis_project=NULL,
                   updated_by=?,updated_at=? WHERE id=?""",
@@ -251,21 +258,21 @@ def assign_member(db, member, team, role, previous_team, previous_role, actor, c
     return {"id": member, "team": team, "role": role, "source": "manual"}
 
 
-def assign_workspace(db, project, workspace, reporter, previous, actor, conflict):
+def assign_workspace(db, project, workspace, reporter, previous, actor, conflict, *, previous_paused=False):
     """无署名或混用时允许人工绑定到已登记成员，清空恢复自动判断。"""
-    row = db.execute("""SELECT COALESCE(m.reporter,'') FROM workspace_identity w
+    row = db.execute("""SELECT COALESCE(m.reporter,''),w.binding_paused FROM workspace_identity w
                         LEFT JOIN members m ON m.id=w.manual_member_id
                         WHERE w.project_id=? AND w.workspace=?""", (project, workspace)).fetchone()
     if row is None:
         return None
-    if row[0] not in (previous, reporter):
+    if row[0] not in (previous, reporter) or bool(row[1]) != previous_paused:
         raise conflict("工作区归属已变化，请刷新后重试。")
     member = db.execute("SELECT id FROM members WHERE reporter=?", (reporter,)).fetchone()
     if reporter and not member:
         if reporter.casefold() == "unknown" or len(reporter) > 100:
             raise InvalidInput("请填写可识别的上报人。")
         member = (db.execute("INSERT INTO members(reporter) VALUES(?)", (reporter,)).lastrowid,)
-    db.execute("""UPDATE workspace_facts SET manual_member_id=?,updated_by=?,updated_at=?
+    db.execute("""UPDATE workspace_facts SET manual_member_id=?,binding_paused=0,updated_by=?,updated_at=?
                   WHERE project_id=? AND workspace=?""",
                (member[0] if member else None, actor, int(time.time()), project, workspace))
     invalidate(db)
@@ -274,7 +281,7 @@ def assign_workspace(db, project, workspace, reporter, previous, actor, conflict
 
 def directory(db):
     """读取可见项目名册、工作区和待认领队列；不返回任何凭据或原始上报正文。"""
-    projects = list(map(dict, db.execute("""SELECT id,name,team,team_id FROM projects
+    projects = list(map(dict, db.execute("""SELECT id,name,team,team_id,created_at FROM projects
                                             WHERE screened=0 ORDER BY name,id""")))
     members = list(map(dict, db.execute("""
         SELECT m.id,m.reporter,m.team_id,COALESCE(t.name,'') AS team,m.role,m.first_seen,m.last_seen,
@@ -296,7 +303,9 @@ def directory(db):
     for row in db.execute("""SELECT w.*,m.reporter AS manual_reporter FROM workspace_identity w
                              LEFT JOIN members m ON m.id=w.manual_member_id ORDER BY w.last_seen DESC,w.workspace"""):
         reason = []
-        if not row["reporter"]:
+        if row["binding_paused"]:
+            reason.append("已解除跨组关联")
+        elif not row["reporter"]:
             reason.append("多个署名" if row["mixed"] else "缺少署名")
         elif row["member_team_id"] is None:
             reason.append("成员未分组")
@@ -322,7 +331,7 @@ def cross_group(db):
             SELECT project_id,workspace,SUM(reports) AS reports,SUM(development) AS development,
                    SUM(plays) AS plays,MAX(last_used) AS last_used FROM activity GROUP BY project_id,workspace
         )
-        SELECT w.project_id,w.project,w.project_team,w.reporter,w.member_team,
+        SELECT w.project_id,w.project,w.project_team,w.resolved_id AS member_id,w.reporter,w.member_team,
                SUM(w.events) AS events,MAX(w.last_seen) AS last_seen,NULLIF(MAX(a.last_used),0) AS last_used,
                COALESCE(SUM(a.reports),0) AS count,COALESCE(SUM(a.development),0) AS development_calls,
                COALESCE(SUM(a.plays),0) AS play_calls,json_group_array(w.workspace) AS workspaces
@@ -330,6 +339,124 @@ def cross_group(db):
         WHERE w.classification='cross-group' AND (w.events>0 OR a.reports>0)
         GROUP BY w.project_id,w.resolved_id ORDER BY last_seen DESC,w.project_id,w.reporter""")
     return [dict(row, workspaces=json.loads(row["workspaces"])) for row in rows]
+
+
+def revision(*values):
+    """只比较本次确认的对象和关联范围，其他工作区的心跳不打断操作。"""
+    return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+
+
+def _cross_revision(row, workspaces):
+    return revision(row["project_id"], row["project_team"], row["member_id"], row["reporter"],
+                    row["member_team"], sorted(workspaces))
+
+
+def management(db, *, include_cross=True):
+    """为维护台生成删除校验值。名册行与待认领列表引用同一批对象。"""
+    result = directory(db)
+    for p in result["projects"]:
+        p["delete_revision"] = revision(p["id"], p["name"], p["team"], p["created_at"])
+    affected = defaultdict(list)
+    for w in result["workspaces"]:
+        names = {s["reporter"] for s in w["evidence"]}
+        names.add(w["manual_reporter"])
+        for reporter in names:
+            if reporter:
+                affected[reporter].append((w["project_id"], w["workspace"], w["manual_reporter"]))
+        w["delete_revision"] = revision(w)
+    for m in result["members"]:
+        links = sorted(affected[m["reporter"]])
+        m["workspace_count"] = len(links)
+        m["delete_revision"] = revision(m["id"], m["reporter"], m["team_id"], m["role"], m["source"], links)
+    for team in result["teams"]:
+        team["delete_revision"] = revision(team)
+    if include_cross:
+        result["cross_group"] = cross_group(db)
+        for row in result["cross_group"]:
+            row["delete_revision"] = _cross_revision(row, row["workspaces"])
+    return result
+
+
+def _remove_member(db, member, actor, conflict):
+    # 只重算有该署名的工作区。一个人有多个采样来源时仍算一个人。
+    links = db.execute("""SELECT w.project_id,w.workspace,p.screened FROM workspace_facts w
+        JOIN projects p ON p.id=w.project_id
+        WHERE w.member_id=:id OR w.manual_member_id=:id OR EXISTS (
+            SELECT 1 FROM workspace_members s WHERE s.project_id=w.project_id
+            AND s.workspace=w.workspace AND s.member_id=:id)""", {"id": member}).fetchall()
+    if any(row["screened"] for row in links):
+        raise conflict("该成员仍关联已屏蔽项目，请先解除屏蔽并核对归属。")
+    db.execute("DELETE FROM workspace_members WHERE member_id=?", (member,))
+    for project, workspace, _ in links:
+        count, single = db.execute("""SELECT COUNT(DISTINCT member_id),MIN(member_id)
+            FROM workspace_members WHERE project_id=? AND workspace=?""", (project, workspace)).fetchone()
+        db.execute("""UPDATE workspace_facts SET member_id=?,mixed=?,
+            manual_member_id=NULLIF(manual_member_id,?),updated_by=?,updated_at=?
+            WHERE project_id=? AND workspace=?""",
+                   (single if count == 1 else None, count > 1, member, actor, int(time.time()), project, workspace))
+    db.execute("DELETE FROM members WHERE id=?", (member,))
+
+
+def _remove_cross(db, data, actor, conflict):
+    """仅解除这一行对应的工作区。保留署名样本，等待人工重新绑定或恢复自动判断。"""
+    obj(data, ("project_id", "member_id", "revision"))
+    project = key(data["project_id"])
+    member = int_range(data["member_id"], 1, 2**63 - 1)
+    # 与 cross_group 的有活动条件一致。只对没有事件的旧登记查归档，不在写锁下汇总全库用量。
+    rows = db.execute("""SELECT w.workspace,w.project_id,w.project_team,w.resolved_id AS member_id,
+                         w.reporter,w.member_team FROM workspace_identity w
+        WHERE w.project_id=? AND w.resolved_id=? AND w.classification='cross-group'
+          AND (w.events>0 OR EXISTS (SELECT 1 FROM workspace_archive a
+                WHERE a.project_id=w.project_id AND a.workspace=w.workspace AND a.reports>0)
+            OR EXISTS (SELECT 1 FROM usage_rollups u WHERE u.project_id=w.project_id AND u.workspace=w.workspace)
+            OR EXISTS (SELECT 1 FROM maintainer_usage u WHERE u.project_id=w.project_id AND u.workspace=w.workspace))""",
+                      (project, member)).fetchall()
+    if not rows:
+        return None
+    workspaces = [row["workspace"] for row in rows]
+    if _cross_revision(rows[0], workspaces) != data["revision"]:
+        raise conflict("跨组成员或工作区已变化，请刷新后重新核对。")
+    db.executemany("""UPDATE workspace_facts SET manual_member_id=NULL,binding_paused=1,updated_by=?,updated_at=?
+                      WHERE project_id=? AND workspace=?""",
+                   [(actor, int(time.time()), project, w) for w in workspaces])
+    invalidate(db)
+    return {"deleted": True, "workspaces": len(rows)}
+
+
+def remove(db, kind, data, actor, conflict):
+    """调用方持有写事务。名册删除不改上报、历史汇总或客户端登记凭据。"""
+    if kind == "cross-group":
+        return _remove_cross(db, data, actor, conflict)
+    if kind == "workspace":
+        obj(data, ("project_id", "workspace", "revision"))
+        project, workspace = key(data["project_id"]), key(data["workspace"], UUID)
+        target = next((w for w in management(db, include_cross=False)["workspaces"]
+                       if w["project_id"] == project and w["workspace"] == workspace), None)
+    else:
+        obj(data, ("id", "revision"))
+        item = int_range(data["id"], 1, 2**63 - 1)
+        target = next((r for r in management(db, include_cross=False)[kind + "s"] if r["id"] == item), None)
+    if target is None:
+        return None
+    if target["delete_revision"] != data["revision"]:
+        raise conflict("名册或关联范围已变化，请刷新后重新核对。")
+    if kind == "team":
+        if db.execute("""SELECT 1 FROM projects WHERE team_id=? AND screened=1
+            UNION ALL SELECT 1 FROM members WHERE team_id=? AND id NOT IN (SELECT id FROM visible_members)
+            LIMIT 1""", (item, item)).fetchone():
+            raise conflict("该团队仍关联已屏蔽项目或不可见成员，请先核对归属。")
+        db.execute("UPDATE projects SET team='',team_id=NULL WHERE team_id=?", (item,))
+        db.execute("""UPDATE members SET team_id=NULL,updated_by=?,updated_at=? WHERE team_id=?""",
+                   (actor, int(time.time()), item))
+        db.execute("DELETE FROM teams WHERE id=?", (item,))
+    elif kind == "member":
+        _remove_member(db, item, actor, conflict)
+    else:
+        db.execute("DELETE FROM workspace_facts WHERE project_id=? AND workspace=?", (project, workspace))
+    infer(db)
+    invalidate(db)
+    return {"deleted": True}
+
 
 def project_activity(db, project, now):
     """单项目近 30 天按工作区汇总。保留跨组明细供单列展示，不并入项目排行。"""

@@ -4,7 +4,7 @@
 
 本方法是 Nova 协作体系面向项目研发的方法手册。[日常研发的最小原则](DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)是框架开发与消费端共用的短底线，由[共同入口](../START_HERE.md#日常研发的共同入口)路由；本手册解释需要时如何深入处理，不以某个 Skill 被选中作为这些原则的前提。
 
-具体操作继续复用当前安装版本的 Skill 和工具。比较方案、组织游戏制作、试玩或跨阶段交接时，从[复杂需求梳理](../../Agents/Skills/nova-project-development/SKILL.md)选用本轮方法。单人可以承担多个岗位，团队按同一份需求和验收条件分工。
+具体操作继续复用当前安装版本的 Skill 和工具。一个明确的制作目标从[共同入口](../START_HERE.md#日常研发的共同入口)选择相关方法。比较方案或跨阶段协作时，从[制作与复杂需求梳理](../../Agents/Skills/nova-project-development/SKILL.md)选用本轮方法。单人可以承担多个岗位，团队按同一份需求和验收条件分工。
 
 本文是可以试用和修正的方法，不宣称已经证明对所有项目最优。原材料的适用范围、研究依据与未证实主张见[来源分析](../../Agents/Skills/nova-project-development/references/source-analysis.md)。
 

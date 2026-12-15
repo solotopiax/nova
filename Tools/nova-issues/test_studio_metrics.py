@@ -2,13 +2,16 @@
 
 import json
 import unittest
+from unittest.mock import patch
 
+import studio_catalog
 from studio_metrics import FRAMEWORK, summarize
 
 
 START = 1_797_206_400  # UTC 周一
 DAY = 86400
 CURRENT = "0.7.30"
+LATEST = studio_catalog.SUPPORTED_VERSIONS[-1]
 SKILL = "nova-project-build-player"
 
 
@@ -47,8 +50,10 @@ class StudioMetricsTest(unittest.TestCase):
         result = report(row("config", "task"), row("old", "snapshot", day=-1, baseline=True),
                         row("late", "heartbeat", day=30), asset("enabled", "check", "studio", "observation", "enabled"),
                         workflow("start", "started", SKILL, reason="prompt-matched"))
-        self.assertEqual([entry["total"] for entry in result["categories"]], [35, 75, 69, 49, 62, 28])
-        self.assertEqual(len(result["items"]), 318)
+        catalog = studio_catalog.items_for(LATEST)
+        self.assertEqual([entry["total"] for entry in result["categories"]],
+                         [sum(c == "skill" for c, _ in catalog), 75, 69, 49, 62, 28])
+        self.assertCountEqual(((i["category"], i["asset_id"]) for i in result["items"]), catalog.keys())
         self.assertEqual(result["active"], 0)
         self.assertFalse(result["weekly"])
         self.assertTrue(all(entry["penetration"] is None for entry in result["items"]))
@@ -65,11 +70,13 @@ class StudioMetricsTest(unittest.TestCase):
                         row("local", "snapshot", project="c", packages=[package], baseline=True, day=-1),
                         read("local-copy", project="c"),
                         row("bad", "heartbeat", project="d", version="private-version"),
-                        row("ok", "snapshot", project="e", packages=[dict(package, source="registry")]))
+                        row("ok", "snapshot", project="e", version=LATEST,
+                            packages=[dict(package, source="registry", version=LATEST)]))
         self.assertNotIn("private-version", json.dumps(result))
         self.assertEqual([p["coverage"] for p in result["projects"]],
                          ["unsupported", "partial", "unknown", "unknown", "full"])
-        self.assertEqual([p["available"] for p in result["projects"]], [35, 35, 0, 0, 318])
+        self.assertEqual([p["available"] for p in result["projects"]],
+                         [35, 35, 0, 0, len(studio_catalog.items_for(LATEST))])
         self.assertEqual(result["projects"][1]["partial"], 283)
         self.assertEqual(result["gaps"]["unverified"], 1)
         self.assertEqual(result["gaps"]["unknown_version"], 1)
@@ -77,6 +84,67 @@ class StudioMetricsTest(unittest.TestCase):
         self.assertEqual(item(result, "workflow")["available"], 1)
         self.assertEqual(item(result, "workflow")["partial"], 1)
         self.assertEqual(item(result, "workflow")["unknown"], 2)
+
+    def test_routing_uses_matching_release_turns_and_keeps_unlinked_selections_separate(self):
+        """合成下一版目录，不给旧版增补技能。多提示、多选、重放以及跨工作区同名轮次不能放大覆盖率。"""
+        version = "99.0.1"
+        game = "nova-project-game-playtest-ux"
+        other = "nova-project-game-design-balance"
+        general = "nova-project-development"
+        catalog = dict(studio_catalog.items_for(CURRENT))
+        catalog["skill", game] = ()
+        catalog["skill", other] = ()
+        old = [workflow("old-prompt", "started", game, reason="prompt-matched"),
+               asset("old-selection", "workflow", "playtest-report", "select", "confirmed")]
+        previous = report(*old)
+        self.assertIsNone(previous["routing"]["prompt_coverage"])
+        self.assertEqual(item(previous, "workflow")["selected"], 1)
+        events = [
+            workflow("prompt", "started", general, reason="prompt-matched"),
+            workflow("also", "check", game, reason="prompt-target-matched"),
+            workflow("repeat", "check", game, reason="prompt-target-matched"),
+            asset("select", "workflow", "playtest-report", "select", "confirmed"),
+            asset("multi", "workflow", "ux-review", "select", "confirmed"),
+            workflow("fallback", "started", general, trace="two", reason="prompt-matched"),
+            asset("fallback-select", "workflow", "next-step", "select", "confirmed", trace="two"),
+            workflow("no", "started", "nova-task", trace="three", reason="prompt-unmatched"),
+            asset("no-select", "workflow", "prototype", "select", "confirmed", trace="three"),
+            workflow("ordinary", "started", SKILL, trace="four", reason="prompt-matched"),
+            workflow("late", "started", game, trace="five", day=1, reason="prompt-matched"),
+            asset("early", "workflow", "next-step", "select", "confirmed", trace="five"),
+            asset("different", "workflow", "next-step", "select", "confirmed", workspace="another"),
+            asset("unbound", "workflow", "next-step", "select", "confirmed", trace="random"),
+            asset("reading", "workflow", "next-step", "read", "observed", trace="four"),
+            asset("template", "template", "sprint-plan", "select", "confirmed", trace="four"),
+            row("base-only", "heartbeat", project="b"),
+            workflow("base-target", "started", game, project="b", reason="prompt-matched"),
+            workflow("seen", "entry", game),
+            workflow("other-seen", "entry", other),
+            workflow("again", "entry", game),
+            workflow("without", "entry", game, trace="two"),
+            workflow("before", "entry", game, trace="five"),
+            workflow("foreign", "entry", game, trace="five", workspace="another", day=1),
+            workflow("another-entry", "entry", other, project="b"),
+            asset("unapproved", "workflow", "next-step", "select", "confirmed", group="cross-group", project="c"),
+            row("local", "snapshot", project="d", packages=[dict(id=FRAMEWORK, source="local", version=version)]),
+            asset("local-select", "workflow", "next-step", "select", "confirmed", project="d"),
+        ]
+        for event in events:
+            event["data"]["framework"] = version
+        with patch.dict(studio_catalog._ITEMS, {version: catalog}), \
+                patch.object(studio_catalog, "SUPPORTED_VERSIONS", (*studio_catalog.SUPPORTED_VERSIONS, version)):
+            result = report(*old, *reversed(events), events[3])
+            base = report(*(e for e in events if e["project_id"] == "b"))["routing"]
+        self.assertEqual(result["routing"], dict(available=2, observable=1, reporting=2, dedicated=3,
+                         read_suggested=1, read_other=1, read_without_hint=1, read_rate=1 / 3,
+                         general=1, linked=3, with_dedicated=1, with_general=1, without_hint=1, unlinked=3,
+                         prompt_coverage=1 / 3))
+        self.assertEqual((base["dedicated"], base["observable"]), (1, 0))
+        self.assertIsNone(base["prompt_coverage"])
+        self.assertEqual((base["read_suggested"], base["read_other"], base["read_rate"]), (0, 1, 0))
+        self.assertEqual(item(result, "skill", game)["started"], 0)
+        self.assertEqual(result["adopted"], 0)
+        self.assertNotIn("trace", json.dumps(result["routing"]))
 
     def test_two_read_receipts_no_addition_from_entry_or_replay_and_daily_rollups(self):
         first = read("1")

@@ -196,13 +196,17 @@ class DashboardTest(unittest.TestCase):
         initial = self.call("/api/maintainer/workbench")["overview"]
         self.assertEqual(initial["summary"]["pending"], 1)
         self.assertEqual(initial["cards"][0]["health"], "unknown")
+        self.assertEqual(initial["cards"][0]["team"], "QA")
         self.assertEqual(self.call("/api/maintainer/alert-center")["alerts"], [])
         report = self.call(self.read, headers=self.token())
         self.assertIsNone(report["generated_at"])
         self.assertFalse(report["risks"])
         self.assertEqual(report["conclusion"], "等待巡检")
         self.f.patrol()
+        self.db.update_team("project-a", "引擎组", "QA")
         self.db.register("project-b", "未巡检", "")
+        cards = self.call("/api/maintainer/workbench")["overview"]["cards"]
+        self.assertEqual({c["id"]: c["team"] for c in cards}, {"project-a": "引擎组", "project-b": ""})
         self.assertEqual(self.call("/api/maintainer/projects/project-b/diagnosis/internal")["health"], "unknown")
         for p in ("project-a", "project-b"):
             self.db.set_project_screening(p, True, False)

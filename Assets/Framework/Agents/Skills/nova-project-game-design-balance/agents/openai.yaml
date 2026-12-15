@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nova 玩法、关卡与数值平衡"
+  short_description: "拆清玩法规则，推演掉落、经济、战斗和关卡难度，给出可复算依据"
+  default_prompt: "请使用 $nova-project-game-design-balance 算一算玩家要玩多久才能换到奖励，并检查最差情况。"

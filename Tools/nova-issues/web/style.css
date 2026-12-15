@@ -819,6 +819,18 @@ td.mono { font-size: 0.84rem; }
 }
 .project-team { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.22rem 0.55rem; }
 .project-team button { font-size: 0.86rem; white-space: nowrap; }
+.identity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.8rem; width: max-content; max-width: 100%; }
+.identity-actions button { white-space: nowrap; font-size: 0.86rem; }
+.identity-actions button.danger { padding: 0.31rem 0.64rem; }
+.identity-actions .error { flex-basis: 100%; max-width: 16rem; margin: 0.25rem 0; white-space: normal; }
+tr:has(.identity-actions) td small { display: block; margin-top: 0.18rem; overflow-wrap: anywhere; }
+#detail-body > .scroll:has(.identity-actions) + h3 { margin-top: 1.4rem; }
+@container compact (min-width: 32.01rem) {
+  table:has(.identity-actions) :is(th, td):last-child { width: 8.6rem; }
+}
+@container records (min-width: 57.01rem) {
+  table:has(.identity-actions) :is(th, td):last-child { width: 1%; }
+}
 .snapshot-packages { margin-top: 0.85rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
 .snapshot-packages > h3 { margin-bottom: 0.25rem; }
 .hook-evidence { overflow-wrap: anywhere; }
@@ -1138,6 +1150,8 @@ dialog::backdrop { background: rgba(3, 8, 14, 0.74); backdrop-filter: blur(3px);
 }
 
 .dialog-delete { display: grid; justify-items: start; gap: 0.65rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.dialog-delete.project-actions { grid-template-columns: 1fr auto; justify-items: end; }
+.dialog-delete.project-actions .error { grid-column: 1 / -1; }
 .dialog-delete .error { margin: 0; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
 .form-grid { display: grid; gap: 0.9rem; margin-bottom: 1.2rem; }
@@ -1154,7 +1168,36 @@ dialog::backdrop { background: rgba(3, 8, 14, 0.74); backdrop-filter: blur(3px);
   font-family: var(--mono);
   font-size: 0.85rem;
 }
-.issue-projects { margin: 0; padding-left: 1.3rem; overflow-wrap: anywhere; }
+.affected-projects { container: affected / inline-size; }
+.affected-projects > h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 0.7rem; }
+.affected-projects code, .affected-name button { overflow-wrap: anywhere; }
+.affected-projects > .link { margin-top: 0.65rem; }
+.affected-name, .affected-follow { display: grid; justify-items: start; gap: 0.24rem; }
+.affected-name .link { white-space: normal; text-align: left; }
+.affected-name .workspace-toggle, .affected-projects small {
+  display: block; color: var(--muted); font-size: 0.8rem; font-weight: 450;
+}
+.workspace-toggle::before { content: "▸"; margin-right: 0.35rem; }
+.workspace-toggle[aria-expanded="true"]::before { content: "▾"; }
+.issue-versions { display: flex; flex-wrap: wrap; gap: 0.2rem 0.65rem; }
+.issue-workspaces { background: var(--bg-soft); border-radius: var(--radius-sm); padding-inline: 1rem; }
+.issue-workspaces > div {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 0.4rem 1rem; padding-block: 0.7rem; overflow-wrap: anywhere;
+}
+.issue-workspaces > div + div { border-top: 1px solid var(--line); }
+.issue-workspaces > div > code { color: var(--accent); }
+.issue-workspaces small { text-wrap: pretty; }
+@container affected (max-width: 57rem) {
+  .affected-projects .data-grid tbody { grid-template-columns: 1fr; }
+  .affected-projects .data-grid tbody tr.issue-workspace-row { display: block; padding: 0; margin-top: -0.55rem; }
+  .issue-workspace-row td::before { display: none; }
+  .issue-workspaces > div { grid-template-columns: 1fr auto; }
+  .issue-workspaces > div > div { grid-area: 2 / 1 / 3 / -1; }
+  .affected-name { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .affected-projects .data-grid tbody tr:not(.issue-workspace-row) td:last-child { grid-area: 3 / 2; }
+  .affected-projects .data-grid tbody tr:not(.issue-workspace-row) td:nth-child(5) { grid-column: 1 / -1; }
+}
 .occurrence { padding: 0.9rem; margin-bottom: 0.75rem; }
 .occurrence p { margin-bottom: 0.5rem; white-space: pre-line; overflow-wrap: anywhere; }
 .occurrence ul { padding-left: 1.2rem; margin: 0.42rem 0; }
@@ -1435,6 +1478,18 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .compilation-stats { justify-content: flex-end; gap: 0.4rem 1.1rem; font-weight: 600; }
 .compilation-stats > span { white-space: nowrap; }
 .compilation-stats > span:not(.pill) { min-width: 5.1rem; text-align: end; }
+.compilation-stats .compilation-edit { padding: 0.35rem 0.75rem; font-size: 0.85rem; }
+.compilation-scope {
+  display: grid; gap: 0.3rem; padding: 0.8rem 1rem; background: var(--bg-soft);
+  border-radius: var(--radius-sm); overflow-wrap: anywhere;
+}
+.compilation-scope span, .compilation-scope ~ .muted { font-size: 0.85rem; color: var(--muted); margin: 0; }
+.issue-batch-result {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 5;
+  max-width: calc(100vw - 2rem); overflow-wrap: anywhere; pointer-events: none;
+  padding: 0.7rem 1rem; background: var(--surface-raise); color: var(--accent);
+  border: 1px solid var(--accent-line); border-radius: var(--radius-sm); box-shadow: var(--shadow);
+}
 .compilation-unread { color: #ff95a8; }
 .compilation-meta, .compilation-first { grid-column: 2 / -1; }
 .compilation-meta > span + span { border-left: 1px solid var(--line-strong); padding-left: 0.85rem; }
@@ -1464,6 +1519,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .compilation-group > summary { grid-template-columns: 0.8rem minmax(0, 1fr); }
   .compilation-stats { grid-column: 2; grid-row: 3; justify-content: start; }
   .compilation-stats > span:not(.pill) { min-width: 0; }
+  .compilation-stats .compilation-edit { margin-left: auto; }
   .compilation-group .compilation-first { grid-row: 4; }
 }
 @container compilation (max-width: 34rem) {
@@ -1495,16 +1551,17 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* 项目巡检卡片使用现有告警颜色，按钮文字同时给出状态。 */
 .project-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.8rem; }
 .project-card {
-  display: grid; gap: 0.6rem; min-width: 0; padding: 1rem; text-align: left;
+  display: grid; align-content: start; gap: 0.6rem; min-width: 0; padding: 1rem; text-align: left;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line);
   border-top: 3px solid var(--rail, var(--faint)); border-radius: var(--radius-sm);
   font-size: 0.85rem; overflow-wrap: anywhere;
 }
 .project-card.severity-healthy { --rail: var(--accent); }
 .project-card:hover { background: var(--surface-raise); border-color: var(--rail, var(--line-strong)); }
-.project-card-header, .project-card-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
-.project-card-header { justify-content: space-between; }
+.project-card-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
+.project-card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.15rem 0.45rem; }
 .project-card-header strong { font-size: 1rem; }
+.project-card-team { grid-column: 1 / -1; }
 .card-conclusion { color: var(--rail, var(--muted)); }
 
 /* 项目筛选与多列表格按实际可用空间排布，收窄后仍保留每个字段和对应操作。 */

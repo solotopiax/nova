@@ -833,6 +833,15 @@ class NovaSkillsToolTests(unittest.TestCase):
             {
                 "nova-project-router",
                 "nova-project-development",
+                "nova-project-game-onboarding-handoff",
+                "nova-project-game-prototype",
+                "nova-project-game-design-balance",
+                "nova-project-game-art-audio-content",
+                "nova-project-game-playtest-ux",
+                "nova-project-game-architecture-review",
+                "nova-project-game-sprint-planning",
+                "nova-project-game-qa-testing",
+                "nova-project-game-release-live-ops",
                 "nova-project-check-readiness",
                 "nova-project-export-tables",
                 "nova-project-integrate-table",
@@ -990,6 +999,49 @@ class NovaSkillsToolTests(unittest.TestCase):
         for required_evidence_input in ("认证", "账号", "成功探针"):
             self.assertIn(required_evidence_input, evidence_content)
         self.assertIn("$nova-project-integrate-network-api", openai_yaml)
+
+    def test_game_studios_routes_reuse_the_handbook_without_granting_writes(self):
+        """新入口须能从当前手册定位全部正式工作流，任务与机器合同只复用随包只读查询。"""
+        agents = TOOL_PATH.parent.parent
+        catalog = load_tool().load_catalog(agents)
+        coverage = json.loads((agents / "coverage.json").read_text(encoding="utf-8"))
+        family = next(row for row in coverage["features"] if row["id"] == "framework.agents.tools")
+        skills = {item["id"] for item in catalog["skills"] if item["id"].startswith("nova-project-game-")}
+        self.assertEqual(skills, set(catalog["capabilityGroups"]["game-studios"]))
+        self.assertTrue(skills.issubset(family["skills"]))
+        tasks = {item["skill"]: item for item in coverage["userTasks"] if item["id"].startswith("studio.game.")}
+        self.assertEqual(skills, set(tasks))
+        manual = agents / "Skills" / "nova-project-development" / "references"
+        guide = (manual / "studio-workflows.md").read_text(encoding="utf-8").split("## 旧名称与来源")[0]
+        names = re.findall(r"^\| `([a-z-]+)` \|", guide, re.MULTILINE)
+        self.assertEqual(75, len(names))
+        used = []
+        lookup = json.loads((manual / "contract.json").read_text(encoding="utf-8"))
+        entries = {a["entry"] for a in lookup["actionAdapters"] if 'find-studio.py" <query>' in a["entry"]}
+        self.assertEqual(2, len(entries))
+        for skill in sorted(skills):
+            with self.subTest(skill=skill):
+                folder = agents / "Skills" / skill
+                task = tasks[skill]
+                self.assertEqual("studio.game." + skill.removeprefix("nova-project-game-"), task["id"])
+                self.assertIn(task["id"], family["taskRefs"])
+                self.assertEqual(f"Assets/Framework/Agents/Skills/{skill}/SKILL.md", task["reference"])
+                self.assertEqual("read-only", task["execution"]["mode"])
+                self.assertEqual({("cli", entry, "direct") for entry in entries}, {
+                    (a["kind"], a["entry"], a["relation"]) for a in task["execution"]["adapters"]
+                })
+                contract = json.loads((folder / "references/contract.json").read_text(encoding="utf-8"))
+                self.assertEqual("router", contract["kind"])
+                self.assertEqual(["read"], contract["effects"])
+                self.assertEqual([], contract["writeScope"]["allow"])
+                self.assertEqual([], contract["requires"])
+                self.assertEqual({("cli", entry) for entry in entries}, {
+                    (a["kind"], a["entry"]) for a in contract["actionAdapters"]
+                })
+                description = (folder / "SKILL.md").read_text(encoding="utf-8")
+                used.extend(name for name in names if f"`{name}`" in description)
+                self.assertIn("$" + skill, (folder / "agents/openai.yaml").read_text(encoding="utf-8"))
+        self.assertCountEqual(names, used, "每个工作流应有一个主要制作入口")
 
     def test_current_catalog_registers_event_persist_scene_sdk_and_diagnostics_wave(self):
         """本轮八项能力必须保持业务写入、只读诊断与受控 Action 的边界。"""

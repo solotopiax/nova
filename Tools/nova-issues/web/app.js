@@ -924,6 +924,15 @@ function compilationGroup(group, onSaved) {
   const groupedLog = members.length > 1 && (group.kind === "log" || group.kind === "scan");
   head.append(node("strong", compilationTime(info, groupedLog)), node("span", label));
   stats.append(compilationStatus(info), node("span", `${members.length} 个问题`), unread);
+  const through = data.activity.latest;
+  const edit = button("批量处理", event => {
+    event.preventDefault();
+    openCompilationBatch(group, through, onSaved);
+  }, "primary compilation-edit");
+  edit.setAttribute("aria-label", `批量处理 ${group.name} ${compilationTime(info)} 的编译问题`);
+  edit.disabled = !members.some(item => !item.duplicate_of);
+  edit.title = edit.disabled ? "已合并的问题请到合并目标处理" : "跨页处理当前组，可按错误码选择";
+  stats.append(edit);
   const meta = node("span", null, "compilation-meta");
   meta.append(node("span", `工作区 ${group.workspace}`));
   if (info.framework && info.framework !== "unknown") meta.append(node("span", `Framework ${info.framework}`));
@@ -992,6 +1001,102 @@ function issueRows(issues, checkboxFor) {
   return result;
 }
 
+// 项目跟进只解释版本和复验依据，不作为问题的处理状态。
+const projectFollowUp = {
+  recurred: ["疑似复发", "urgent"], new_record: ["处理后有新记录", "warning"],
+  upgrade: ["待升级", "warning"], verify: ["已升级，待验证", "info"],
+  recovered: ["已恢复", "success"], unknown: ["版本待确认", "quiet"], no_fix: ["未登记修复版", "quiet"],
+};
+
+function issueVersions(versions) {
+  const values = [...new Set(versions.map(v => v || "未知"))];
+  const box = node("div", null, "issue-versions");
+  for (const value of values) box.append(node("code", value));
+  return box;
+}
+
+function workspaceEvidence(workspaces) {
+  const list = node("div", null, "issue-workspaces");
+  for (const w of workspaces) {
+    const line = node("div");
+    const key = node("code", w.workspace.slice(0, 10));
+    key.title = w.workspace;
+    const source = w.source === "heartbeat" ? "心跳" : "快照";
+    const evidence = w.current_version ? `${source}确认于 ${preciseStamp(w.current_at)}` : "缺少可核实的同包版本";
+    const text = node("div", `报错 ${w.reported_versions.map(v => v || "未知").join("、")}　→　当前 ${w.current_version || "未知"}`);
+    const recorded = w.log ? "日志补采于" : "最近记录于";
+    text.append(node("small", evidence), node("small", `${recorded} ${preciseStamp(w.last_seen)} · ${w.occurrences} 条`));
+    if (w.recurrence && (w.recurrence.at !== w.last_seen || w.recurrence.version !== w.reported_version)) {
+      const { log, version, at } = w.recurrence;
+      text.append(node("small", `触发提醒的版本 ${version || "未知"} · ${log ? "补采于" : "记录于"} ${preciseStamp(at)}`));
+    }
+    if (w.verified_at) {
+      const result = { recovered: "编译复验通过", partial: "复验覆盖不足", failed: "后续编译失败" };
+      text.append(node("small", `${result[w.verification] || "复验结果待核实"} · ${preciseStamp(w.verified_at)}`));
+    }
+    line.append(key, text, pill(...projectFollowUp[w.follow_up]));
+    list.append(line);
+  }
+  return list;
+}
+
+/** 项目数、报错版本及工作区证据都取完整汇总，不从最近 200 条发生记录倒推。 */
+function affectedProjects(projects, issue) {
+  const box = panel(`受影响项目 · ${projects.length}`);
+  const heading = box.querySelector("h2");
+  heading.append(pill(issue.fixed_version ? `修复版本 ${issue.fixed_version}` : "未登记修复版本", "quiet"));
+  box.classList.add("affected-projects");
+  const scope = node("p", null, "muted");
+  if (issue.package_id) scope.append(node("code", issue.package_id), " · ");
+  scope.append("仅统计报错工作区。展开查看版本来源和复验结果。");
+  const grid = node("div");
+  const headers = ["项目", "报错版本", "当前版本", "跟进情况", "最近记录", "记录次数"];
+  const names = new Map();
+  for (const p of projects) names.set(p.name, (names.get(p.name) || 0) + 1);
+  function row(project) {
+    const workspaces = project.workspaces;
+    const name = node("div", null, "affected-name");
+    const label = names.get(project.name) > 1
+      ? `${project.name} · ${project.id.replace(/^auto-/, "").slice(0, 10)}` : project.name;
+    name.append(unreadButton("projects", project.id, label, ids => {
+      if (dialogHasEdits?.() && !window.confirm("有未保存的修改。确定放弃修改并查看项目吗？")) return;
+      return openProject(project.id, ids);
+    }));
+    let detail;
+    const toggle = button(`${workspaces.length} 个工作区`, () => {
+      if (!detail) {
+        detail = node("tr", null, "issue-workspace-row");
+        const cell = detail.insertCell();
+        cell.colSpan = headers.length;
+        cell.append(workspaceEvidence(workspaces));
+        toggle.closest("tr").after(detail);
+      } else detail.hidden = !detail.hidden;
+      toggle.setAttribute("aria-expanded", String(!detail.hidden));
+    }, "link workspace-toggle");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-label", `${label} 的 ${workspaces.length} 个工作区`);
+    name.append(toggle);
+    const follow = node("div", null, "affected-follow");
+    follow.append(pill(...projectFollowUp[project.follow_up]));
+    const count = workspaces.filter(w => w.follow_up === project.follow_up).length;
+    if (count < workspaces.length) follow.append(node("small", `${count} / ${workspaces.length} 个工作区`));
+    return [name, issueVersions(workspaces.flatMap(w => w.reported_versions)),
+      issueVersions(workspaces.map(w => w.current_version)), follow, tableTime(project.last_seen), project.occurrences];
+  }
+  const preview = 6;
+  const paint = all => grid.replaceChildren(table(headers, projects.slice(0, all ? projects.length : preview).map(row)));
+  paint(false);
+  box.append(scope, grid);
+  if (projects.length > preview) {
+    const more = button(`查看全部 ${projects.length} 个项目`, () => {
+      paint(true);
+      more.hidden = true;
+    }, "link");
+    box.append(more);
+  }
+  return box;
+}
+
 /** 读取当前问题的项目名单，关闭弹窗后忽略该次查询结果。 */
 async function openIssueProjects(id) {
   visitDialog({ kind: "affected", id });
@@ -1000,15 +1105,10 @@ async function openIssueProjects(id) {
   const options = { closeOnBackdrop: true };
   openDialog(title, [loading], options);
   try {
-    const { projects } = await request(`/api/maintainer/issues/${id}/projects`);
+    const result = await request(`/api/maintainer/issues/${id}/projects`);
+    const { projects } = result;
     if (!loading.isConnected || !byId("details").open) return;
-    const list = node("ul", null, "issue-projects");
-    for (const project of projects) {
-      const item = node("li");
-      item.append(unreadButton("projects", project.id, project.name, ids => openProject(project.id, ids)));
-      list.append(item);
-    }
-    openDialog(title, [projects.length ? list : node("p", "暂无受影响的项目", "empty")], options);
+    openDialog(title, [projects.length ? affectedProjects(projects, result) : node("p", "暂无受影响的项目", "empty")], options);
   } catch (failure) {
     if (loading.isConnected && byId("details").open) openDialog(title, [node("p", failure.message, "error")], options);
   }
@@ -1092,11 +1192,15 @@ function projectRows(projects) {
 }
 
 /** 屏蔽只改变维护台可见范围；项目上报留在服务端，解除后会重新纳入页面和统计。 */
+function setProjectScreening(project, screened) {
+  return request(`/api/maintainer/projects/${encodeURIComponent(project.id)}/screening`, {
+    screened, previous_screened: !screened,
+  });
+}
+
 async function toggleProjectScreening(project, screened) {
   try {
-    await request(`/api/maintainer/projects/${encodeURIComponent(project.id)}/screening`, {
-      screened, previous_screened: !screened,
-    });
+    await setProjectScreening(project, screened);
     await refresh(true);
   } catch (failure) {
     showError(byId("page-error"), failure.message);
@@ -1108,7 +1212,7 @@ function screenedProjectRows(projects) {
     const restore = button("解除屏蔽", () => toggleProjectScreening(project, false), "primary");
     const target = `${project.name}（${project.id}）`;
     restore.setAttribute("aria-label", `解除屏蔽 ${target}`);
-    const remove = deleteAction(`/api/maintainer/screened-projects/${encodeURIComponent(project.id)}`,
+    const remove = recordActions(`/api/maintainer/screened-projects/${encodeURIComponent(project.id)}`,
       projectDeletionMessage(project.name, project.id), {
         label: "删除项目", ariaLabel: `删除项目 ${target}`, restore,
       });
@@ -1268,7 +1372,8 @@ function overviewPanel(result, strip) {
   for (const card of cards) {
     const tile = button(null, () => openProject(card.id), "project-card severity-" + card.health);
     const top = node("span", null, "project-card-header");
-    top.append(node("strong", card.name), node("span", card.conclusion, "card-conclusion"));
+    top.append(node("strong", card.name), node("span", card.conclusion, "card-conclusion"),
+      node("span", `项目组 · ${card.team || "未分组"}`, "project-card-team muted"));
     const lag = card.release_count == null ? "版差待确认" : card.release_count ? `落后 ${card.release_count} 版` : "已是最新";
     const beat = card.health === "unknown" ? "待巡检" : card.heartbeat_at
       ? `${stamp(card.heartbeat_at)} · ${heartbeatAgeText(card.heartbeat_age)}` : "暂无心跳";
@@ -1278,7 +1383,6 @@ function overviewPanel(result, strip) {
     }
     tile.append(top, node("span", `Framework ${reportedVersion(card.framework)} · ${lag}`),
       node("span", "心跳 " + beat, "muted"), counts);
-    if (card.known_defect) tile.append(node("span", "版本可能影响心跳采集", "card-conclusion"));
     grid.append(tile);
   }
   if (!cards.length) grid.append(node("p", "暂无可见项目。", "empty"));
@@ -1510,6 +1614,8 @@ async function loadWorkbench(box, strip, current) {
         }
         return list;
       });
+      // 即使可见计数相同，处理版本也可能已变更，不能沿用上次渲染时绑定的编号和版本。
+      rows.dataset.issueRevision = data.versions.issues;
       const more = button(`去问题列表处理（共 ${counts.open_issues || 0} 条待处理）`, () => openView("issues"), "secondary");
       children.push(panel("待处理问题", rows, more));
     }
@@ -2516,6 +2622,55 @@ function studioProjects(result) {
   ];
 }
 
+/** 提示只统计有专门入口的版本。工作流结果沿用所有版本的独立回执，不用提示数推算采用。 */
+function studioRouting(result) {
+  const route = result.routing;
+  const workflow = result.categories.find(row => row.category === "workflow");
+  const cards = node("div", null, "studio-breakdown");
+  if (!route?.available) {
+    cards.append(panel("提交时的提示", node("p", route
+      ? "本期未见可核实的专门制作入口版本。旧版通用入口不能补算为专门提示。"
+      : "当前服务尚未提供入口统计。", "muted")));
+  } else {
+    const hints = n => route.reporting ? `${n} 轮` : "缺提交记录";
+    const linked = n => route.linked ? `${n} 轮` : studioNoRate;
+    cards.append(
+      panel("提交时的提示", fields([
+        ["有专门制作入口", `${route.available} 个项目`],
+        ["有提交记录", `${route.reporting} 个项目`],
+        ["有制作观测回执", `${route.observable} 个项目`],
+        ["提示专门制作入口", hints(route.dedicated)],
+        ["仅提示通用研发入口", hints(route.general)],
+      ]), node("p", "同一轮提示多个制作入口只计一次，专门入口优先。提交记录来自基础反馈，选用记录需单独开启制作观测。", "muted")),
+      ...(route.read_suggested == null ? [] : [panel("专门制作入口的查阅", fields([
+        ["读过建议入口", hints(route.read_suggested)],
+        ["只读了其他制作入口", hints(route.read_other)],
+        ["提示后未见查阅", hints(route.dedicated - route.read_suggested - route.read_other)],
+        ["建议入口查阅率", studioRate(route.read_rate, route.read_suggested, route.dedicated)],
+        ["无专门提示也有查阅", hints(route.read_without_hint)],
+      ]), node("p", "同轮读过任一建议入口计一次，分母为有专门提示的轮次。缺回执时无法判断是否查阅。查阅、选用、执行分别统计。", "muted"))]),
+      panel("选用工作流之前", fields([
+        ["见到专门提示", linked(route.with_dedicated)],
+        ["仅见通用研发提示", linked(route.with_general)],
+        ["未见这两类提示", linked(route.without_hint)],
+        ["专门提示覆盖率", studioRate(route.prompt_coverage, route.with_dedicated, route.linked)],
+        ["未关联提交的选用", route.observable ? `${route.unlinked} 个编号` : "缺观测回执"],
+      ]), node("p", "分母只含同项目、工作区和版本中能关联提交的选用轮次。无法判断是谁点名或推荐是否正确，普通请求和未关联记录不作分母。", "muted")),
+    );
+  }
+  const count = n => workflow.observable ? `${n} 项` : "缺观测回执";
+  cards.append(panel("工作流结果 · 全部版本", fields([
+    ["有观测回执", `${workflow.observable} 个项目`],
+    ["明确选用", count(workflow.selected)],
+    ["确认开始", count(workflow.started)],
+    ["实际执行", count(workflow.executed)],
+    ["首次执行成功", count(workflow.success)],
+    ["有复验结果", count(workflow.verified)],
+    ["确认里程碑交付", count(workflow.delivered)],
+  ]), node("p", "同一任务的同一工作流每阶段只计一次。一次可选多项，复验含未通过。各阶段只看收到的证据，缺记录无法判断是否实际使用。", "muted")));
+  return [cards];
+}
+
 /** 核对脚本只产生系统检查结果，专业评审以应评清单和结论为准。 */
 function studioDelivery(result) {
   const names = { qa: "QA 核对", playtest: "试玩核对", "delivery-stop": "交付检查" };
@@ -2605,7 +2760,7 @@ function studioSummary(result) {
   tabs.setAttribute("aria-label", "制作体系统计内容");
   const body = node("div");
   const sections = [
-    ["assets", "能力清单", studioAssets], ["projects", "项目与团队", studioProjects],
+    ["assets", "能力清单", studioAssets], ["routing", "入口与选用", studioRouting], ["projects", "项目与团队", studioProjects],
     ["delivery", "交付与评审", studioDelivery], ["gaps", "观测缺口", studioGaps],
   ];
   const controls = sections.map(([key, title]) => button(title, () => {
@@ -2683,50 +2838,107 @@ async function openIdentity(section = "unclaimed") {
   const loading = node("p", "正在读取归属…", "muted");
   openDialog("团队与成员", [loading]);
   try {
-    const info = await request("/api/maintainer/identity");
+    const path = "/api/maintainer/identity";
+    let info = await request(path);
     if (!loading.isConnected || !byId("details").open) return;
-    const pending = info.unclaimed;
     const actions = node("div", null, "toolbar");
     for (const [key, title] of [
-      ["unclaimed", `待认领 · ${pending.workspaces.length} 个工作区`],
+      ["unclaimed", "待认领"],
       ["teams", "团队与项目"], ["members", "成员"], ["workspaces", "工作区"], ["cross", "跨组访问"],
     ]) actions.append(button(title, () => show(key), key === section ? "primary" : "secondary"));
 
+    function projectLabel(name, id, team) {
+      const label = node("div", name);
+      if (team) label.append(node("small", team, "muted"));
+      if (info.projects.some(p => p.name === name && p.id !== id)) label.append(node("small", id, "muted mono"));
+      return label;
+    }
+
+    function controls(kind, row, title, target, message, edit) {
+      const box = node("div", null, "identity-actions");
+      const error = node("p", "", "error");
+      error.hidden = true;
+      error.setAttribute("role", "alert");
+      const retry = button("刷新名册", () => openIdentity(section), "link");
+      retry.hidden = true;
+      const remove = button(title, async () => {
+        if (remove.disabled || !window.confirm(message)) return;
+        const buttons = byId("detail-body").querySelectorAll("button");
+        for (const item of buttons) item.disabled = true;
+        let deleted = false;
+        try {
+          if (kind === "project") {
+            await request(`/api/maintainer/projects/${encodeURIComponent(row.id)}?revision=${row.delete_revision}`, undefined, "DELETE");
+          } else {
+            const key = kind === "workspace" ? { project_id: row.project_id, workspace: row.workspace }
+              : kind === "cross-group" ? { project_id: row.project_id, member_id: row.member_id } : { id: row.id };
+            await request(path + "/" + kind, { ...key, revision: row.delete_revision }, "DELETE");
+          }
+          deleted = true;
+          void refresh(true);
+          const latest = await request(path);
+          if (!box.isConnected || !byId("details").open) return;
+          info = latest;
+          keepReading(byId("detail-body"), () => show(section));
+        } catch (failure) {
+          showError(error, (deleted ? "删除成功，名册刷新失败。 " : "") + failure.message);
+          retry.hidden = false;
+        } finally {
+          for (const item of buttons) item.disabled = false;
+          remove.disabled = deleted;
+        }
+      }, "danger");
+      remove.setAttribute("aria-label", `${title} ${target}`);
+      if (edit) box.append(edit);
+      box.append(remove, error, retry);
+      return box;
+    }
+
     function memberTable(rows) {
-      return table(["上报人", "团队", "角色", "归属依据", "最近出现", "维护"], rows.map(m => {
+      return table(["上报人", "团队", "角色", "归属依据", "最近出现", "操作"], rows.map(m => {
         const project = info.projects.find(p => p.id === m.basis_project);
         const source = m.source === "manual" ? `人工 · ${m.updated_by}`
           : project ? `推导 · ${project.name} 占 ${Math.round(m.confidence * 100)}%` : "待确认";
-        return [m.reporter, m.team || "未分组", m.role, source, stamp(m.last_seen),
-          button("分配", () => editIdentity(info, m, null, section), "link")];
+        return [m.reporter, m.team || "未分组", m.role, source, tableTime(m.last_seen),
+          controls("member", m, "删除成员", m.reporter,
+            `确定删除成员「${m.reporter}」吗？\n\n移除该成员的角色、分组和署名关联，重新判断 ${m.workspace_count} 个工作区的归属。保留工作区和历史上报。收到新的同名上报后会重新登记。`,
+            button("分配", () => editIdentity(info, m, null, section), "link"))];
       }));
     }
 
     function workspaceTable(rows) {
-      return table(["目标项目", "工作区", "上报人", "依据", "上报条数", "最近出现", "维护"], rows.map(w => {
+      return table(["目标项目", "工作区", "上报人", "依据", "上报条数", "最近出现", "操作"], rows.map(w => {
         const id = node("span", w.workspace.slice(0, 10), "mono");
         id.title = [w.workspace, w.os, ...w.evidence.map(e => `${e.reporter} · ${e.source} × ${e.samples}`)].filter(Boolean).join(" / ");
         const reason = w.reasons.join("、") || (w.classification === "local" ? "同组" : "跨组");
-        return [w.project, id, w.reporter, (w.manual_reporter ? "人工 · " : "") + reason, w.events,
-          stamp(w.last_seen), button("绑定", () => editIdentity(info, null, w, section), "link")];
+        return [projectLabel(w.project, w.project_id), id, w.reporter, (w.manual_reporter ? "人工 · " : "") + reason, w.events,
+          tableTime(w.last_seen), controls("workspace", w, "删除工作区", w.project + " " + w.workspace,
+            `确定从「${w.project}」删除工作区吗？\n项目标识 ${w.project_id}\n工作区 ${w.workspace}\n\n删除名册记录、绑定和署名样本，保留历史上报和上报凭据。收到新上报后会重新登记。`,
+            button("绑定", () => editIdentity(info, null, w, section), "link"))];
       }));
     }
 
     function show(key) {
       if (key !== section) visitDialog({ kind: "identity", section: key });
       section = key;
+      const pending = info.unclaimed;
+      actions.children[0].textContent = `待认领 · ${pending.workspaces.length} 个工作区`;
       [...actions.children].forEach((btn, i) => {
         btn.className = ["unclaimed", "teams", "members", "workspaces", "cross"][i] === key ? "primary" : "secondary";
       });
-      const content = [actions, node("p", "按目标项目和工作区归类。团队不同的使用记录从项目统计排除，归属不明的暂时保留。保存后历史与后续统计一起更新。", "muted")];
+      const content = [actions, node("p", "跨组使用单独统计，待认领记录计入目标项目。调整归属后，历史统计也会更新。", "muted")];
       if (key === "teams") {
-        content.push(table(["团队", "项目", "成员"], info.teams.map(t => [t.name,
+        content.push(node("h3", "团队名册"), table(["团队", "项目", "成员", "操作"], info.teams.map(t => [t.name,
           info.projects.filter(p => p.team_id === t.id).map(p => p.name).join("、") || "—",
-          info.members.filter(m => m.team_id === t.id).map(m => m.reporter).join("、") || "—"])));
+          info.members.filter(m => m.team_id === t.id).map(m => m.reporter).join("、") || "—",
+          controls("team", t, "删除团队", t.name,
+            `确定删除团队「${t.name}」吗？\n\n${t.projects.length} 个项目和 ${t.members.length} 名成员将解除分组，保留项目、成员和历史上报。`)])));
       }
       if (key === "unclaimed" || key === "teams") {
         const projects = key === "teams" ? info.projects : pending.projects;
-        content.push(node("h3", "项目归属"), table(["项目", "团队"], projects.map(p => [p.name, teamControl(p, () => openIdentity(section))])));
+        content.push(node("h3", "项目归属"), table(["项目", "团队", "操作"], projects.map(p => [
+          projectLabel(p.name, p.id), teamControl(p, () => openIdentity(section)),
+          controls("project", p, "删除项目", `${p.name}（${p.id}）`, projectDeletionMessage(p.name, p.id))])));
       }
       if (key === "unclaimed" || key === "members") {
         content.push(node("h3", "成员归属"), memberTable(key === "members" ? info.members : pending.members));
@@ -2735,10 +2947,16 @@ async function openIdentity(section = "unclaimed") {
         content.push(node("h3", "工作区归属"), workspaceTable(key === "workspaces" ? info.workspaces : pending.workspaces));
       }
       if (key === "cross") {
-        content.push(node("p", "全历史可归属记录。使用条数已合并同一次 Action，开发和 Play 按实际调用分别统计。仅收到心跳时使用条数为零。", "muted"),
-          table(["上报人", "成员团队", "目标项目", "项目团队", "使用条数", "开发", "Play", "最近使用", "最近出现"],
-            info.cross_group.map(row => [row.reporter, row.member_team, row.project, row.project_team, row.count,
-              row.development_calls, row.play_calls, stamp(row.last_used), stamp(row.last_seen)])));
+        content.push(node("p", "同一次 Action 合并为一条使用记录，开发与 Play 分开计数。删除关联后，相关工作区转入待认领。", "muted"),
+          table(["上报人 / 团队", "目标项目 / 团队", "工作区", "使用条数", "开发", "Play", "最近使用", "最近出现", "操作"],
+            info.cross_group.map(row => {
+              const reporter = node("div", row.reporter);
+              reporter.append(node("small", row.member_team, "muted"));
+              return [reporter, projectLabel(row.project, row.project_id, row.project_team),
+              row.workspaces.length, row.count, row.development_calls, row.play_calls, tableTime(row.last_used), tableTime(row.last_seen),
+              controls("cross-group", row, "删除关联", `${row.reporter} → ${row.project}`,
+                `确定解除「${row.reporter}」对「${row.project}」的跨组关联吗？\n项目标识 ${row.project_id}\n\n${row.workspaces.length} 个工作区将转为待认领，暂停自动绑定。成员、工作区和上报都保留。相关使用记录将重新计入项目统计。`)];
+            })));
       }
       openDialog("团队与成员", content);
     }
@@ -2763,7 +2981,7 @@ function editIdentity(info, member, workspace, section) {
     team.setAttribute("list", choices.id);
     const role = control("角色", member.role || "", [["", "未指定"], ...["程序", "策划", "美术"].map(name => [name, name])]);
     form.append(box, choices, role, node("p", "保存后以人工归属为准，自动推导不会再覆盖该团队。", "muted"));
-    payload = () => ({ id: member.id, team: team.value, role: role.querySelector("select").value,
+    payload = () => ({ id: member.id, previous_reporter: member.reporter, team: team.value, role: role.querySelector("select").value,
       previous_team: member.team, previous_role: member.role || "" });
   } else {
     const [binding, reporter] = textField("绑定上报人，留空恢复自动判断", "reporter", workspace.manual_reporter || "", 262);
@@ -2772,9 +2990,10 @@ function editIdentity(info, member, workspace, section) {
     for (const m of info.members) members.append(new Option(m.team || "未分组", m.reporter));
     reporter.setAttribute("list", members.id);
     form.append(node("p", workspace.workspace, "mono"), binding, members,
-      node("p", "绑定会影响该工作区全部历史。多人共用且无法确认时请保持自动判断。", "muted"));
+      node("p", workspace.binding_paused ? "已解除跨组关联，自动绑定已暂停。填写上报人重新绑定，或留空保存以恢复自动判断。"
+        : "绑定会影响该工作区全部历史。多人共用且无法确认时请保持自动判断。", "muted"));
     payload = () => ({ project_id: workspace.project_id, workspace: workspace.workspace,
-      reporter: reporter.value, previous_reporter: workspace.manual_reporter || "" });
+      reporter: reporter.value, previous_reporter: workspace.manual_reporter || "", previous_paused: !!workspace.binding_paused });
   }
   form.append(error, save, button("返回", back));
   form.addEventListener("submit", async event => {
@@ -2805,7 +3024,7 @@ function settingsPage() {
   const box = node("div", null, "settings-page");
   const quick = node("div", null, "settings-grid");
   quick.append(
-    panel("团队与成员", node("p", "维护成员角色、项目和工作区归属，处理待认领记录。", "muted"),
+    panel("团队与成员", node("p", "管理团队、项目、成员和工作区，处理待认领和跨组访问。", "muted"),
       button("管理归属", () => openIdentity(), "secondary")),
     panel("项目与屏蔽", node("p", "项目登记、团队分组与屏蔽在项目栏目中维护。", "muted"),
       button("打开项目栏目", () => openView("projects"), "secondary")),
@@ -2977,10 +3196,67 @@ function projectsPage() {
   ];
 }
 
+/** 只处理打开弹窗时这组已有的编号，范围不跟随轮询或组内翻页变化。 */
+function openCompilationBatch(group, through, onSaved) {
+  const candidates = group.members.filter(item => !item.duplicate_of);
+  const excluded = group.members.length - candidates.length;
+  const byCode = new Map();
+  for (const item of candidates) {
+    const code = item.code.startsWith("unity.") ? item.code.split(".")[1] : item.code;
+    if (!byCode.has(code)) byCode.set(code, []);
+    byCode.get(code).push(item);
+  }
+  let selected = candidates;
+  const context = node("div", null, "compilation-scope");
+  context.append(node("strong", group.name), node("span", `工作区 ${group.workspace} · ${compilationTime(group.compilation)}`));
+  const range = control("处理范围", "", [
+    ["", `本组全部 · ${candidates.length} 个问题（含所有页）`],
+    ...[...byCode].map(([code, items]) => [code, `${code} · ${items.length} 个问题`]),
+  ], code => {
+    selected = byCode.get(code) || candidates;
+    updateScope();
+  });
+  const hint = node("p", null, "muted");
+  const editor = issueForm(null, data.assignees, async (changes, form) => {
+    const issues = selected.map(({ id, revision }) => ({ id, revision }));
+    const compilation = { project_id: group.project_id, through };
+    const recurred = selected.filter(item => item.recurred).length;
+    if (changes.status === "closed" && recurred) {
+      if (!window.confirm(`其中 ${recurred} 个问题在处理后有新记录。确认已核对这些新记录并保持已处理？`)) return;
+      compilation.confirm_recurred = true;
+    }
+    const ids = issues.flatMap(({ id }) => unreadRows.issues?.get(String(id)) || []).filter(id => id <= through);
+    const receipt = detailReceipt("issues", null, ids);
+    const result = await request("/api/maintainer/issues/batch", { action: "update", issues, changes, compilation });
+    if (!receipt.current()) return;
+    receipt.confirm();
+    if (form.isConnected && byId("details").open) byId("details").close();
+    const message = `${group.name} · 已更新 ${result.count} 个问题。`;
+    if (onSaved) onSaved(message);
+    else void refresh(true);
+    const notice = node("div", message, "issue-batch-result");
+    notice.setAttribute("role", "status");
+    byId("page-actions").append(notice);
+    setTimeout(() => notice.remove(), 4500);
+  });
+  function updateScope() {
+    const shared = selected.filter(item => item.projects > 1).length;
+    hint.textContent = "仅更新本次列表中的问题，保存后所选问题将标为已读。" +
+      (excluded ? `已排除 ${excluded} 个已合并的问题。` : "") +
+      (shared ? `其中 ${shared} 个编号涉及多个项目，处理结果对这些项目同时生效。` : "");
+    editor.save.textContent = `保存 ${selected.length} 个问题`;
+  }
+  updateScope();
+  editor.form.prepend(context, range, hint);
+  openDialog("批量处理编译问题", [editor.form], { closeOnBackdrop: true, hasEdits: editor.hasEdits });
+}
+
 /** 本页选择随表格一起重建，批处理只提交用户看到并勾选的版本。 */
 function selectableIssueRows(items, onSaved, selectLabel = "全选本页") {
   if (!items.length) return issueRows(items);
-  if (items.some(item => item.members)) return issueSections(items, issueRows, onSaved);
+  if (items.some(item => item.members)) {
+    return issueSections(items, other => selectableIssueRows(other, onSaved, "全选本页其他问题"), onSaved);
+  }
   const wrapper = node("div", null, "issue-selection");
   const bar = node("div", null, "issue-batch-bar");
   const all = node("input");
@@ -4407,28 +4683,38 @@ function projectDeletionMessage(name, id) {
   return `确定删除项目「${name}」吗？\n项目标识 ${id}\n\n该项目的工作区、全部上报和仅由该项目上报的问题会一并删除，无法撤销。今后的自动上报仍可重新登记该项目。`;
 }
 
-/** 先确认，再删除服务端记录。失败时在原操作处提示。 */
-function deleteAction(path, message, inline = null) {
-  const footer = node("div", null, inline ? "" : "dialog-delete");
+/** 项目详情允许屏蔽，删除仍需单独确认。提交期间锁定同一条记录的两个操作。 */
+function recordActions(path, message, { screenProject, restore, label = "删除", ariaLabel } = {}) {
+  const footer = node("div", null, restore ? "" : "dialog-delete");
   const error = node("p", "", "error");
   error.hidden = true;
   error.setAttribute("role", "alert");
-  const remove = button(inline?.label ?? "删除", async () => {
+  const remove = button(label, () => {
     if (!window.confirm(message)) return;
+    return submit(() => request(path, undefined, "DELETE"));
+  }, "danger");
+  if (ariaLabel) remove.setAttribute("aria-label", ariaLabel);
+  const screen = screenProject && button("屏蔽", () => submit(() => setProjectScreening(screenProject, true)));
+  if (screen) {
+    screen.title = "保留项目上报，可在「已屏蔽项目」中解除屏蔽";
+    footer.classList.add("project-actions");
+    footer.append(screen);
+  }
+  const other = screen || restore;
+  async function submit(action) {
     remove.disabled = true;
-    if (inline) inline.restore.disabled = true;
+    if (other) other.disabled = true;
     showError(error, "");
     try {
-      await request(path, undefined, "DELETE");
-      if (!inline && footer.isConnected && byId("details").open) dismissDetails();
+      await action();
+      if (!restore && footer.isConnected && byId("details").open) dismissDetails();
       await refresh(true);
     } catch (failure) {
       showError(error, failure.message);
       remove.disabled = false;
-      if (inline) inline.restore.disabled = false;
+      if (other) other.disabled = false;
     }
-  }, "danger");
-  if (inline) remove.setAttribute("aria-label", inline.ariaLabel);
+  }
   footer.append(remove, error);
   return footer;
 }
@@ -5397,7 +5683,7 @@ async function openProject(id, receiptIds, section = 0, initialVersion = "") {
       profile, diagnosis, activity, current.rankings,
       current.implementation,
       current.snapshotSection,
-      deleteAction(path, projectDeletionMessage(result.project.name, id)),
+      recordActions(path, projectDeletionMessage(result.project.name, id), { screenProject: result.project }),
     ], { ...options, navigation });
     projectLive = current;
     current.snapshots.paint();
@@ -5481,7 +5767,7 @@ function issueForm(issue, assignees, submit) {
       syncSave();
     }
   });
-  return { form, hasEdits };
+  return { form, hasEdits, save };
 }
 
 /** 将这次编译附带的包与引用展开显示，明确区分现场采样、部分采样和补读日志。 */
@@ -5575,10 +5861,11 @@ async function openIssue(id, receiptIds) {
     openDialog(`#${id}  ${issue.title}`, [
       fields([["所属包 / 版本", issueVersion(issue)], ["模块", issue.area], ["首次记录", stamp(issue.first_seen)],
         [issue.recurred ? "处理后最近记录" : "最近记录", preciseStamp(issue.last_seen)]]),
+      ...(result.projects?.length ? [affectedProjects(result.projects, issue)] : []),
       panel("快速处理", management, ...history),
       panel("发生记录", ...(result.occurrences.length ? result.occurrences.map(occurrence)
         : [node("p", "暂无发生记录", "empty")])),
-      deleteAction(path, `确定删除问题 #${id}「${issue.title}」吗？发生记录和处理记录会一并删除。此操作不可撤销。`),
+      recordActions(path, `确定删除问题 #${id}「${issue.title}」吗？发生记录和处理记录会一并删除。此操作不可撤销。`),
     ], { ...options, hasEdits: editor?.hasEdits });
     receipt.confirm();
     return true;

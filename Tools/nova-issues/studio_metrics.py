@@ -15,6 +15,7 @@ COUNTS = ("reads", "selected", *FUNNEL, "delivered")
 CHECKS = ("qa", "playtest", "delivery-stop")
 DECISIONS = {"ready", "not_assessed", "failed", "deliverables", "hash_mismatch"}
 FRAMEWORK = "com.solotopia.nova.framework"
+STUDIO_PREFIX = "nova-project-game-"
 
 
 def _rate(value, total):
@@ -72,7 +73,8 @@ def _window(projects, events, since, until):
                 day = stamp // DAY
                 enabled[scope][day] = min(stamp, enabled[scope].get(day, stamp))
         if ((kind == "usage" and (data.get("entry") == "skill" or data.get("action_operation")))
-                or (kind == "workflow" and data["stage"] in ("started", "check", "execute", "verify"))
+                or (kind == "workflow" and (data["stage"] in ("started", "check", "execute", "verify")
+                    or data["stage"] == "entry" and data["operation"].startswith(STUDIO_PREFIX)))
                 or kind == "studio_usage"):
             records.append((scope, event))
 
@@ -131,6 +133,9 @@ def _actions(totals, workflows, editor_checks, action_results, observations):
             receipt = data.get("receipt")
             if ((stage, reason) in (("started", "prompt-matched"), ("check", "prompt-target-matched"))
                     and ("skill", op) in catalog):
+                if op.startswith(STUDIO_PREFIX) and not catalog["skill", op]:
+                    # 只读制作建议没有执行目标。阅读由 usage 单独统计，工作流开始须有独立回执。
+                    continue
                 targets[op] = min(stamp, targets.get(op, stamp))
                 if stage == "check" and receipt:
                     markers[receipt].add(op)
@@ -276,6 +281,73 @@ def _milestones(totals, tasks):
     return reviews, roles, genres
 
 
+def _routing(active, uncertain, enabled, workflows, tasks):
+    """仅比较含制作入口的正式版本。提示、选用均按工作区同版同轮去重，不推断用户意图。"""
+    scopes = {s for values in active.values() for s in values if s not in uncertain}
+    entries = {}
+    for version in {s[2] for s in scopes}:
+        catalog = studio_catalog.items_for(version) or {}
+        entries[version] = {name for kind, name in catalog
+                            if kind == "skill" and name.startswith(STUDIO_PREFIX)}
+    eligible = {s for s in scopes if entries[s[2]]}
+    selected = {}
+    for (scope, trace, item), stages in tasks.items():
+        if scope in eligible and item[0] == "workflow" and stages.get("select"):
+            key = scope, trace
+            stamp = min(stages["select"])[0]
+            selected[key] = min(stamp, selected.get(key, stamp))
+
+    reporting, hints, linked, reads = set(), Counter(), Counter(), Counter()
+    for (scope, trace), rows in workflows.items():
+        if scope not in eligible:
+            continue
+        catalog = studio_catalog.items_for(scope[2])
+        # 同轮可能先报告通用入口，再报告多个专项入口。只认当版登记过的目标。
+        prompts, suggested, opened = {}, {}, {}
+        for stamp, data in rows:
+            op = data["operation"]
+            event = (data["stage"], data.get("reason"))
+            if data["outcome"] != "observed":
+                continue
+            if data["stage"] == "entry" and op in entries[scope[2]]:
+                opened[op] = max(stamp, opened.get(op, stamp))
+                continue
+            if event == ("started", "prompt-unmatched") and op == "nova-task":
+                kind = "other"
+            elif (event in (("started", "prompt-matched"), ("check", "prompt-target-matched"))
+                    and ("skill", op) in catalog):
+                kind = ("dedicated" if op in entries[scope[2]] else
+                        "general" if op == "nova-project-development" else "other")
+                if kind == "dedicated":
+                    suggested[op] = min(stamp, suggested.get(op, stamp))
+            else:
+                continue
+            prompts[kind] = min(stamp, prompts.get(kind, stamp))
+        if not prompts:
+            continue
+        reporting.add(scope[0])
+        kind = next(k for k in ("dedicated", "general", "other") if k in prompts)
+        hints[kind] += 1
+        # 必须是同一个入口，不能以同轮任一制作读取冒充采纳提示。早于提示的记录也不计。
+        if any(op in suggested and at >= suggested[op] for op, at in opened.items()):
+            reads["same"] += 1
+        elif any(at >= prompts[kind] and op not in suggested for op, at in opened.items()):
+            reads["other" if suggested else "unprompted"] += 1
+        # 缺少提交记录、选用早于提示、或旧工具只给随机编号时，都不能证明同轮关系。
+        stamp = selected.get((scope, trace))
+        if stamp is not None and stamp >= prompts[kind]:
+            linked[kind] += 1
+
+    comparable = sum(linked.values())
+    return dict(available=len({s[0] for s in eligible}), observable=len({s[0] for s in eligible if s in enabled}),
+                reporting=len(reporting), dedicated=hints["dedicated"], general=hints["general"],
+                read_suggested=reads["same"], read_other=reads["other"], read_without_hint=reads["unprompted"],
+                read_rate=_rate(reads["same"], hints["dedicated"]),
+                linked=comparable, with_dedicated=linked["dedicated"], with_general=linked["general"],
+                without_hint=linked["other"], unlinked=len(selected) - comparable,
+                prompt_coverage=_rate(linked["dedicated"], comparable))
+
+
 def _evidence(totals, active, uncertain, audit, records):
     workflows, editor_checks, actions = defaultdict(list), defaultdict(list), {}
     tasks, deliveries = defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(list))
@@ -328,9 +400,11 @@ def _evidence(totals, active, uncertain, audit, records):
             if asset:
                 tasks[scope, trace, (category, asset)][stage].append((stamp, outcome))
 
+    routing = _routing(active, uncertain, totals.enabled, workflows, tasks)
     unmatched = _actions(totals, workflows, editor_checks, actions, observations)
     reviews, roles, genres = _milestones(totals, tasks)
-    return dict(reviews=reviews, roles=roles, genres=genres, checks=_checks(outcomes, deliveries)), unmatched
+    return dict(reviews=reviews, roles=roles, genres=genres, checks=_checks(outcomes, deliveries),
+                routing=routing), unmatched
 
 
 def _coverage(projects, active, uncertain, unapproved, audit, totals):

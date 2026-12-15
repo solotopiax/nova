@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nova 版本发布准备与活动运营"
+  short_description: "检查候选包和交付材料，准备玩家公告，规划或复盘活动与赛季"
+  default_prompt: "请使用 $nova-project-game-release-live-ops 看看本周候选版还缺哪些上线条件，列出风险和负责人。"

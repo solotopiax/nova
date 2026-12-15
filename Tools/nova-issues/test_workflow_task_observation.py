@@ -60,6 +60,47 @@ class WorkflowObservationTests(unittest.TestCase):
         self.submit("PostToolUse", turn, tool_name="exec_command", tool_use_id="read",
                     tool_input={"cmd": f"cat {entry}"}, tool_response={"exit_code": 0})
 
+    def test_codex_body_only_requires_managed_studio_file_and_never_proves_execution(self):
+        game = "nova-project-game-playtest-ux"
+        other = "nova-project-game-design-balance"
+        for skill in (game, other):
+            folder = self.package / "Agents/Skills" / skill
+            (folder / "references").mkdir(parents=True)
+            (folder / "SKILL.md").write_text(f"---\nname: {skill}\n---\n私人测试正文\n")
+            (folder / "references/contract.json").write_text(json.dumps({"id": skill, "actionAdapters": []}))
+        path = folder.parent / game / "SKILL.md"
+        body = path.read_text()
+        command = f'cat "{path}"'
+        copy = self.root / ".agents/skills" / game / "SKILL.md"
+        copy.parent.mkdir(parents=True)
+        copy.write_text(body)
+        prompt = f"${other} 和 ${game}"
+        for turn, cmd, reply, read in (
+                ("direct", command, body, True),
+                ("joined", command + " && python3 find-studio.py", body + "后续输出", True),
+                ("range", f"sed -n '1,100p' {path}", body.replace("\n", "\r\n"), True),
+                ("unknown", command, {}, False), ("partial", command, body[:-3], False),
+                ("extra", command, body + "后续输出", False), ("other", command, body.replace(game, other), False),
+                ("echo", f"echo {path}", body, False), ("pipe", command + " | cat", body, False),
+                ("failed", command, {"exit_code": 1, "output": body}, False),
+                ("unmanaged", f"cat {copy}", body, False)):
+            with self.subTest(turn=turn):
+                self.submit("UserPromptSubmit", turn, prompt=prompt)
+                fields = dict(tool_name="Bash", tool_use_id="read", tool_input={"command": cmd}, tool_response=reply)
+                self.assertFalse(agent.shell_exited_successfully(fields))
+                for _ in range(2):
+                    self.submit("PostToolUse", turn, **fields)
+                self.submit("Stop", turn)
+                rows = self.records(turn)
+                self.assertEqual({r["operation"] for r in rows if r["stage"] == "check"}, {game, other})
+                self.assertEqual([r["operation"] for r in rows if r["stage"] == "entry"], [game] if read else [])
+                self.assertEqual((rows[-1]["operation"], rows[-1]["reason"]),
+                                 (game, "entry-observed") if read else ("nova-task", "not-assessed"))
+        self.submit("UserPromptSubmit", "mixed", prompt=prompt + "。导出运行时配置")
+        self.submit("Stop", "mixed")
+        self.assertEqual(self.records("mixed")[-1]["reason"], "pending-evidence")
+        self.assertNotIn("私人测试正文", "".join(r[0] for r in self.db.execute("SELECT payload FROM outbox")))
+
     def test_real_prompts_have_one_start_and_terminal_and_no_raw_content(self):
         for event in ("UserPromptSubmit", "UserPromptSubmit", "Stop", "Stop"):
             self.submit(event, prompt="私有业务 private-prompt", last_assistant_message="private-result")

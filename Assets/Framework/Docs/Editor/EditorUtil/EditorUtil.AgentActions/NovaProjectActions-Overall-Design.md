@@ -8,7 +8,7 @@ Nova Project Skill 负责理解项目组自然语言任务、冻结输入和组�
 
 当前基线：
 
-- 随 Framework 分发的消费端 Skills：[Agents/Skills/](../../../../Agents/Skills/)，共 35 项，统一使用 `nova-project-*`。
+- 随 Framework 分发的消费端 Skills：[Agents/Skills/](../../../../Agents/Skills/)，以当前目录为准，统一使用 `nova-project-*`。
 - Skill 发现 Catalog：[Agents/catalog.json](../../../../Agents/catalog.json)。它只路由 Skill，不复制 Action Descriptor。
 - Action 唯一执行真相：运行中的 C# Registry Descriptor；所有已注册 Project Action 都进入显式 MCP 白名单，并通过 `describe` 渐进读取 Schema。
 - 已注册 Action：41 个。
@@ -161,7 +161,7 @@ Framework 必需的 Editor 配套包为 `com.solotopia.nova.framework.mcp`；从
 
 正式消费链还要求每个依赖版本及其 registry scope 在安装 Framework 之前就可解析。当前默认依赖为 `com.coplaydev.unity-mcp@10.2.0`，由 NovaSpark 预先配置 OpenUPM 精确 scope 后按 Nova MCP 包的 semver 传递依赖解析；正式发布前必须用真实消费工程验证该来源。开发工程中另外安装的 Provider 只用于开发态验证，不改变对外包默认适配 Unity MCP 的事实。
 
-35 个 Skill 不会逐个注册成 MCP Tool。Skill 由 Agent 从 `.agents/skills/` 发现；当前默认 Adapter 只从 `tools/list` 暴露 `nova_project_action`，再由该 Tool 的 live `describe` 返回当前安全开放的 Action。
+各 Skill 不会逐个注册成 MCP Tool。Skill 由 Agent 从 `.agents/skills/` 发现；当前默认 Adapter 只从 `tools/list` 暴露 `nova_project_action`，再由该 Tool 的 live `describe` 返回当前安全开放的 Action。
 
 唯一 Tool：
 

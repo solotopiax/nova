@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nova 测试计划与质量验收"
+  short_description: "将需求对齐实际测试结果，找出失败、漏测和影响放行的证据缺口"
+  default_prompt: "请使用 $nova-project-game-qa-testing QA 说测完了，逐条核对同一构建的需求和结果，列出阻断问题。"

@@ -2,7 +2,7 @@
 
 > 首次接入 Nova、接手陌生项目或开始场景/资源/构建任务，先读 [Nova Agent 快速入口](START_HERE.md)。
 >
-> 对于当前 Skills 已覆盖的 Nova 日常项目任务，直接用自然语言说明目标、范围和约束。安装或升级 Nova 后首次打开 Unity，包内全部 Nova Project Skills 会自动投影到项目 `.agents/skills/` 供 Agent 发现，不需要执行 `sync` 或手工复制；当前 35 项能力、渐进式披露与 Action Adapter 边界见 [Nova Project Skills](../Agents/INDEX.md)，消费者 Git 边界见 [START_HERE.md](START_HERE.md)。
+> 对于当前 Skills 已覆盖的 Nova 日常项目任务，直接用自然语言说明目标、范围和约束。安装或升级 Nova 后首次打开 Unity，包内全部 Nova Project Skills 会自动投影到项目 `.agents/skills/` 供 Agent 发现，不需要执行 `sync` 或手工复制；当前 44 项能力、渐进式披露与 Action Adapter 边界见 [Nova Project Skills](../Agents/INDEX.md)，消费者 Git 边界见 [START_HERE.md](START_HERE.md)。
 >
 > 架构总览、设计规范、陷阱说明见 [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -18,7 +18,7 @@
 |------|-------------------|
 | **选择框架 API、审查业务边界、热更、状态、保存或异步归属** | [开发与 Agent 执行约束](Onboarding/DEVELOPMENT_CONSTRAINTS.md)：按该页[规则导航表](Onboarding/DEVELOPMENT_CONSTRAINTS.md#1-适用范围与执行原则)选择本次相关条目，再进入所属模块 Docs。 |
 | **当前 Skills 覆盖的日常 Nova 项目任务** | 用自然语言描述任务 → [Nova Project Skills](../Agents/INDEX.md)（确认匹配 Skill、影响范围与证据门）→ 该 Skill 引用的模块 Docs；全量可发现不代表全量顺序执行。 |
-| **日常研发方法与复杂需求梳理** | [共同原则](Onboarding/DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)由[共同入口](START_HERE.md#日常研发的共同入口)读取；[方法手册](Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)按需展开，只有比较方案、复杂变化和阶段依赖才使用[梳理 Skill](../Agents/Skills/nova-project-development/SKILL.md)。 |
+| **日常研发方法与复杂需求梳理** | [共同原则](Onboarding/DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)由[共同入口](START_HERE.md#日常研发的共同入口)读取；[方法手册](Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)按需展开，制作需求按[目标](START_HERE.md#日常研发的共同入口)选具体方法，比较方案、复杂变化和阶段依赖由[梳理 Skill](../Agents/Skills/nova-project-development/SKILL.md)衔接。 |
 | **查询设计取舍、术语、过往模式与历史归档** | [知识读取边界](START_HERE.md#设计依据与历史知识) → [Minds 索引](../Minds/0-Index/0-Index.md) → 最相关索引和条目；按需只读，不整库载入上下文。 |
 | **从 PSD/PSB 制作 uGUI、同步来源或 AI 识别** | [nova-project-psd2ugui](../Agents/Skills/nova-project-psd2ugui/SKILL.md) → 当前已安装商业插件的 README / [按包定位：Nova/Docs/](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；Agent 先查询配置、树与输出，按模式调用受控操作，业务 UIView 继续既有页面接入。 |
 | **理解 Skill、Router、Workflow、Operation、Action 与 MCP 的关系** | [用人话理解 Skill、Action 与 MCP](Onboarding/AI_SKILLS_ACTIONS_MCP.md)：分别看任务拆解和请求传递，理解 Nova 为什么复用 Unity MCP。 |
@@ -52,6 +52,7 @@
 | **安装或升级后自动补齐 AI 开发工具** | [Nova Skills 与 AI 工具链安装](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)包含自动安装、绑定、重检和连接说明。新项目接着做[入口场景交接](Onboarding/PROJECT_STRUCTURE.md#首装后的入口场景交接)。 |
 | **查看制作方法使用情况、登记专业评审和交付** | [制作观测授权与范围](Onboarding/NOVA_ISSUES.md#制作体系能力使用观测) → [按已有任务确认制作交付](Onboarding/STUDIO_TASK.md)。 |
 | **自动反馈项目中的 Nova 问题** | [Nova 问题自动反馈](Onboarding/NOVA_ISSUES.md)说明 Codex 任务开始时的审查检查、Editor 的发现入口及本地补发。 |
+| **查看问题影响哪些项目、哪些工作区仍需升级** | [核对受影响项目和修复版本](Onboarding/NOVA_ISSUES.md#核对受影响项目和修复版本) |
 | **进入 Play 或重新编译时卡在 Reloading Domain** | [保留现场、判断是否与自动反馈有关并复验](Onboarding/NOVA_ISSUES.md#进入-play-或重新编译时卡在-reloading-domain) |
 | **Inspector GUI 绘制工具** | [EditorUtil.Draw.md · 全方法签名](Editor/EditorUtil/EditorUtil.Draw/EditorUtil.Draw.md) |
 | **持久化存储（读写数据）** | [PersistComponent.md · 业务字符串存档与初始化](Runtime/Modules/Persist/PersistComponent.md) → [PlayerPrefsManager.md](Runtime/Modules/Persist/PlayerPrefsManager.md) / [FileFragmentManager.md](Runtime/Modules/Persist/FileFragmentManager.md) / [SQLiteManager.md](Runtime/Modules/Persist/SQLiteManager.md) |

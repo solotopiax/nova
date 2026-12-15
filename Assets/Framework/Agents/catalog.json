@@ -130,6 +130,17 @@
       "nova-project-configure-runtime",
       "nova-project-edit-settings",
       "nova-project-configure-pipeline"
+    ],
+    "game-studios": [
+      "nova-project-game-onboarding-handoff",
+      "nova-project-game-prototype",
+      "nova-project-game-design-balance",
+      "nova-project-game-art-audio-content",
+      "nova-project-game-playtest-ux",
+      "nova-project-game-architecture-review",
+      "nova-project-game-sprint-planning",
+      "nova-project-game-qa-testing",
+      "nova-project-game-release-live-ops"
     ]
   },
   "skills": [
@@ -142,6 +153,132 @@
         "assessment",
         "feature",
         "diagnosis"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-onboarding-handoff",
+      "path": "Skills/nova-project-game-onboarding-handoff",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "onboarding",
+        "assessment"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-prototype",
+      "path": "Skills/nova-project-game-prototype",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "feature",
+        "assessment"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-design-balance",
+      "path": "Skills/nova-project-game-design-balance",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "feature",
+        "assessment"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-art-audio-content",
+      "path": "Skills/nova-project-game-art-audio-content",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "feature",
+        "resource"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-playtest-ux",
+      "path": "Skills/nova-project-game-playtest-ux",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "feature",
+        "assessment"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-architecture-review",
+      "path": "Skills/nova-project-game-architecture-review",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "assessment",
+        "diagnosis"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-sprint-planning",
+      "path": "Skills/nova-project-game-sprint-planning",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "assessment",
+        "feature"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-qa-testing",
+      "path": "Skills/nova-project-game-qa-testing",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "assessment",
+        "diagnosis"
+      ],
+      "effects": [
+        "read"
+      ],
+      "minimumEvidence": "static"
+    },
+    {
+      "id": "nova-project-game-release-live-ops",
+      "path": "Skills/nova-project-game-release-live-ops",
+      "kind": "router",
+      "status": "experimental",
+      "journeys": [
+        "assessment",
+        "feature"
       ],
       "effects": [
         "read"

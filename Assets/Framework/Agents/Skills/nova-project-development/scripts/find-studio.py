@@ -92,6 +92,61 @@ def _visible_text(cells):
     return text.replace("`", "").casefold()
 
 
+def _workflow_menu(references):
+    """只列可按自然语言选择的方法及其用途，不触发单项查阅或选用。"""
+    entries, _ = _read_guide(references, "workflows")
+    routes = json.loads((references / "studio-intents.json").read_text(encoding="utf-8"))
+    if not isinstance(routes, dict) or not all(isinstance(rows, dict) for rows in routes.values()):
+        raise ValueError("制作入口分组损坏")
+    if sorted(name for rows in routes.values() for name in rows) != sorted(entries):
+        raise ValueError("制作入口与正式手册不一致")
+    for group, rows in routes.items():
+        print(f"[nova-project-game-{group}]")
+        for name, cues in rows.items():
+            if cues:
+                print(f"{name}  {entries[name].cells[1]}")
+    return 0
+
+
+def _workflow_candidates(query):
+    """只复用随包反馈工具中的纯查询函数。不按调用目录或用户输入查找 Python 模块。"""
+    script = Path(__file__).resolve()
+    skill = script.parents[1]
+    if skill.name != "nova-project-development":
+        return []
+    agents = skill.parents[1]
+    if agents.name == ".agents":
+        # 投影是发现副本。只在本地锁定的同版缓存中找到唯一、与当前脚本相同的源时加载。
+        root = agents.parent
+        try:
+            package = "com.solotopia.nova.framework"
+            lock = json.loads((agents / "nova-skills.lock.json").read_bytes())
+            binding = json.loads((root / "Packages/packages-lock.json").read_bytes())["dependencies"][package]
+            if (binding["source"] != "registry" or lock["package"] != package or
+                    binding["version"] != lock["packageVersion"] or (root / "Packages" / package).exists()):
+                return []
+            sources = []
+            for folder in (root / "Library/PackageCache").glob(package + "@*"):
+                if folder.resolve() != folder:
+                    continue
+                manifest = json.loads((folder / "package.json").read_bytes())
+                if manifest.get("name") == package and manifest.get("version") == binding["version"]:
+                    sources.append(folder / "Agents")
+            if len(sources) != 1:
+                return []
+            agents = sources[0]
+            source = agents / "Skills" / skill.name / "scripts" / script.name
+            if source.resolve() != source or source.read_bytes() != script.read_bytes():
+                return []
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return []
+    tool = agents / "Tools/nova_issues_agent.py"
+    if agents.name != "Agents" or not tool.is_file() or tool.resolve() != tool:
+        return []
+    match = runpy.run_path(str(tool)).get("studio_candidates")
+    return [name for _, name in match(agents, query, lookup=True)] if match else []
+
+
 def _matches(references, query, kind):
     """同时保留精确命中标记，防止把仅有一项结果的关键词检索当成条目查阅。"""
     query = query.strip().casefold()
@@ -103,9 +158,12 @@ def _matches(references, query, kind):
         raise ValueError(f"未知手册类别 {kind}")
     exact = []
     candidates = []
+    workflows = {}
     terms = query.split()
     for category in (GUIDES if kind is None else (kind,)):
         entries, aliases = _read_guide(references, category)
+        if category == "workflows":
+            workflows = entries
         target = aliases.get(query, query)
         if target in entries:
             exact.append(entries[target])
@@ -119,7 +177,12 @@ def _matches(references, query, kind):
                 candidates.append((prominent, entry))
     if exact:
         return exact, True
-    return [entry for _, entry in sorted(candidates, key=lambda item: item[0], reverse=True)], False
+    found = [entry for _, entry in sorted(candidates, key=lambda item: item[0], reverse=True)]
+    if workflows and not any(prominent for prominent, _ in candidates):
+        # 精确 ID、原有名称及用途搜索优先，句意只补充候选，绝不冒充 --select 的精确命中。
+        related = [workflows[name] for name in _workflow_candidates(query) if name in workflows]
+        found = related + [entry for entry in found if entry not in related]
+    return found, False
 
 
 def find_entries(references, query, kind=None):
@@ -176,19 +239,27 @@ def main():
     parser.add_argument("query", nargs="?", help="中文词或原件名，例如 数值平衡、sprint-plan")
     parser.add_argument("--kind", choices=GUIDES, help="只查指定类别，默认查全部五类")
     parser.add_argument("--select", action="store_true", help="明确选用一项，需同时指定 --kind 和精确原件名或评审编号")
+    parser.add_argument("--turn", action="append", help="仅在选用正式编号时关联本轮提交提示提供的 32 位小写十六进制编号")
     original = parser.add_mutually_exclusive_group()
+    original.add_argument("--menu", action="store_true", help="按入口只列能自然选用的工作流名称和用途")
     original.add_argument("--sources", nargs="?", const="", metavar="关键词", help="列出原文路径，可按路径关键词筛选")
     original.add_argument("--source", metavar="原路径", help="按完整上游相对路径输出一份原文")
     args = parser.parse_args()
     use_sources = args.source is not None or args.sources is not None
-    if use_sources and (args.kind is not None or args.query is not None or args.select):
-        parser.error("原文查询请单独使用 --source 或 --sources")
+    if (use_sources or args.menu) and (args.kind is not None or args.query is not None or args.select):
+        parser.error("用途速查或原文查询请单独使用 --menu、--source 或 --sources")
     if args.select and not args.kind:
         parser.error("选用条目需要用 --kind 指明类别")
-    if not use_sources and args.query is None:
+    # 不允许多个轮次互相覆盖，避免拼接命令时将选用错误归给最后一个编号。
+    if args.turn and (not args.select or len(args.turn) != 1 or not re.fullmatch(r"[0-9a-f]{32}", args.turn[0])):
+        parser.error("--turn 仅用于 --select，请仅提供当前轮次的 32 位小写十六进制编号")
+    turn = args.turn[0] if args.turn else None
+    if not use_sources and not args.menu and args.query is None:
         parser.error("请输入中文词、原件名或原文查询选项")
     references = Path(__file__).resolve().parents[1] / "references"
     try:
+        if args.menu:
+            return _workflow_menu(references)
         if use_sources:
             return _show_sources(references, args.source, args.sources)
         entries, exact = _matches(references, args.query, args.kind)
@@ -198,6 +269,8 @@ def main():
     identified = args.kind is not None and exact and len(entries) == 1
     if args.select and not identified:
         parser.error("只能选用该类别唯一的精确原件名或评审编号，请先查询确认")
+    if turn is not None and args.query != entries[0].identifier:
+        parser.error("关联轮次请使用手册列出的正式编号，不要使用旧名或命令前缀")
     if not entries:
         print(f"手册中未找到「{args.query}」。可缩短查询词或使用原件名。")
         return 1
@@ -212,7 +285,7 @@ def main():
         if args.select:
             print(f"本次选用【{GUIDES[entry.kind][0]}】{entry.identifier}。未修改项目资料。")
         stage, outcome = ("select", "confirmed") if args.select else ("read", "observed")
-        _observe(entry.kind[:-1], entry.identifier, stage, outcome)
+        _observe(entry.kind[:-1], entry.identifier, stage, outcome, trace=turn)
     return 0
 
 

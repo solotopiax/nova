@@ -34,7 +34,8 @@ def overview(snapshot):
             failures[reason["code"]] += reason["count"]
         levels = {level: counts[pid][level] for level in LEVELS}
         level = health_level(levels, bool(row))
-        cards.append({"id": pid, "name": project["name"], "framework": row.get("framework"),
+        cards.append({"id": pid, "name": project["name"], "team": project["team"],
+                      "framework": row.get("framework"),
                       "heartbeat_status": row.get("heartbeat_status"),
                       "heartbeat_at": row.get("heartbeat_at"), "heartbeat_age": row.get("heartbeat_age"),
                       "release_count": release_count(row), "alerts": levels, "health": level,

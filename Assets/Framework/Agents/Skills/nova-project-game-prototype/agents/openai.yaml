@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nova 玩法探索与可玩原型"
+  short_description: "从一个想法做到可玩的一局，用实际操作决定继续、调整或停止"
+  default_prompt: "请使用 $nova-project-game-prototype 把这个想法做成能玩一局的原型，验证最可能失败的地方。"

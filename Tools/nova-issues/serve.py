@@ -833,13 +833,22 @@ class Handler(BaseHTTPRequestHandler):
         return changes
 
     def batch_issues(self, actor, *, update_only=False):
-        """接受本页显式勾选的问题和版本，校验通过后一次提交。"""
-        data = obj(self.body(), ("action", "issues"), ("changes",))
+        """按明确的编号和版本一次提交，只有维护台的编译组更新允许跨页。"""
+        data = obj(self.body(), ("action", "issues"), ("changes", "compilation"))
         action = enum(data["action"], ("update", "delete"))
         if update_only and action == "delete":
             raise HttpError(403, "远程操作保留原始记录，请批量关闭问题。")
+        compilation = None
+        if "compilation" in data:
+            if update_only or action != "update":
+                raise HttpError(403, "跨页处理仅用于维护台更新编译问题。")
+            compilation = obj(data["compilation"], ("project_id", "through"), ("confirm_recurred",))
+            key(compilation["project_id"])
+            int_range(compilation["through"], 0, MAX_ACTIVITY_ID)
+            if not isinstance(compilation.get("confirm_recurred", False), bool):
+                raise InvalidInput("请确认是否已核对处理后的新记录。")
         revisions = {}
-        for item in records(data["issues"], 200):
+        for item in records(data["issues"], 5000 if compilation else 200):
             obj(item, ("id", "revision"))
             issue_id = int_range(item["id"], 1, 10**15 - 1)
             if issue_id in revisions:
@@ -850,11 +859,13 @@ class Handler(BaseHTTPRequestHandler):
         changes = None
         if action == "update":
             changes = self.issue_changes(obj(data.get("changes"), (), ("status", "assignee", "note")))
+            if compilation and compilation.get("confirm_recurred") and changes.get("status") != "closed":
+                raise InvalidInput("核对新记录时请选择已处理。")
             if "status" not in changes and "assignee" not in changes and not changes.get("note"):
                 raise InvalidInput("请选择要修改的字段或填写处理记录。")
         elif "changes" in data:
             raise InvalidInput("批量删除不能同时修改问题。")
-        count = self.server.database.manage_issues(revisions, changes, actor)
+        count = self.server.database.manage_issues(revisions, changes, actor, compilation=compilation)
         if count is None:
             raise HttpError(409, "所选问题已不存在，请刷新列表后重试。")
         self.reply(200, {"count": count})
@@ -912,28 +923,37 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "identity":
             with db.connect() as connection:
                 connection.execute("BEGIN")
-                result = identity.directory(connection)
-                result["cross_group"] = identity.cross_group(connection)
+                result = identity.management(connection)
             self.reply(200, result)
             return
+        if method == "DELETE" and (match := re.fullmatch(r"identity/(team|member|workspace|cross-group)", path)):
+            data = self.body()
+            with db.connect() as connection:
+                connection.execute("BEGIN IMMEDIATE")
+                result = identity.remove(connection, match[1], data, actor, Conflict)
+            self.project_update(result)
+            return
         if method == "POST" and path == "identity/member":
-            data = obj(self.body(), ("id", "team", "role", "previous_team", "previous_role"))
+            data = obj(self.body(), ("id", "team", "role", "previous_team", "previous_role"), ("previous_reporter",))
             with db.connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 result = identity.assign_member(
                     connection, int_range(data["id"], 1, 2**63 - 1), label(data["team"], 100, empty=True),
                     enum(data["role"], ("", *identity.ROLES)), label(data["previous_team"], 100, empty=True),
-                    enum(data["previous_role"], ("", *identity.ROLES)), actor, Conflict)
+                    enum(data["previous_role"], ("", *identity.ROLES)), actor, Conflict,
+                    previous_reporter=data.get("previous_reporter"))
             self.project_update(result)
             return
         if method == "POST" and path == "identity/workspace":
-            data = obj(self.body(), ("project_id", "workspace", "reporter", "previous_reporter"))
+            data = obj(self.body(), ("project_id", "workspace", "reporter", "previous_reporter"), ("previous_paused",))
+            if type(data.get("previous_paused", False)) is not bool:
+                raise InvalidInput("工作区的自动绑定状态无效。")
             with db.connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 result = identity.assign_workspace(
                     connection, key(data["project_id"]), key(data["workspace"], UUID),
                     label(data["reporter"], 262, empty=True), label(data["previous_reporter"], 262, empty=True),
-                    actor, Conflict)
+                    actor, Conflict, previous_paused=data.get("previous_paused", False))
             self.project_update(result)
             return
         if method == "GET" and (match := re.fullmatch(r"alerts/([^/]+)/timeline", path)):
@@ -1050,7 +1070,7 @@ class Handler(BaseHTTPRequestHandler):
             result["full_patrol_at"] = result["patrol"]["full_at"]
             result["calendar_warning"] = self.server.monitor.calendar_warning
             result["capacity_alert_count"] = maintenance.capacity.active_alert_count() + int(bool(maintenance.capacity_read_error))
-            if view == "issues":
+            if view in ("issues", "workbench"):
                 result["assignees"] = sorted(self.server.accounts)
             self.reply(200, result)
             return
@@ -1200,7 +1220,11 @@ class Handler(BaseHTTPRequestHandler):
                 item["description"] = self.server.usage_descriptions.get(item["operation"], "")
             self.reply(200, result)
         elif method == "DELETE" and (match := re.fullmatch(r"(projects|screened-projects)/([^/]+)", path)):
+            versions = parse_qs(url.query, keep_blank_values=True).get("revision")
+            if versions is not None and len(versions) != 1:
+                raise InvalidInput("请提供单个项目版本号。")
             deleted = db.delete_project(key(match[2]), expected_screened=match[1] == "screened-projects",
+                                        expected_revision=versions[0] if versions else None,
                                         revoke_tokens=self.server.monitor.revoke_project_tokens)
             self.project_update({"deleted": True} if deleted else None)
         elif method == "GET" and (match := re.fullmatch(r"projects/([^/]+)/package-versions", path)):
@@ -1220,11 +1244,11 @@ class Handler(BaseHTTPRequestHandler):
                 packages = {package["id"] for snapshot in detail["snapshots"] for package in snapshot["data"]["packages"]}
                 self.reply(200, {"packages": self.server.registry_versions.for_packages(packages)})
         elif method == "GET" and (match := re.fullmatch(r"issues/([0-9]{1,15})/projects", path)):
-            self.reply_found(db.issue_projects(int(match[1])))
+            self.reply_found(db.issue_projects(int(match[1]), workspace_frameworks=self.server.monitor.workspace_frameworks))
         elif (match := re.fullmatch(r"issues/([0-9]{1,15})", path)):
             issue_id = int(match[1])
             if method == "GET":
-                detail = db.issue_detail(issue_id)
+                detail = db.issue_detail(issue_id, workspace_frameworks=self.server.monitor.workspace_frameworks)
                 self.reply_found(None if detail is None else detail | {"assignees": sorted(self.server.accounts)})
             elif method == "DELETE":
                 self.reply_found({"deleted": True} if db.delete_issue(issue_id) else None)

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "nova-project-game-playtest-ux",
+  "kind": "router",
+  "compatibility": {
+    "framework": ">=0.7.33"
+  },
+  "requires": [],
+  "actionAdapters": [
+    {
+      "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+      "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+      "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
+    }
+  ],
+  "inputs": [
+    {
+      "name": "projectRoot",
+      "required": true,
+      "constraint": "当前工程与实际解析的 Framework，沿用可复核的现有信息。"
+    },
+    {
+      "name": "goal",
+      "required": true,
+      "constraint": "玩家想完成的动作，或本轮要验证的体验问题。若有观察记录，保留构建、起点和原话。"
+    },
+    {
+      "name": "turn",
+      "required": false,
+      "constraint": "只在确定选用正式方法后复用本轮提供的匿名编号，缺失时仍可离线使用。"
+    }
+  ],
+  "effects": [
+    "read"
+  ],
+  "writeScope": {
+    "allow": [],
+    "deny": [
+      "修改工程、安装包或受管副本",
+      "自动开启观测、提交或发布"
+    ]
+  },
+  "locks": [],
+  "idempotency": "read-only",
+  "confirmation": {
+    "requiredFor": [
+      "会改变目标或权限范围且无法从现有工程确定的决定"
+    ],
+    "rule": "选路和咨询只读。实施沿用目标操作的合同与授权。观测须独立授权，未授权时照常交付。"
+  },
+  "minimumEvidence": "static",
+  "resultStates": [
+    "success",
+    "partial",
+    "blocked",
+    "not_applicable"
+  ],
+  "evidence": [
+    "可照做的无提示任务与观察项，或由真实行为支持的判断、改动假设及复测办法。",
+    "标明仍未验证的事项。选用和查阅不证明实施、实测或签收。"
+  ]
+}

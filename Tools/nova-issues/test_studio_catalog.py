@@ -19,6 +19,20 @@ finally:
     sys.path.pop(0)
 
 
+def preview_source(root):
+    """把实际待发布入口、目录和历史复制到隔离目录，只给临时包分配测试版本。"""
+    source = root / "Assets/Framework"
+    source.mkdir(parents=True)
+    shutil.copytree(FRAMEWORK / "Agents", source / "Agents")
+    manifest = {"name": studio_release.PACKAGE, "version": "99.0.1"}
+    (source / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+    history = root / studio_release.HISTORY
+    history.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / studio_release.HISTORY, history)
+    shutil.copyfile(source / studio_release.EVENTS, history.parent / studio_release.EVENTS.name)
+    return source, history
+
+
 class StudioCatalogTests(unittest.TestCase):
     def test_released_catalogs_are_exact_not_semver_floors(self):
         self.assertEqual(len(studio_catalog.items_for("0.6.11")), 4)
@@ -27,7 +41,7 @@ class StudioCatalogTests(unittest.TestCase):
         # 此发布标签包含两个包号，版本目录只有 0.7.1，不能据此猜测 0.7.0。
         for version in ("0.7.0", "0.7.30-local", "unknown", "0.7", "", None):
             self.assertIsNone(studio_catalog.items_for(version))
-        for version in ("0.7.25", "0.7.30"):
+        for version in ("0.7.25", "0.7.30", "0.7.32"):
             items = studio_catalog.items_for(version)
             self.assertEqual(Counter(key[0] for key in items),
                              dict(skill=35, workflow=75, genre=69, role=49, template=62, review=28))
@@ -49,8 +63,14 @@ class StudioCatalogTests(unittest.TestCase):
 
     def test_current_package_and_server_use_the_same_originals(self):
         catalog, actions = studio_release.generate(FRAMEWORK)
-        self.assertEqual(catalog, json.loads((FRAMEWORK / studio_release.CATALOG).read_bytes()))
-        self.assertEqual(len(catalog["items"]), 318)
+        released = json.loads((FRAMEWORK / studio_release.CATALOG).read_bytes())
+        # 正式目录只在上传成功后更新。开发中的新只读制作入口不能改写旧目录或既有动作归属。
+        previous = {i["id"] for i in released["items"] if i["category"] == "skill"}
+        added = actions.keys() - previous
+        self.assertTrue(all(name.startswith("nova-project-game-") and not actions[name] for name in added))
+        retained = [i for i in catalog["items"] if i["category"] != "skill" or i["id"] not in added]
+        self.assertEqual(dict(catalog, items=retained, framework=released["framework"]), released)
+        self.assertEqual(set(actions), {p.parent.name for p in (FRAMEWORK / "Agents/Skills").glob("*/SKILL.md")})
         paths = {}
         for item in catalog["items"]:
             self.assertEqual(set(item), {"category", "id", "aliases", "paths"})
@@ -60,22 +80,15 @@ class StudioCatalogTests(unittest.TestCase):
         self.assertEqual(paths[".claude/skills/help/SKILL.md"], ("workflow", "next-step"))
         self.assertEqual(paths[".claude/docs/templates/sprint-plan.md"], ("template", "sprint-plan"))
         self.assertNotIn("studio-tests/skills/sprint/sprint-plan.md", paths)
-        items = studio_catalog.items_for(catalog["framework"])
-        if items is not None:  # 新版本发布之前，服务端还没有该版本映射。
-            self.assertEqual(dict(items), {(i["category"], i["id"]): tuple(actions.get(i["id"], ()))
-                                           for i in catalog["items"]})
+        self.assertEqual(released["framework"], studio_catalog.SUPPORTED_VERSIONS[-1])
+        items = studio_catalog.items_for(released["framework"])
+        self.assertEqual(dict(items), {(i["category"], i["id"]): tuple(actions.get(i["id"], ()))
+                                       for i in released["items"]})
 
     def test_release_preview_staging_integrity_and_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            source = root / "Assets/Framework"
-            source.mkdir(parents=True)
-            shutil.copytree(FRAMEWORK / "Agents", source / "Agents")
-            manifest = {"name": studio_release.PACKAGE, "version": "99.0.1"}
-            (source / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
-            history = root / studio_release.HISTORY
-            history.parent.mkdir(parents=True)
-            shutil.copyfile(ROOT / studio_release.HISTORY, history)
+            source, history = preview_source(root)
             server_events = history.parent / studio_release.EVENTS.name
             server_events.write_bytes(b'{"version":1}')
             with self.assertRaisesRegex(ValueError, "枚举"):

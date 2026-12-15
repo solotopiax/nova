@@ -197,6 +197,7 @@ class UnifiedSnapshotTest(unittest.TestCase):
         self.assertEqual(detail["snapshots"][0]["data"]["capture_started_at"], latest - 8)
         with self.db.connect() as db:
             db.execute("UPDATE projects SET last_seen=?", (received,))  # 模拟旧库曾使用收件时间
+            db.execute("PRAGMA user_version=19")
         reopened = Database(self.db.path)
         self.assertEqual(reopened.project_detail(self.project)["project"]["last_seen"], latest)
         reopened.ingest(self.project, dict(older, id="d" * 32, kind="usage", data=usage,

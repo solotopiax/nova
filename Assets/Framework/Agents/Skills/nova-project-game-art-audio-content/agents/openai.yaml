@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nova 美术、音频与内容制作"
+  short_description: "将表现目标拆成素材、声音、对白和本地化交接项，核对每项验收办法"
+  default_prompt: "请使用 $nova-project-game-art-audio-content 整理这一关的美术、声音和对白交付清单，让各岗位知道如何验收。"

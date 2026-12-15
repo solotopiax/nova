@@ -149,6 +149,10 @@ class OperationsTest(unittest.TestCase):
         self.assertEqual(self.call(path, body, headers=self.writer), created)
         self.call(path, body | {"data": data | {"actual": "内容冲突"}}, headers=self.writer, status=409)
         detail = self.call("issues/" + str(created["issue_id"]))
+        projects = self.call(f"issues/{created['issue_id']}/projects")["projects"]
+        self.assertEqual(detail["projects"], projects)
+        self.assertEqual(projects[0]["id"], "project-a")
+        self.assertEqual(projects[0]["workspaces"][0]["workspace"], f.ws)
         self.assertIn("api#", str(detail["history"]))
         self.assertEqual(len(detail["history"]), 1)
         rows = self.call("projects/project-a/records?kind=issue")["records"]
@@ -172,6 +176,9 @@ class OperationsTest(unittest.TestCase):
         self.call(path + "?revision=1", method="DELETE", headers=writer, status=409)
         batch = {"action": "delete", "issues": [{"id": issue["id"], "revision": 2}]}
         self.call("issues/batch", batch, headers=writer, status=403)
+        self.call("issues/batch", batch | {"action": "update", "changes": {"status": "closed"},
+                                          "compilation": {"project_id": "new", "through": 1}},
+                  headers=writer, status=403)
         self.call(path + "?revision=2", method="DELETE", headers=writer)
         self.assertEqual(self.call(path)["issue"]["status"], "closed")
         self.call("issues/batch", {"action": "update", "changes": {"status": "open"},

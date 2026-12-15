@@ -1639,6 +1639,98 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(report(self.sample_issue("shared")), shared)
         self.assertEqual(self.http(route, headers=session)[0], 200)
 
+    def test_issue_follow_up_isolated_by_project_workspace_and_fixed_version(self):
+        """先在 1.0 报错，3.0 修复后，旧版、升级待验证和复发可同时存在。"""
+        session = self.login()
+        at = int(time.time()) - 120
+        space, other = uuid.uuid4().hex, uuid.uuid4().hex
+        tokens = {"project-a": self.project_token, "project-b": self.database.register("project-b", "项目甲", "QA")}
+
+        def send(project, version, offset, workspace=space, snapshot=False):
+            event = self.sample_issue("unity.invalid-meta-guid.shared")
+            event.update(observed_at=at + offset, workspace=workspace)
+            if snapshot:
+                event.update(kind="snapshot", data=dict(framework="9.0.0", editor_framework=version,
+                             unity="6000.4.2f1", packages=[], tools={}, coverage={}))
+            else:
+                event["data"].update(framework=version, area="package-import",
+                    summary=f"Packages/{agent.FRAMEWORK}/Guide.meta",
+                    evidence=[dict(source="unity.package-import", detail=f"包版本 {version}。")])
+            status, result, _ = self.ingest(event, project, tokens[project])
+            self.assertEqual(status, 201, result)
+            return result.get("issue_id")
+
+        key = send("project-a", "1.0.0", 0)
+        path = f"/api/maintainer/issues/{key}"
+        self.assertEqual(self.http(path, headers=session)[1]["projects"][0]["follow_up"], "no_fix")
+        with patch("database.now", return_value=at + 1):
+            self.assertEqual(self.http(path, dict(status="closed", revision=1, assignee="taoye", note="修复已发布",
+                                                   fixed_version="3.0.0"), session)[0], 200)
+        self.assertEqual(send("project-b", "2.0.0", 2), key)
+        send("project-b", "2.0.0", 3, snapshot=True)
+        send("project-a", "1.0.0", 4, snapshot=True)
+        send("project-a", "8.0.0", 5, other, snapshot=True)
+        self.server.monitor.record_heartbeat("project-a", dict(id=uuid.uuid4().hex, workspace=space,
+            observed_at=at+6, kind="heartbeat", version=2,
+            data=dict(framework="3.0.0", unity="6000.4.2f1", reporter="tester", os="macos")))
+        detail = self.http(path, headers=session)[1]
+        self.assertFalse(detail["issue"]["recurred"])
+        self.assertEqual([(p["id"], p["follow_up"]) for p in detail["projects"]],
+                         [("project-b", "upgrade"), ("project-a", "verify")])
+        workspace, = detail["projects"][1]["workspaces"]
+        self.assertEqual((workspace["current_version"], workspace["source"]), ("3.0.0", "heartbeat"))
+        send("project-a", "3.0.1", 10, snapshot=True)
+        send("project-a", "1.0.0", 5, snapshot=True)
+        send("project-b", "3.0.0", 8, other)
+        send("project-b", "1.0.0", 11, other)
+        detail = self.http(path, headers=session)[1]
+        self.assertTrue(detail["issue"]["recurred"])
+        self.assertEqual(detail["issue"]["status"], "closed")
+        self.assertEqual(detail["projects"], self.http(path + "/projects", headers=session)[1]["projects"])
+        b, a = detail["projects"]
+        self.assertEqual((a["follow_up"], a["workspaces"][0]["current_version"]), ("verify", "3.0.1"))
+        self.assertEqual((b["follow_up"], b["occurrences"]), ("recurred", 3))
+        latest, earlier = b["workspaces"]
+        self.assertEqual(latest["reported_versions"], ["1.0.0", "3.0.0"])
+        self.assertEqual(latest["recurrence"]["version"], "3.0.0")
+        self.assertIsNone(latest["current_version"])
+        self.assertEqual(earlier["follow_up"], "upgrade")
+        self.database.set_project_screening("project-b", True, False)
+        self.assertEqual(self.http(path, headers=session)[1]["projects"], [a])
+
+    def test_issue_project_package_evidence_must_match_owner_and_latest_snapshot(self):
+        session = self.login()
+        owner = agent.FRAMEWORK + ".sdk.max"
+        issue = self.sample_issue("unity.CS0246.max")
+        issue["observed_at"] -= 90
+        issue["data"].update(area="editor-compilation", summary=f"Packages/{owner}/Max.cs(1,2)",
+                             evidence=[dict(source="unity.compiler", detail="包版本 0.2.8。")])
+        path = "/api/maintainer/issues/" + str(self.ingest(issue)[1]["issue_id"])
+        self.assertEqual(self.http(path, dict(status="closed", revision=1, assignee="", note="", fixed_version="0.2.9"),
+                                   session)[0], 200)
+        for offset, (packages, expected) in enumerate([
+                ([(owner, "0.2.9-rc.1", "registered")], "upgrade"),
+                ([(owner, "0.2.9", "resolved")], "verify"),
+                ([(owner, "0.2.9", "declared")], "unknown"),
+                ([(owner + "x", "0.3.0", "registered")], "unknown")], 1):
+            snapshot = dict(issue, kind="snapshot", id=uuid.uuid4().hex, observed_at=issue["observed_at"] + offset,
+                data=dict(framework="9.0.0", unity="6000.4.2f1", tools={}, coverage={}, packages=[
+                    dict(id=k, version=v, source="registry", evidence=e) for k, v, e in packages]))
+            self.assertEqual(self.ingest(snapshot)[0], 201)
+            project, = self.http(path, headers=session)[1]["projects"]
+            self.assertEqual(project["follow_up"], expected)
+
+    def test_issue_project_summary_includes_older_projects_beyond_occurrence_limit(self):
+        token = self.database.register("project-b", "项目乙", "QA")
+        event = self.sample_issue()
+        key = self.ingest(event | {"observed_at": event["observed_at"] - 1}, "project-b", token)[1]["issue_id"]
+        for _ in range(201):
+            self.database.ingest("project-a", dict(event, id=uuid.uuid4().hex), self.project_token)
+        result = self.database.issue_detail(key)
+        self.assertEqual(len(result["occurrences"]), 200)
+        self.assertEqual({p["id"]: p["occurrences"] for p in result["projects"]}, {"project-a": 201, "project-b": 1})
+        self.assertIsNone(result["projects"][0]["workspaces"][0]["current_version"])
+
     def test_issue_package_and_log_follow_the_reported_occurrence(self):
         """旧上报和精简上报都能定位所属包，迟到记录不覆盖最近发生的版本。"""
         stamp = int(time.time())

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "framework": "0.7.32",
+  "framework": "0.7.33",
   "items": [
     {
       "category": "skill",
@@ -96,6 +96,78 @@
       "aliases": [],
       "paths": [
         "Agents/Skills/nova-project-export-tables/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-architecture-review",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-architecture-review/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-art-audio-content",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-art-audio-content/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-design-balance",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-design-balance/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-onboarding-handoff",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-onboarding-handoff/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-playtest-ux",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-playtest-ux/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-prototype",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-prototype/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-qa-testing",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-qa-testing/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-release-live-ops",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-release-live-ops/SKILL.md"
+      ]
+    },
+    {
+      "category": "skill",
+      "id": "nova-project-game-sprint-planning",
+      "aliases": [],
+      "paths": [
+        "Agents/Skills/nova-project-game-sprint-planning/SKILL.md"
       ]
     },
     {

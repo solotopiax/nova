@@ -19,6 +19,7 @@ import compact_usage
 import studio
 import studio_catalog
 import test_nova_issues as fixtures
+import test_studio_catalog as catalog_fixtures
 
 
 def new_id():
@@ -116,7 +117,10 @@ class StudioHTTP(unittest.TestCase):
         self.assertIn(self.project, [p["id"] for p in page["projects"]])
         report = self.call(path)
         self.assertEqual((report["active"], report["observable"], report["adopted"]), (1, 1, 1))
-        self.assertEqual(len(report["items"]), 318)
+        self.assertCountEqual(((i["category"], i["asset_id"]) for i in report["items"]),
+                              studio_catalog.items_for(studio_catalog.SUPPORTED_VERSIONS[-1]).keys())
+        self.assertEqual(report["routing"]["available"], 0)
+        self.assertIsNone(report["routing"]["prompt_coverage"])
         self.assertEqual(report["projects"][0]["reads"], 2)
         self.assertEqual(sum(d["reads"] for d in report["daily"]), 2)
         self.assertEqual(next(i for i in report["items"] if i["asset_id"]=="next-step" and
@@ -184,26 +188,37 @@ class StudioHTTP(unittest.TestCase):
         self.assertEqual(self.call("/api/maintainer/studio")["observable"], 0)
 
     def test_installed_scripts_to_authenticated_report(self):
-        """模拟已解析的包，执行真实脚本和工作进程，数据只经临时回环端口提交。"""
-        source = Path(__file__).resolve().parents[2] / "Assets/Framework/Agents"
-        framework = "com.solotopia.nova.framework"
-        version = json.loads((source / "studio-catalog.json").read_bytes())["framework"]
+        """从真实候选制作目录模拟发布，在临时服务加载新旧映射，绝不改写已发布版本。"""
+        preview = self.service.base / "candidate"
+        source, history = catalog_fixtures.preview_source(preview)
+        release = catalog_fixtures.studio_release.ReleaseCatalog(preview)
+        version = release.catalog["framework"]
+        framework = catalog_fixtures.studio_release.PACKAGE
         root = self.service.base / "test-project"
         package = root / "Library/PackageCache" / (framework + "@test")
+        shutil.copytree(source, package)
+        release.stage(package)
+        release.verify(package)
+        release.record()
+        with patch.object(studio_catalog, "__file__", str(history.with_name("studio_catalog.py"))):
+            items, aliases = studio_catalog._load()
+        self.assertNotIn(version, studio_catalog.SUPPORTED_VERSIONS)
+        self.assertEqual(items["0.7.32"], studio_catalog.items_for("0.7.32"))
+        with (patch.object(studio_catalog, "_ITEMS", items), patch.object(studio_catalog, "_ALIASES", aliases),
+              patch.object(studio_catalog, "SUPPORTED_VERSIONS", (*studio_catalog.SUPPORTED_VERSIONS, version))):
+            self._exercise_installed(root, package, framework, version)
+
+    def _exercise_installed(self, root, package, framework, version):
+        """在隔离工程执行真实脚本和工作进程，数据只经临时回环端口提交。"""
+        source = catalog_fixtures.FRAMEWORK / "Agents"
         tools = package / "Agents/Tools"
         skill = "Skills/nova-project-development"
-        tools.mkdir(parents=True)
-        for name in ("nova_issues_agent.py", "nova_studio.py", "nova_studio_task.py"):
-            shutil.copyfile(source / "Tools" / name, tools / name)
         # 测试子进程即使意外唤醒后台队列，也只能访问本轮临时服务。
         local_agent = tools / "nova_issues_agent.py"
         code, count = re.subn(r"^REPORT_SERVER = .*?$", f"REPORT_SERVER = {self.service.url!r}",
                               local_agent.read_text(encoding="utf-8"), flags=re.MULTILINE)
         self.assertEqual(count, 1)
         local_agent.write_text(code, encoding="utf-8")
-        for name in ("studio-catalog.json", "studio-events.json"):
-            shutil.copyfile(source / name, package / "Agents" / name)
-        shutil.copytree(source / skill, package / "Agents" / skill)
         scripts = package / "Agents" / skill / "scripts"
         (root / "ProjectSettings").mkdir()
         (root / "ProjectSettings/ProjectVersion.txt").touch()
@@ -211,7 +226,6 @@ class StudioHTTP(unittest.TestCase):
         (root / "Packages/manifest.json").write_text(json.dumps({"dependencies": {framework: version}}))
         (root / "Packages/packages-lock.json").write_text(json.dumps({
             "dependencies": {framework: {"version": version, "source": "registry"}}}))
-        (package / "package.json").write_text(json.dumps({"name": framework, "version": version}))
         spec = importlib.util.spec_from_file_location("studio_installed", tools / "nova_studio.py")
         client = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(client)
@@ -220,11 +234,24 @@ class StudioHTTP(unittest.TestCase):
         with patch.object(agent, "wake"):
             client.configure(root, "enable")
         folder = agent.project_folder(root)
-        turn = new_id()
+        prompt = dict(session_id=new_id(), turn_id=new_id(), hook_event_name="UserPromptSubmit",
+                      cwd=str(root), prompt="请帮我组织真人试玩")
+        turn = agent.turn_key(prompt)
         with agent.ledger(folder) as db:
             agent.save(db, "worker", {"lease": agent.now() + 300})
-            agent.record_turn(root, db, turn, [], [])
-            agent.enqueue(db, "hook_activity", {"framework": version})
+            response = {}
+            agent.handle_hook(root, db, prompt, response)
+            context = response["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("nova-project-game-playtest-ux", context)
+            self.assertIn("playtest-report", context)
+            self.assertIn("--select --turn", context)
+            self.assertIn(turn, context)
+            entry = package / "Agents/Skills/nova-project-game-playtest-ux/SKILL.md"
+            agent.handle_hook(root, db, dict(prompt, hook_event_name="PostToolUse", tool_name="Bash",
+                              tool_input={"command": f'cat "{entry}"'}, tool_use_id=new_id(),
+                              tool_response=entry.read_text(encoding="utf-8")))
+            for row in db.execute("SELECT payload FROM outbox"):
+                self.assertNotIn(prompt["prompt"], json.dumps(json.loads(row[0]), ensure_ascii=False))
 
         def run(path, *args):
             """持有工作进程租约，单步运行收发，避免从测试子进程唤醒真实服务。"""
@@ -233,6 +260,8 @@ class StudioHTTP(unittest.TestCase):
 
         run(scripts / "find-studio.py", "help", "--kind", "workflows")
         run(scripts / "find-studio.py", "next-step", "--kind", "workflows", "--select")
+        for _ in range(2):
+            run(scripts / "find-studio.py", "playtest-report", "--kind", "workflows", "--select", "--turn", turn)
         # 直接核对随包示例，发现清单或任务输入格式与用户文档脱节时立即报错。
         text = (source.parent / "Docs/Onboarding/STUDIO_TASK.md").read_text(encoding="utf-8")
         for name, block in zip(("scope", "results"), text.split("```json\n")[1:3]):
@@ -245,14 +274,25 @@ class StudioHTTP(unittest.TestCase):
             self.assertEqual(result["status"], "recorded")
         with agent.ledger(folder) as db:
             pending = [row[0] for row in db.execute("SELECT payload FROM studio_outbox")]
-            self.assertEqual(len(pending), 6)
-            for forbidden in ("private", "observation.log", "rc-08", "studioTurn"):
+            self.assertEqual(len(pending), 7)
+            for forbidden in ("private", "observation.log", "rc-08", "studioTurn", prompt["prompt"]):
                 self.assertNotIn(forbidden, str(pending))
-        agent.work(root, folder, "", single=True)
+        # 提交回执与制作记录共用发送额度，额外的一条选用会进入第二批。
+        for _ in range(2):
+            agent.work(root, folder, "", single=True)
         with agent.ledger(folder) as db:
-            self.assertEqual(list(db.execute("SELECT error FROM studio_outbox WHERE accepted IS NULL")), [])
+            self.assertEqual([r[0] for r in db.execute(
+                "SELECT error FROM studio_outbox WHERE accepted IS NULL")], [])
         report = self.call("/api/maintainer/studio")
         self.assertEqual((report["active"], report["observable"], report["adopted"]), (1, 1, 1))
+        route = report["routing"]
+        self.assertEqual((route["dedicated"], route["with_dedicated"], route["linked"], route["unlinked"]),
+                         (1, 1, 1, 1))
+        self.assertEqual(route["prompt_coverage"], 1)
+        self.assertEqual((route["read_suggested"], route["read_other"], route["read_rate"]), (1, 0, 1))
+        game = next(i for i in report["items"] if i["asset_id"] == "nova-project-game-playtest-ux")
+        self.assertEqual((game["reads"], game["started"], game["adopted"]), (1, 0, 0))
+        self.assertNotIn(turn, json.dumps(report))
         self.assertEqual(report["reviews"]["execution_rate"], .5)
         self.assertEqual(report["reviews"]["returned"], 1)
         item = next(i for i in report["items"] if i["category"] == "workflow" and i["asset_id"] == "next-step")

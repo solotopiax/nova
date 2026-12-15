@@ -6,6 +6,7 @@ from contextlib import closing
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import uuid
@@ -58,7 +59,7 @@ def _existing_folder(root):
     return agent.project_folder(root)
 
 
-def _queue(script, rows, root, trace, *, task=False, source=None):
+def _queue(script, rows, root, trace, *, task=False, source=None, selection_turn=False):
     """同一任务的一批证据共用短事务。入队后仅唤醒后台发送者，调用者无需等待网络。"""
     try:
         root = agent.nova_project(Path(root or Path.cwd()).resolve())
@@ -81,15 +82,22 @@ def _queue(script, rows, root, trace, *, task=False, source=None):
                 if len(matches) != 1:
                     return False
                 rows = [(*matches[0], "read", "observed", trace)]
-            if task:
-                if script.name != "nova_studio_task.py" or not db.execute(
-                        "SELECT 1 FROM turns WHERE id=? AND version=?", (trace, catalog[0])).fetchone():
-                    return False
-            if not rows:
+            if not rows or (task and script.name != "nova_studio_task.py"):
                 return False
             db.execute("BEGIN IMMEDIATE")
             if not agent.studio_enabled(db):
                 return False
+            if task or selection_turn:
+                # 在同一写事务内核对，避免任务已收尾或被清理后仍把新选用算入旧轮次。
+                turn = db.execute("SELECT status FROM turns WHERE id=? AND version=?", (trace, catalog[0])).fetchone()
+                if not turn:
+                    return False
+                if selection_turn:
+                    # 工具回执也会建轮次。只有实际收到提交的活跃轮次才能关联选用，事后 QA 仍可单独核对。
+                    prompt = agent.event_id("workflow", trace, "started", "user-prompt-submit")
+                    if (turn["status"] not in ("observing", "awaiting-stop", "awaiting-review")
+                            or not agent.has_report(db, (prompt,))):
+                        return False
             for category, asset, stage, outcome, invocation in rows:
                 if category == "check":
                     allowed = not task and CHECKS.get(script.name) == asset
@@ -109,13 +117,20 @@ def _queue(script, rows, root, trace, *, task=False, source=None):
 
 def record(script, category, asset_id, stage, outcome, *, trace=None, invocation=None, root=None, decision=None):
     """登记一次精确查阅、明确选用或系统检查。同一次交付检查与决定共用事务和关联编号。"""
-    invocation = invocation or uuid.uuid4().hex
+    selection_turn = stage == "select" and trace is not None
+    if selection_turn:
+        if not isinstance(trace, str) or not re.fullmatch("[0-9a-f]{32}", trace):
+            return False
+        # 与 nova_studio_task.prepare 中的首次选卡共用调用号，同轮重试和补交同一品类卡只计一次。
+        invocation = uuid.uuid5(uuid.UUID(hex=trace), "0").hex
+    else:
+        invocation = invocation or uuid.uuid4().hex
     rows = [(category, asset_id, stage, outcome, invocation)]
     if decision is not None:
         if (category, asset_id, stage) != ("check", "delivery-stop", "execute"):
             return False
         rows.append((category, asset_id, "decision", decision, invocation))
-    return _queue(script, rows, root, trace or invocation)
+    return _queue(script, rows, root, trace or invocation, selection_turn=selection_turn)
 
 
 def record_source(script, path, *, root=None):

@@ -6,6 +6,12 @@
 
 当前能力由 [任务与功能导航](../../Agents/coverage.json)、所属源码/XML、Docs 与 Skill/Action 契约共同给出。自动生成的符号索引只定位身份、位置与文档，不保存第二份人工语义。导航与结构通过不能代表人工已审或运行完成；任务须在本次执行验收。实际计数使用下面的只读命令查询，不另存进度或历史验收摘要。
 
+## 从玩家目标开始
+
+直接说明要得到什么。例如“保底后多久能换到奖励”可以拿到计算条件和估算，“帮我整理试玩笔记”先整理玩家实际做了什么。“只导出数值表”直接导表。已有任务的追问沿用上文，指向不清时先确认对象。无需用户记忆命令、改工程根规则或开启制作观测。
+
+[制作入口](../START_HERE.md#日常研发的共同入口)由当前包随技能同步。提交提示、任务查询和[制作手册](../../Agents/Skills/nova-project-development/scripts/find-studio.py)共用[制作意图清单](../../Agents/Skills/nova-project-development/references/studio-intents.json)。按任务查询时，`workflowCandidates` 只提供相应工作流的候选编号。查询与推荐不授权执行。没有合适候选时，从已解析包的手册脚本目录运行 `python3 -B find-studio.py --menu`（Windows 用 `py -3`）对照用途，按用户要得到的结果选方法。速查只列自然入口，不会上报为逐项查阅或选用。宿主未提供提示时，直接按目标和当前对话选用。已启动的会话若未发现新增技能，先核对当前包与受管同步结果，再在新会话确认。
+
 ## 查询、解释和固定操作
 
 安装包中的 [Agents/Tools/nova_capabilities.py](../../Agents/Tools/nova_capabilities.py) 提供确定性查询，Python 标准库即可执行，不加载 Unity、不修改业务文件、不执行任意源码；查询缓存仅写项目 Library。开发仓例子：

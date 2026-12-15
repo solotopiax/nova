@@ -10,7 +10,9 @@
 
 进入任意 Nova 研发任务并定位当前 Framework 后，先读取[日常研发的最小原则](Onboarding/DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)，再按任务选择相关 NA 条目和具体操作；在展开模块合同、业务日志或源码前完成这一步。相同工程、同一会话中已读取且未变化的共同上下文可以复用。这些原则覆盖所有 Nova 项目 Skill，不需要先触发 `nova-project-development`。
 
-完整方法按[阅读导航](Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)选择章节。要把一个想法做成能玩的一局、整理试玩、交接给下一位成员，或组织复杂需求的多个阶段时，使用[玩法制作、试玩与复杂需求梳理](../Agents/Skills/nova-project-development/SKILL.md)。明确的界面、文本、配置等单点修改直接进入已有 Operation。
+**按用户想拿到的结果选制作方法。** 从[开工与交接](../Agents/Skills/nova-project-game-onboarding-handoff/SKILL.md)、[探索与原型](../Agents/Skills/nova-project-game-prototype/SKILL.md)、[玩法、关卡与数值](../Agents/Skills/nova-project-game-design-balance/SKILL.md)、[美术、音频与内容](../Agents/Skills/nova-project-game-art-audio-content/SKILL.md)、[试玩与交互](../Agents/Skills/nova-project-game-playtest-ux/SKILL.md)、[技术设计与审查](../Agents/Skills/nova-project-game-architecture-review/SKILL.md)、[排期与取舍](../Agents/Skills/nova-project-game-sprint-planning/SKILL.md)、[测试与验收](../Agents/Skills/nova-project-game-qa-testing/SKILL.md)、[发布准备与运营](../Agents/Skills/nova-project-game-release-live-ops/SKILL.md)中仅读相关入口。用户说“上次那版再试一轮”时，沿用同一任务里已明确的目标、构建和上轮观察。换题、拒绝或只要求单点改动时，不沿用旧流程。目标含糊时只追问会改变下一步的那一项。
+
+先按当前请求和上文判断要交付什么，再复核入口提示。提示可能有误或遗漏。属于制作需求但难以定位时，用随包[手册查询](../Agents/Skills/nova-project-development/scripts/find-studio.py)的 `--menu` 只看方法用途，自行选择最合适的一项。引用、拒绝、无关话题不进入制作流程。明确的界面、文本、导表等工程操作直接进相应 Operation。问怎么做时可以直接给方法和产物，不执行未经授权的改动。需要多项配合时，按[制作与复杂需求梳理](../Agents/Skills/nova-project-development/SKILL.md)衔接，完成一步再看下一步所需证据。
 
 ## 设计依据与历史知识
 
@@ -63,7 +65,7 @@ Nova Project Skills 随 `com.solotopia.nova.framework` 同版本管理。用户�
 
 新项目工具就绪后，核对[首装工程文件](Onboarding/PROJECT_STRUCTURE.md#首装收尾的工程文件)和[入口场景](Onboarding/PROJECT_STRUCTURE.md#首装后的入口场景交接)，再按[本地启动准备顺序](Onboarding/PROJECT_STRUCTURE.md#新项目本地启动准备顺序)完成本次范围内的接续或交接待办。
 
-Skill 发现与 MCP Tool 发现是两条不同链路：35 个 `nova-project-*` 是 Agent 从 `.agents/skills/` 读取的任务说明，不会被 MCP Provider 逐个注册成 35 个 Tool。对外 Nova MCP UPM 包当前默认适配 Unity MCP，只注册一个 Nova Tool：`nova_project_action`；该 Tool 再通过 live `describe` 公开当前安全开放的 Action。NovaSpark 会先在项目 manifest 中配置 OpenUPM 与精确 scope `com.coplaydev.unity-mcp`，再安装 Framework 及其 Nova MCP 依赖；Unity MCP 由 Nova MCP 包的 semver 依赖自动解析，不作为项目 direct Git dependency。安装包不能替外部 Agent 启动 Server、占用端口或热刷新既有会话；首次连接或包升级后，宿主仍需连接当前 MCP Provider，已有会话未刷新 Tool 列表时需重连或开启新会话。
+Skill 发现与 MCP Tool 发现是两条不同链路：[当前目录](../Agents/INDEX.md)里的 `nova-project-*` 是 Agent 从 `.agents/skills/` 读取的任务说明，不会被 MCP Provider 逐个注册成 Tool。对外 Nova MCP UPM 包当前默认适配 Unity MCP，只注册一个 Nova Tool：`nova_project_action`；该 Tool 再通过 live `describe` 公开当前安全开放的 Action。NovaSpark 会先在项目 manifest 中配置 OpenUPM 与精确 scope `com.coplaydev.unity-mcp`，再安装 Framework 及其 Nova MCP 依赖；Unity MCP 由 Nova MCP 包的 semver 依赖自动解析，不作为项目 direct Git dependency。安装包不能替外部 Agent 启动 Server、占用端口或热刷新既有会话；首次连接或包升级后，宿主仍需连接当前 MCP Provider，已有会话未刷新 Tool 列表时需重连或开启新会话。
 
 三处位置的职责不同：
 
@@ -82,7 +84,7 @@ Skill 发现与 MCP Tool 发现是两条不同链路：35 个 `nova-project-*` �
 /.agents/.nova-skills-staging/
 ```
 
-全量可发现不等于全量按顺序执行。当前 35 项消费态能力只根据自然语言任务的目标、范围和约束匹配需要的 Skill；写入、构建、外部发布和 Git 等副作用仍遵守对应 Skill 的确认门。当前未覆盖的任务仍按本页和具体模块 Docs 推进；完整目录和边界见 [Nova Project Skills](../Agents/INDEX.md)。
+当前 44 项能力均可发现。消费项目按任务目标、范围和约束，只调用需要的 Skill。写入、构建、外部发布和 Git 等副作用仍遵守对应 Skill 的确认门。当前未覆盖的任务仍按本页和具体模块 Docs 推进；完整目录和边界见 [Nova Project Skills](../Agents/INDEX.md)。
 
 已确认仅修改项目自有普通业务源码中的文案、常量等局部字面量，且不触及框架调用、配置/表源、序列化资产或生成链时，完成定位后按本项目源码编辑规则直接处理，并做相应局部检查。不强行套用页面 Operation 或复杂需求 Skill；经过只读 Router 时，先结束路由，再进入用户已授权的源码编辑，不能把 Router 自身写成可修改项目的操作。
 

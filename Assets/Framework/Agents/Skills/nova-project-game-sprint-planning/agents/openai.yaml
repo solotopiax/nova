@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nova 需求拆分、排期与里程碑"
+  short_description: "按人力和依赖拆分本周工作，核实进度、范围取舍与阶段条件"
+  default_prompt: "请使用 $nova-project-game-sprint-planning 按本周实际可用人力排一次迭代，给出最小可交版本和风险。"

@@ -11084,7 +11084,16 @@
         "nova-project-export-tables",
         "nova-project-onboard-sdk-kit",
         "nova-project-update-localization",
-        "nova-project-development"
+        "nova-project-development",
+        "nova-project-game-onboarding-handoff",
+        "nova-project-game-prototype",
+        "nova-project-game-design-balance",
+        "nova-project-game-art-audio-content",
+        "nova-project-game-playtest-ux",
+        "nova-project-game-architecture-review",
+        "nova-project-game-sprint-planning",
+        "nova-project-game-qa-testing",
+        "nova-project-game-release-live-ops"
       ],
       "adapters": [
         {
@@ -11298,14 +11307,14 @@
           "when": "Windows 在本机只读核对同一份试玩记录、目标构建和附件引用。"
         },
         {
-          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
           "kind": "cli",
-          "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。只有明确选用时才指定类别、精确编号并传入 --select。"
+          "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
         },
         {
-          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
           "kind": "cli",
-          "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。只有明确选用时才指定类别、精确编号并传入 --select。"
+          "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
         },
         {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
@@ -11318,9 +11327,19 @@
           "when": "Windows 只读核对原需求清单、QA 结果、同版观察和逐件交付物，按需比对 SHA-256。输出已达、失败、待评或无效输入，由项目负责人签收。"
         },
         {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
+          "kind": "cli",
+          "when": "macOS/Linux 从手册列出可自然选用的工作流及用途。只读速查，不计为采用。"
+        },
+        {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
           "kind": "cli",
           "when": "macOS/Linux 离线列出固定版原资料路径，可按关键词缩小结果。"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
+          "kind": "cli",
+          "when": "Windows 从手册列出可自然选用的工作流及用途。只读速查，不计为采用。"
         },
         {
           "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
@@ -11389,7 +11408,8 @@
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-templates.md",
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-genres.md",
         "Assets/Framework/Docs/Onboarding/STUDIO_TASK.md",
-        "Assets/Framework/Docs/Onboarding/NOVA_ISSUES.md"
+        "Assets/Framework/Docs/Onboarding/NOVA_ISSUES.md",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-intents.json"
       ],
       "navigationInputs": [],
       "taskScope": "internal",
@@ -11400,7 +11420,16 @@
         "studio.playtest.review",
         "studio.guide.lookup",
         "studio.qa.review",
-        "studio.adoption"
+        "studio.adoption",
+        "studio.game.onboarding-handoff",
+        "studio.game.prototype",
+        "studio.game.design-balance",
+        "studio.game.art-audio-content",
+        "studio.game.playtest-ux",
+        "studio.game.architecture-review",
+        "studio.game.sprint-planning",
+        "studio.game.qa-testing",
+        "studio.game.release-live-ops"
       ]
     },
     {
@@ -20845,17 +20874,27 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
             "kind": "cli",
             "relation": "direct"
           },
           {
             "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
             "kind": "cli",
             "relation": "direct"
           },
@@ -20876,10 +20915,307 @@
           }
         ],
         "conditions": [
-          "用当前安装版本中的工作室原名、旧名或手册内的中文短词查询。重名条目可按类别筛选。",
+          "按项目目标、原名、旧名或中文短词查询。重名条目可按类别筛选，候选仅供判断。",
           "结果只定位手册和正文。具体制作、工程写入和验收仍按项目已有入口执行。",
           "用 --sources 找出上游路径，再用 --source 离线读取原文。上游专项执行脚本和岗位模型设置不由查询工具加载。",
-          "关键词和多项结果只供查找。明确选用需指定 --kind 和精确编号，启用观测后可登记选择，不视为已交付。"
+          "实际选用时指定类别、唯一正式编号和 --select。可用 --turn 关联本轮匿名编号。观测须独立授权，选用不能证明执行或交付。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.onboarding-handoff",
+      "goal": "接手已有游戏或恢复工作进度，确认当前阶段、交接材料和第一件能做的事",
+      "skill": "nova-project-game-onboarding-handoff",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-onboarding-handoff/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "交接人能按同一版本、入口和证据继续的一项具体工作，以及完成信号。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.prototype",
+      "goal": "探索游戏玩法，把创意做成能玩一局的原型或检验能否量产",
+      "skill": "nova-project-game-prototype",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-prototype/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "首个玩家动作、反馈、结束条件和能推翻假设的观察。要求做出原型时另验目标工程的实际运行。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.design-balance",
+      "goal": "设计或评审玩法系统、战斗和关卡，核算经济、保底和难度曲线，确认规则变化影响",
+      "skill": "nova-project-game-design-balance",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-design-balance/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "可逐步复算的规则和边界样例，或可实际走通的关卡路径、判定和反例。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.art-audio-content",
+      "goal": "统筹美术风格、资产规格、音频反馈、分支叙事和本地化制作，盘点内容交付缺口",
+      "skill": "nova-project-game-art-audio-content",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-art-audio-content/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "每项内容的触发场景、规格、接收人、同版核验方式和待补材料。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.playtest-ux",
+      "goal": "组织真人试玩，分析玩家反馈与交互问题，设计界面流程和同条件复测",
+      "skill": "nova-project-game-playtest-ux",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-playtest-ux/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "可照做的无提示任务与观察项，或由真实行为支持的判断、改动假设及复测办法。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.architecture-review",
+      "goal": "根据游戏需求设计或审查工程架构，核对已有实现、代码风险、技术债和制作方法",
+      "skill": "nova-project-game-architecture-review",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-architecture-review/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "需求到实现的证据、可复现偏差与影响，或备选方案的代价和能区分方案的检查。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.sprint-planning",
+      "goal": "把游戏目标拆成可验收的需求，估算迭代容量、调整排期和范围、核对里程碑与复盘",
+      "skill": "nova-project-game-sprint-planning",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-sprint-planning/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "按依赖排序的可独立验收工作、容量假设、责任人、未决阻塞或阶段决策依据。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.qa-testing",
+      "goal": "制定游戏测试与回归计划，分析缺陷、性能或偶发失败，核验候选版本是否达到验收要求",
+      "skill": "nova-project-game-qa-testing",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-qa-testing/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "目标构建下能复查的用例、观察依据、结论和阻断项。缺少材料时指出需补哪一项。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "studio.game.release-live-ops",
+      "goal": "评估游戏版本能否上线，核对平台与交接风险、整理更新说明、规划或复盘线上活动",
+      "skill": "nova-project-game-release-live-ops",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-game-release-live-ops/SKILL.md",
+      "functions": [
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#main()",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/find-studio.py#find_entries(references,query,kind)"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          },
+          {
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "kind": "cli",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "有核对依据的上线建议和缺项、可用的版本说明，或活动的观测与停止条件。",
+          "根据当前任务选方法。工程实施和验收沿用各自的权限与证据要求。"
         ],
         "gaps": []
       },

@@ -69,10 +69,27 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 
 受管同步副本的冲突保留、已有事务恢复、真源缺失、项目本地状态和 Git 忽略边界统一见 [Agent 快速入口](../Docs/START_HERE.md)。能力分组只帮助 Router、导航和展示当前能力，不控制同步范围。Skill 也不是固定执行序列：Agent 只调用当前自然语言任务匹配的 Router、Workflow 或 Operation；多个有依赖的操作才由 Workflow 形成 DAG，且 Unity Editor、AssetDatabase、活动场景和同一导出目录仍是单写者资源。
 
+## 游戏制作怎么开始
+
+用项目里的说法直接描述想得到的结果。比如“看看玩家为什么找不到重试”会用[试玩与交互](Skills/nova-project-game-playtest-ux/SKILL.md)分析行为，“把重试按钮往上移”直接走[界面更新](Skills/nova-project-update-ui-view/SKILL.md)。如果接着说“那下版该怎么测”，结合前面的目标和版本继续，无需重复填表。
+
+下表的九个游戏制作入口各自解决一个问题。它们共用[制作手册](Skills/nova-project-development/references/studio-workflows.md)和[查询工具](Skills/nova-project-development/scripts/find-studio.py)，按需使用相关岗位、品类卡、模板与评审。选择方法只决定怎样推进。要求实施时沿用原工程操作和验收要求，单人自查与团队独立复核分别记录。
+
+直接读手册或查候选均可离线进行。明确采用某项方法时，可用正式编号加 `--kind workflows --select`。只在已提供本轮匿名编号时附加 `--turn <匿名编号>`。是否记录按[制作观测授权](../Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)决定。名称出现在提示中、实际选用方法和完成交付分别核对。
+
 ## 当前 Skill 范围
 
 | Skill | 类型 | 面向的自然语言任务 | 最低证据 |
 |---|---|---|---|
+| [`nova-project-game-onboarding-handoff`](Skills/nova-project-game-onboarding-handoff/SKILL.md) | Router | 接手已有游戏或恢复工作进度，确认当前阶段、交接材料和第一件能做的事 | 交接人能按同一版本、入口和证据继续的一项具体工作，以及完成信号。 |
+| [`nova-project-game-prototype`](Skills/nova-project-game-prototype/SKILL.md) | Router | 探索游戏玩法，把创意做成能玩一局的原型或检验能否量产 | 首个玩家动作、反馈、结束条件和能推翻假设的观察。要求做出原型时另验目标工程的实际运行。 |
+| [`nova-project-game-design-balance`](Skills/nova-project-game-design-balance/SKILL.md) | Router | 设计或评审玩法系统、战斗和关卡，核算经济、保底和难度曲线，确认规则变化影响 | 可逐步复算的规则和边界样例，或可实际走通的关卡路径、判定和反例。 |
+| [`nova-project-game-art-audio-content`](Skills/nova-project-game-art-audio-content/SKILL.md) | Router | 统筹美术风格、资产规格、音频反馈、分支叙事和本地化制作，盘点内容交付缺口 | 每项内容的触发场景、规格、接收人、同版核验方式和待补材料。 |
+| [`nova-project-game-playtest-ux`](Skills/nova-project-game-playtest-ux/SKILL.md) | Router | 组织真人试玩，分析玩家反馈与交互问题，设计界面流程和同条件复测 | 可照做的无提示任务与观察项，或由真实行为支持的判断、改动假设及复测办法。 |
+| [`nova-project-game-architecture-review`](Skills/nova-project-game-architecture-review/SKILL.md) | Router | 根据游戏需求设计或审查工程架构，核对已有实现、代码风险、技术债和制作方法 | 需求到实现的证据、可复现偏差与影响，或备选方案的代价和能区分方案的检查。 |
+| [`nova-project-game-sprint-planning`](Skills/nova-project-game-sprint-planning/SKILL.md) | Router | 把游戏目标拆成可验收的需求，估算迭代容量、调整排期和范围、核对里程碑与复盘 | 按依赖排序的可独立验收工作、容量假设、责任人、未决阻塞或阶段决策依据。 |
+| [`nova-project-game-qa-testing`](Skills/nova-project-game-qa-testing/SKILL.md) | Router | 制定游戏测试与回归计划，分析缺陷、性能或偶发失败，核验候选版本是否达到验收要求 | 目标构建下能复查的用例、观察依据、结论和阻断项。缺少材料时指出需补哪一项。 |
+| [`nova-project-game-release-live-ops`](Skills/nova-project-game-release-live-ops/SKILL.md) | Router | 评估游戏版本能否上线，核对平台与交接风险、整理更新说明、规划或复盘线上活动 | 有核对依据的上线建议和缺项、可用的版本说明，或活动的观测与停止条件。 |
 | [`nova-project-development`](Skills/nova-project-development/SKILL.md) | Router | 按中文或原名查玩法、制作步骤和专业评审，离线查完整原表，供单人制作或团队交接 | 可逐件核对目标构建约定的交付物，项目可启用会话收尾检查。试玩和放行由对应人员确认 |
 | `nova-project-router` | Router | 不确定应调用哪个消费端能力时路由任务 | 静态定位 |
 | `nova-project-check-readiness` | Operation | 接手、接入或修改前评估项目就绪条件 | 静态定位 |
@@ -109,13 +126,13 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 | `nova-project-preflight-build` | Operation | 构建前只读检查 Target、场景、Config、YooAsset Package 与 HybridCLR 前置 | 静态规则 |
 | `nova-project-resolve-android-dependencies` | Operation | 冻结 EDM4U 图并受控重建、核验 Android 依赖输出 | 解析状态与产物摘要 |
 
-当前 Catalog 共 35 项。Table 标量源修改复用随包 [nova_table_source.py](Tools/nova_table_source.py)，单次导出由 `nova-project-export-tables` 调用受控 Action；完整表接入由 `nova-project-integrate-table` 负责。普通对象配置、三维 Master 配置与 Pipify Batch 使用各自既有入口，参数、渠道和平台差异进入同一 Skill 的 reference，不逐项新增 Skill。Framework 自升级由包外 UPM 宿主跨 reload 执行，其余包复用通用包管理。HybridCLR 两项分别处理业务 DLL compile/copy/import 与 Generate All/link.xml，最终 Player 后的 `CopyAotDlls` 仍独立。CDN 部署复用 Pipify 与平台部署参考；更大的 Workflow 只在实际操作稳定后按依赖组合。
+当前 Catalog 共 44 项。Table 标量源修改复用随包 [nova_table_source.py](Tools/nova_table_source.py)，单次导出由 `nova-project-export-tables` 调用受控 Action；完整表接入由 `nova-project-integrate-table` 负责。普通对象配置、三维 Master 配置与 Pipify Batch 使用各自既有入口，参数、渠道和平台差异进入同一 Skill 的 reference，不逐项新增 Skill。Framework 自升级由包外 UPM 宿主跨 reload 执行，其余包复用通用包管理。HybridCLR 两项分别处理业务 DLL compile/copy/import 与 Generate All/link.xml，最终 Player 后的 `CopyAotDlls` 仍独立。CDN 部署复用 Pipify 与平台部署参考；更大的 Workflow 只在实际操作稳定后按依赖组合。
 
 ## 当前限制
 
 - Skill 定义与 Framework UPM 同版本发布，不维护独立 Skill 版本。
 - 自动同步遇到冲突或来源问题时只做安全项，并以 `partial` 提示项目组处理；不要把受管同步副本当作可反向编辑的来源。
-- 当前包含 35 个实验性 Skill；新增 Skill 前先复用领域 API、已有 Action/CLI/Pipify、Operation 参数/reference 和 Workflow，只有独立目标与风险确实无法容纳时才新增。
+- 当前包含 44 个实验性 Skill。新增 Skill 前先复用领域 API、已有 Action/CLI/Pipify、Operation 参数/reference 和 Workflow，只有独立目标与风险确实无法容纳时才新增。
 - 静态检查、Unity 编译、Play 验证和真机/服务端证据彼此独立；报告必须标明实际达到的层级。
 
 ## 功能、参数与复用入口

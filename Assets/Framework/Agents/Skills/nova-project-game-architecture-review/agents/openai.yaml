@@ -1,0 +1,4 @@
+interface:
+  display_name: "Nova 游戏工程方案与审查"
+  short_description: "对照玩法审查架构和代码，标出风险、权衡及可验证的下一步"
+  default_prompt: "请使用 $nova-project-game-architecture-review 对照这版玩法需求审查工程方案，找出最可能漏掉的场景和验证办法。"
