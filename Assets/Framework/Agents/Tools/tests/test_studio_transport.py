@@ -64,6 +64,63 @@ class StudioTransportTests(unittest.TestCase):
         self.wake = wake.start()
         self.addCleanup(wake.stop)
 
+    def test_combined_read_needs_each_complete_installed_skill_body(self):
+        """还原批量阅读和正文型回调，排除伪造、空输出、截断和错误版本。"""
+        other = "nova-project-game-design-balance"
+        first, second = self.skill / "SKILL.md", self.skill.parent / other / "SKILL.md"
+        for path in (first, second):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# " + path.parent.name + "\n正文\n", encoding="utf-8")
+            refs = path.parent / "references"
+            refs.mkdir(exist_ok=True)
+            (refs / "contract.json").write_text(json.dumps({"id": path.parent.name, "actionAdapters": []}))
+        a, b = first.read_text(), second.read_text()
+        with self.agent.ledger(self.agent.project_folder(self.root)) as db:
+            def observe(command, response, tool="Bash", version=self.version):
+                event = dict(tool_name=tool, tool_use_id="reader", tool_input={"command": command},
+                             tool_response=response, cwd=str(self.root))
+                paths = self.agent.observed_read_paths(event, tool, command)
+                return self.agent.observed_skills(self.root, db, event, paths, version, "e" * 32)
+            self.assertEqual(observe(f'cat "{first}" "{second}"', a + b.rstrip("\n")), {SKILL, other})
+            self.assertEqual(observe(f"cat START_HERE.md && cat {second}", "guide\r\n" + b), {other})
+            self.assertEqual(observe(f'd=Library/cache; head -25 "$d/guide.md"; cat {second}; rg --files Docs | head -5',
+                                     "guide\n" + b + "notes.md\n"), {other})
+            self.assertEqual(observe(f"/bin/zsh -lc 'head -5 guide.md; cat {second}'", "guide\n" + b), {other})
+            self.assertEqual(observe(f"cat {first} && cat {second}", a + b), {SKILL, other})
+            self.assertEqual(observe(f"cat {first} && python3 find-studio.py", a + "menu"), {SKILL})
+            self.assertEqual(observe(f"cat {first}", a + "menu"), set())
+            self.assertEqual(observe(f"cat {first} | cat", a), set())
+            self.assertEqual(observe(f"cat {first} && cat {second}", a + b[:8]), {SKILL})
+            self.assertEqual(observe(f"cat {first} && cat {second}", b[:8]), set())
+            self.assertEqual(observe(f"echo 'cat {second}'", b), set())
+            self.assertEqual(observe(f"cat {second}; printf fake", b), set())
+            self.assertEqual(observe(f"cat {second}", b, version="0.0.1"), set())
+            self.assertEqual(observe(f"sed -n '9999,9999p' {second}", {"exit_code": 0, "output": ""}, "exec_command"), set())
+            self.assertEqual(observe(f"cat {second}", {"exit_code": 1, "output": b}, "exec_command"), set())
+            self.assertEqual(observe(f"cat {second}", {"exit_code": 0}, "exec_command"), {other})
+
+    def test_missing_turn_allows_advice_but_not_an_attributed_selection(self):
+        """无轮次不伪造选用凭证，制作提示仍可独立于反馈授权工作。"""
+        other = "nova-project-game-design-balance"
+        target = self.skill.parent / other
+        target.mkdir()
+        (target / "SKILL.md").write_text(other)
+        (self.skill / "references").mkdir()
+        leaf = "references/studio-intents.json"
+        shutil.copyfile(AGENTS / "Skills" / SKILL / leaf, self.skill / leaf)
+        event = dict(hook_event_name="UserPromptSubmit", prompt="平均多少抽能保底？", cwd=str(self.root))
+        with self.agent.ledger(self.agent.project_folder(self.root)) as db:
+            response = {}
+            self.agent.handle_hook(self.root, db, event, response)
+            hint = response["hookSpecificOutput"]["additionalContext"]
+            self.assertIn(other, hint)
+            self.assertIn("balance-check", hint)
+            self.assertNotIn("--select", hint)
+            self.assertNotIn("--turn", hint)
+            self.assertNotIn(event["prompt"], hint)
+            self.assertEqual(0, db.execute("SELECT COUNT(*) FROM turns").fetchone()[0])
+            self.assertEqual(0, db.execute("SELECT COUNT(*) FROM studio_outbox").fetchone()[0])
+
     def _rows(self):
         """读取本机待发事件，不解析普通反馈正文。"""
         with self.agent.ledger(self.folder) as db:

@@ -15,7 +15,9 @@ description: 安排版本交付、评估上线与提审条件、整理面对玩�
 - [发布与运营](../nova-project-development/references/studio-workflows.md#发布与运营)中的 `day-one-patch`、`hotfix`、`launch-checklist` 仅在用户明确点名相应方法时选用。普通上线问句先核范围、构建和阻断条件。紧急情况可先给影响与应对建议，不自动修补、发布或回滚。
 - 只要求[打包](../nova-project-build-player/SKILL.md)、[上传 Google Play](../nova-project-upload-google-play/SKILL.md)或[刷新热更 DLL](../nova-project-refresh-hotfix-dlls/SKILL.md)时直接进入对应操作，沿用原授权要求。
 
-已确定方法且本轮提供了匿名编号时，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <匿名编号>` 一次取得正文并选用。只查候选时省略选用和轮次参数。也可直接离线读手册，无需开启观测。
+确定方法后，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <本轮匿名编号>` 一次取得做法与完成条件。缺编号就省略 `--turn` 及其参数。只看用途用 `--menu`。均可离线使用。
+
+达到当前目标就停。仅在证据符合「何时接下一步」且用户授权涵盖后续任务时继续。参考资料按需用 `<原名> --kind <类别>` 查阅，不批量选用。有实际验收记录时才按[同一任务核对交付](../../../Docs/Onboarding/STUDIO_TASK.md)。
 
 ## 本次交付
 

@@ -15,7 +15,9 @@ description: 需要 QA 计划、冒烟回归、长稳与性能验证、缺陷复
 - 最短主路径用 `smoke-check`，持续运行用 `soak-test`，掉帧、内存或耗时定位用 `perf-profile`。反复验证已有行为用 `regression-suite`，测试时过时败用 `test-flakiness`。
 - 建立测试入口用 `test-setup`，复用准备步骤用 `test-helpers`。按[质量与试玩](../nova-project-development/references/studio-workflows.md#质量与试玩)取对应行。观察真人感受走[试玩](../nova-project-game-playtest-ux/SKILL.md)，已有手机报错要现场排查走[设备诊断](../nova-project-diagnose-device-runtime/SKILL.md)。
 
-已确定方法且本轮提供了匿名编号时，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <匿名编号>` 一次取得正文并选用。只查候选时省略选用和轮次参数。也可直接离线读手册，无需开启观测。
+确定方法后，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <本轮匿名编号>` 一次取得做法与完成条件。缺编号就省略 `--turn` 及其参数。只看用途用 `--menu`。均可离线使用。
+
+达到当前目标就停。仅在证据符合「何时接下一步」且用户授权涵盖后续任务时继续。参考资料按需用 `<原名> --kind <类别>` 查阅，不批量选用。有实际验收记录时才按[同一任务核对交付](../../../Docs/Onboarding/STUDIO_TASK.md)。
 
 ## 本次交付
 

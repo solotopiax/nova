@@ -15,7 +15,9 @@ description: 想做游戏、比较玩法点子、做一局能玩的版本、设�
 - 从[玩法与设计](../nova-project-development/references/studio-workflows.md#玩法与设计)取对应行。按玩家动作和目标选[品类卡](../nova-project-development/references/studio-genres.md#如何选卡和交接)。混合玩法只取各自有用的假设，不强套最像的类型。
 - 已明确要调掉率、难度或做关卡时走[玩法与数值](../nova-project-game-design-balance/SKILL.md)。只需搭建入口场景时走[入口场景](../nova-project-setup-entry-scene/SKILL.md)。
 
-已确定方法且本轮提供了匿名编号时，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <匿名编号>` 一次取得正文并选用。只查候选时省略选用和轮次参数。也可直接离线读手册，无需开启观测。
+确定方法后，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <本轮匿名编号>` 一次取得做法与完成条件。缺编号就省略 `--turn` 及其参数。只看用途用 `--menu`。均可离线使用。
+
+达到当前目标就停。仅在证据符合「何时接下一步」且用户授权涵盖后续任务时继续。参考资料按需用 `<原名> --kind <类别>` 查阅，不批量选用。有实际验收记录时才按[同一任务核对交付](../../../Docs/Onboarding/STUDIO_TASK.md)。
 
 ## 本次交付
 

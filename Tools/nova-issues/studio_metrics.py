@@ -281,6 +281,20 @@ def _milestones(totals, tasks):
     return reviews, roles, genres
 
 
+def _agreement(version, suggested, choices):
+    """比较每项首次选用时是否已提示所属入口。多给的备选不扣分，有一项缺归属就保留未知。"""
+    matched = 0
+    for workflow, stamp in choices.items():
+        owner = studio_catalog.workflow_skill(version, workflow)
+        if owner is None:
+            return "unknown"
+        if owner in suggested and suggested[owner] <= stamp:
+            matched += 1
+    if matched == len(choices):
+        return "full"
+    return "partial" if matched else "changed"
+
+
 def _routing(active, uncertain, enabled, workflows, tasks):
     """仅比较含制作入口的正式版本。提示、选用均按工作区同版同轮去重，不推断用户意图。"""
     scopes = {s for values in active.values() for s in values if s not in uncertain}
@@ -290,14 +304,13 @@ def _routing(active, uncertain, enabled, workflows, tasks):
         entries[version] = {name for kind, name in catalog
                             if kind == "skill" and name.startswith(STUDIO_PREFIX)}
     eligible = {s for s in scopes if entries[s[2]]}
-    selected = {}
+    selected = defaultdict(dict)
     for (scope, trace, item), stages in tasks.items():
         if scope in eligible and item[0] == "workflow" and stages.get("select"):
-            key = scope, trace
-            stamp = min(stages["select"])[0]
-            selected[key] = min(stamp, selected.get(key, stamp))
+            selected[scope, trace][item[1]] = min(stages["select"])[0]
 
     reporting, hints, linked, reads = set(), Counter(), Counter(), Counter()
+    agreement = dict(full=0, partial=0, changed=0, unknown=0)
     for (scope, trace), rows in workflows.items():
         if scope not in eligible:
             continue
@@ -334,18 +347,21 @@ def _routing(active, uncertain, enabled, workflows, tasks):
         elif any(at >= prompts[kind] and op not in suggested for op, at in opened.items()):
             reads["other" if suggested else "unprompted"] += 1
         # 缺少提交记录、选用早于提示、或旧工具只给随机编号时，都不能证明同轮关系。
-        stamp = selected.get((scope, trace))
-        if stamp is not None and stamp >= prompts[kind]:
+        choices = selected.get((scope, trace))
+        if choices and min(choices.values()) >= prompts[kind]:
             linked[kind] += 1
+            if kind == "dedicated":
+                agreement[_agreement(scope[2], suggested, choices)] += 1
 
     comparable = sum(linked.values())
+    agreement["full_rate"] = _rate(agreement["full"], linked["dedicated"] - agreement["unknown"])
     return dict(available=len({s[0] for s in eligible}), observable=len({s[0] for s in eligible if s in enabled}),
                 reporting=len(reporting), dedicated=hints["dedicated"], general=hints["general"],
                 read_suggested=reads["same"], read_other=reads["other"], read_without_hint=reads["unprompted"],
                 read_rate=_rate(reads["same"], hints["dedicated"]),
                 linked=comparable, with_dedicated=linked["dedicated"], with_general=linked["general"],
                 without_hint=linked["other"], unlinked=len(selected) - comparable,
-                prompt_coverage=_rate(linked["dedicated"], comparable))
+                prompt_coverage=_rate(linked["dedicated"], comparable), agreement=agreement)
 
 
 def _evidence(totals, active, uncertain, audit, records):

@@ -61,6 +61,35 @@ class StudioCatalogTests(unittest.TestCase):
         for name in ("ql-story-ready", "sprint-plan", "help", "unknown", [], None):
             self.assertIsNone(studio_catalog.resolve("0.7.30", "review", name))
 
+    def test_workflow_ownership_is_frozen_for_each_release(self):
+        """旧包不推断归属。入口迁移要拆分版本组，不得改写早期发布。"""
+        self.assertIsNone(studio_catalog.workflow_skill("0.7.32", "prototype"))
+        self.assertIsNone(studio_catalog.workflow_skill("unknown", "prototype"))
+        for version in ("0.7.33", "0.7.34"):
+            owners = studio_catalog._WORKFLOW_SKILLS[version]
+            self.assertEqual((len(owners), len(set(owners.values()))), (75, 9))
+            self.assertEqual(owners["prototype"], "nova-project-game-prototype")
+            self.assertEqual(owners["hotfix"], "nova-project-game-release-live-ops")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, history = preview_source(root)
+            path = source / studio_release.INTENTS
+            groups = json.loads(path.read_bytes())
+            groups["playtest-ux"]["prototype"] = groups["prototype"]["prototype"]
+            path.write_text(json.dumps(groups), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "归属重复"):
+                studio_release.generate(source)
+            del groups["prototype"]["prototype"]
+            path.write_text(json.dumps(groups), encoding="utf-8")
+            release = studio_release.ReleaseCatalog(root)
+            release.record()
+            by_version = {v: group for group in json.loads(history.read_bytes())["groups"] for v in group["versions"]}
+            self.assertEqual(by_version["0.7.34"]["workflowSkills"]["prototype"], "nova-project-game-prototype")
+            self.assertEqual(by_version["99.0.1"]["workflowSkills"]["prototype"], "nova-project-game-playtest-ux")
+            path.unlink()
+            with self.assertRaises(OSError):
+                studio_release.generate(source)
+
     def test_current_package_and_server_use_the_same_originals(self):
         catalog, actions = studio_release.generate(FRAMEWORK)
         released = json.loads((FRAMEWORK / studio_release.CATALOG).read_bytes())
@@ -120,6 +149,14 @@ class StudioCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.verify(package)
             contract.write_bytes(original_contract)
+            # 列表、合同和随包目录都没变时，也要检测签名包内工作流归属漂移。
+            intents = package / studio_release.INTENTS
+            groups = json.loads(intents.read_bytes())
+            groups["playtest-ux"]["prototype"] = groups["prototype"].pop("prototype")
+            intents.write_text(json.dumps(groups), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "签名包"):
+                release.verify(package)
+            shutil.copyfile(source / studio_release.INTENTS, intents)
             release.verify(package)
             # 并发修改不允许被正式发布覆盖。
             history.write_bytes(b"{}")

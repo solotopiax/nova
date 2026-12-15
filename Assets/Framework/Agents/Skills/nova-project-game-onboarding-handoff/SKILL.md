@@ -15,7 +15,9 @@ description: 首次用 Unity 做游戏、已有项目接入 Nova、成员换手�
 - 续做时用 `next-step` 从最新可验证进度选一步。阶段不明用 `project-stage-detect`。核对制作约定的生效来源用 `project-settings`，准备引擎环境用 `setup-engine`。
 - 从[接手项目](../nova-project-development/references/studio-workflows.md#接手项目)核对所选行。已知启动报错直接走[启动诊断](../nova-project-diagnose-startup/SKILL.md)，单独检查环境走[工程就绪](../nova-project-check-readiness/SKILL.md)。
 
-已确定方法且本轮提供了匿名编号时，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <匿名编号>` 一次取得正文并选用。只查候选时省略选用和轮次参数。也可直接离线读手册，无需开启观测。
+确定方法后，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <本轮匿名编号>` 一次取得做法与完成条件。缺编号就省略 `--turn` 及其参数。只看用途用 `--menu`。均可离线使用。
+
+达到当前目标就停。仅在证据符合「何时接下一步」且用户授权涵盖后续任务时继续。参考资料按需用 `<原名> --kind <类别>` 查阅，不批量选用。有实际验收记录时才按[同一任务核对交付](../../../Docs/Onboarding/STUDIO_TASK.md)。
 
 ## 本次交付
 

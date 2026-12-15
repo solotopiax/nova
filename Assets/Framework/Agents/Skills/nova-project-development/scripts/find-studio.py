@@ -92,6 +92,32 @@ def _visible_text(cells):
     return text.replace("`", "").casefold()
 
 
+def _check_handoffs(references, methods, manual):
+    """发布时用当前手册的正式条目验证转交关系。只验证一跳，不递归启动或记录任何方法。"""
+    workflows, _ = _read_guide(references, "workflows")
+    known = {kind: {entry.identifier for entry in _read_guide(references, kind)[0].values()}
+             for kind in GUIDES if kind != "workflows"}
+    if set(methods) != set(workflows):
+        raise ValueError("制作入口与工作流交接表不一致")
+    for name, entry in workflows.items():
+        if len(entry.cells) != 6:
+            raise ValueError(f"{name} 缺少交接条件或按需参考")
+        condition, links = entry.cells[4:]
+        destinations = re.findall(r"`([^`]+)`", condition)
+        for target in destinations:
+            if target not in workflows or target == name or target in manual:
+                raise ValueError(f"{name} 的下游须为其他可自然选用的正式工作流：{target}")
+        if links == "无需附表":
+            continue
+        materials = re.findall(r"`([^`]+)`", links)
+        if not 1 <= len(materials) <= 3 or len(set(materials)) != len(materials):
+            raise ValueError(f"{name} 的按需参考须列出一至三项不同的材料")
+        for item in materials:
+            kind, _, key = item.partition(":")
+            if key not in known.get(kind, ()):
+                raise ValueError(f"{name} 引用了未登记的制作材料：{item}")
+
+
 def _workflow_menu(references):
     """只列可按自然语言选择的方法及其用途，不触发单项查阅或选用。"""
     entries, _ = _read_guide(references, "workflows")
@@ -168,7 +194,8 @@ def _matches(references, query, kind):
         if target in entries:
             exact.append(entries[target])
         for entry in entries.values():
-            content = _visible_text(entry.cells)
+            # 后续去向不参与当前目的检索，避免一处提及带出所有上游方法。
+            content = _visible_text(entry.cells[:4] if category == "workflows" else entry.cells)
             if all(term in content for term in terms):
                 # 工作流的用途在第二列。其他手册的中文名称与原件标识同列。
                 first_columns = entry.cells[:2] if category == "workflows" else entry.cells[:1]
@@ -277,7 +304,14 @@ def main():
     print(f"找到 {len(entries)} 条，显示 {min(len(entries), DISPLAY_LIMIT)} 条。")
     for entry in entries[:DISPLAY_LIMIT]:
         print(f"【{GUIDES[entry.kind][0]}】{entry.identifier}  {entry.path}:{entry.line}")
-        print(" | ".join(entry.cells))
+        if entry.kind == "workflows" and len(entry.cells) == 6:
+            print(" | ".join(entry.cells[:4]))
+            if identified:
+                print(f"何时接下一步　{entry.cells[4]}")
+                if entry.cells[5] != "无需附表":
+                    print(f"按需参考　{entry.cells[5]}。仅在需要时用 <原名> --kind <类别> 查阅。")
+        else:
+            print(" | ".join(entry.cells))
     if len(entries) > DISPLAY_LIMIT:
         print("可用更具体的查询词或 --kind 缩小范围。")
     if identified:

@@ -138,13 +138,47 @@ class StudioMetricsTest(unittest.TestCase):
         self.assertEqual(result["routing"], dict(available=2, observable=1, reporting=2, dedicated=3,
                          read_suggested=1, read_other=1, read_without_hint=1, read_rate=1 / 3,
                          general=1, linked=3, with_dedicated=1, with_general=1, without_hint=1, unlinked=3,
-                         prompt_coverage=1 / 3))
+                         prompt_coverage=1 / 3,
+                         agreement=dict(full=0, partial=0, changed=0, unknown=1, full_rate=None)))
         self.assertEqual((base["dedicated"], base["observable"]), (1, 0))
         self.assertIsNone(base["prompt_coverage"])
         self.assertEqual((base["read_suggested"], base["read_other"], base["read_rate"]), (0, 1, 0))
         self.assertEqual(item(result, "skill", game)["started"], 0)
         self.assertEqual(result["adopted"], 0)
         self.assertNotIn("trace", json.dumps(result["routing"]))
+
+    def test_workflow_agreement_compares_each_first_choice_to_prior_hints_in_its_own_turn(self):
+        """重试或补发不能把之前的改选算成一致。多给的建议不要求全部使用。"""
+        ux = "nova-project-game-playtest-ux"
+        prototype = "nova-project-game-prototype"
+
+        def hint(trace, skill, version="0.7.34", day=0, **scope):
+            return workflow(f"hint-{trace}-{skill}-{version}-{day}", "check", skill, trace=trace, day=day,
+                            reason="prompt-target-matched", version=version, **scope)
+
+        def choose(trace, name, version="0.7.34", day=0):
+            return asset(f"pick-{trace}-{name}-{version}-{day}", "workflow", name, "select", "confirmed",
+                         trace=trace, day=day, version=version)
+
+        events = [
+            hint("all", ux), hint("all", prototype), choose("all", "playtest-report"), choose("all", "ux-review"),
+            hint("some", ux), choose("some", "playtest-report"), choose("some", "prototype"),
+            hint("some", prototype, day=1), choose("some", "prototype", day=2),
+            hint("different", ux), choose("different", "prototype"),
+            hint("different", prototype, version="0.7.33"), choose("different", "prototype", version="0.7.33"),
+            hint("different", prototype, project="b"), hint("different", prototype, workspace="elsewhere", day=1),
+            hint("late", ux, day=1), choose("late", "playtest-report"),
+            hint("alias", "nova-project-game-onboarding-handoff"), choose("alias", "help"),
+        ]
+        result = report(*reversed(events), events[2])["routing"]
+        self.assertEqual(result["with_dedicated"], 5)
+        self.assertEqual(result["unlinked"], 1)
+        self.assertEqual(result["agreement"], dict(full=3, partial=1, changed=1, unknown=0, full_rate=3 / 5))
+        # 缺少一项归属时整轮未知，不能自动回退到邻近版本，也不进入一致率分母。
+        with patch.dict(studio_catalog._WORKFLOW_SKILLS, {"0.7.34": {"playtest-report": ux, "ux-review": ux}}):
+            mixed = report(*events)["routing"]
+        self.assertEqual(mixed["agreement"], dict(full=2, partial=0, changed=0, unknown=3, full_rate=1))
+        self.assertEqual(mixed["prompt_coverage"], result["prompt_coverage"])
 
     def test_two_read_receipts_no_addition_from_entry_or_replay_and_daily_rollups(self):
         first = read("1")

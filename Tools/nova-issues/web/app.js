@@ -2657,6 +2657,20 @@ function studioRouting(result) {
         ["未关联提交的选用", route.observable ? `${route.unlinked} 个编号` : "缺观测回执"],
       ]), node("p", "分母只含同项目、工作区和版本中能关联提交的选用轮次。无法判断是谁点名或推荐是否正确，普通请求和未关联记录不作分母。", "muted")),
     );
+    // 老服务只有覆盖率，不能据此推断具体选用了哪个入口。
+    const agreement = route.agreement;
+    if (!agreement) {
+      cards.append(panel("选用与建议入口是否一致", node("p", "当前服务尚未提供选用一致性统计。", "muted")));
+    } else {
+      const known = route.with_dedicated - agreement.unknown;
+      cards.append(panel("选用与建议入口是否一致", fields([
+        ["完全一致", linked(agreement.full)],
+        ["部分一致", linked(agreement.partial)],
+        ["全部改选", linked(agreement.changed)],
+        ["归属未知，无法判断", linked(agreement.unknown)],
+        ["完全一致率", studioRate(agreement.full_rate, agreement.full, known)],
+      ]), node("p", "只看选用前有专门提示的轮次。所选工作流都属于建议入口时算完全一致，多给的备选不扣分。归属未知的轮次不计入比例。一致率不能判断推荐是否正确。", "muted")));
+    }
   }
   const count = n => workflow.observable ? `${n} 项` : "缺观测回执";
   cards.append(panel("工作流结果 · 全部版本", fields([

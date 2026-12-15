@@ -129,7 +129,22 @@ const click = (page, label) => [...page.walk()].find(n => n.tag === "button" && 
   assert.match(screen.textContent, /无专门提示也有查阅 1 轮/);
   assert.match(screen.textContent, /仅提示通用研发入口 2 轮/);
   assert.match(screen.textContent, /未关联提交的选用 2 个编号/);
+  assert.match(screen.textContent, /当前服务尚未提供选用一致性统计/);
   assert.doesNotMatch(screen.textContent, /NaN|undefined/);
+  const agreement = {full:1, partial:1, changed:1, unknown:1, full_rate:1/3};
+  const compared = studioRouting({...fixture, routing:{...routing, with_dedicated:4, linked:6,
+    prompt_coverage:4/6, agreement}})[0].textContent;
+  assert.match(compared, /完全一致 1 轮/);
+  assert.match(compared, /部分一致 1 轮/);
+  assert.match(compared, /全部改选 1 轮/);
+  assert.match(compared, /归属未知，无法判断 1 轮/);
+  assert.match(compared, /完全一致率 [^ ]+ · 1\/3/);
+  assert.match(compared, /一致率不能判断推荐是否正确/);
+  assert.doesNotMatch(compared, /NaN|undefined/);
+  const missing = studioRouting({...fixture, routing:{...routing,
+    agreement:{full:0, partial:0, changed:0, unknown:3, full_rate:null}}})[0].textContent;
+  assert.match(missing, /归属未知，无法判断 3 轮/);
+  assert.match(missing, /完全一致率 暂无可比数据/);
   const unobserved = studioRouting({...fixture, routing:{...routing, reporting:0, observable:0,
     linked:0, prompt_coverage:null}})[0];
   assert.match(unobserved.textContent, /缺提交记录/);

@@ -15,7 +15,9 @@ description: 游戏架构选型、决策和约束摘要、源码反推文档、�
 - 审改动用 `code-review`，排技术债用 `tech-debt`，仅核对自有代码的防护与敏感数据处理用 `security-audit`，按[技术设计与审查](../nova-project-development/references/studio-workflows.md#技术设计与审查)取所需方法。
 - 归纳已接受的[架构约束](../nova-project-development/references/studio-workflows.md#玩法与设计)用 `create-control-manifest`。验证制作方法用 `skill-test`，分析为何经常选错或多做用 `skill-improve`，见[方法维护](../nova-project-development/references/studio-workflows.md#方法维护)。单次构建失败走[构建诊断](../nova-project-diagnose-build/SKILL.md)。
 
-已确定方法且本轮提供了匿名编号时，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <匿名编号>` 一次取得正文并选用。只查候选时省略选用和轮次参数。也可直接离线读手册，无需开启观测。
+确定方法后，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <本轮匿名编号>` 一次取得做法与完成条件。缺编号就省略 `--turn` 及其参数。只看用途用 `--menu`。均可离线使用。
+
+达到当前目标就停。仅在证据符合「何时接下一步」且用户授权涵盖后续任务时继续。参考资料按需用 `<原名> --kind <类别>` 查阅，不批量选用。有实际验收记录时才按[同一任务核对交付](../../../Docs/Onboarding/STUDIO_TASK.md)。
 
 ## 本次交付
 

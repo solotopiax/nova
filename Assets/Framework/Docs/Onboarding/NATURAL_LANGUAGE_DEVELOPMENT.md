@@ -12,6 +12,12 @@
 
 [制作入口](../START_HERE.md#日常研发的共同入口)由当前包随技能同步。提交提示、任务查询和[制作手册](../../Agents/Skills/nova-project-development/scripts/find-studio.py)共用[制作意图清单](../../Agents/Skills/nova-project-development/references/studio-intents.json)。按任务查询时，`workflowCandidates` 只提供相应工作流的候选编号。查询与推荐不授权执行。没有合适候选时，从已解析包的手册脚本目录运行 `python3 -B find-studio.py --menu`（Windows 用 `py -3`）对照用途，按用户要得到的结果选方法。速查只列自然入口，不会上报为逐项查阅或选用。宿主未提供提示时，直接按目标和当前对话选用。已启动的会话若未发现新增技能，先核对当前包与受管同步结果，再在新会话确认。
 
+**先分清用户要解决的问题，再看推荐。** “首关第三波才引入新机制，怎么教”侧重关卡设计，“找几个新人试试，看他们能否自己发现”侧重试玩，“确认前两波不会触发”侧重测试。多任务按各自的交付物拆分。已经做完或取消的事项只提供背景。询问某个命令的参数或用法时直接解释，不启动工作流。
+
+本轮确定要使用具体制作方法时，从当前包的手册查询脚本目录运行 `python3 -B find-studio.py <正式原名> --kind workflows --select --turn <本轮匿名编号>`，一次读取做法和完成条件。没有本轮编号时省略 `--turn` 及其参数，不能沿用上一轮的编号。只查用途用 `--menu`。这些操作不会代替工程实施、验收或发布授权。
+
+查到具体方法后，对照「何时接下一步」决定是否继续。例如，核算后发现获取时间已经符合目标，若只问耗时就直接回答。若还想查清玩家为什么中途放弃，再结合实际试玩记录分析。读到下一步的名字不表示已经选用。需要参考资料时，将 `templates:economy-model` 这样的标注拆成原名和类别，用 `python3 -B find-studio.py economy-model --kind templates` 单独查看即可。
+
 ## 查询、解释和固定操作
 
 安装包中的 [Agents/Tools/nova_capabilities.py](../../Agents/Tools/nova_capabilities.py) 提供确定性查询，Python 标准库即可执行，不加载 Unity、不修改业务文件、不执行任意源码；查询缓存仅写项目 Library。开发仓例子：

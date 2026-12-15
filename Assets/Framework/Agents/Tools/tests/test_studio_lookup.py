@@ -62,6 +62,8 @@ class StudioLookupTests(unittest.TestCase):
         for text, want in (
                 ("不要改工程，帮我准备一次真人试玩", {"playtest-report"}),
                 ("这份玩法规则已写完。帮我找漏洞", {"design-review"}),
+                ("整理真人试玩并交给下一位成员", {"playtest-report", "onboard"}),
+                ("准备一次试玩并出一份回归测试方案", {"playtest-report", "qa-plan"}),
                 ("整理玩家反馈，然后给新成员准备交接清单", {"playtest-report", "onboard"}),
                 ("每天打十局，多久才能攒够买新道具的钱？", {"balance-check"}),
                 ("抽卡第80次一定出，平均要多少抽？", {"balance-check"}),
@@ -72,7 +74,7 @@ class StudioLookupTests(unittest.TestCase):
                 ("上次说的试玩先放下。做一轮架构评审", {"architecture-review"})):
             with self.subTest(text=text):
                 self.assertTrue(want.issubset(suggest(text)), suggest(text))
-        for text in ("先不要准备试玩", "只把试玩按钮往右挪", "导出掉率配置表", "不用制作体系，评审玩法规则",
+        for text in ("先不要准备试玩", "别准备试玩并出一份回归测试方案", "只把试玩按钮往右挪", "导出掉率配置表", "不用制作体系，评审玩法规则",
                      "先不弄回归测试", "排一下周末两天的行程", "招聘排期给我一份",
                      "这个词怎么翻译：保底", "统计操作说明里提到 /hotfix 的次数", "介绍 JavaScript 原型链",
                      "确认《回归测试》的错别字", "请解释 `/launch-checklist`", "别用 /dev-story"):
@@ -84,6 +86,61 @@ class StudioLookupTests(unittest.TestCase):
                 self.assertEqual([name], suggest(name, lookup=True))
                 self.assertEqual([name], suggest("请用 /" + name))
                 self.assertEqual([], suggest("不要用 /" + name))
+
+    def test_current_goal_wins_over_background_and_retracted_work(self):
+        agents = LOOKUP.parents[3]
+        suggest = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for request, want, rejected in (
+                ("架构评审先不做了，帮我规划一场试玩。", "playtest-report", "architecture-review"),
+                ("上线检查先别做，只帮我出个原型。", "prototype", "release-checklist"),
+                ("不是要你写剧情，而是算一算抽卡保底。", "balance-check", "team-narrative"),
+                ("试玩计划已经有了，这次只要一份回归测试用例。", "regression-suite", "playtest-report"),
+                ("别急着动界面，帮我找几个新玩家试试能不能自己发现入口。", "playtest-report", "team-ui"),
+                ("数值表不要导出，帮我估计每天五局要几天攒够升级费。", "balance-check", "qa-plan")):
+            with self.subTest(request=request):
+                methods = [m for _, m in suggest(agents, request)]
+                self.assertEqual([want], methods[:1])
+                self.assertNotIn(rejected, methods)
+        for request in ("回归测试不用做。", "别复盘上个版本，查上次的 tag。", "有个类叫 Prototype，查它的继承关系",
+                        "只把现有 AAB 传到内部测试轨道，测试计划已经有了。", "运营活动说明只改标点和空行。"):
+            with self.subTest(request=request):
+                self.assertEqual([], suggest(agents, request))
+
+    def test_a_single_operation_on_existing_work_is_not_a_new_production_goal(self):
+        agents = LOOKUP.parents[3]
+        suggest = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text in ("测试方案昨天敲定了。检查机器剩余空间。", "试玩笔记中的姓名和联系方式请打码。",
+                     "活动排期有人跟进，今天只看打包日志。", "帮我查玩法设计工具的快捷键冲突。",
+                     "教我在命令行给掉率脚本传参。", "把结算按钮挂上现成的交互组件。"):
+            with self.subTest(text=text):
+                self.assertEqual([], suggest(agents, text))
+        for text, want in (("测试方案昨天定好了。检查测试结果能不能放行。", "test-evidence-review"),
+                           ("试玩笔记先把姓名隐去。然后整理玩家反馈。", "playtest-report"),
+                           ("活动排期有人负责，这次要评审玩法规则。", "design-review")):
+            with self.subTest(text=text):
+                self.assertIn(want, [m for _, m in suggest(agents, text)])
+
+    def test_intent_is_distinct_from_word_fragments_and_negated_clauses(self):
+        agents = LOOKUP.parents[3]
+        suggest = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text in ("不做排期，也别规划试玩。", "新手到结算页了，剩下一位玩家还在加载。"):
+            self.assertEqual([], suggest(agents, text))
+        for text, method in (
+                ("新手到结算页总点错，自己没看见按钮。", "ux-review"),
+                ("只看起初承诺与这周额外加塞的差在哪。", "scope-check"),
+                ("成品走通之后估计量产成本，选哪一关当样板？", "vertical-slice"),
+                ("游戏的初始奖励给多少合适才能恰好够买道具？", "balance-check")):
+            with self.subTest(text=text):
+                self.assertIn(method, [m for _, m in suggest(agents, text)])
+
+    def test_manual_workflow_question_does_not_request_invocation(self):
+        agents = LOOKUP.parents[3]
+        tools = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for name in tools["STUDIO_MANUAL"]:
+            for text in (f"/{name} 怎么用？", f"怎么调用 /{name}？", f"/{name} 支持什么参数？",
+                         f"How do I use /{name}?", f"先别用 /{name}"):
+                with self.subTest(text=text):
+                    self.assertEqual([], tools["studio_candidates"](agents, text))
 
     def test_each_implicit_workflow_is_reachable_from_its_published_purpose(self):
         """手册的用途列和入口应能互相核对，不能以正式编号作为自然语言样例。"""
@@ -99,6 +156,31 @@ class StudioLookupTests(unittest.TestCase):
                 methods = tools["studio_candidates"](agents, query)
                 self.assertLessEqual(len(methods), 3)
                 self.assertIn(name, [m for _, m in methods])
+                for negative in (f"不用制作体系，{query}", f"修正文档里的错别字：“{query}”"):
+                    self.assertEqual([], tools["studio_candidates"](agents, negative))
+
+    def test_handoff_uses_only_valid_optional_destinations_and_current_materials(self):
+        """核对本版全部交接，拒绝自循环、受限下游、错误类别与失效编号。"""
+        guide = runpy.run_path(str(LOOKUP))
+        refs = LOOKUP.parents[1] / "references"
+        names = guide["_read_guide"](refs, "workflows")[0]
+        manual = runpy.run_path(str(LOOKUP.parents[3] / "Tools/nova_issues_agent.py"))["STUDIO_MANUAL"]
+        guide["_check_handoffs"](refs, names, manual)
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for kind in guide["GUIDES"]:
+                shutil.copyfile(refs / f"studio-{kind}.md", folder / f"studio-{kind}.md")
+            path = folder / "studio-workflows.md"
+            source = path.read_text(encoding="utf-8").splitlines()
+            row = names["prototype"].line - 1
+            prefix = source[row].rsplit("|", 3)[0]
+            for dest, material in (("prototype", "无需附表"), ("hotfix", "无需附表"),
+                                   ("unknown", "无需附表"), ("qa-plan", "`templates:nonexistent`"),
+                                   ("qa-plan", "`workflows:prototype`")):
+                source[row] = f"{prefix}| 有需要时读 `{dest}`。 | {material} |"
+                path.write_text("\n".join(source), encoding="utf-8")
+                with self.subTest(dest=dest, material=material), self.assertRaises(ValueError):
+                    guide["_check_handoffs"](folder, names, manual)
 
     def test_original_name_and_three_aliases(self):
         """正式名及旧名均定位到当前手册的正式工作流和原文行。"""
@@ -112,7 +194,11 @@ class StudioLookupTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 line = next(i for i, text in enumerate(lines, 1) if text.startswith(f"| `{expected}` |"))
                 self.assertIn(f"【工作流】{expected}  {guide}:{line}", result.stdout)
-                self.assertIn(lines[line - 1].strip("| "), result.stdout)
+                main, next_step, links = lines[line - 1].strip("| ").rsplit(" | ", 2)
+                self.assertIn(main, result.stdout)
+                self.assertIn("何时接下一步　" + next_step, result.stdout)
+                if links != "无需附表":
+                    self.assertIn("按需参考　" + links, result.stdout)
 
     def test_actual_guides_return_names_and_chinese_text(self):
         """同名的模板与工作流并列，中文工作用语与品类可限制范围查找。"""

@@ -201,10 +201,11 @@ class StudioHTTP(unittest.TestCase):
         release.verify(package)
         release.record()
         with patch.object(studio_catalog, "__file__", str(history.with_name("studio_catalog.py"))):
-            items, aliases = studio_catalog._load()
+            items, aliases, owners = studio_catalog._load()
         self.assertNotIn(version, studio_catalog.SUPPORTED_VERSIONS)
         self.assertEqual(items["0.7.32"], studio_catalog.items_for("0.7.32"))
         with (patch.object(studio_catalog, "_ITEMS", items), patch.object(studio_catalog, "_ALIASES", aliases),
+              patch.object(studio_catalog, "_WORKFLOW_SKILLS", owners),
               patch.object(studio_catalog, "SUPPORTED_VERSIONS", (*studio_catalog.SUPPORTED_VERSIONS, version))):
             self._exercise_installed(root, package, framework, version)
 
@@ -289,6 +290,7 @@ class StudioHTTP(unittest.TestCase):
         self.assertEqual((route["dedicated"], route["with_dedicated"], route["linked"], route["unlinked"]),
                          (1, 1, 1, 1))
         self.assertEqual(route["prompt_coverage"], 1)
+        self.assertEqual(route["agreement"], dict(full=1, partial=0, changed=0, unknown=0, full_rate=1))
         self.assertEqual((route["read_suggested"], route["read_other"], route["read_rate"]), (1, 0, 1))
         game = next(i for i in report["items"] if i["asset_id"] == "nova-project-game-playtest-ux")
         self.assertEqual((game["reads"], game["started"], game["adopted"]), (1, 0, 0))

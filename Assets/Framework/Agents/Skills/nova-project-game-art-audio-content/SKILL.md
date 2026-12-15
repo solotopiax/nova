@@ -15,7 +15,9 @@ description: 制定游戏视觉规范、素材清单、场景音频反馈、任�
 - 成套声音反馈用 `team-audio`，分支、任务和对白用 `team-narrative`，多语言制作与验收用 `localize`。从[内容与表现](../nova-project-development/references/studio-workflows.md#内容与表现)取命中行。
 - 只给按钮接入已定音效走[声音接入](../nova-project-integrate-sound/SKILL.md)，改已有译文走[本地化更新](../nova-project-update-localization/SKILL.md)，只接现成素材走[资源接入](../nova-project-integrate-resource/SKILL.md)。
 
-已确定方法且本轮提供了匿名编号时，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <匿名编号>` 一次取得正文并选用。只查候选时省略选用和轮次参数。也可直接离线读手册，无需开启观测。
+确定方法后，用[手册查询](../nova-project-development/scripts/find-studio.py)加 `<正式原名> --kind workflows --select --turn <本轮匿名编号>` 一次取得做法与完成条件。缺编号就省略 `--turn` 及其参数。只看用途用 `--menu`。均可离线使用。
+
+达到当前目标就停。仅在证据符合「何时接下一步」且用户授权涵盖后续任务时继续。参考资料按需用 `<原名> --kind <类别>` 查阅，不批量选用。有实际验收记录时才按[同一任务核对交付](../../../Docs/Onboarding/STUDIO_TASK.md)。
 
 ## 本次交付
 
