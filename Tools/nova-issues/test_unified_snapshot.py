@@ -1,12 +1,13 @@
 """统一快照第一期：v2 协议、事实投影和项目状态双读。"""
 
+import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
 import protocol
-from database import Conflict, Database, digest
+from database import Conflict, Database, digest, encoded
 
 
 class UnifiedSnapshotTest(unittest.TestCase):
@@ -62,7 +63,7 @@ class UnifiedSnapshotTest(unittest.TestCase):
             "outcome": "success",
             "calls": 2,
             "call_times": [stamp, stamp],
-        }])
+        }, {"id": "f" * 32, "observed_at": stamp, "stage": "config-export", "outcome": "failed"}])
         protocol.validate_event(event)
         result = self.db.ingest(self.project, event, self.token)
         self.assertTrue(result[0])
@@ -70,24 +71,52 @@ class UnifiedSnapshotTest(unittest.TestCase):
             reports = list(db.execute("SELECT id,kind FROM reports ORDER BY rowid"))
             facts = list(db.execute("SELECT fact_id,report_id FROM snapshot_facts ORDER BY fact_id"))
             fact = db.execute("SELECT fact_id,report_id FROM snapshot_facts WHERE fact_id=?", (fact_id,)).fetchone()
-            usage = list(db.execute("SELECT report_id,operation,play_calls FROM implementation_usage"))
+            usage = list(db.execute("SELECT last_report_id,operation,play_calls FROM usage_rollups"))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM play_call_spans").fetchone()[0], 0)
+            self.assertEqual(json.loads(db.execute("SELECT payload FROM reports WHERE kind='snapshot'").fetchone()[0]),
+                             event["data"])
+            self.assertEqual(tuple(db.execute("SELECT report_id,operation,outcome FROM implementation_usage").fetchone()),
+                             ("f" * 32, "config-export", "failed"))
             summary = self.db.project_report_summary(db)
         self.assertEqual([row["kind"] for row in reports], ["snapshot", "implementation", "implementation"])
-        self.assertEqual(len(facts), 2)
+        self.assertEqual(len(facts), 3)
         self.assertEqual(fact["fact_id"], fact_id)
-        self.assertEqual(fact["report_id"], fact_id)
-        self.assertEqual(usage[0]["report_id"], fact_id)
+        self.assertEqual(fact["report_id"], event["id"])
+        self.assertEqual(usage[0]["last_report_id"], fact_id)
         self.assertEqual(usage[0]["operation"], "editor-module")
         self.assertEqual(usage[0]["play_calls"], 2)
         self.assertEqual(summary["implementation"][0]["editor_framework"], "0.7.26")
         self.assertEqual(summary["implementation"][0]["tools"]["config"], "configured")
         self.assertEqual(summary["snapshot_states"][0]["snapshot_id"], "a" * 32)
+        self.assertEqual(summary["snapshot_states"][0]["fact_count"], 3)
         self.assertEqual(summary["snapshot_states"][0]["git_user_name"], "taoye")
         self.assertEqual(summary["snapshot_states"][0]["implementation"]["editor_framework"], "0.7.26")
         detail = self.db.project_detail(self.project)
         self.assertEqual(detail["snapshot_states"][0]["snapshot_id"], "a" * 32)
         self.assertEqual(detail["snapshot_states"][0]["git_user_name"], "taoye")
         self.assertEqual(detail["snapshot_states"][0]["implementation"]["tools"]["config"], "configured")
+
+    def test_replayed_pre_upgrade_play_projection_is_not_recounted(self):
+        stamp = int(time.time()) - 10
+        raw = dict(stage="editor-module", framework="0.7.31", unity="6000.4.3f1", step="asset",
+                   outcome="success", calls=2, call_times=[stamp, stamp])
+        fact = dict(raw, id="b" * 32, observed_at=stamp)
+        # 旧快照投影的摘要只有正文。保留已有证据，也不能把它再累加一次。
+        with self.db.connect() as db:
+            db.execute("INSERT INTO reports VALUES (?,?,?,?,?,?,?,?,NULL)",
+                       (self.project, fact["id"], self.workspace, "implementation", digest(encoded(raw)),
+                        encoded(raw), stamp, stamp))
+        event = self.snapshot("a" * 32, stamp + 5, "0.7.31", [fact])
+        self.db.ingest(self.project, protocol.validate_event(event), self.token)
+        with self.db.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM usage_rollups").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT play_calls FROM implementation_usage").fetchone()[0], 2)
+        event["id"] = "c" * 32
+        fact["observed_at"] += 1
+        with self.assertRaises(Conflict):
+            self.db.ingest(self.project, event, self.token)
+        with self.assertRaises(protocol.InvalidInput):
+            protocol.validate_event(event)
 
     def test_latest_v2_snapshot_wins_over_legacy_implementation(self):
         stamp = int(time.time())

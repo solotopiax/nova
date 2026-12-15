@@ -42,6 +42,7 @@ from monitor import LATEST_FRAMEWORK_PACKAGE, REPORTING_DEFECTS, Monitor
 from diagnostic_export import ExportError, write_diagnostics
 from protocol import (
     InvalidInput, MAINTAINER_ISSUE_STATES, UUID, enum, int_range, key, label, obj, records, validate_event,
+    validate_operation_batch, validate_play_batch,
 )
 from registries import REGISTRIES, RegistryVersions, package_version
 from usage_analysis import (
@@ -546,11 +547,12 @@ class Handler(BaseHTTPRequestHandler):
                              "snapshot_operating_system": True, "snapshot_version_and_hook_counts": True,
                              "point_in_time_snapshots": True, "snapshot_hook_script": True, "snapshot_hook_evidence": True,
                              "snapshot_hook_events": True, "snapshot_codex_runtime": True, "snapshot_prompt_delivery": True,
+                             "snapshot_activity_v1": True, "operation_batch_v1": True,
                              "snapshot_hook_failure_details": True, "snapshot_hook_probe_stage": True, "pipify_failure_reason": True,
                              "hook_activity": True, "implementation_tracking": True,
                              "unified_snapshots": True, "snapshot_schema": 2,
                              "execution_evidence": True, "feedback_timings": True, "play_call_counts": True,
-                             "play_call_times": True, "usage_drivers": True,
+                             "play_call_times": True, "play_batch_v1": True, "usage_drivers": True,
                              "compact_reports": True, "unity_mcp_monitoring": True,
                              "workflow_monitoring": True, "database_maintenance": maintenance,
                              "revision": self.server.revision})
@@ -609,7 +611,23 @@ class Handler(BaseHTTPRequestHandler):
         project, token = self.project_credentials()
         if not project.startswith("auto-") or not UUID.fullmatch(project[5:]):
             raise InvalidInput("自动登记项目标识无效。")
-        data = obj(self.body(), ("name", "report"))
+        data = self.body()
+        if isinstance(data, dict) and ("reports" in data or "operations" in data):
+            if "operations" in data:
+                obj(data, ("name", "operations", "shared"))
+                events = validate_operation_batch(data["operations"], data["shared"])
+            else:
+                obj(data, ("name", "reports"))
+                events = validate_play_batch(data["reports"])
+            created, issue_ids = self.server.database.ingest_automatic_batch(
+                project, events, token, label(data["name"], 100),
+                allow_registration=lambda: self.server.enrollment_limits.allow(self.client_address[0]))
+            receipt = {"accepted": True, "ids": [event["id"] for event in events]}
+            if "operations" in data:
+                receipt["issue_ids"] = issue_ids
+            self.reply(201 if created else 200, receipt)
+            return
+        obj(data, ("name", "report"))
         name = label(data["name"], 100)
         event = validate_event(data["report"])
         if event["kind"] == "studio_usage":

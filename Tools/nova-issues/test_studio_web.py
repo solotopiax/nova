@@ -98,12 +98,19 @@ const click = (page, label) => [...page.walk()].find(n => n.tag === "button" && 
   search.value = "sprint-plan";
   search.input();
   await flush();
-  assert.equal([...viewBox.walk()].filter(n => n.className === "studio-asset").length, 2);
+  const matches = () => [...viewBox.walk()].filter(n => n.className === "studio-asset")
+    .map(n => [n.querySelector("button").textContent, n.querySelector("small").textContent]);
+  // 搜索按子串匹配。正式目录中同名工作流与模板、排期入口都应保留各自的类别。
+  assert.deepEqual(matches().sort(), [
+    ["sprint-plan", studioCategories.workflow],
+    ["sprint-plan", studioCategories.template],
+    ["nova-project-game-sprint-planning", studioCategories.skill],
+  ].sort());
   const category = viewBox.querySelector("select");
   category.value = "workflow";
   category.change();
   await flush();
-  assert.equal([...viewBox.walk()].filter(n => n.className === "studio-asset").length, 1);
+  assert.deepEqual(matches(), [["sprint-plan", studioCategories.workflow]]);
   click(viewBox, "sprint-plan");
   await flush();
   assert.match(byId("detail-body").textContent, /每周执行/);

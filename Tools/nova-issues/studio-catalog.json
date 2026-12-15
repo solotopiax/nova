@@ -1491,7 +1491,8 @@
     },
     {
       "versions": [
-        "0.7.33"
+        "0.7.33",
+        "0.7.34"
       ],
       "skills": {
         "nova-project-build-bundles": [

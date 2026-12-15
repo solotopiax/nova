@@ -29,6 +29,13 @@ UUID = re.compile(r"[a-f0-9]{32}\Z")
 VERSION = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.+-]{0,79}\Z")
 SNAPSHOT_SCHEMA = 2
 SNAPSHOT_FACT_LIMIT = 200
+PLAY_BATCH_LIMIT = 20
+PLAY_CALL_LIMIT = 500
+PREPARATION_BATCH_LIMIT = 20
+COMPILER_BATCH_LIMIT = 8
+COMPILER_CONTEXT_FIELDS = ("origin", "error", "error_truncated", "lock", "assembly")
+COMPILER_CONTEXT_OPTIONAL = ("error_redacted", "first_in_round")
+COMPILER_CONTEXT_LIMIT = 48 * 1024
 SNAPSHOT_CAPTURE_REASONS = ("startup", "periodic", "manual", "upgrade", "facts")
 GITLAB_USERNAME = re.compile(r"[A-Za-z0-9_.-]{1,255}\Z")
 APPLICATION_IDENTIFIER = re.compile(r"[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+\Z")
@@ -481,7 +488,7 @@ def validate_implementation(data):
         if "calls" in data:
             int_range(data["calls"], 1, 2_147_483_647)
         if "call_times" in data:
-            times = records(data["call_times"], 500)
+            times = records(data["call_times"], PLAY_CALL_LIMIT)
             if not times or len(times) != data.get("calls"):
                 raise InvalidInput("逐次调用时间的条数应等于本批调用次数。")
     elif stage == "unity-mcp-connection":
@@ -610,7 +617,7 @@ def compiler_id(value, pattern):
 
 def validate_compiler_context(context):
     """核对编译现场的来源、大小与脱敏边界。补读日志时只能保留当时的错误。"""
-    obj(context, ("origin", "error", "error_truncated", "lock", "assembly"), ("error_redacted", "first_in_round"))
+    obj(context, COMPILER_CONTEXT_FIELDS, COMPILER_CONTEXT_OPTIONAL)
     origin = enum(context["origin"], ("callback", "editor-log", "previous-editor-log"))
     if "first_in_round" in context and (origin != "callback" or type(context["first_in_round"]) is not bool):
         raise InvalidInput("只有实时编译回调可携带布尔型的轮次首错标记。")
@@ -655,7 +662,7 @@ def validate_compiler_context(context):
         compiler_id(assembly["name"], COMPILER_ID)
     for reference in references:
         compiler_id(reference, COMPILER_ID)
-    if len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 48 * 1024:
+    if len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > COMPILER_CONTEXT_LIMIT:
         raise InvalidInput("编译上下文超出大小限制。")
 
 
@@ -702,10 +709,23 @@ HEARTBEAT_FAILURE_CODES = RETRY_ERRORS + ("offline-queue-full", "host-blocked", 
 def validate_heartbeat(data):
     """协议 v2 心跳：工作区存活信号与本地上报失败诊断。"""
     obj(data, ("framework", "unity", "reporter", "os"),
-        ("session", "package_name", "failure_reasons", "environment_snapshot_id", "environment_checked_at"))
+        ("session", "package_name", "failure_reasons", "environment_snapshot_id", "environment_checked_at",
+         "snapshot_activity", "mcp_keepalive"))
     if "environment_snapshot_id" in data or "environment_checked_at" in data:
         key(data.get("environment_snapshot_id"), UUID)
         int_range(data.get("environment_checked_at"), 1, int(time.time()))
+    if "snapshot_activity" in data:
+        activity = obj(data["snapshot_activity"], (), ("codex_runtime", "codex"))
+        if "environment_snapshot_id" not in data or not activity:
+            raise InvalidInput("活动采样必须关联已复查的快照并包含实际观测项。")
+        if "codex" in activity:
+            enum(activity["codex"], ("observed", "unverified"))
+        if "codex_runtime" in activity:
+            validate_codex_runtime(activity["codex_runtime"])
+    if "mcp_keepalive" in data:
+        bridge = obj(data["mcp_keepalive"], ("report_id", "observed_at"))
+        key(bridge["report_id"], UUID)
+        int_range(bridge["observed_at"], 1, int(time.time()))
     key(data["framework"], VERSION)
     key(data["unity"], VERSION)
     label(data["reporter"], 100)
@@ -751,6 +771,97 @@ def validate_studio_usage(data):
     enum(data["outcome"], stages.get(stage, ()))
 
 
+def validate_operation_batch(operations, shared):
+    """准备记录逐份校验，同轮编译问题先恢复各自的现场，再复用单报的校验和摘要。"""
+    if not records(operations, PREPARATION_BATCH_LIMIT) or not isinstance(operations[0], dict):
+        raise InvalidInput("操作批次为空或格式无效。")
+    kind = enum(operations[0].get("kind"), ("implementation", "issue"))
+    compiler = kind == "issue"
+    if compiler and not 2 <= len(operations) <= COMPILER_BATCH_LIMIT:
+        raise InvalidInput("每批只接收同轮的 2 至 8 份编译问题。")
+    # 限定可引用的字段和数量，避免用任意键重复展开大对象。索引只在当前请求内有效。
+    fields = len(COMPILER_CONTEXT_FIELDS) + len(COMPILER_CONTEXT_OPTIONAL)
+    records(shared, fields * len(operations) if compiler else 0)
+    used = set()
+    ids = set()
+    events = []
+    compilation = None
+    expanded = 0
+    for report in operations:
+        if (not isinstance(report, dict) or report.get("kind") != kind or report.get("version") != 1
+                or not isinstance(report.get("data"), dict)):
+            raise InvalidInput("同批操作须为同一类型的版本 1 报告。")
+        data = report["data"]
+        if compiler:
+            indexes = obj(data.get("compiler_context"), COMPILER_CONTEXT_FIELDS, COMPILER_CONTEXT_OPTIONAL)
+            context = {}
+            for field, value in indexes.items():
+                index = int_range(value, 0, len(shared) - 1)
+                context[field] = shared[index]
+                used.add(index)
+            data = dict(data, compiler_context=context)
+            report = dict(report, data=data)
+        elif data.get("stage") not in ("config-load", "table-ready") or data.get("outcome") != "success":
+            raise InvalidInput("准备批次只接收成功的配置加载和表注册。")
+        event = validate_event(report)
+        if event["id"] in ids or (events and events[0]["workspace"] != event["workspace"]):
+            raise InvalidInput("同批操作必须来自同一工作区且编号不能重复。")
+        if compiler:
+            rounds = [item["detail"] for item in data["evidence"] if item["source"] == "unity.compilation.round"]
+            if (data["source"] != "editor" or context["origin"] != "callback" or len(rounds) != 1
+                    or retired_feedback(kind, data) or (compilation is not None and compilation != rounds[0])):
+                raise InvalidInput("批量编译问题须来自同一轮实时编译回调。")
+            compilation = key(rounds[0], UUID)
+            # 传输请求最多 256 KiB，还原后每份现场仍限 48 KiB，报告总量另设上限。
+            size = len(json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+            expanded += size
+            if size > 128 * 1024 or expanded > 256 * 1024 + COMPILER_BATCH_LIMIT * COMPILER_CONTEXT_LIMIT:
+                raise InvalidInput("还原后的编译报告超出大小限制。")
+        ids.add(event["id"])
+        events.append(event)
+    if len(used) != len(shared):
+        raise InvalidInput("编译现场含有未使用的字段。")
+    return events
+
+
+def validate_play_batch(reports):
+    """还原成原始单报再校验和去重。每条最多展开 500 次，允许时钟回拨后的同秒分段。"""
+    if not records(reports, PLAY_BATCH_LIMIT):
+        raise InvalidInput("Play 批次不能为空。")
+    events = []
+    ids = set()
+    for report in reports:
+        if not isinstance(report, dict) or not isinstance(report.get("data"), dict):
+            raise InvalidInput("Play 上报格式无效。")
+        data = report["data"].copy()
+        if (report.get("version") != 1 or report.get("kind") != "implementation"
+                or data.get("stage") != "editor-module" or "call_times" in data):
+            raise InvalidInput("批量入口只接收按秒计数的 Play 模块调用。")
+        calls = int_range(data.get("calls"), 1, PLAY_CALL_LIMIT)
+        times = []
+        for pair in records(data.pop("call_counts", None), calls):
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise InvalidInput("每段调用需要发生秒和本秒次数。")
+            second = int_range(pair[0], 1, 2**63 - 1)
+            count = int_range(pair[1], 1, calls - len(times))
+            times.extend([second] * count)
+        data["call_times"] = times
+        event = validate_event(dict(report, data=data))
+        if event["id"] in ids or (events and events[0]["workspace"] != event["workspace"]):
+            raise InvalidInput("同一批 Play 上报必须来自同一工作区且编号不能重复。")
+        ids.add(event["id"])
+        events.append(event)
+    return events
+
+
+def validate_play_times(data, observed_at):
+    if "call_times" in data:
+        for stamp in data["call_times"]:
+            int_range(stamp, 1, observed_at)
+        if max(data["call_times"]) != observed_at:
+            raise InvalidInput("批次的发生时间应取本批最新的调用时间。")
+
+
 def validate_event(value):
     """校验报告外层与各类正文，只有独立操作和心跳可以引用已有快照。"""
     obj(value, ("version", "id", "workspace", "observed_at", "kind", "data"))
@@ -777,12 +888,10 @@ def validate_event(value):
     validators[kind](data)
     if kind == "heartbeat" and "environment_checked_at" in data:
         int_range(data["environment_checked_at"], 1, value["observed_at"])
-    if kind == "implementation" and "call_times" in value["data"]:
-        times = value["data"]["call_times"]
-        for stamp in times:
-            int_range(stamp, 1, value["observed_at"])
-        if max(times) != value["observed_at"]:
-            raise InvalidInput("批次的发生时间应取本批最新的调用时间。")
+    if kind == "implementation":
+        validate_play_times(data, value["observed_at"])
+    if kind == "snapshot" and "implementation" in data:
+        validate_play_times(data["implementation"], value["observed_at"])
     if kind == "snapshot" and "capture_started_at" in value["data"]:
         if value["data"].get("point_in_time") is not True:
             raise InvalidInput("采样开始时间需要现场采集标记。")
@@ -791,16 +900,25 @@ def validate_event(value):
         for fact in value["data"]["facts"]:
             if fact["observed_at"] > value["observed_at"]:
                 raise InvalidInput("工程实施事实不能晚于快照本身的采集时间。")
-    if kind == "snapshot" and "codex_runtime" in value["data"]:
-        runtime = value["data"]["codex_runtime"]
+            validate_play_times(fact, fact["observed_at"])
+    if kind == "heartbeat" and "mcp_keepalive" in data:
+        int_range(data["mcp_keepalive"]["observed_at"], 1, value["observed_at"])
+    runtime = None
+    through = value["observed_at"]
+    if kind == "snapshot":
+        runtime = data.get("codex_runtime")
+    elif kind == "heartbeat" and "snapshot_activity" in data:
+        runtime = data["snapshot_activity"].get("codex_runtime")
+        through = data["environment_checked_at"]
+    if runtime is not None:
         for field in ("callbacks", "opportunities"):
             for stamp in runtime.get(field, {}).values():
-                int_range(stamp, 1, value["observed_at"])
+                int_range(stamp, 1, through)
         if "queue" in runtime:
-            int_range(runtime["queue"]["last_hook_ack_at"], 0, value["observed_at"])
+            int_range(runtime["queue"]["last_hook_ack_at"], 0, through)
         for field, stamp in runtime.get("prompt_delivery", {}).items():
             if field in ("observed_at", "accepted_at"):
-                int_range(stamp, 1, value["observed_at"])
+                int_range(stamp, 1, through)
     return value
 
 

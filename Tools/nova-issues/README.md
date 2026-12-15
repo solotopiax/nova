@@ -584,17 +584,25 @@ curl -fsS -H "Authorization: Bearer $NOVA_OPS_TOKEN" -H 'Content-Type: applicati
 
 `implementation` 记录本地工程配置、Editor 实际载入的 Framework 版本和工具终态。总览「项目上报」、「项目」列表和详情「工程状态」按项目汇总各工作区曾确认的 Config、Pipify 和 PlugPals 配置。首次配置上报前显示「待上报」，收到配置上报且三项均待检查时显示 0/3。详情读取到新的配置上报后，列表中的项目数字也会更新。项目收到一条成功结果后，该项持续标记为「已验证」，最近结果按实际发生时间更新。将鼠标移到验证标记可查看成功的时间、版本和来源。旧版服务缺少 `implementation_tracking` 时，新报告留在工程本地待补发。
 
-服务通过 `/health` 的 `unified_snapshots` 声明可接收统一快照。统一快照仍使用 `kind=snapshot` 和 `schema=2`，`data.implementation` 携带工作区当前的工程配置、实际载入版本和工具终态；`data.facts` 携带自上次成功快照以来的实施终态，每项使用稳定的 32 位事实编号和实际发生时间。服务端把这两部分投影成带来源关系的实施明细，旧的项目列表、构建记录和使用分析继续读取同一套查询；`snapshot_facts` 保存事实编号、快照编号和投影明细的对应关系。事实投影按编号幂等，同一快照重试不会重复计数。旧客户端仍可继续单独发送 `implementation`，两种来源并存时以发生时间较新的状态为准。问题上报和使用记录仍是独立事件流，不并入快照。
+服务通过 `/health` 的 `unified_snapshots` 声明可接收统一快照。统一快照使用 `kind=snapshot` 和 `schema=2`，`data.implementation` 携带工作区当前的工程配置、实际载入版本和工具终态。`data.facts` 携带各项实施结果，每项使用稳定的 32 位事实编号和实际发生时间。服务端将工程状态和关键操作保存为实施明细，`snapshot_facts` 关联事实编号、快照和保留原文的报告。旧客户端随快照发送的 `editor-module` 直接计入使用汇总，原文只留在快照中，不再另存一份实施正文和逐秒跨度。已有历史数据沿用原归档规则。单报、批报和快照中的同一条 Play 记录共用编号，补发不会重复计数。问题上报和使用记录仍是独立事件流。
 
 客户端确认服务支持 `unified_snapshots` 后，把工作区状态放进下一份快照的 `implementation`。配置导出、Pipify 批次、资源包和应用构建等终态先写入本地 `pending_snapshot_facts`，在 Editor 处于稳定编辑状态后尽快触发采集。环境变化或尚未收到可复用的快照回执时，连续操作可合并到同一份快照的 `facts`，每份最多 20 条。每个事实保留原始发生时间。服务暂不支持时仍走原有实施上报，恢复能力声明后自动切回统一格式。
 
 当 `/health` 声明 `snapshot_reference` 时，相同环境下的每个操作可按原编号独立发送 `implementation`，通过 `environment_snapshot_id` 关联已确认的快照。心跳可同时携带该编号和 `environment_checked_at`，仅延续本次确已复查的快照依据。服务端核对项目、工作区、当时有效的快照、实际载入版本和 Unity 版本。引用无效时返回 HTTP 412，客户端去掉引用按原编号和时间重发，并重新安排环境采集。普通编译和连接保活均不强制上传快照。
 
-支持 `unity_mcp_monitoring` 的服务接收 Coplay Unity MCP 状态 `stage=unity-mcp-connection` 和工具调用 `entry=unity-mcp`。首次观察、连接状态或版本变化会进入统一快照。连接或监听期间每五分钟通过独立的 `implementation` 记录刷新在线时间，不生成快照或重复提醒。断开或未知状态不重复发送。项目详情按发生时间取最新状态，超过十分钟没有新记录时显示「近期未上报」。工具调用由成员启用「Nova 记录 Unity MCP 使用」后上报，每个工具回执计一次，Nova Action 沿用原入口计数。
+Editor 和 Python 发送进程各自缓存成功的 `/health` 能力探测，最长 60 秒。旧服务按其已声明的能力接收单报，传输或协议错误后重新探测。工作区已确认相同环境时，若只有 Git 署名缺失或 Unity CLI 从已连接变为无法核实，第一次保留待复核状态，心跳暂停引用，下一次持续未知才记录变化。其他环境变更独立判断。CLI 刚恢复但原本有效的 Git 署名同时缺失时，Editor 会在本轮采样时间允许的情况下再查一次 Git。
+
+服务同时支持 `snapshot_reference` 和 `snapshot_activity_v1` 时，环境签名排除 `codex_runtime` 和 `coverage.codex`。初次快照仍保留当时的活动。后续变化通过心跳的 `snapshot_activity` 附带已确认的快照编号、检查时间和实际观测字段。服务只保存工作区最新活动，按快照编号和实际采样时间读取。心跳引用失效时去掉引用和依附的活动，服务拒绝新字段时退回原心跳。原始快照、诊断中的原采集时间、授权和配置证据不被覆盖。
+
+支持 `unity_mcp_monitoring` 的服务接收 Coplay Unity MCP 状态 `stage=unity-mcp-connection` 和工具调用 `entry=unity-mcp`。首次观察、连接状态或版本变化会进入统一快照。连接或监听期间每 5 分钟复查一次。服务支持 `snapshot_activity_v1` 时，Editor 通过下一次心跳的 `mcp_keepalive` 携带原连接报告编号和观察秒。服务只续期同项目、工作区和版本下最新的在线记录，不增加实施明细，也不允许旧保活覆盖新断开。旧服务继续单独接收 `implementation` 保活。断开或未知状态不重复发送。项目详情按发生时间取最新状态，超过十分钟没有新记录时显示「近期未上报」。工具调用由成员启用「Nova 记录 Unity MCP 使用」后上报，每个工具回执计一次，Nova Action 沿用原入口计数。
 
 「模块接入与使用」下方的「项目构建记录」集中显示 Android、iOS 和 WebGL，默认每页 10 条。各平台按构建类型、开发构建设置和入口显示最近结果，验证标记对应实际工作区、版本和时间。
 
-支持 `execution_evidence` 的服务接收 Editor Play 模块使用。`feedback_timings` 支持 Action 关联和表注册等记录。携带 `calls` 的 Play 批次在服务声明支持 `play_call_counts` 后补发，每批取最后一次调用的发生时间。新版批次带有 `call_times`，在服务声明支持 `play_call_times` 后按原编号和原内容补发。每批最多 500 个 Unix 秒值，保留同秒的多次调用。仅含场次的旧记录保留原义。
+服务声明 `operation_batch_v1` 后，自动上报入口可接收 `name`、`operations` 和 `shared`。一次请求只接收同一工作区的一类记录，最多 20 条成功的 `config-load` 和 `table-ready`，或同一轮 2 至 8 条编译回调问题。准备记录共享从首条开始的 5 秒发送窗口，`shared` 为空。编译问题将相同的 `compiler_context` 字段值放到 `shared`，正文用数组下标引用。服务先还原原文，再逐条执行单报校验、鉴权和去重。不同程序集的引用和每个问题的现场仍可分别查询。任一项冲突则整批回滚。成功后按请求顺序返回 `ids` 和 `issue_ids`，准备记录的问题编号为空值。发送端核对完整回执后才清理待发正文。请求仍限 256 KiB，超限或明确拒绝时逐条发送。
+
+支持 `execution_evidence` 的服务接收 Editor Play 模块使用。`feedback_timings` 支持 Action 关联和表注册等记录。携带 `calls` 和 `call_times` 的成功模块调用每份最多 500 次，以本份最大的 Unix 秒值作为发生时间。Editor 每 15 秒收集一次，重载或退出前也会收集，直接进入共享队列，不触发环境采集。发送时间从发生分钟结束时起算，离线或退出后可延迟补发。升级时只移动 `pending_snapshot_facts` 内尚未打包的此类记录，保留原编号、发生时间和逐次时间。已经打包的快照和仅含场次的旧记录保持原样。
+
+Editor 和 Python Agent 继续检查 `play_call_counts`、`play_call_times` 等原有能力。服务额外声明 `play_batch_v1` 后，向 `POST /api/v1/auto-reports` 提交 `name` 和 `reports`，每次最多 20 份同工作区的成功 `editor-module`，总请求正文不超过 256 KiB。只在发送副本中用 `call_counts` 替代 `call_times`，每项为 `[Unix 秒, 连续出现次数]`。服务还原原顺序并逐条校验，整个请求在同一事务内写入。只有收到 `accepted=true` 且 `ids` 与请求编号、顺序完全一致时才清除这批待发正文。超时或回执不全时按原编号重试。旧服务未声明批报能力，或批报明确返回 400、409、412、413 时，沿用逐份发送路径。问题优先，构建、导出和其他关键操作保留独立记录。
 
 「模块接入与使用」显示近 30 天的开发调用数和 Editor Play 成功调用数，时间统一显示在「最近记录」。同一模块的不同上报标识合并为一行，存档和振动各自汇总开发与 Play 记录。开发调用包含 Skill 调用，按实际上报计数。已由工具入口记录的 Config 导出、Pipify Batch、Bundle 构建不再叠加 Action 调用。表注册保留独立记录，实际取表才计入 Play 调用。
 

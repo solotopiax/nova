@@ -198,6 +198,33 @@ namespace NovaFramework.Editor
                 Queue(input);
             }
 
+            /// <summary>只合并有明确编译轮次的回调问题。日志补录和不同轮次的错误保持各自的证据边界。</summary>
+            private static string CompilerBatchRound(JObject data)
+            {
+                if (ReportText(data, "area") != "editor-compilation" || ReportText(data, "source") != "editor" ||
+                    data["compiler_context"] is not JObject context || ReportText(context, "origin") != "callback" ||
+                    data["evidence"] is not JArray evidence)
+                    return null;
+                var rounds = evidence.OfType<JObject>().Where(item => ReportText(item, "source") == "unity.compilation.round").ToList();
+                string id = rounds.Count == 1 ? ReportText(rounds[0], "detail") : null;
+                return Guid.TryParseExact(id, "N", out _) ? id : null;
+            }
+
+            /// <summary>同轮相同的首错、包锁和程序集信息只传一次。逐字段复用，保留不同程序集自己的引用。</summary>
+            internal static JObject ShareCompilerContext(JObject report, JArray shared)
+            {
+                var copy = (JObject)report.DeepClone();
+                var context = (JObject)copy["data"]["compiler_context"];
+                foreach (var field in context.Properties().ToArray())
+                {
+                    int index = 0;
+                    while (index < shared.Count && !JToken.DeepEquals(shared[index], field.Value)) index++;
+                    if (index == shared.Count) shared.Add(field.Value);
+                    field.Value = new JValue(index);
+                }
+                return copy;
+            }
+
             /// <summary>把同轮所有程序集的首错、各失败程序集的现场和重启后回读日志的编号分别归档。</summary>
             internal sealed class CompilerEvidenceTracker
             {

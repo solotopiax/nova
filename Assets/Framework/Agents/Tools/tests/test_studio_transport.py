@@ -1,7 +1,8 @@
-"""制作观测的本机授权、受管来源、队列和发送协议回归。"""
+"""制作观测的本机授权、受管来源和共享上报队列的发送协议回归。"""
 
 import hashlib
 import importlib.util
+from io import BytesIO
 import json
 from pathlib import Path
 import shutil
@@ -78,6 +79,304 @@ class StudioTransportTests(unittest.TestCase):
         with patch.object(self.agent, "automatic_report_health", return_value=health), \
                 patch.object(self.agent, "deliver", deliver):
             self.agent.work(self.root, self.folder, "", single=True)
+
+    def _play_queue(self, count, **extra):
+        """按 Editor 的账本格式写入同秒重复和时钟回拨样本。"""
+        agent = self.agent
+        self.folder = agent.project_folder(self.root)
+        stamp = agent.now() - 1000
+        with agent.ledger(self.folder) as db:
+            for index in range(count):
+                times = [stamp, stamp, stamp - 1, stamp, stamp + index]
+                agent.enqueue(db, "implementation", {
+                    "framework": self.version, "unity": "6000.4.2f1", "stage": "editor-module",
+                    "step": "asset", "outcome": "success", "driver": "editor",
+                    "calls": len(times), "call_times": times, **extra,
+                }, f"{index:032x}", max(times))
+        return {"play_batch_v1": True, "implementation_tracking": True, "execution_evidence": True,
+                "usage_drivers": True, "play_call_times": True, "play_call_counts": True, "snapshot_reference": True}
+
+    def test_play_batch_keeps_issue_priority_and_preserves_all_seconds(self):
+        """问题先发，其他操作独立，同工作区一次最多二十份，尚未到期的报告不抢发。"""
+        agent = self.agent
+        health = self._play_queue(22, environment_snapshot_id="a" * 32)
+        with agent.ledger(self.folder) as db:
+            db.execute("UPDATE outbox SET ready_at=? WHERE id=?", (agent.now() + 600, f"{21:032x}"))
+            original = [json.loads(row[0]) for row in db.execute("SELECT payload FROM outbox ORDER BY rowid")]
+            agent.enqueue(db, "implementation", {"stage": "config-export", "outcome": "success"}, "c" * 32)
+            agent.enqueue(db, "issue", {"priority": "P1"}, "e" * 32)
+        requests = []
+
+        def accept(request, timeout):
+            """仅在本地解析真实 HTTP 请求体并返回对应编号。"""
+            self.assertTrue(request.full_url.endswith("/api/v1/auto-reports"))
+            body = json.loads(request.data)
+            requests.append(body)
+            ids = ({"ids": [r["id"] for r in body["reports"]]} if "reports" in body
+                   else {"id": body["report"]["id"]})
+            return BytesIO(agent.compact({"accepted": True, **ids}).encode())
+
+        with patch.object(agent, "automatic_report_health", return_value=health), patch.object(agent, "report_client") as client:
+            client.return_value.open.side_effect = accept
+            agent.work(self.root, self.folder, "", single=True)
+            self.assertEqual(requests[0]["report"]["kind"], "issue")
+            self.assertEqual(requests[1]["report"]["data"]["stage"], "config-export")
+            self.assertEqual(len(requests[2]["reports"]), 20)
+            agent.work(self.root, self.folder, "", single=True)
+        self.assertEqual(len(requests), 4)
+        reports = requests[2]["reports"] + requests[3]["reports"]
+        for report in reports:
+            data = report["data"]
+            self.assertNotIn("call_times", data)
+            counts = data.pop("call_counts")
+            self.assertEqual(counts[0][1], 2)
+            data["call_times"] = [stamp for stamp, calls in counts for _ in range(calls)]
+        self.assertEqual(reports, original[:21])
+        with agent.ledger(self.folder) as db:
+            self.assertEqual([row[0] for row in db.execute("SELECT id FROM outbox")], [original[-1]["id"]])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM report_receipts").fetchone()[0], 23)
+
+    def test_play_batch_wrong_receipt_and_transport_keep_original_for_old_service(self):
+        """批次超时、编号缺失及错序均不能删单。服务降级后可直接用原正文补发。"""
+        agent = self.agent
+        health = self._play_queue(2)
+        with agent.ledger(self.folder) as db:
+            originals = list(db.execute("SELECT id,payload FROM outbox ORDER BY rowid"))
+        ids = [row["id"] for row in originals]
+        with patch.object(agent, "automatic_report_health", return_value=health), patch.object(agent, "report_client") as client:
+            for reply in (TimeoutError(), {"accepted": True, "ids": ids[:1]},
+                          {"accepted": True, "ids": ids[::-1]}, {"ids": ids}):
+                client.return_value.open.side_effect = [BytesIO(agent.compact(reply).encode())
+                                                        if isinstance(reply, dict) else reply]
+                agent.work(self.root, self.folder, "", single=True)
+                with agent.ledger(self.folder) as db:
+                    self.assertEqual(list(db.execute("SELECT id,payload FROM outbox ORDER BY rowid")), originals)
+                    self.assertFalse(db.execute("SELECT 1 FROM report_receipts").fetchone())
+                    db.execute("UPDATE outbox SET ready_at=0")
+            self.assertEqual(len({call.args[0].data for call in client.return_value.open.call_args_list}), 1)
+            health.pop("play_batch_v1")
+            client.return_value.open.side_effect = [
+                BytesIO(agent.compact({"accepted": True, "id": identifier}).encode()) for identifier in ids]
+            agent.work(self.root, self.folder, "", single=True)
+            self.assertEqual([json.loads(call.args[0].data)["report"] for call in client.return_value.open.call_args_list[-2:]],
+                             [json.loads(row["payload"]) for row in originals])
+        with agent.ledger(self.folder) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM outbox").fetchone())
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM report_receipts").fetchone()[0], 2)
+
+    def test_play_batch_rejected_reference_falls_back_per_item(self):
+        """整批引用失效后逐个核对，只剥离确实已失效的引用，冲突报告独立退避。"""
+        agent = self.agent
+        health = self._play_queue(3, environment_snapshot_id="a" * 32)
+        with patch.object(agent, "post_reports", side_effect=[
+                (None, "http-412"), (None, "http-412"), ({"accepted": True, "id": f"{0:032x}"}, ""),
+                (None, "http-409"), ({"accepted": True, "id": f"{2:032x}"}, "")]) as send, \
+                patch.object(agent, "automatic_report_health", return_value=health):
+            agent.work(self.root, self.folder, "", single=True)
+        requests = [json.loads(call.args[-1]) for call in send.call_args_list]
+        self.assertEqual(len(requests[0]["reports"]), 3)
+        self.assertEqual(requests[1]["report"]["data"].pop("environment_snapshot_id"), "a" * 32)
+        self.assertEqual(requests[1], requests[2])
+        self.assertEqual(requests[-1]["report"]["data"]["environment_snapshot_id"], "a" * 32)
+        with agent.ledger(self.folder) as db:
+            self.assertEqual([tuple(r) for r in db.execute("SELECT id,error FROM outbox")], [(f"{1:032x}", "http-409")])
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM report_receipts").fetchone()[0], 2)
+
+    def test_play_batch_capability_and_concurrent_editor_receipt(self):
+        """单报能力仍是前提，另一发送端已确认的条目不重复建回执。"""
+        agent = self.agent
+        health = self._play_queue(10)
+        with patch.object(agent, "report_client") as client:
+            self._flush({**health, "play_call_times": False}, lambda *_: self.fail("缺少逐次时间能力"))
+            client.assert_not_called()
+        with agent.ledger(self.folder) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM outbox WHERE error='server-upgrade-required'").fetchone()[0], 8)
+            db.execute("UPDATE outbox SET ready_at=0")
+
+        def concurrent(_project, _token, _endpoint, payload):
+            """在批次回执返回前模拟另一个进程先确认第一条。"""
+            ids = [report["id"] for report in json.loads(payload)["reports"]]
+            self.assertEqual(len(ids), 10)
+            with agent.ledger(self.folder) as db:
+                db.execute("UPDATE outbox SET accepted=123 WHERE id=?", (ids[0],))
+            return {"accepted": True, "ids": ids}, ""
+
+        with patch.object(agent, "post_reports", concurrent):
+            self._flush(health, lambda *_: self.fail("已有批次能力，不应逐条发送"))
+        with agent.ledger(self.folder) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM outbox").fetchone())
+            self.assertEqual(tuple(db.execute("SELECT COUNT(*), MIN(accepted) FROM report_receipts").fetchone()), (10, 123))
+
+    def _operation_queue(self, count=2):
+        """同一轮的两份实时编译错误及两种准备记录共用真实队列。"""
+        agent = self.agent
+        self.folder = agent.project_folder(self.root)
+        with agent.ledger(self.folder) as db:
+            for index in range(count):
+                stage = ("config-load", "table-ready")[index % 2]
+                agent.enqueue(db, "implementation", {"stage": stage, "outcome": "success"}, f"{index:032x}")
+            for index, assembly in enumerate(("A", "B")):
+                agent.enqueue(db, "issue", {
+                    "area": "editor-compilation", "source": "editor", "priority": "P1",
+                    "evidence": [{"source": "unity.compilation.round", "detail": "b" * 32}],
+                    "compiler_context": {"origin": "callback", "assembly": {"name": assembly},
+                                         "lock": ["package"], "first_in_round": True, "error": "CS0001"},
+                }, f"{100 + index:032x}")
+        return {"operation_batch_v1": True, "feedback_timings": True, "compiler_context": True,
+                "implementation_tracking": True}
+
+    def test_operation_batch_keeps_assemblies_and_distinct_receipts(self):
+        """同轮编译共享现场并优先确认，准备记录独立计数，末尾记录延后到下一轮。"""
+        agent = self.agent
+        health = self._operation_queue(21)
+        requests = []
+
+        def respond(_project, _token, _endpoint, payload):
+            body = json.loads(payload)
+            requests.append(body)
+            ops = body["operations"]
+            issues = ops[0]["kind"] == "issue"
+            return {"accepted": True, "ids": [op["id"] for op in ops],
+                    "issue_ids": [41, 42] if issues else [None] * len(ops)}, ""
+
+        with patch.object(agent, "post_reports", respond):
+            self._flush(health, lambda *_: self.fail("无须单发"))
+        first, second = requests
+        a, b = [op["data"]["compiler_context"] for op in first["operations"]]
+        for field in ("origin", "lock", "first_in_round", "error"):
+            self.assertEqual(a[field], b[field])
+        self.assertEqual([first["shared"][context["assembly"]]["name"] for context in (a, b)], ["A", "B"])
+        self.assertEqual(second["shared"], [])
+        self.assertEqual(len(second["operations"]), 20)
+        with agent.ledger(self.folder) as db:
+            self.assertEqual([tuple(r) for r in db.execute(
+                "SELECT id,issue_id FROM report_receipts WHERE kind='issue' ORDER BY id")],
+                [(f"{100:032x}", 41), (f"{101:032x}", 42)])
+            self.assertEqual(db.execute("SELECT id FROM outbox").fetchone()[0], f"{20:032x}")
+
+    def test_operation_batch_bad_ack_preserves_source_and_old_server_sends_individuals(self):
+        """任一问题编号错、遗漏、越界或普通记录携带问题编号时整批保留。"""
+        agent = self.agent
+        health = self._operation_queue()
+        with agent.ledger(self.folder) as db:
+            before = list(db.execute("SELECT id,payload FROM outbox ORDER BY id"))
+        for invalid in ([1, True], [1], [2**63, 3], [None, 1]):
+            def reject(_project, _token, _endpoint, payload):
+                ops = json.loads(payload)["operations"]
+                return {"accepted": True, "ids": [op["id"] for op in ops], "issue_ids": invalid}, ""
+            with patch.object(agent, "post_reports", reject):
+                self._flush(health, lambda *_: self.fail("回执不完整时不能拆单"))
+            with agent.ledger(self.folder) as db:
+                self.assertEqual(list(db.execute("SELECT id,payload FROM outbox ORDER BY id")), before)
+                db.execute("UPDATE outbox SET ready_at=0")
+        health.pop("operation_batch_v1")
+        sent = []
+
+        def accept(_project, _token, row):
+            sent.append(row["payload"])
+            return {"accepted": True, "id": row["id"]}, ""
+
+        self._flush(health, accept)
+        self.assertCountEqual(sent, [row["payload"] for row in before])
+
+    def test_operation_batch_rejection_obeys_request_budget_and_round_boundary(self):
+        """不同轮的错误单独送，明确拒绝的准备批次拆分后仍计入每轮请求限额。"""
+        agent = self.agent
+        health = self._operation_queue(15)
+        with agent.ledger(self.folder) as db:
+            db.execute("UPDATE outbox SET payload=replace(payload,?,?) WHERE id=?", ("b" * 32, "c" * 32, f"{100:032x}"))
+        sent = []
+
+        def reject_batch(_project, _token, _endpoint, payload):
+            body = json.loads(payload)
+            sent.append(body)
+            if "operations" in body:
+                return None, "http-400"
+            return {"accepted": True, "id": body["report"]["id"]}, ""
+
+        with patch.object(agent, "post_reports", reject_batch), patch.object(agent, "automatic_report_health", return_value=health):
+            agent.work(self.root, self.folder, "", single=True)
+        self.assertEqual(len(sent), 8)
+        self.assertEqual([body["report"]["kind"] for body in sent[:2]], ["issue", "issue"])
+        self.assertEqual(len(sent[2]["operations"]), 15)
+        with agent.ledger(self.folder) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM outbox").fetchone()[0], 10)
+
+    def test_health_cache_expires_and_failures_trigger_new_probe(self):
+        """用同一发送进程模拟连续调用、网络中断、探测失败和服务降级。"""
+        agent = self.agent
+        self.folder = agent.project_folder(self.root)
+        elapsed = [0]
+        probes = []
+        sends = []
+
+        def cycle(_):
+            elapsed[0] += 20
+            with agent.ledger(self.folder) as db:
+                agent.save(db, "worker", {"id": "worker" if elapsed[0] <= 140 else ""})
+                agent.enqueue(db, "usage", {"module": "config"})
+
+        def probe():
+            probes.append(elapsed[0])
+            if elapsed[0] == 60:
+                return {}
+            return {"snapshot_activity_v1": True, "snapshot_reference": elapsed[0] < 140}
+
+        def send(_project, _token, item):
+            sends.append(elapsed[0])
+            if elapsed[0] == 40:
+                return None, "transport"
+            return {"accepted": True, "id": item["id"]}, ""
+
+        cycle(0)
+        with patch.object(agent, "automatic_report_health", probe), patch.object(agent, "deliver", send), \
+                patch.object(agent, "now", return_value=agent.now()), \
+                patch.object(agent.time, "sleep", cycle), patch.object(agent.time, "monotonic", lambda: elapsed[0]):
+            agent.work(self.root, self.folder, "worker")
+        self.assertEqual(probes, [20, 60, 80, 140])
+        self.assertEqual(sends, [20, 40, 80, 100, 120, 140])
+        with agent.ledger(self.folder) as db:
+            self.assertIs(agent.state(db, agent.SNAPSHOT_ACTIVITY_KEY), False)
+
+    def test_snapshot_activity_and_transient_probes_keep_real_evidence(self):
+        """仅活动时间变更时保留真实样本，探测失准待复查，持续异常或其他变化仍发完整快照。"""
+        agent = self.agent
+        self.folder = agent.project_folder(self.root)
+        with agent.ledger(self.folder) as db:
+            agent.save(db, agent.SNAPSHOT_REFERENCE_KEY, True)
+            agent.save(db, agent.SNAPSHOT_ACTIVITY_KEY, True)
+
+            def capture(index, git="name", cli="connected", framework=self.version):
+                stamp = 1000 + index * 300
+                agent.editor_event(self.root, db, {
+                    "event": "snapshot", "packages": [], "observed_at": stamp, "point_in_time": True,
+                    "tools": {"unity-cli": {"state": cli}}, "git_user_name": git, "framework": framework,
+                    "coverage": {"codex": "observed" if index % 2 else "unverified"},
+                    "codex_runtime": {"callbacks": {"post_tool_use": stamp}},
+                })
+                db.execute("UPDATE outbox SET accepted=?", (stamp + 1,))
+                return agent.state(db, agent.ENVIRONMENT_REPORT_KEY)
+
+            initial = capture(0)
+            self.assertEqual(capture(1)["snapshot_id"], initial["snapshot_id"])
+            missing = capture(2, "", "unverified")
+            self.assertTrue(missing["probe_pending"])
+            self.assertEqual(missing["snapshot_id"], initial["snapshot_id"])
+            real = agent.state(db, "editor")
+            self.assertNotIn("git_user_name", real)
+            self.assertEqual(real["tools"]["unity-cli"]["state"], "unverified")
+            self.assertEqual(real["codex_runtime"]["callbacks"]["post_tool_use"], 1600)
+            self.assertNotIn("probe_pending", capture(3))
+            self.assertTrue(capture(4, "")["probe_pending"])
+            self.assertNotEqual(capture(5, "")["snapshot_id"], initial["snapshot_id"])
+            renamed = capture(6, "other")
+            changed = capture(7, "", "unverified", "0.1.2")
+            self.assertNotEqual(renamed["snapshot_id"], changed["snapshot_id"])
+            self.assertNotIn("probe_pending", changed)
+            agent.save(db, agent.SNAPSHOT_ACTIVITY_KEY, False)
+            capture(8)
+            capture(9)
+            self.assertEqual(db.execute("SELECT count(*) FROM report_receipts").fetchone()[0], 6)
 
     def test_shared_editor_snapshot_reference_survives_retry_and_missing_reference(self):
         """共用账本的发送者保留采集、操作时间和编号。网络故障保留引用，明确失效才降级。"""

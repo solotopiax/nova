@@ -408,12 +408,26 @@ namespace NovaFramework.Editor
                 if (!changed && (!IsActiveConnection(status) || (stamp >= last && stamp - last < c_UnityMcpHeartbeatSeconds)))
                     return;
 
-                // 定时保活只更新桥接在线时间，不能让空闲工程每五分钟采集并上传整份环境。
-                if (changed && SupportsUnifiedSnapshots(db))
+                // 连接和断开保留独立证据。已确认的在线状态仅把本次实际观察时间附在下一次心跳中。
+                var observation = new JObject { ["hash"] = signature, ["at"] = stamp };
+                string previousId = ReportText(previous, "report_id");
+                if (!changed && (bool?)ReadState(db, c_SnapshotActivityKey) == true &&
+                    Guid.TryParseExact(previousId, "N", out _))
+                {
+                    observation["report_id"] = previousId;
+                    observation["keepalive"] = new JObject { ["report_id"] = previousId, ["observed_at"] = stamp };
+                }
+                else if (changed && SupportsUnifiedSnapshots(db))
+                {
                     QueueSnapshotFact(db, workspace, id, stamp, data);
+                    observation["report_id"] = EventId("snapshot-fact", workspace, id);
+                }
                 else
+                {
                     RecordImplementation(db, data, workspace, id, stamp);
-                SaveState(db, c_UnityMcpObservation, new JObject { ["hash"] = signature, ["at"] = stamp });
+                    observation["report_id"] = EventId("implementation", workspace, id);
+                }
+                SaveState(db, c_UnityMcpObservation, observation);
             }
 
             /// <summary>直接读取本次桥接状态，Provider 不可用时返回未知。</summary>

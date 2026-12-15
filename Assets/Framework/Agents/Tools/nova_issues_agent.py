@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from functools import lru_cache
 import hashlib
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -31,6 +32,13 @@ HOOK_ACTIVITY_INTERVAL = 3600
 # 共享队列按已确认的服务能力产生新版正文。补传只允许移除服务已明确无法使用的快照引用。
 COMPACT_REPORTS_KEY = "compact_reports"
 SNAPSHOT_REFERENCE_KEY = "snapshot_reference"
+SNAPSHOT_ACTIVITY_KEY = "snapshot_activity_v1"
+# 每轮最多 8 次写请求。不同类型各自组批，旧服务仍可按原编号逐条接收。
+SEND_LIMIT = 8
+PLAY_BATCH_LIMIT = 20
+PREPARATION_BATCH_LIMIT = 20
+BATCH_BYTES = 256 << 10
+HEALTH_TTL = 60
 # 仅显式启用时保存当前工作区标识。普通自动反馈、工具安装和检查配置都不授予此权限。
 STUDIO_CONSENT = "studio_usage_consent_v1"
 ENVIRONMENT_REPORT_KEY = "editor_environment_report"
@@ -861,16 +869,8 @@ def observed_framework(root, db):
     return registered if framework == "unknown" and registered else framework
 
 
-def report_editor_environment(root, db, data, stamp, observation_id=None):
-    """对当次已采集字段计算变化签名，补传始终使用原时间与正文。"""
-    previous = state(db, ENVIRONMENT_REPORT_KEY, {})
-    if stamp - previous.get("checked_at", 0) < ENVIRONMENT_CHECK_INTERVAL:
-        return
-    report_id = event_id("editor-snapshot", observation_id) if observation_id else None
-    if report_id and db.execute("SELECT id FROM outbox WHERE id=? UNION ALL SELECT id FROM report_receipts WHERE id=?",
-                                (report_id, report_id)).fetchone():
-        return
-    project, _ = automatic_credentials(root, db)
+def environment_signature(project, data, separate_activity):
+    """与 Editor 共用环境判断。仅在可单独发送活动证据时忽略动态数据。"""
     identifiers = data.get("application_identifiers", {})
     fields = [
         project["id"], data["framework"], data["unity"],
@@ -901,7 +901,7 @@ def report_editor_environment(root, db, data, stamp, observation_id=None):
     fields.extend(("point_in_time", data.get("codex_hook_review", "unknown"),
                    "enabled" if "enabled" in data else "",
                    "application_identifiers" if "application_identifiers" in data else "",
-                   data["coverage"].get("codex", "")))
+                   "" if separate_activity else data["coverage"].get("codex", "")))
     if "codex_hook_script" in data:
         fields.extend(("codex_hook_script", data["codex_hook_script"]))
     if "codex_hook_evidence" in data:
@@ -910,21 +910,55 @@ def report_editor_environment(root, db, data, stamp, observation_id=None):
     if "codex_hook_events" in data:
         events = data["codex_hook_events"]
         fields.extend(("codex_hook_events", "\n".join(f"{key}={events[key]}" for key in sorted(events))))
-    if "codex_runtime" in data:
+    if not separate_activity and "codex_runtime" in data:
         runtime = data["codex_runtime"]
         rows = [f"{section}.{key}={value}" for section, values in runtime.items() for key, value in values.items()]
         rows.extend(f"{section}=" for section, values in runtime.items() if not values)
         fields.extend(("codex_runtime", "\n".join(sorted(rows))))
-    signature = event_id(*fields)
+    return event_id(*fields)
+
+
+def probe_matches_previous(project, data, previous_editor, previous, separate_activity):
+    """只在复核签名时替换一次可能失准的读数，绝不把旧值写入本次采样。"""
+    if previous.get("probe_pending") or previous_editor.get("at") != previous.get("checked_at"):
+        return False
+    comparison = data.copy()
+    if "git_user_name" not in data and previous_editor.get("git_user_name"):
+        comparison["git_user_name"] = previous_editor["git_user_name"]
+    cli = data["tools"].get("unity-cli", {})
+    old_cli = previous_editor.get("tools", {}).get("unity-cli", {})
+    if cli.get("state") == "unverified" and old_cli.get("state") == "connected":
+        comparison["tools"] = {**data["tools"], "unity-cli": {**cli, "state": "connected"}}
+    return comparison != data and environment_signature(project, comparison, separate_activity) == previous.get("hash")
+
+
+def report_editor_environment(root, db, data, stamp, observation_id=None, previous_editor=None):
+    """对当次已采集字段计算变化签名，补传始终使用原时间与正文。"""
+    previous = state(db, ENVIRONMENT_REPORT_KEY, {})
+    if stamp - previous.get("checked_at", 0) < ENVIRONMENT_CHECK_INTERVAL:
+        return
+    report_id = event_id("editor-snapshot", observation_id) if observation_id else None
+    if report_id and db.execute("SELECT id FROM outbox WHERE id=? UNION ALL SELECT id FROM report_receipts WHERE id=?",
+                                (report_id, report_id)).fetchone():
+        return
+    project, _ = automatic_credentials(root, db)
+    reference = state(db, SNAPSHOT_REFERENCE_KEY) is True
+    separate_activity = previous_editor is not None and reference and state(db, SNAPSHOT_ACTIVITY_KEY) is True
+    signature = environment_signature(project, data, separate_activity)
     snapshot_id = previous.get("snapshot_id")
     snapshot_at = previous.get("snapshot_at")
     workspace = state(db, "workspace")
+    same_scope = previous.get("workspace") == workspace and previous.get("project") == project["id"]
+    unchanged = previous.get("hash") == signature
+    if (not unchanged and previous_editor is not None and same_scope
+            and probe_matches_previous(project, data, previous_editor, previous, separate_activity)
+            and db.execute("SELECT 1 FROM report_receipts WHERE id=? AND kind='snapshot'", (snapshot_id,)).fetchone()):
+        save(db, ENVIRONMENT_REPORT_KEY, {**previous, "checked_at": stamp, "probe_pending": True})
+        return
     # 与 Editor 共用同一个检查状态。已有待发报告时保留原编号，回执过期后才重新建立引用。
-    if previous.get("hash") != signature or (state(db, SNAPSHOT_REFERENCE_KEY) is True and (
-            previous.get("workspace") != workspace or previous.get("project") != project["id"] or
-            not db.execute("SELECT 1 FROM outbox WHERE id=? UNION ALL "
-                           "SELECT 1 FROM report_receipts WHERE id=? AND kind='snapshot'",
-                           (snapshot_id, snapshot_id)).fetchone())):
+    if not unchanged or (reference and (not same_scope or not db.execute(
+            "SELECT 1 FROM outbox WHERE id=? UNION ALL SELECT 1 FROM report_receipts WHERE id=? AND kind='snapshot'",
+            (snapshot_id, snapshot_id)).fetchone())):
         snapshot_id = report_id or uuid.uuid4().hex
         snapshot_at = stamp
         if not enqueue(db, "snapshot", data, snapshot_id, stamp):
@@ -2504,9 +2538,12 @@ def editor_snapshot(root, db, payload, *, host_sample=None):
     if isinstance(enabled, list):
         result["enabled"] = [value for value in enabled[:100] if identity(value)]
     db.execute("UPDATE state SET value=value WHERE key='workspace'")
-    if stamp >= state(db, "editor", {}).get("at", 0):
+    previous_editor = state(db, "editor", {})
+    latest = stamp >= previous_editor.get("at", 0)
+    if latest:
         save(db, "editor", {**result, "at": stamp})
-    report_editor_environment(root, db, result, stamp, identity(payload.get("id")))
+    report_editor_environment(root, db, result, stamp, identity(payload.get("id")),
+                              previous_editor if latest and direct and captured_at else None)
 
 
 def editor_environment_trigger(payload):
@@ -2677,28 +2714,27 @@ def report_client():
 
 def automatic_report_health():
     """读取服务能力，旧版服务仍接收其支持的记录类型。"""
+    from http.client import HTTPException
+
     try:
         with report_client().open(REPORT_SERVER + "/health", timeout=3) as reply:
             response = json.loads(reply.read(16 << 10))
             if (isinstance(response, dict) and response.get("service") == "nova-issues-server"
-                    and response.get("protocol") == 1 and response.get("automatic_reporting") is True):
+                    and type(response.get("protocol")) is int and response["protocol"] == 1
+                    and response.get("automatic_reporting") is True):
                 return response
-    except (OSError, ValueError, RecursionError):
+    except (OSError, HTTPException, ValueError, RecursionError):
         pass
     return {}
 
 
-def deliver(project, token, row):
-    """提交已脱敏的报告，只有服务端确认原记录编号才算成功。"""
+def post_reports(project, token, endpoint, payload):
+    """只接受服务明确确认的 JSON，单报和批报各自核对完整编号。"""
+    from http.client import HTTPException
     from urllib.error import HTTPError
     from urllib.request import Request
 
-    event = json.loads(row["payload"])
-    # 制作观测只复用已登记的工作区鉴权，不携带项目名，也不触发自动登记。
-    studio = event.get("kind") == "studio_usage"
-    payload = compact(event if studio else {"name": project["name"], "report": event})
-    endpoint = "/api/v1/studio-reports" if studio else "/api/v1/auto-reports"
-    request = Request(REPORT_SERVER + endpoint, data=payload.encode("utf-8"), method="POST",
+    request = Request(REPORT_SERVER + endpoint, data=payload, method="POST",
                       headers={"Content-Type": "application/json", "X-Nova-Project": project["id"],
                                "Authorization": f"Bearer {token}"})
     try:
@@ -2707,16 +2743,117 @@ def deliver(project, token, row):
                 response = json.loads(reply.read(4096))
             except (ValueError, RecursionError):
                 return None, "invalid-receipt"
-            if isinstance(response, dict) and response.get("accepted") is True and response.get("id") == row["id"]:
+            if isinstance(response, dict) and response.get("accepted") is True:
                 return (response, "")
             return (None, "invalid-receipt")
     except HTTPError as exc:
         return (None, f"http-{exc.code}")
-    except (OSError, ValueError, RecursionError):
+    except (OSError, HTTPException, ValueError, RecursionError):
         return (None, "transport")
 
 
-def deliver_implementation(root, folder, project, token, row, supports_reference):
+def deliver(project, token, row):
+    """提交已脱敏的报告，只有服务端确认原记录编号才算成功。"""
+    event = json.loads(row["payload"])
+    # 制作观测只复用已登记的工作区鉴权，不携带项目名，也不触发自动登记。
+    studio = event.get("kind") == "studio_usage"
+    payload = compact(event if studio else {"name": project["name"], "report": event})
+    endpoint = "/api/v1/studio-reports" if studio else "/api/v1/auto-reports"
+    receipt, error = post_reports(project, token, endpoint, payload.encode("utf-8"))
+    if receipt and receipt.get("id") != row["id"]:
+        return None, "invalid-receipt"
+    return receipt, error
+
+
+def pack_play_report(row, workspace, supports_reference):
+    """只压缩传输副本的相邻同秒调用，保留顺序和账本原文，旧服务仍可按原编号重发。"""
+    event = json.loads(row["payload"])
+    data = event["data"]
+    times = data.get("call_times")
+    if (type(event.get("version")) is not int or event["version"] != 1
+            or event.get("id") != row["id"] or event.get("workspace") != workspace
+            or event.get("kind") != "implementation" or data.get("stage") != "editor-module"
+            or data.get("outcome") != "success" or "call_counts" in data
+            or ("environment_snapshot_id" in data and not supports_reference)
+            or not isinstance(times, list) or not 1 <= len(times) <= 500
+            or type(data.get("calls")) is not int or data["calls"] != len(times)
+            or any(type(stamp) is not int or stamp <= 0 for stamp in times)):
+        return None
+    data["call_counts"] = [[stamp, sum(1 for _ in group)] for stamp, group in groupby(times)]
+    del data["call_times"]
+    return event
+
+
+def deliver_play_batch(project, token, reports):
+    """一次提交同一工作区的 Play 批次，缺号、错序或缺少确认时整批保留待重试。"""
+    payload = compact({"name": project["name"], "reports": reports}).encode("utf-8")
+    if not 1 <= len(reports) <= PLAY_BATCH_LIMIT or len(payload) > BATCH_BYTES:
+        return None, "http-413"
+    receipt, error = post_reports(project, token, "/api/v1/auto-reports", payload)
+    if not receipt:
+        return None, error
+    if receipt.get("ids") != [report["id"] for report in reports]:
+        return None, "invalid-receipt"
+    return {"accepted": True, "ids": receipt["ids"]}, ""
+
+
+def operation_group(item, workspace, supports_reference):
+    """只合并同工作区的成功准备记录或同轮实时编译问题，日志回放始终独立发送。"""
+    event = json.loads(item["payload"])
+    data = event["data"]
+    if (event.get("workspace") != workspace or event.get("id") != item["id"]
+            or type(event.get("version")) is not int or event["version"] != 1
+            or ("environment_snapshot_id" in data and not supports_reference)):
+        return None, None
+    if (event["kind"] == "implementation" and data.get("stage") in ("config-load", "table-ready")
+            and data.get("outcome") == "success"):
+        return "preparation", event
+    context = data.get("compiler_context")
+    if (event["kind"] == "issue" and data.get("source") == "editor" and data.get("area") == "editor-compilation"
+            and isinstance(context, dict) and context.get("origin") == "callback"
+            and isinstance(data.get("evidence"), list)):
+        rounds = [e.get("detail") for e in data["evidence"]
+                  if isinstance(e, dict) and e.get("source") == "unity.compilation.round"]
+        if len(rounds) == 1 and isinstance(rounds[0], str) and re.fullmatch("[a-f0-9]{32}", rounds[0]):
+            return rounds[0], event
+    return None, None
+
+
+def deliver_operation_batch(project, token, operations):
+    """字段以完整 JSON 为去重依据。原始报告不变，各程序集自己的引用和问题编号仍独立。"""
+    if not operations:
+        return None, "http-400"
+    issues = operations[0]["kind"] == "issue"
+    if (issues and not 2 <= len(operations) <= SEND_LIMIT) or len(operations) > PREPARATION_BATCH_LIMIT:
+        return None, "http-413"
+    shared, indices, packed = [], {}, []
+    for event in operations:
+        if issues:
+            fields = {}
+            for key, value in event["data"]["compiler_context"].items():
+                signature = compact(value)
+                if signature not in indices:
+                    indices[signature] = len(shared)
+                    shared.append(value)
+                fields[key] = indices[signature]
+            event = {**event, "data": {**event["data"], "compiler_context": fields}}
+        packed.append(event)
+    payload = compact({"name": project["name"], "operations": packed, "shared": shared}).encode("utf-8")
+    if len(payload) > BATCH_BYTES:
+        return None, "http-413"
+    receipt, error = post_reports(project, token, "/api/v1/auto-reports", payload)
+    if not receipt:
+        return None, error
+    ids = [event["id"] for event in operations]
+    issue_ids = receipt.get("issue_ids")
+    if (receipt.get("accepted") is not True or receipt.get("ids") != ids or not isinstance(issue_ids, list)
+            or len(issue_ids) != len(ids)
+            or not all((type(n) is int and 0 < n < 2**63) if issues else n is None for n in issue_ids)):
+        return None, "invalid-receipt"
+    return [{"accepted": True, "id": i, "issue_id": n} for i, n in zip(ids, issue_ids)], ""
+
+
+def deliver_implementation(root, folder, project, token, row, supports_reference, reserve_retry=None):
     """仅在服务降级或快照已失效时去掉可选引用。保留原编号、操作及其发生时间。"""
     event = json.loads(row["payload"])
     snapshot_id = event["data"].get("environment_snapshot_id")
@@ -2737,6 +2874,8 @@ def deliver_implementation(root, folder, project, token, row, supports_reference
                        (ENVIRONMENT_REPORT_KEY, snapshot_id))
         db.execute("UPDATE outbox SET payload=? WHERE id=? AND accepted IS NULL "
                    "AND json_extract(payload,'$.data.environment_snapshot_id')=?", (detached, row["id"], snapshot_id))
+    if supports_reference and reserve_retry is not None and not reserve_retry():
+        return None, "http-412"
     return deliver(project, token, {**row, "payload": detached})
 
 
@@ -2822,10 +2961,116 @@ def has_pending_reports(db):
         """).fetchone() is not None)
 
 
+def record_delivery(db, item, received, error, health):
+    """在调用方的账本事务内处理确认、按原编号退避和队列恢复。"""
+    studio = item["kind"] == "studio_usage"
+    table = "studio_outbox" if studio else "outbox"
+    payload = {} if studio else json.loads(item["payload"])["data"]
+    is_queue_event = payload.get("stage") == "queue"
+    if received:
+        if not studio and not is_queue_event and item["attempts"] > 0 and health.get("workflow_monitoring") is True:
+            db.execute("UPDATE state SET value=value WHERE key='workspace'")
+            recover_queue(db, item["id"], payload.get("framework", "unknown"))
+        db.execute(f"UPDATE {table} SET accepted=?,issue_id=?,error=NULL WHERE id=?",
+                   (now(), received.get("issue_id"), item["id"]))
+        return
+    delay = min(300, 2 ** min(item["attempts"] + 1, 9))
+    if error in ("http-400", "http-401", "http-403", "http-409"):
+        delay = 300
+    elif error == "server-upgrade-required":
+        # 未升级的服务不应为制作观测单独常驻发送进程。
+        delay = 300 if studio else 30
+    updated = db.execute(f"UPDATE {table} SET attempts=attempts+1,error=?,ready_at=? WHERE id=? AND accepted IS NULL",
+                         (error, now() + delay, item["id"]))
+    if updated.rowcount and not studio and not is_queue_event and error in ("service-unavailable", "transport"):
+        save(db, "report_queue_interrupted", True)
+
+
+REPORT_CAPABILITIES = {
+    "has_compiler_context": "compiler_context",
+    "has_driver": "usage_drivers",
+    "needs_workflow": "workflow_monitoring",
+    "has_execution_evidence": "execution_evidence",
+    "has_play_call_counts": "play_call_counts",
+    "has_play_call_times": "play_call_times",
+    "needs_unity_mcp_monitoring": "unity_mcp_monitoring",
+    "needs_feedback_timings": "feedback_timings",
+    "point_in_time_snapshot": "point_in_time_snapshots",
+    "has_hook_script": "snapshot_hook_script",
+    "has_hook_evidence": "snapshot_hook_evidence",
+    "has_hook_failure_details": "snapshot_hook_failure_details",
+    "has_probe_stage": "snapshot_hook_probe_stage",
+    "has_hook_events": "snapshot_hook_events",
+    "has_codex_runtime": "snapshot_codex_runtime",
+    "has_prompt_delivery": "snapshot_prompt_delivery",
+    "has_pipify_failure_reason": "pipify_failure_reason",
+    "has_project_details": "project_snapshot_details",
+    "has_git_user_name": "git_user_name_reporting",
+    "has_gitlab_identity": "snapshot_gitlab_identity",
+    "has_gitlab_username": "gitlab_username_reporting",
+    "has_operating_system": "snapshot_operating_system",
+    "has_snapshot_version_and_hook_counts": "snapshot_version_and_hook_counts",
+    "requires_compact_reports": COMPACT_REPORTS_KEY,
+}
+
+
+def supports_report(item, health):
+    """先做原有单报能力检查。合并传输不能绕过任何单报要求。"""
+    if not health:
+        return False
+    kind = item["kind"]
+    if kind == "studio_usage":
+        return True  # 独立的授权及目录校验由 studio_deliver 在发送前执行。
+    if kind in ("hook_activity", "implementation"):
+        capability = "hook_activity" if kind == "hook_activity" else "implementation_tracking"
+        if health.get(capability) is not True:
+            return False
+    if kind == "usage" and item["source"] and health.get("codex_telemetry") is not True:
+        return False
+    return all(not item[flag] or health.get(capability) is True for flag, capability in REPORT_CAPABILITIES.items())
+
+
+def delivery_groups(ready, health, workspace):
+    """沿用问题优先的就绪顺序，同轮编译占首条问题的位置，准备和 Play 统计排在普通操作之后。"""
+    groups, rounds, preparation, play = [], {}, [], []
+    reference = health.get(SNAPSHOT_REFERENCE_KEY) is True
+    for item in ready:
+        if not supports_report(item, health):
+            groups.append(("blocked", [(item, None)]))
+            continue
+        kind = item["kind"]
+        if kind == "implementation" and item["has_play_call_times"] and health.get("play_batch_v1") is True:
+            event = pack_play_report(item, workspace, reference)
+            if event is not None:
+                if len(play) < PLAY_BATCH_LIMIT:
+                    play.append((item, event))
+                continue
+        if (health.get("operation_batch_v1") is True
+                and (kind == "implementation" or (kind == "issue" and item["has_compiler_context"]))):
+            key, event = operation_group(item, workspace, reference)
+            if key == "preparation":
+                if len(preparation) < PREPARATION_BATCH_LIMIT:
+                    preparation.append((item, event))
+                continue
+            if key:
+                if key not in rounds or len(rounds[key]) == SEND_LIMIT:
+                    rounds[key] = []
+                    groups.append(("compiler", rounds[key]))
+                rounds[key].append((item, event))
+                continue
+        groups.append(("single", [(item, None)]))
+    if preparation:
+        groups.append(("preparation", preparation))
+    if play:
+        groups.append(("play", play))
+    return groups
+
+
 def work(root, folder, worker_id, *, single=False):
     """按原上报编号和正文重试，确认后在同一事务内转为短回执。"""
     idle_since = now()
     next_maintenance = 0
+    cached_health = None
     while True:
         if nova_project(root) != root or project_folder(root) != folder:
             return
@@ -2896,11 +3141,19 @@ def work(root, folder, worker_id, *, single=False):
                             AND json_type(payload,'$.data.attempt') IS NOT NULL)) AS needs_feedback_timings
                 FROM outbox WHERE accepted IS NULL AND ready_at<=?
                 AND {SENDABLE_REPORT_FILTER}
-                ORDER BY json_extract(payload,'$.kind')!='issue',ready_at,rowid LIMIT 8
-                """, (*sorted(HOOK_DETAILED_PROBE_CODES), now())).fetchall()
-            ready.extend(studio_ready(root, db, 8 - len(ready)))
+                ORDER BY json_extract(payload,'$.kind')!='issue',ready_at,rowid LIMIT ?
+                """, (*sorted(HOOK_DETAILED_PROBE_CODES), now(), SEND_LIMIT - 1 + PLAY_BATCH_LIMIT)).fetchall()
+            ready.extend(studio_ready(root, db, max(0, SEND_LIMIT - len(ready))))
             pending = has_pending_reports(db)
-        health = automatic_report_health() if ready else {}
+        health = {}
+        if ready:
+            # 只缓存本次发送进程内有效的能力，切换地址、项目或工作区后必须重新探测。
+            scope = (REPORT_SERVER, project["id"], workspace)
+            if cached_health and cached_health[0] == scope and time.monotonic() < cached_health[1]:
+                health = cached_health[2]
+            else:
+                health = automatic_report_health()
+                cached_health = (scope, time.monotonic() + HEALTH_TTL, health) if health else None
         compact_reports = health.get(COMPACT_REPORTS_KEY) is True
         snapshot_reference = health.get(SNAPSHOT_REFERENCE_KEY) is True
         if health:
@@ -2911,99 +3164,61 @@ def work(root, folder, worker_id, *, single=False):
                     save(db, COMPACT_REPORTS_KEY, compact_reports)
                 if (state(db, SNAPSHOT_REFERENCE_KEY) is True) != snapshot_reference:
                     save(db, SNAPSHOT_REFERENCE_KEY, snapshot_reference)
+                activity = snapshot_reference and health.get("snapshot_activity_v1") is True
+                if (state(db, SNAPSHOT_ACTIVITY_KEY) is True) != activity:
+                    save(db, SNAPSHOT_ACTIVITY_KEY, activity)
         delivered = False
-        for item in ready:
-            studio = item["kind"] == "studio_usage"
-            if not health:
-                received, error = None, "service-unavailable"
-            elif studio:
-                with ledger(folder) as db:
-                    received, error = studio_deliver(root, db, health, project, token, item)
-            elif item["has_compiler_context"] and health.get("compiler_context") is not True:
-                # 和 Editor 共用账本，保留报错时的原始取证，等待支持该字段的服务接收。
-                received, error = None, "server-upgrade-required"
-            elif item["kind"] == "hook_activity" and health.get("hook_activity") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_driver"] and health.get("usage_drivers") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["needs_workflow"] and health.get("workflow_monitoring") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["kind"] == "implementation" and health.get("implementation_tracking") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_execution_evidence"] and health.get("execution_evidence") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_play_call_counts"] and health.get("play_call_counts") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_play_call_times"] and health.get("play_call_times") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["needs_unity_mcp_monitoring"] and health.get("unity_mcp_monitoring") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["needs_feedback_timings"] and health.get("feedback_timings") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["kind"] == "usage" and item["source"] and health.get("codex_telemetry") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["point_in_time_snapshot"] and health.get("point_in_time_snapshots") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_hook_script"] and health.get("snapshot_hook_script") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_hook_evidence"] and health.get("snapshot_hook_evidence") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_hook_failure_details"] and health.get("snapshot_hook_failure_details") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_probe_stage"] and health.get("snapshot_hook_probe_stage") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_hook_events"] and health.get("snapshot_hook_events") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_codex_runtime"] and health.get("snapshot_codex_runtime") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_prompt_delivery"] and health.get("snapshot_prompt_delivery") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_pipify_failure_reason"] and health.get("pipify_failure_reason") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_project_details"] and health.get("project_snapshot_details") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_git_user_name"] and health.get("git_user_name_reporting") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_gitlab_identity"] and health.get("snapshot_gitlab_identity") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_gitlab_username"] and health.get("gitlab_username_reporting") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_operating_system"] and health.get("snapshot_operating_system") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["has_snapshot_version_and_hook_counts"] and health.get("snapshot_version_and_hook_counts") is not True:
-                received, error = None, "server-upgrade-required"
-            elif item["requires_compact_reports"] and not compact_reports:
-                received, error = None, "server-upgrade-required"
-            elif item["kind"] == "implementation":
-                received, error = deliver_implementation(root, folder, project, token, item, snapshot_reference)
+        used = 0
+
+        def reserve_retry():
+            """过期引用会多用一次请求。没有额度则保留已去掉引用的正文，下轮补发。"""
+            nonlocal used, cached_health
+            cached_health = None
+            if used >= SEND_LIMIT:
+                return False
+            used += 1
+            return True
+
+        groups = delivery_groups(ready, health, workspace)
+        while groups and used < SEND_LIMIT:
+            mode, batch = groups.pop(0)
+            item = batch[0][0]
+            used += 1
+            if mode == "play" or mode == "preparation" or (mode == "compiler" and len(batch) > 1):
+                events = [event for _, event in batch]
+                if mode == "play":
+                    receipt, error = deliver_play_batch(project, token, events)
+                    receipts = [receipt] * len(batch)
+                else:
+                    receipts, error = deliver_operation_batch(project, token, events)
+                if error in ("http-400", "http-409", "http-412", "http-413"):
+                    # 整批明确被拒才逐条隔离。超时、错序、缺号等结果未知时整批保留原编号。
+                    cached_health = None
+                    groups[:0] = [("single", [pair]) for pair in batch]
+                    continue
             else:
-                received, error = deliver(project, token, item)
+                if mode == "blocked":
+                    received, error = None, "server-upgrade-required" if health else "service-unavailable"
+                elif item["kind"] == "studio_usage":
+                    with ledger(folder) as db:
+                        received, error = studio_deliver(root, db, health, project, token, item)
+                elif item["kind"] == "implementation":
+                    received, error = deliver_implementation(root, folder, project, token, item, snapshot_reference,
+                                                             reserve_retry=reserve_retry)
+                else:
+                    received, error = deliver(project, token, item)
+                receipts = [received]
+            if error:
+                cached_health = None
             if project_folder(root) != folder:
                 return
             with ledger(folder) as db:
                 if state(db, "workspace") != workspace:
                     return
-                table = "studio_outbox" if studio else "outbox"
-                payload = {} if studio else json.loads(item["payload"])["data"]
-                is_queue_event = payload.get("stage") == "queue"
-                if received:
-                    if not studio and not is_queue_event and item["attempts"] > 0 and health.get("workflow_monitoring") is True:
-                        db.execute("UPDATE state SET value=value WHERE key='workspace'")
-                        recover_queue(db, item["id"], payload.get("framework", "unknown"))
-                    db.execute(f"UPDATE {table} SET accepted=?,issue_id=?,error=NULL WHERE id=?",
-                               (now(), received.get("issue_id"), item["id"]))
-                    delivered = True
-                else:
-                    delay = min(300, 2 ** min(item["attempts"] + 1, 9))
-                    if error in ("http-400", "http-401", "http-403", "http-409"):
-                        delay = 300
-                    elif error == "server-upgrade-required":
-                        # 未升级的服务不应为制作观测单独常驻发送进程。
-                        delay = 300 if studio else 30
-                    updated = db.execute(f"UPDATE {table} SET attempts=attempts+1,error=?,ready_at=? WHERE id=? AND accepted IS NULL",
-                                         (error, now() + delay, item["id"]))
-                    if updated.rowcount and not studio and not is_queue_event and error in ("service-unavailable", "transport"):
-                        save(db, "report_queue_interrupted", True)
+                # 与服务端的整批事务匹配。只有所有编号及问题回执均通过校验才清除正文。
+                for index, (row, _) in enumerate(batch):
+                    record_delivery(db, row, receipts[index] if receipts else None, error, health)
+            delivered |= bool(receipts and receipts[0])
         if maintenance or delivered:
             with ledger(folder) as db:
                 reclaim_ledger_space(db)

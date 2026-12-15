@@ -53,6 +53,53 @@ class HeartbeatTest(unittest.TestCase):
                                  {"X-Nova-Project": project or self.project,
                                   "Authorization": "Bearer " + (token or self.token)})[0]
 
+    def test_activity_and_keepalive_refresh_only_the_matching_observations(self):
+        """经真实心跳入口核对时间、身份、原记录和后续断开。"""
+        self.assertTrue(self.service.http("/health")[1]["snapshot_activity_v1"])
+        at = int(time.time()) - 1800
+        version = {"framework": "0.7.32", "unity": "6000.4.2f1"}
+
+        def post(kind, stamp, data, workspace=None):
+            event = dict(kind=kind, version=2 if kind == "heartbeat" else 1, workspace=workspace or self.workspace,
+                         id=uuid.uuid4().hex, observed_at=stamp, data=version | data)
+            path = "/api/v1/heartbeats" if kind == "heartbeat" else "/api/v1/auto-reports"
+            code = self.service.http(path, {"name": "活动复核", "report": event},
+                                     {"X-Nova-Project": self.project, "Authorization": "Bearer " + self.token})[0]
+            return code, event["id"]
+
+        code, snap = post("snapshot", at, {"packages": [], "tools": {}, "coverage": {}, "git_user_name": "tester"})
+        self.assertEqual(code, 201)
+        bridge = dict(stage="unity-mcp-connection", state="connected", provider_version="10.3.0")
+        code, report = post("implementation", at + 1, bridge)
+        self.assertEqual(code, 201)
+        base = dict(reporter="tester", os="macos", session="editor")
+        activity = dict(codex="observed", codex_runtime={"callbacks": {"stop": at + 295}})
+        pulse = dict(base, environment_snapshot_id=snap, environment_checked_at=at + 300,
+                     snapshot_activity=activity, mcp_keepalive=dict(observed_at=at + 301, report_id=report))
+        self.assertEqual(post("heartbeat", at + 360, pulse)[0], 201)
+        self.assertEqual(post("heartbeat", at + 180, dict(pulse, environment_checked_at=at + 170,
+                              snapshot_activity={"codex": "unverified"},
+                              mcp_keepalive=dict(report_id=report, observed_at=at + 120)))[0], 201)
+        self.assertEqual(post("heartbeat", at + 400, dict(pulse, environment_checked_at=at + 290))[0], 400)
+        self.assertEqual(post("heartbeat", at + 400, dict(base, snapshot_activity=activity))[0], 400)
+        self.assertEqual(post("heartbeat", at + 400, dict(pulse, snapshot_activity={"extra": "bad"}))[0], 400)
+        self.assertEqual(post("heartbeat", at + 400, dict(pulse, environment_snapshot_id=uuid.uuid4().hex))[0], 412)
+        self.assertEqual(post("heartbeat", at + 400, dict(base, mcp_keepalive=dict(report_id=report, observed_at=at + 450)))[0], 400)
+        self.assertEqual(post("heartbeat", at + 400, dict(base, mcp_keepalive=pulse["mcp_keepalive"]), uuid.uuid4().hex)[0], 201)
+        detail = self.service.database.project_detail(self.project)
+        self.assertEqual(detail["unity_mcp_connections"][0]["observed_at"], at + 301)
+        with self.service.database.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM mcp_keepalive").fetchone()[0], 1)
+            row = db.execute("SELECT observed_at,payload FROM snapshot_activity").fetchone()
+            self.assertEqual((row[0], json.loads(row[1])), (at + 300, activity))
+            self.assertNotIn("codex_runtime", json.loads(db.execute("SELECT payload FROM reports WHERE id=?", (snap,)).fetchone()[0]))
+        self.assertEqual(post("implementation", at + 500, dict(bridge, state="disconnected"))[0], 201)
+        self.assertEqual(post("heartbeat", at + 720, dict(base, mcp_keepalive=dict(report_id=report, observed_at=at + 601)))[0], 201)
+        detail = self.service.database.project_detail(self.project)
+        self.assertEqual(detail["unity_mcp_connections"][0]["observed_at"], at + 500)
+        self.assertEqual(detail["unity_mcp_connections"][0]["data"]["state"], "disconnected")
+
     def test_registered_workspace_requires_matching_bearer(self):
         self.assertEqual(self.send(ordinary=True), 201)
         self.assertEqual(self.send(token=f'"{self.token}"'), 401)

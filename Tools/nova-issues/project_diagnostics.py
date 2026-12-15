@@ -123,7 +123,7 @@ def remember(group, key, status, evidence, at):
     group["checks"][key] = latest
 
 
-def snapshot_checks(group, row, since):
+def snapshot_checks(group, row):
     at = row["observed_at"]
     details = json.loads(row["details"] or "{}")
     events = json.loads(row["host_events"] or "{}")
@@ -177,16 +177,33 @@ def snapshot_checks(group, row, since):
         group["checks"]["host-events"]["states"] = events
     else:
         remember(group, "host-events", "unknown", "这份快照没有逐项宿主检查。", at)
+    group["last_snapshot"] = {"id": row["id"], "observed_at": at, "host_events": bool(events), "diagnosis": reasons}
+    if row["captured"] and row["bridge"] in BRIDGE:
+        bridge_check(group, row["bridge"], at, "Editor 环境快照")
+
+
+def activity_checks(group, row, since):
+    """单独核对运行证据。后续复查不推进环境、授权或脚本的采样时间，也不沿用这次缺少的字段。"""
+    at = row["observed_at"]
     runtime = json.loads(row["runtime"] or "{}")
-    group["last_snapshot"] = {"id": row["id"], "observed_at": at, "host_events": bool(events),
-                              "callbacks": "callbacks" in runtime, "opportunities": "opportunities" in runtime,
-                              "queue": "queue" in runtime, "prompt_delivery": "prompt_delivery" in runtime}
-    group["last_snapshot"]["diagnosis"] = reasons
+    sample = group["last_snapshot"]
+    if row["original_at"] is not None:
+        # 附件的原始报告只收录完整快照。单列受协议约束的复查字段，不导出整份心跳。
+        sample["activity_at"] = at
+        sample["activity"] = {}
+        if row["runtime"] is not None:
+            sample["activity"]["codex_runtime"] = runtime
+        if row["codex"] is not None:
+            sample["activity"]["codex"] = row["codex"]
+    sample.update(callbacks="callbacks" in runtime, opportunities="opportunities" in runtime,
+                  queue="queue" in runtime, prompt_delivery="prompt_delivery" in runtime)
+    sample.pop("prompt", None)
+    sample.pop("pending_prompts", None)
     if "pending_prompts" in runtime:
-        group["last_snapshot"]["pending_prompts"] = runtime["pending_prompts"]
+        sample["pending_prompts"] = runtime["pending_prompts"]
     prompt = runtime.get("prompt_delivery")
     if prompt is None:
-        remember(group, "prompt-delivery", "unknown", "这份快照未采集单次请求的去向。", at)
+        remember(group, "prompt-delivery", "unknown", "本次未采集单次请求的去向。", at)
     else:
         prompt_delivery_check(group, prompt, row, since)
     runtime_snapshot_checks(group, runtime, at, since)
@@ -194,8 +211,6 @@ def snapshot_checks(group, row, since):
         remember(group, "callback", "observed", "Editor 在本次采样期间实测到同工作区的新钩子回调。", at)
     elif row["captured"] and row["codex"] == "unverified" and group["checks"].get("callback", {}).get("status") != "observed":
         remember(group, "callback", "unobserved", "本次采样期间没有观察到新回调，是否有触发机会未知。", at)
-    if row["captured"] and row["bridge"] in BRIDGE:
-        bridge_check(group, row["bridge"], at, "Editor 环境快照")
 
 
 def prompt_delivery_check(group, prompt, row, since):
@@ -249,12 +264,12 @@ def runtime_snapshot_checks(group, runtime, at, since):
         else:
             notes.append("本地账本未记录到 Action 执行申请或 Unity MCP 工具回执")
     state = "observed" if callbacks or activities else "unobserved" if notes else "unknown"
-    remember(group, "runtime", state, "。".join(notes) + "。" if notes else "这份快照未采集本机回调或独立活动。", at)
+    remember(group, "runtime", state, "。".join(notes) + "。" if notes else "本次未采集本机回调或独立活动。", at)
     group["checks"]["runtime"].update(callbacks=callbacks, activities=activities,
                                      measured=sorted(runtime.keys() & {"callbacks", "opportunities"}))
     queue = runtime.get("queue")
     if queue is None:
-        remember(group, "delivery", "unknown", "这份快照未采集协作上报队列。", at)
+        remember(group, "delivery", "unknown", "本次未采集协作上报队列。", at)
         return
     state = "limited" if queue["error"] != "none" else "unobserved" if queue["pending"] else "observed"
     note = (f"采样时本版本协作记录待发 {queue['pending']} 条，已重试 {queue['retrying']} 条。"
@@ -370,7 +385,8 @@ def project_conclusions(groups, sources):
         else:
             title = "当前账本未能确认回调的触发机会"
         fact = workspace_fact(group, item)
-        if group["checks"]["host-events"]["status"] == "observed":
+        host = group["checks"].get("host-events")
+        if host and host["status"] == "observed" and host["observed_at"] == item["observed_at"]:
             fact += "采样时宿主已启用并授权全部五项反馈事件。"
         delivery = group["checks"]["delivery"]
         if delivery["status"] == "observed":
@@ -388,8 +404,9 @@ def project_conclusions(groups, sources):
         pending = sample.get("pending_prompts")
         if pending:
             categories = {"waiting": "等待发送", **QUEUE_ERRORS}
+            origin = "最近活动采样" if "activity_at" in sample else "该快照中"
             findings.append(finding("pending-prompts", "采样时仍有真实请求的开始记录待发",
-                                    f"工作区 {group['workspace'][:8]}（{group['framework']}）该快照中共 {sum(pending.values())} 条，"
+                                    f"工作区 {group['workspace'][:8]}（{group['framework']}）{origin}共 {sum(pending.values())} 条，"
                                     + grouped_text(pending, categories) + f"。快照编号 {sample['id']}。",
                                     "对照下一份快照的请求队列和新收到的开始记录，确认是否补发。"))
         if not sample["prompt_delivery"]:
@@ -495,21 +512,37 @@ def read_project_diagnostics(db, project_id, through, *, usage_activity=None):
             remember(group, "version", "observed", "Editor 在环境快照、实施采样或升级加载回执中确认了此版本。", row["loaded"])
         elif row["version"] != "unknown":
             remember(group, "version", "observed", "此组按上报端当时记录的 Framework 版本归类，缺少 Editor 实际载入版本的独立采样。", row["last"])
-    known = db.execute("""SELECT workspace FROM automatic_workspaces WHERE project_id=:project
-                          UNION SELECT workspace FROM reports WHERE project_id=:project
-                          UNION SELECT workspace FROM usage_rollups WHERE project_id=:project
-                          UNION SELECT workspace FROM archived_actions WHERE project_id=:project
-                          UNION SELECT workspace FROM archived_action_drivers WHERE project_id=:project""", args)
-    active = {workspace for workspace, _ in groups}
-    for (workspace,) in known:
-        if workspace not in active:
-            groups[workspace, "unknown"] = {"workspace": workspace, "framework": "unknown",
-                                            "observed_at": None, "loaded_at": None, "checks": {}}
+    # 最新活动可以引用诊断窗口之前的环境。只借用原报告的工作区和版本，不把旧配置变成本次证据。
+    def activity_group(row):
+        workspace, version, at = row["workspace"], row["version"], row["observed_at"]
+        group = groups.setdefault((workspace, version), {"workspace": workspace, "framework": version,
+                                  "observed_at": at, "loaded_at": None, "checks": {}})
+        group["observed_at"] = max(group["observed_at"], at)
+        return group
+
     snapshots = db.execute(RECENT + """
-        SELECT id,workspace,version,observed_at,json_extract(payload,'$.point_in_time') AS captured,
+        , samples AS (
+            SELECT id,workspace,version,observed_at,received_at,seq,payload,NULL AS original_at
+            FROM recent WHERE kind='snapshot'
+            UNION ALL
+            SELECT r.id,r.workspace,COALESCE(NULLIF(COALESCE(json_extract(r.payload,'$.editor_framework'),
+                       json_extract(r.payload,'$.framework')),''),'unknown'),a.observed_at,r.received_at,
+                   r.rowid,a.payload,r.observed_at
+            FROM snapshot_activity a JOIN reports r
+              ON r.project_id=a.project_id AND r.workspace=a.workspace AND r.id=a.snapshot_id
+            WHERE a.project_id=:project AND a.observed_at BETWEEN :since AND :through
+              AND a.observed_at>=r.observed_at AND r.kind='snapshot' AND r.id=(
+                SELECT id FROM reports WHERE project_id=:project AND workspace=a.workspace
+                  AND kind='snapshot' AND observed_at<=:through
+                ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 1)
+        )
+        SELECT id,workspace,version,observed_at,original_at,
+               original_at IS NOT NULL OR json_extract(payload,'$.point_in_time') AS captured,
                json_extract(payload,'$.codex_hooks') AS install,json_extract(payload,'$.codex_hook_counts') AS counts,
                json_extract(payload,'$.codex_hook_evidence') AS details,json_extract(payload,'$.codex_hook_review') AS review,
-               json_extract(payload,'$.codex_hook_script') AS script,json_extract(payload,'$.coverage.codex') AS codex,
+               json_extract(payload,'$.codex_hook_script') AS script,
+               CASE WHEN original_at IS NULL THEN json_extract(payload,'$.coverage.codex')
+                    ELSE json_extract(payload,'$.codex') END AS codex,
                json_extract(payload,'$.git_user_name') IS NOT NULL AS has_git_name,
                json_extract(payload,'$.codex_hook_events') AS host_events,json_extract(payload,'$.codex_runtime') AS runtime,
                json_extract(payload,'$.tools."unity-mcp".state') AS bridge,
@@ -521,11 +554,40 @@ def read_project_diagnostics(db, project_id, through, *, usage_activity=None):
                   AND json_extract(w.payload,'$.trace')=json_extract(s.payload,'$.codex_runtime.prompt_delivery.trace')
                   AND json_extract(w.payload,'$.stage')='started'
                   AND json_extract(w.payload,'$.reason') IN ('prompt-matched','prompt-unmatched')) AS server_received
-        FROM recent s WHERE kind='snapshot' ORDER BY observed_at,received_at,seq
+        FROM samples s ORDER BY observed_at,received_at,seq,original_at IS NOT NULL
         """, args)
     for row in snapshots:
-        snapshot_checks(groups[row["workspace"], row["version"]], row, args["since"])
+        if row["original_at"] is None:
+            group = groups[row["workspace"], row["version"]]
+            snapshot_checks(group, row)
+        else:
+            group = activity_group(row)
+            group.setdefault("last_snapshot", {"id": row["id"], "observed_at": row["original_at"]})
+        activity_checks(group, row, args["since"])
     collect_implementation(db, args, groups)
+    # 同一条连接报告仍是工作区最新状态时才延续在线时间，避免晚到的保活抹掉真实断开。
+    for row in db.execute("""
+        SELECT r.workspace,COALESCE(NULLIF(json_extract(r.payload,'$.framework'),''),'unknown') AS version,
+               k.observed_at,json_extract(r.payload,'$.state') AS state
+        FROM mcp_keepalive k JOIN reports r
+          ON r.project_id=k.project_id AND r.workspace=k.workspace AND r.id=k.report_id
+        WHERE k.project_id=:project AND k.observed_at BETWEEN :since AND :through
+          AND k.observed_at>=r.observed_at AND json_extract(r.payload,'$.state') IN ('connected','listening')
+          AND r.id=(SELECT id FROM reports WHERE project_id=:project AND workspace=k.workspace
+                     AND kind='implementation' AND json_extract(payload,'$.stage')='unity-mcp-connection'
+                     AND observed_at<=:through ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 1)
+        """, args):
+        bridge_check(activity_group(row), row["state"], row["observed_at"], "工作区桥接保活")
+    known = db.execute("""SELECT workspace FROM automatic_workspaces WHERE project_id=:project
+                          UNION SELECT workspace FROM reports WHERE project_id=:project
+                          UNION SELECT workspace FROM usage_rollups WHERE project_id=:project
+                          UNION SELECT workspace FROM archived_actions WHERE project_id=:project
+                          UNION SELECT workspace FROM archived_action_drivers WHERE project_id=:project""", args)
+    active = {workspace for workspace, _ in groups}
+    for (workspace,) in known:
+        if workspace not in active:
+            groups[workspace, "unknown"] = {"workspace": workspace, "framework": "unknown",
+                                            "observed_at": None, "loaded_at": None, "checks": {}}
     collect_workflows(db, args, groups)
     if usage_activity is None:
         _, usage_activity, _ = Database.usage_analysis_rows(db, RECENT_REPORT_DAYS, through,

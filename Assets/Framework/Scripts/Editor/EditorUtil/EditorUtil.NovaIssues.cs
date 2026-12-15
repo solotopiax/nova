@@ -45,6 +45,10 @@ namespace NovaFramework.Editor
             private const string c_EnvironmentReportKey = "editor_environment_report";
             private const string c_UnifiedSnapshotsKey = "unified_snapshots";
             private const string c_SnapshotReferenceKey = "snapshot_reference";
+            private const string c_SnapshotActivityKey = "snapshot_activity_v1";
+            private const string c_OperationBatchKey = "operation_batch_v1";
+            private const string c_LastActivityKey = "last_reported_snapshot_activity";
+            private const string c_LastBridgePulseKey = "last_reported_bridge_keepalive";
             private const string c_PendingSnapshotFacts = "pending_snapshot_facts";
             private const int c_EnvironmentCheckInterval = 300;
             // 单次 facts 控制在 20 条，给包清单和 SDK 状态留出请求体空间；其余留到下一份快照。
@@ -67,7 +71,7 @@ namespace NovaFramework.Editor
             {
                 // 退出心跳在主线程同步执行，单次 HTTP 超时必须短，避免断网时长时间卡住 Editor。
                 Timeout = TimeSpan.FromSeconds(3),
-                MaxResponseContentBufferSize = 4096
+                MaxResponseContentBufferSize = 16 * 1024
             };
             private static readonly ConcurrentQueue<JObject> s_Pending = new();
             private static readonly string s_Project = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
@@ -75,6 +79,10 @@ namespace NovaFramework.Editor
             private static string s_FrameworkVersion;
             private static bool s_FrameworkFromRegistry;
             private static double s_NextWorkspaceCheck;
+            // 工作线程只发布下次唤醒时间。积压重试和分钟末合并发送不依赖下一次业务操作。
+            private static readonly ReportHealthCache s_ReportHealth = new();
+            private static long s_NextOutboxCheck = long.MaxValue;
+            private static double s_NextOutboxPoll;
             private static double s_NextEnvironmentPoll;
             private static (string Framework, string Unity, string Os, string Identifier, long ObservedAt) s_HeartbeatSnapshot;
             private static readonly ConcurrentDictionary<string, (string Code, long Stamp)> s_HeartbeatFailures = new();
@@ -124,6 +132,13 @@ namespace NovaFramework.Editor
                     PollEditorDiagnostics(stamp);
                     if (stamp >= s_NextEnvironmentPoll)
                         PollEnvironment(stamp);
+                    long next = Volatile.Read(ref s_NextOutboxCheck);
+                    if (next != long.MaxValue && stamp >= s_NextOutboxPoll)
+                    {
+                        s_NextOutboxPoll = stamp + 1;
+                        if (Now() >= next && Volatile.Read(ref s_Sending) == 0)
+                            StartDrain();
+                    }
                 }
                 if (stamp < s_NextWorkspaceCheck || EditorApplication.isCompiling || EditorApplication.isUpdating)
                     return;
@@ -257,9 +272,10 @@ namespace NovaFramework.Editor
                 string token = (string)ReadState(db, "automatic_token");
                 if (workspace == null || project == null || token == null)
                     return; // 尚未生成本地工作区和凭据。
-                JObject health = Request(HttpMethod.Get, "/health", cancellation);
+                JObject health = ReadReportHealth(cancellation);
                 if ((bool?)health?["automatic_reporting"] != true || (bool?)health?["heartbeat_support"] != true)
                     return;
+                RememberReportCapabilities(db, health);
                 var failures = new JArray(s_HeartbeatFailures.Take(c_HeartbeatFailureLimit)
                     .Select(pair => (JObject)new JObject
                     {
@@ -279,6 +295,9 @@ namespace NovaFramework.Editor
                 if (failures.Count > 0) data["failure_reasons"] = failures;
                 if ((bool?)health["snapshot_reference"] == true)
                     AttachCheckedEnvironment(db, data, workspace, (string)project["id"], snapshot.ObservedAt);
+                bool supportsActivity = (bool?)health[c_SnapshotActivityKey] == true;
+                if (supportsActivity)
+                    AttachHeartbeatActivity(db, data, snapshot.ObservedAt);
                 var report = new JObject
                 {
                     ["version"] = 2,
@@ -288,12 +307,45 @@ namespace NovaFramework.Editor
                     ["kind"] = "heartbeat",
                     ["data"] = data
                 };
-                JObject receipt = SendWithSnapshotReference(db, "/api/v1/heartbeats", project, token, report,
-                    health, out string error, cancellation);
-                if (receipt?["accepted"]?.Type == JTokenType.Boolean && (bool)receipt["accepted"])
+                var post = PostReport("/api/v1/heartbeats", project, token, cancellation);
+                string error = DeliverHeartbeat(db, project, report, health, post);
+                if (error == null)
                     s_HeartbeatFailures.TryRemove("heartbeat", out _);
-                else if (error != null)
+                else
                     s_HeartbeatFailures["heartbeat"] = (error, Now());
+            }
+
+            /// <summary>旧服务明确拒绝扩展字段时，去掉扩展重发同一心跳。只确认实际送达的活动和桥接观察。</summary>
+            internal static string DeliverHeartbeat(SQLiteConnection db, JObject project, JObject report, JObject health,
+                Func<JObject, (JObject Receipt, string Error)> post)
+            {
+                JObject acceptedData = null;
+                (JObject Receipt, string Error) Send(JObject body)
+                {
+                    var result = post(body);
+                    acceptedData = (JObject)body["report"]["data"];
+                    return result;
+                }
+                var receipt = SendWithSnapshotReference(db, project, report, health, Send, out string error);
+                if (error == "http-400" && (acceptedData?["snapshot_activity"] != null || acceptedData?["mcp_keepalive"] != null))
+                {
+                    var basic = (JObject)report.DeepClone();
+                    var data = (JObject)basic["data"];
+                    data.Remove("snapshot_activity");
+                    data.Remove("mcp_keepalive");
+                    receipt = SendWithSnapshotReference(db, project, basic, health, Send, out error);
+                }
+                if (error != null) return error;
+                if (!JToken.DeepEquals(receipt?["accepted"], new JValue(true)) || ReportText(receipt, "id") != ReportText(report, "id"))
+                {
+                    s_ReportHealth.Invalidate();
+                    return "invalid-receipt";
+                }
+                if (acceptedData?["snapshot_activity"] is JObject activity)
+                    SaveState(db, c_LastActivityKey, ActivityReceipt(acceptedData, activity));
+                if (acceptedData?["mcp_keepalive"] is JObject pulse)
+                    SaveState(db, c_LastBridgePulseKey, pulse);
+                return null;
             }
 
             /// <summary>心跳只转述已确认的同一环境检查时间，不把心跳时间当成再次采集。</summary>
@@ -302,7 +354,7 @@ namespace NovaFramework.Editor
             {
                 var check = ReadState(db, c_EnvironmentReportKey) as JObject;
                 long checkedAt = (long?)check?["checked_at"] ?? 0;
-                if (checkedAt <= 0 || checkedAt > observedAt ||
+                if ((bool?)check?["probe_pending"] == true || checkedAt <= 0 || checkedAt > observedAt ||
                     !ConfirmedSnapshot(db, check, workspace, projectId, out string snapshotId))
                     return;
                 var editor = ReadState(db, "editor") as JObject;
@@ -312,6 +364,35 @@ namespace NovaFramework.Editor
                 data["environment_snapshot_id"] = snapshotId;
                 data["environment_checked_at"] = checkedAt;
             }
+
+            /// <summary>动态活动以真实采样时间关联已确认的快照，不修改原快照。已确认的相同内容不重复携带。</summary>
+            internal static void AttachHeartbeatActivity(SQLiteConnection db, JObject data, long observedAt)
+            {
+                if (ReadState(db, c_UnityMcpObservation) is JObject bridge && bridge["keepalive"] is JObject pulse &&
+                    (long)pulse["observed_at"] <= observedAt && observedAt - (long)pulse["observed_at"] <= c_UnityMcpHeartbeatSeconds &&
+                    !JToken.DeepEquals(pulse, ReadState(db, c_LastBridgePulseKey)))
+                    data["mcp_keepalive"] = pulse.DeepClone();
+                if (data["environment_snapshot_id"] == null || ReadState(db, "editor") is not JObject editor ||
+                    !JToken.DeepEquals(editor["at"], data["environment_checked_at"]))
+                    return;
+                var activity = SnapshotActivity(editor);
+                if (activity.HasValues && !JToken.DeepEquals(ReadState(db, c_LastActivityKey), ActivityReceipt(data, activity)))
+                    data["snapshot_activity"] = activity;
+            }
+
+            /// <summary>只选择本次采到的活动字段，环境中的授权、版本和工具状态始终保留。</summary>
+            private static JObject SnapshotActivity(JObject editor)
+            {
+                var activity = new JObject();
+                if (editor["codex_runtime"] is JObject runtime) activity["codex_runtime"] = runtime.DeepClone();
+                if ((string)editor["coverage"]?["codex"] is "observed" or "unverified")
+                    activity["codex"] = editor["coverage"]["codex"].DeepClone();
+                return activity;
+            }
+
+            /// <summary>用快照编号隔离同一工作区不同环境的活动回执。</summary>
+            private static JValue ActivityReceipt(JObject data, JObject activity) =>
+                new(EventId((string)data["environment_snapshot_id"], activity.ToString(Formatting.None)));
 
             /// <summary>与服务端一致，升级过程中优先核对实际载入的版本。</summary>
             private static bool MatchesSnapshotVersion(JObject snapshot, JObject data)
@@ -399,6 +480,9 @@ namespace NovaFramework.Editor
                     var (unityCli, host, gitName) = await UniTask.WhenAll(AgentSkills.ObserveSnapshotUnityCliAsync(token),
                         UniTask.RunOnThreadPool(() => CaptureSnapshotHost(frameworkRoot, preparation, token), cancellationToken: token),
                         UniTask.RunOnThreadPool(() => ReadGitUserName(s_Project, token), cancellationToken: token));
+                    // CLI 刚恢复而署名同时缺失时，避开工具并发占用再读一次。只接受本次命令的真实结果。
+                    if (gitName == null && unityCli == "connected" && before.RecheckGit && Now() - started < 55)
+                        gitName = await UniTask.RunOnThreadPool(() => ReadGitUserName(s_Project, token), cancellationToken: token);
                     var after = await UniTask.RunOnThreadPool(() => ReadSnapshotHookActivity(version), cancellationToken: token);
                     await UniTask.SwitchToMainThread(token);
                     long finished = Now();
@@ -438,7 +522,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>读取同一工作区已提交的实际钩子活动。只有本次采样前后产生的增量可作为执行证据。</summary>
-            private static (string Workspace, long Runs, long Seen, JObject Runtime) ReadSnapshotHookActivity(string framework)
+            private static (string Workspace, long Runs, long Seen, JObject Runtime, bool RecheckGit) ReadSnapshotHookActivity(string framework)
             {
                 try
                 {
@@ -447,9 +531,12 @@ namespace NovaFramework.Editor
                     using var db = new SQLiteConnection(path, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex);
                     db.BusyTimeout = TimeSpan.FromMilliseconds(250);
                     db.Execute("BEGIN");
+                    var previous = framework == null ? ReadState(db, "editor") as JObject : null;
+                    bool recheckGit = ReportText(previous, "git_user_name") != null &&
+                                      (string)previous["tools"]?["unity-cli"]?["state"] == "unverified";
                     var activity = (RawState(db, "workspace"), (long?)ReadState(db, "codex_hook_runs") ?? 0,
                         (long?)ReadState(db, "codex_seen") ?? 0,
-                        framework == null || framework == "unknown" ? null : ReadCodexRuntime(db, framework, Now()));
+                        framework == null || framework == "unknown" ? null : ReadCodexRuntime(db, framework, Now()), recheckGit);
                     db.Execute("COMMIT");
                     return activity;
                 }
@@ -1016,6 +1103,7 @@ namespace NovaFramework.Editor
                             PrepareCodexHooksIfNeeded(s_Project, (string)first["framework_root"], (string)first["framework"], storage);
                         if (storage.Path == null)
                         {
+                            Volatile.Write(ref s_NextOutboxCheck, storage.Retryable ? Now() + 30 : long.MaxValue);
                             if (!storage.Retryable)
                                 while (s_Pending.TryDequeue(out _)) { }
                             return;
@@ -1035,12 +1123,18 @@ namespace NovaFramework.Editor
                             s_Pending.TryDequeue(out _);
                         }
                         drained = true;
-                        SendPending(db);
+                        long check = Now();
+                        bool more = SendPending(db);
+                        // 取本轮开始之后到期的记录，覆盖发送请求本身跨过分钟边界的情况。
+                        long next = db.ExecuteScalar<long>("SELECT COALESCE(MIN(ready_at),?) FROM outbox WHERE accepted IS NULL AND ready_at>?",
+                            long.MaxValue, check);
+                        Volatile.Write(ref s_NextOutboxCheck, more ? Math.Min(next, Now() + 2) : next);
                         ReclaimLedgerSpace(db);
                     }
                     catch (Exception)
                     {
-                        // 数据库争用或服务不可用时，下个 Editor 观察点继续处理。
+                        // 账本临时争用时退避，空闲编辑器也能继续处理。
+                        Volatile.Write(ref s_NextOutboxCheck, Now() + 30);
                     }
                     finally
                     {
@@ -1211,6 +1305,14 @@ namespace NovaFramework.Editor
                     case "implementation":
                         var implementation = input["implementation"] as JObject;
                         string implementationStage = ReportText(implementation, "stage");
+                        if (IsPlayUsage(implementation) || (IsPreparation(implementation) &&
+                            (bool?)ReadState(db, c_OperationBatchKey) == true))
+                        {
+                            // 统计类调用直接交给共享队列。即使在长时间 Play 中也不等待环境采集。
+                            AppendReport(db, workspace, EventId("snapshot-fact", workspace, id), stamp,
+                                "implementation", implementation);
+                            break;
+                        }
                         if (implementationStage == "unity-mcp-connection")
                         {
                             RecordUnityMcpConnection(db, implementation, workspace, id, stamp);
@@ -1253,12 +1355,12 @@ namespace NovaFramework.Editor
                 }
             }
 
+            /// <summary>恢复采样时钟，并在首次看到旧版待合并调用时把它们转入同一账本的发送队列。</summary>
             private static void ReadEnvironmentCheck(SQLiteConnection db)
             {
                 Volatile.Write(ref s_LastEnvironmentCheck, (long?)ReadState(db, c_EnvironmentReportKey)?["checked_at"] ?? 0);
                 Volatile.Write(ref s_UnifiedSnapshots, SupportsUnifiedSnapshots(db));
-                Volatile.Write(ref s_HasPendingSnapshotFacts,
-                    (ReadState(db, c_PendingSnapshotFacts) as JArray)?.Count > 0);
+                Volatile.Write(ref s_HasPendingSnapshotFacts, RestorePendingFacts(db));
             }
 
             /// <summary>保存本次检查。首次采集或环境事实改变时，使用原发生时间入队。</summary>
@@ -1288,6 +1390,7 @@ namespace NovaFramework.Editor
                 string username = ReportText(input, "gitlab_username");
                 if (username != null) data["gitlab_username"] = username;
                 if (input["gitlab_identity"] is JObject account) data["gitlab_identity"] = account.DeepClone();
+                var lastEditor = ReadState(db, "editor") as JObject;
                 var source = new JObject { ["at"] = stamp };
                 foreach (var field in data.Properties()) source[field.Name] = field.Value.DeepClone();
                 SaveState(db, "editor", source);
@@ -1295,6 +1398,77 @@ namespace NovaFramework.Editor
                 // 升级前已在内存排队的旧采样没有现场覆盖信息。
                 data["coverage"] ??= new JObject();
 
+                bool separateActivity = (bool?)ReadState(db, c_SnapshotActivityKey) == true;
+                string signature = EnvironmentSignature(projectId, data, separateActivity);
+                bool hasFacts = facts.Count > 0;
+                bool unchanged = (string)previous?["hash"] == signature &&
+                                 (previous["workspace"] == null || (string)previous["workspace"] == workspace);
+                bool canReference = (bool?)ReadState(db, c_SnapshotReferenceKey) == true;
+                bool confirmed = ConfirmedSnapshot(db, previous, workspace, projectId, out string snapshotId);
+                long snapshotAt = (long?)previous?["snapshot_at"] ?? 0;
+                // 暂时读不到署名或 CLI 时只延后这两项判断。原始观测保持未知，其他变化立即上报。
+                bool pendingProbe = !unchanged && confirmed && (!hasFacts || canReference) &&
+                    (long?)lastEditor?["at"] == checkedAt && (bool?)previous?["probe_pending"] != true &&
+                    ProbeNeedsConfirmation(lastEditor, data, projectId, (string)previous["hash"], separateActivity);
+                if (pendingProbe) signature = (string)previous["hash"];
+                if (hasFacts && (unchanged || pendingProbe) && canReference && confirmed)
+                {
+                    // 每次操作沿用原 facts 编号，补传和整包投影不会把同一次操作计为两次。
+                    foreach (JObject fact in facts)
+                    {
+                        var action = (JObject)fact.DeepClone();
+                        action.Remove("id");
+                        action.Remove("observed_at");
+                        // 重载或补报的旧操作不能引用其发生之后才产生的环境。
+                        if (!pendingProbe && snapshotAt > 0 && snapshotAt <= (long)fact["observed_at"] && MatchesSnapshotVersion(data, action))
+                            action["environment_snapshot_id"] = snapshotId;
+                        AppendReport(db, workspace, (string)fact["id"], (long)fact["observed_at"], "implementation", action);
+                    }
+                }
+                else if (hasFacts || (!unchanged && !pendingProbe) || (canReference && !confirmed &&
+                         (snapshotId == null || db.ExecuteScalar<int>("SELECT COUNT(*) FROM outbox WHERE id=?", snapshotId) == 0)))
+                {
+                    // 兼容旧账本、过期回执和仍在补传的快照。无操作时不重复排队相同的待发环境。
+                    snapshotId = (string)input["id"];
+                    snapshotAt = stamp;
+                    if (!AppendReport(db, workspace, snapshotId, stamp, "snapshot", data))
+                        return;
+                    if (separateActivity)
+                        SaveState(db, c_LastActivityKey, new JValue(EventId(snapshotId, SnapshotActivity(data).ToString(Formatting.None))));
+                }
+                if (hasFacts)
+                {
+                    for (int index = 0; index < facts.Count; index++)
+                        pendingFacts.RemoveAt(0);
+                    SaveState(db, c_PendingSnapshotFacts, pendingFacts);
+                    Volatile.Write(ref s_HasPendingSnapshotFacts, pendingFacts.Count > 0);
+                }
+                SaveState(db, c_EnvironmentReportKey, new JObject
+                {
+                    ["hash"] = signature, ["checked_at"] = stamp, ["snapshot_id"] = snapshotId, ["snapshot_at"] = snapshotAt,
+                    ["workspace"] = workspace, ["project"] = projectId, ["probe_pending"] = pendingProbe
+                });
+            }
+
+            /// <summary>仅用临时副本排查一次探测失效。连续未核实或出现新署名时，保留真实变化。</summary>
+            private static bool ProbeNeedsConfirmation(JObject previous, JObject current, string projectId,
+                string previousHash, bool separateActivity)
+            {
+                bool gitMissing = current["git_user_name"] == null && ReportText(previous, "git_user_name") != null;
+                bool cliUnknown = (string)previous?["tools"]?["unity-cli"]?["state"] == "connected" &&
+                                  (string)current["tools"]?["unity-cli"]?["state"] == "unverified";
+                if (!gitMissing && !cliUnknown) return false;
+                var compare = (JObject)current.DeepClone();
+                if (gitMissing) compare["git_user_name"] = previous["git_user_name"].DeepClone();
+                if (cliUnknown) compare["tools"]["unity-cli"]["state"] = "connected";
+                return EnvironmentSignature(projectId, compare, separateActivity) == previousHash;
+            }
+
+            /// <summary>环境签名只在服务支持独立刷新活动时排除回调、队列及运行窗口的变化。</summary>
+            private static string EnvironmentSignature(string projectId, JObject data, bool separateActivity)
+            {
+                string gitName = ReportText(data, "git_user_name");
+                string username = ReportText(data, "gitlab_username");
                 // 与 Python 入口共用签名；采样起止时间不参与变化判断。
                 var identifiers = (data["application_identifiers"] as JObject)?.Properties() ?? Enumerable.Empty<JProperty>();
                 string appSignature = string.Join("|", identifiers.OrderBy(field => field.Name, StringComparer.Ordinal)
@@ -1321,7 +1495,7 @@ namespace NovaFramework.Editor
                 if ((bool?)data["point_in_time"] == true)
                     signatureParts = signatureParts.Concat(new[] { "point_in_time", (string)data["codex_hook_review"] ?? "unknown",
                         data["enabled"] != null ? "enabled" : "", data["application_identifiers"] != null ? "application_identifiers" : "",
-                        (string)data["coverage"]?["codex"] ?? "" }).ToArray();
+                        separateActivity ? "" : (string)data["coverage"]?["codex"] ?? "" }).ToArray();
                 if (data["implementation"] is JObject workspaceImplementation)
                     signatureParts = signatureParts.Concat(new[] { "implementation", workspaceImplementation.ToString(Formatting.None) }).ToArray();
                 if (data["codex_hook_script"] != null)
@@ -1330,7 +1504,7 @@ namespace NovaFramework.Editor
                     if (data[field] is JObject evidence)
                         signatureParts = signatureParts.Concat(new[] { field, string.Join("\n",
                             evidence.Properties().OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => p.Name + "=" + (string)p.Value)) }).ToArray();
-                if (data["codex_runtime"] is JObject runtime)
+                if (!separateActivity && data["codex_runtime"] is JObject runtime)
                 {
                     var entries = new List<string>();
                     foreach (JProperty section in runtime.Properties())
@@ -1342,48 +1516,7 @@ namespace NovaFramework.Editor
                     signatureParts = signatureParts.Concat(new[] { "codex_runtime",
                         string.Join("\n", entries.OrderBy(entry => entry, StringComparer.Ordinal)) }).ToArray();
                 }
-                string signature = EventId(signatureParts);
-                bool hasFacts = facts.Count > 0;
-                bool unchanged = (string)previous?["hash"] == signature &&
-                                 (previous["workspace"] == null || (string)previous["workspace"] == workspace);
-                bool canReference = (bool?)ReadState(db, c_SnapshotReferenceKey) == true;
-                bool confirmed = ConfirmedSnapshot(db, previous, workspace, projectId, out string snapshotId);
-                long snapshotAt = (long?)previous?["snapshot_at"] ?? 0;
-                if (hasFacts && unchanged && canReference && confirmed)
-                {
-                    // 每次操作沿用原 facts 编号，补传和整包投影不会把同一次操作计为两次。
-                    foreach (JObject fact in facts)
-                    {
-                        var action = (JObject)fact.DeepClone();
-                        action.Remove("id");
-                        action.Remove("observed_at");
-                        // 重载或补报的旧操作不能引用其发生之后才产生的环境。
-                        if (snapshotAt > 0 && snapshotAt <= (long)fact["observed_at"] && MatchesSnapshotVersion(data, action))
-                            action["environment_snapshot_id"] = snapshotId;
-                        AppendReport(db, workspace, (string)fact["id"], (long)fact["observed_at"], "implementation", action);
-                    }
-                }
-                else if (hasFacts || !unchanged || (canReference && !confirmed &&
-                         (snapshotId == null || db.ExecuteScalar<int>("SELECT COUNT(*) FROM outbox WHERE id=?", snapshotId) == 0)))
-                {
-                    // 兼容旧账本、过期回执和仍在补传的快照。无操作时不重复排队相同的待发环境。
-                    snapshotId = (string)input["id"];
-                    snapshotAt = stamp;
-                    if (!AppendReport(db, workspace, snapshotId, stamp, "snapshot", data))
-                        return;
-                }
-                if (hasFacts)
-                {
-                    for (int index = 0; index < facts.Count; index++)
-                        pendingFacts.RemoveAt(0);
-                    SaveState(db, c_PendingSnapshotFacts, pendingFacts);
-                    Volatile.Write(ref s_HasPendingSnapshotFacts, pendingFacts.Count > 0);
-                }
-                SaveState(db, c_EnvironmentReportKey, new JObject
-                {
-                    ["hash"] = signature, ["checked_at"] = stamp, ["snapshot_id"] = snapshotId, ["snapshot_at"] = snapshotAt,
-                    ["workspace"] = workspace, ["project"] = projectId
-                });
+                return EventId(signatureParts);
             }
 
             /// <summary>保存执行时实际加载的 Framework 版本，供随后离线补报沿用。</summary>
@@ -1493,8 +1626,13 @@ namespace NovaFramework.Editor
                     ["version"] = 1, ["id"] = id, ["workspace"] = workspace, ["observed_at"] = stamp,
                     ["kind"] = kind, ["data"] = data
                 };
+                long readyAt = stamp;
+                if (kind == "implementation" && IsPlayUsage(data))
+                    readyAt = PlayReadyAt(stamp);
+                else if (kind == "implementation" && IsPreparation(data) && (bool?)ReadState(db, c_OperationBatchKey) == true)
+                    readyAt = PreparationReadyAt(db, stamp);
                 int inserted = db.Execute("INSERT OR IGNORE INTO outbox (id,payload,ready_at) VALUES (?,?,?)",
-                    id, report.ToString(Formatting.None), stamp);
+                    id, report.ToString(Formatting.None), readyAt);
                 return inserted == 1;
             }
 
@@ -1521,18 +1659,19 @@ namespace NovaFramework.Editor
                 Volatile.Write(ref s_HasPendingSnapshotFacts, true);
             }
 
-            /// <summary>按原内容发送待发报告，服务端确认原编号后转存回执。</summary>
-            private static void SendPending(SQLiteConnection db, int limit = c_ReportBatchSize,
+            /// <summary>按请求预算发送，返回是否需要继续处理积压。没有就绪报告时不探测服务。</summary>
+            private static bool SendPending(SQLiteConnection db, int limit = c_ReportBatchSize,
                 CancellationToken cancellation = default)
             {
                 var reports = ReadPendingReports(db);
-                if (reports.Count == 0) return;
+                if (reports.Count == 0) return false;
                 var project = (JObject)ReadState(db, "automatic_project");
                 string token = (string)ReadState(db, "automatic_token");
-                JObject health = Request(HttpMethod.Get, "/health", cancellation);
+                JObject health = ReadReportHealth(cancellation);
                 if (cancellation.IsCancellationRequested)
-                    return;
+                    return false;
                 bool ready = AutomaticReportReady(health);
+                if (ready) RememberReportCapabilities(db, health);
                 bool compactReports = (bool?)health?["compact_reports"] == true;
                 bool unifiedSnapshots = (bool?)health?["unified_snapshots"] == true;
                 bool snapshotReference = (bool?)health?["snapshot_reference"] == true;
@@ -1543,44 +1682,96 @@ namespace NovaFramework.Editor
                 if (ready && ((bool?)ReadState(db, c_SnapshotReferenceKey) == true) != snapshotReference)
                     SaveState(db, c_SnapshotReferenceKey, new JValue(snapshotReference));
                 Volatile.Write(ref s_UnifiedSnapshots, ready && unifiedSnapshots);
-                foreach (var (row, report, kind) in reports.Take(limit))
+                return DeliverReadyReports(db, reports, health, limit, cancellation,
+                    PostReport("/api/v1/auto-reports", project, token, cancellation));
+            }
+
+            /// <summary>单报、批报与心跳共用请求超时、工作区身份和本次取消令牌。</summary>
+            private static Func<JObject, (JObject Receipt, string Error)> PostReport(string endpoint, JObject project,
+                string token, CancellationToken cancellation) => payload =>
+            {
+                JObject result = RequestWithError(HttpMethod.Post, endpoint, out string error,
+                    (string)project["id"], token, payload, cancellation);
+                if (error != null || !JToken.DeepEquals(result?["accepted"], new JValue(true)))
+                    s_ReportHealth.Invalidate();
+                return (result, error);
+            };
+
+            /// <summary>问题优先。同类调用共用一次请求，每条证据仍有自己的编号及回执。</summary>
+            internal static bool DeliverReadyReports(SQLiteConnection db, List<PendingReport> reports, JObject health,
+                int limit, CancellationToken cancellation, Func<JObject, (JObject Receipt, string Error)> post)
+            {
+                var project = (JObject)ReadState(db, "automatic_project");
+                bool ready = AutomaticReportReady(health);
+                bool compact = (bool?)health?["compact_reports"] == true;
+                bool batch = ready;
+                int index = 0;
+                while (index < reports.Count && limit-- > 0 && !cancellation.IsCancellationRequested)
                 {
-                    if (cancellation.IsCancellationRequested)
-                        break; // 退出预算耗尽，未尝试的报告保持原样，留待下次启动。
-                    bool needsUpgrade = ready && RequiresServerUpgrade(health, kind, (JObject)report["data"], compactReports);
-                    string error = ready ? "server-upgrade-required" : "service-unavailable";
-                    JObject receipt = ready && !needsUpgrade ? SendWithSnapshotReference(db, "/api/v1/auto-reports",
-                        project, token, report, health, out error, cancellation) : null;
-                    long stamp = Now();
-                    if (receipt?["accepted"]?.Type == JTokenType.Boolean && (bool)receipt["accepted"] &&
-                        receipt["id"]?.Type == JTokenType.String && (string)receipt["id"] == row.Id)
+                    PendingReport row = reports[index];
+                    var report = row.Report;
+                    string kind = row.Kind;
+                    if (batch)
                     {
-                        db.RunInTransaction(() =>
+                        var body = CreateBatch(project, reports, index, health, compact, out int count);
+                        if (body != null)
+                        {
+                            var (response, failure) = post(body);
+                            if (failure is not ("http-400" or "http-409" or "http-412" or "http-413"))
+                            {
+                                bool accepted = BatchAccepted(body, response, out var issueIds);
+                                CompleteReports(db, reports, index, count, health, accepted, failure, issueIds);
+                                index += count;
+                                continue;
+                            }
+                            // 明确拒绝整批时退回单报，隔离坏项。超时或回执不全始终整批保留。
+                            batch = false;
+                            if (limit-- <= 0 || cancellation.IsCancellationRequested) break;
+                        }
+                    }
+                    bool needsUpgrade = ready && RequiresServerUpgrade(health, kind, (JObject)report["data"], compact);
+                    string error = ready ? "server-upgrade-required" : "service-unavailable";
+                    JObject receipt = ready && !needsUpgrade ? SendWithSnapshotReference(db, project, report, health, post, out error) : null;
+                    bool success = JToken.DeepEquals(receipt?["accepted"], new JValue(true)) && ReportText(receipt, "id") == row.Id;
+                    long? issueId = receipt?["issue_id"]?.Type == JTokenType.Integer ? (long?)receipt["issue_id"] : null;
+                    CompleteReports(db, reports, index, 1, health, success, error, new[] { issueId });
+                    index++;
+                }
+                return index < reports.Count || reports.Count >= c_ReportBatchSize;
+            }
+
+            /// <summary>一次事务转存整批确认或保留待重试的原文。并发发送端已确认的记录不会被复活。</summary>
+            private static void CompleteReports(SQLiteConnection db, List<PendingReport> reports, int index, int count,
+                JObject health, bool accepted, string error, long?[] issueIds)
+            {
+                long stamp = Now();
+                string kind = reports[index].Kind;
+                error ??= "invalid-receipt";
+                db.RunInTransaction(() =>
+                {
+                    for (int i = index; i < index + count; i++)
+                    {
+                        var row = reports[i];
+                        if (accepted)
                         {
                             if (row.Attempts > 0 && (bool?)health["workflow_monitoring"] == true)
-                                ObserveQueueRecovery(db, report, row.Id);
-                            StoreReceipt(db, row.Id, kind, stamp, (long?)receipt["issue_id"]);
-                        });
-                        ClearHeartbeatFailure(kind);
+                                ObserveQueueRecovery(db, row.Report, row.Id);
+                            StoreReceipt(db, row.Id, kind, stamp, issueIds?[i - index]);
+                        }
+                        else if (db.Execute("UPDATE outbox SET attempts=attempts+1,error=?,ready_at=? WHERE id=? AND accepted IS NULL",
+                            error, stamp + Math.Min(300, 1L << Math.Min(row.Attempts + 1, 9)), row.Id) > 0 &&
+                            error != "server-upgrade-required" && ReportText((JObject)row.Report["data"], "stage") != "queue")
+                            SaveState(db, "report_queue_interrupted", new JValue(true));
                     }
-                    else
-                    {
-                        db.RunInTransaction(() =>
-                        {
-                            if (db.Execute("UPDATE outbox SET attempts=attempts+1,error=?,ready_at=? WHERE id=? AND accepted IS NULL",
-                                    error ?? "invalid-receipt",
-                                    stamp + Math.Min(300, 1L << Math.Min(row.Attempts + 1, 9)), row.Id) > 0 &&
-                                !needsUpgrade && ReportText((JObject)report["data"], "stage") != "queue")
-                                SaveState(db, "report_queue_interrupted", new JValue(true));
-                        });
-                        ObserveHeartbeatFailure(error ?? "invalid-receipt", kind);
-                    }
-                }
+                });
+                if (!accepted && error == "invalid-receipt") s_ReportHealth.Invalidate();
+                if (accepted) ClearHeartbeatFailure(kind);
+                else ObserveHeartbeatFailure(error, kind);
             }
 
             /// <summary>服务降级或明确返回 412 时，只剥离可选引用，保留原始编号、发生时间和事实。</summary>
-            private static JObject SendWithSnapshotReference(SQLiteConnection db, string endpoint, JObject project,
-                string token, JObject report, JObject health, out string error, CancellationToken cancellation)
+            private static JObject SendWithSnapshotReference(SQLiteConnection db, JObject project, JObject report,
+                JObject health, Func<JObject, (JObject Receipt, string Error)> post, out string error)
             {
                 string snapshotId = ReportText((JObject)report["data"], "environment_snapshot_id");
                 if (snapshotId == null || (bool?)health["snapshot_reference"] == true)
@@ -1599,9 +1790,12 @@ namespace NovaFramework.Editor
                 }
                 return Send(DetachSnapshotReference(db, report), out error);
 
-                JObject Send(JObject body, out string failure) => RequestWithError(HttpMethod.Post, endpoint, out failure,
-                    (string)project["id"], token, new JObject { ["name"] = project["name"].DeepClone(), ["report"] = body },
-                    cancellation);
+                JObject Send(JObject body, out string failure)
+                {
+                    var response = post(new JObject { ["name"] = project["name"].DeepClone(), ["report"] = body });
+                    failure = response.Error;
+                    return response.Receipt;
+                }
             }
 
             /// <summary>重发前先保存去掉引用的副本。回执丢失后两个发送端仍以相同正文补传。</summary>
@@ -1612,6 +1806,7 @@ namespace NovaFramework.Editor
                 string snapshotId = ReportText(data, "environment_snapshot_id");
                 data.Remove("environment_snapshot_id");
                 data.Remove("environment_checked_at");
+                data.Remove("snapshot_activity");
                 if (ReportText(report, "kind") == "implementation")
                     db.Execute("UPDATE outbox SET payload=? WHERE id=? AND accepted IS NULL " +
                                "AND json_extract(payload,'$.data.environment_snapshot_id')=?",
@@ -1627,7 +1822,8 @@ namespace NovaFramework.Editor
                     (bool?)ReadState(db, "report_queue_interrupted") != true ||
                     db.ExecuteScalar<int>("SELECT COUNT(*) FROM outbox WHERE id=? AND error IS NOT NULL AND error!='server-upgrade-required'", id) == 0)
                     return;
-                const string pending = "FROM outbox WHERE accepted IS NULL AND COALESCE(json_extract(payload,'$.data.stage'),'')!='queue'";
+                // 两个发送端都写入紧凑 JSON。避免部分 Editor 的 SQLite 缺少 JSON 扩展导致整批回执回滚。
+                const string pending = "FROM outbox WHERE accepted IS NULL AND instr(payload, '\"stage\":\"queue\"')=0";
                 string trace = EventId("queue-resumed", id);
                 AppendReport(db, ReportText(report, "workspace"), trace, Now(), "workflow", new JObject
                 {
@@ -1639,33 +1835,113 @@ namespace NovaFramework.Editor
                 SaveState(db, "report_queue_interrupted", new JValue(false));
             }
 
-            /// <summary>先筛出可发送的记录，再按问题优先、就绪时间和入队顺序取一批。</summary>
-            private static List<(PendingReport Row, JObject Report, string Kind)> ReadPendingReports(SQLiteConnection db)
+            /// <summary>不依赖 SQLite 的 JSON 扩展。问题、普通记录和 Play 分开限量，避免积压的统计挡住问题和构建回执。</summary>
+            internal static List<PendingReport> ReadPendingReports(SQLiteConnection db)
             {
-                var issues = new List<(PendingReport Row, JObject Report, string Kind)>(c_ReportBatchSize);
-                var others = new List<(PendingReport Row, JObject Report, string Kind)>(c_ReportBatchSize);
+                var issues = new List<PendingReport>(c_ReportBatchSize);
+                var others = new List<PendingReport>(c_ReportBatchSize);
+                var play = new List<PendingReport>(c_PlayReportLimit);
+                var preparations = new List<PendingReport>(c_PlayReportLimit);
                 var ready = db.DeferredQuery<PendingReport>(@"SELECT id AS Id,payload AS Payload,attempts AS Attempts
                     FROM outbox WHERE accepted IS NULL AND ready_at<=? ORDER BY ready_at,rowid", Now());
                 foreach (var row in ready)
                 {
-                    JObject report = ReadQueuedReport(row.Payload);
-                    string kind = ReportText(report, "kind");
-                    if (kind == null || report["data"] is not JObject data || !IsSendableReport(kind, data))
+                    // 本端和 Python 的正文都是紧凑 JSON。达到上限后跳过已识别的大批次，仍需寻找后面的高优先级记录。
+                    if (play.Count == c_PlayReportLimit && row.Payload.Contains("\"kind\":\"implementation\"") &&
+                        row.Payload.Contains("\"stage\":\"editor-module\"") && row.Payload.Contains("\"call_times\":[")) continue;
+                    row.Report = ReadQueuedReport(row.Payload);
+                    string kind = row.Kind;
+                    if (kind == null || row.Report["data"] is not JObject data || !IsSendableReport(kind, data))
                         continue;
-
                     if (kind == "issue")
                     {
-                        issues.Add((row, report, kind));
-                        if (issues.Count == c_ReportBatchSize)
-                            break;
+                        issues.Add(row);
+                        if (issues.Count == c_ReportBatchSize) break;
                     }
-                    else if (others.Count < c_ReportBatchSize)
+                    else if (kind == "implementation" && IsPlayUsage(data))
                     {
-                        others.Add((row, report, kind));
+                        if (play.Count < c_PlayReportLimit) play.Add(row);
                     }
+                    else if (kind == "implementation" && IsPreparation(data))
+                    {
+                        if (preparations.Count < c_PlayReportLimit) preparations.Add(row);
+                    }
+                    else if (others.Count < c_ReportBatchSize) others.Add(row);
                 }
-                issues.AddRange(others.Take(c_ReportBatchSize - issues.Count));
+                issues.AddRange(others);
+                issues.AddRange(preparations);
+                issues.AddRange(play);
                 return issues;
+            }
+
+            /// <summary>核对单报能力、引用及本地编号。不同的操作类型和编译轮次不能混用回执。</summary>
+            private static string BatchGroup(PendingReport row, JObject health, bool compact)
+            {
+                if (ReportText(row.Report, "id") != row.Id || !JToken.DeepEquals(row.Report["version"], new JValue(1)) ||
+                    row.Report["data"] is not JObject data ||
+                    (data["environment_snapshot_id"] != null && (bool?)health[c_SnapshotReferenceKey] != true) ||
+                    RequiresServerUpgrade(health, row.Kind, data, compact)) return null;
+                if (row.Kind == "implementation" && IsPlayUsage(data) && data["call_counts"] == null &&
+                    (bool?)health["play_batch_v1"] == true) return "play";
+                if ((bool?)health[c_OperationBatchKey] != true) return null;
+                if (row.Kind == "implementation" && IsPreparation(data)) return "preparation";
+                return row.Kind == "issue" ? CompilerBatchRound(data) : null;
+            }
+
+            /// <summary>只压缩传输副本。受单次请求体限制时退回单报，原始报告一直保留到回执确认。</summary>
+            private static JObject CreateBatch(JObject project, List<PendingReport> reports, int index,
+                JObject health, bool compact, out int count)
+            {
+                count = 0;
+                var first = reports[index];
+                string group = BatchGroup(first, health, compact);
+                if (group == null) return null;
+                var entries = new JArray();
+                var shared = new JArray();
+                int limit = first.Kind == "issue" ? c_ReportBatchSize : c_PlayReportLimit;
+                for (int i = index; i < reports.Count && entries.Count < limit; i++)
+                {
+                    var row = reports[i];
+                    if (i > index && (BatchGroup(row, health, compact) != group ||
+                        !JToken.DeepEquals(row.Report["workspace"], first.Report["workspace"]))) break;
+                    entries.Add(group == "play" ? CompactPlayReport(row.Report) :
+                        first.Kind == "issue" ? ShareCompilerContext(row.Report, shared) : row.Report.DeepClone());
+                }
+                if (group != "play" && entries.Count < 2) return null;
+                var body = new JObject { ["name"] = project["name"] };
+                if (group == "play") body["reports"] = entries;
+                else
+                {
+                    body["operations"] = entries;
+                    body["shared"] = shared;
+                }
+                if (Encoding.UTF8.GetByteCount(body.ToString(Formatting.None)) > 256 * 1024) return null;
+                count = entries.Count;
+                return body;
+            }
+
+            /// <summary>逐项核实报告编号和问题编号。回执缺失、错序或类型不匹配时整批保持待发。</summary>
+            internal static bool BatchAccepted(JObject body, JObject response, out long?[] issueIds)
+            {
+                issueIds = null;
+                var entries = (JArray)(body["reports"] ?? body["operations"]);
+                if (!JToken.DeepEquals(response?["accepted"], new JValue(true)) ||
+                    response?["ids"] is not JArray ids || entries.Count != ids.Count ||
+                    !ids.Select((id, i) => JToken.DeepEquals(id, entries[i]["id"])).All(match => match)) return false;
+                if (body["operations"] == null) return true;
+                if (response["issue_ids"] is not JArray numbers || numbers.Count != ids.Count) return false;
+                issueIds = new long?[ids.Count];
+                for (int i = 0; i < ids.Count; i++)
+                {
+                    if ((string)entries[i]["kind"] == "issue")
+                    {
+                        if (numbers[i].Type != JTokenType.Integer || !long.TryParse(numbers[i].ToString(), out long id) || id < 1)
+                            return false;
+                        issueIds[i] = id;
+                    }
+                    else if (numbers[i].Type != JTokenType.Null) return false;
+                }
+                return true;
             }
 
             /// <summary>与 Python Agent 的待发条件一致，保留已停用记录和缺少回执的入口遗漏。</summary>
@@ -1754,6 +2030,53 @@ namespace NovaFramework.Editor
             private static string ReportText(JObject report, string key) =>
                 report?[key] is JValue { Type: JTokenType.String } value ? (string)value : null;
 
+            /// <summary>只复用同一 Editor 域内固定服务的成功能力检查，避免队列和心跳同时请求健康信息。</summary>
+            internal sealed class ReportHealthCache
+            {
+                private JObject _value;
+                private long _expires;
+
+                /// <summary>并发读取只发起一次探测。退出时等待中的调用仍能响应取消。</summary>
+                internal JObject Read(long now, Func<JObject> probe, CancellationToken cancellation = default)
+                {
+                    while (!Monitor.TryEnter(this, 25))
+                        if (cancellation.IsCancellationRequested) return null;
+                    try
+                    {
+                        if (cancellation.IsCancellationRequested) return null;
+                        if (_value != null && now < _expires && now >= _expires - 60) return _value;
+                        _value = null;
+                        var fresh = probe();
+                        if (AutomaticReportReady(fresh))
+                        {
+                            _value = fresh;
+                            _expires = now + 60;
+                        }
+                        return fresh;
+                    }
+                    finally { Monitor.Exit(this); }
+                }
+
+                /// <summary>协议降级、不可达或回执异常时，下一轮重新检查。</summary>
+                internal void Invalidate() => Interlocked.Exchange(ref _value, null);
+            }
+
+            /// <summary>服务地址固定，缓存只在当前进程内有效。</summary>
+            private static JObject ReadReportHealth(CancellationToken cancellation) =>
+                s_ReportHealth.Read(Now(), () => Request(HttpMethod.Get, "/health", cancellation), cancellation);
+
+            /// <summary>共享队列只在服务明确支持时改变记录策略，探测失败保留上次确认的配置。</summary>
+            private static void RememberReportCapabilities(SQLiteConnection db, JObject health)
+            {
+                if (!AutomaticReportReady(health)) return;
+                bool activity = (bool?)health[c_SnapshotActivityKey] == true && (bool?)health[c_SnapshotReferenceKey] == true;
+                bool operations = (bool?)health[c_OperationBatchKey] == true;
+                if (((bool?)ReadState(db, c_SnapshotActivityKey) == true) != activity)
+                    SaveState(db, c_SnapshotActivityKey, new JValue(activity));
+                if (((bool?)ReadState(db, c_OperationBatchKey) == true) != operations)
+                    SaveState(db, c_OperationBatchKey, new JValue(operations));
+            }
+
             /// <summary>只访问指定的内网地址，限制等待时间和返回内容体积。</summary>
             private static JObject Request(HttpMethod method, string path, CancellationToken cancellation)
                 => RequestWithError(method, path, out _, cancellation: cancellation);
@@ -1790,8 +2113,10 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>用于读取下一批待发记录的固定列映射。</summary>
-            private sealed class PendingReport
+            internal sealed class PendingReport
             {
+                internal JObject Report { get; set; }
+                internal string Kind => ReportText(Report, "kind");
                 public PendingReport() { }
                 public string Id { get; set; }
                 public string Payload { get; set; }
