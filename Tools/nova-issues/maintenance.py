@@ -435,6 +435,7 @@ class DatabaseMaintenance:
 
     def __init__(self, database):
         self.database = database
+        self.monitor_path = database.path.with_name("nova-monitor.sqlite3")
         self.stop = Event()
         self.thread = None
         self.verified_backup = None
@@ -480,6 +481,7 @@ class DatabaseMaintenance:
         return {
             "volume_total_bytes": disk.total, "volume_free_bytes": disk.free,
             "database_bytes": allocated_bytes(regular_stat(path)),
+            "monitor_bytes": allocated_bytes(regular_stat(self.monitor_path)),
             "wal_bytes": sum(allocated_bytes(regular_stat(Path(str(path) + suffix)))
                              for suffix in ("-wal", "-shm", "-journal")),
             "backup_bytes": backups, "backup_count": len(dated), "log_bytes": logs,

@@ -6,6 +6,7 @@ from itertools import groupby
 
 from database import latest_action_verification, workflow_traces_sql
 from protocol import INSPECTOR_OPERATIONS
+from report_time import beijing_day
 
 
 COUNT_LABELS = {
@@ -137,6 +138,7 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
     targets = defaultdict(Counter)
     bottlenecks = {}
     daily = defaultdict(Counter)
+    display_days = set()
     unmatched = Counter()
     unlinked = 0
     expected_executions = {}
@@ -209,6 +211,8 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
                 expected_executions.setdefault(identity, (event, submitted))
             if receipt and event["stage"] == "verify" and event["outcome"] in VERIFY_OUTCOMES:
                 codex_checks[workspace, version, op, receipt, trace].append(event)
+        # 保留附件机器可读区的原始日期契约，正文按真实请求时刻重新划分北京自然日。
+        display_days.add(beijing_day(submitted).isoformat())
         day = datetime.fromtimestamp(submitted, timezone.utc).date().isoformat()
         daily[day].update(seen)
         for skill, marker in matched.items():
@@ -239,6 +243,7 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
             "unmatched_reasons": dict(unmatched),
             "action_verification": summarize_action_verification(db, args, expected_executions, codex_checks),
             "request_days": [{"date_utc": day, "counts": dict(n)} for day, n in sorted(daily.items())],
+            "request_dates_beijing": sorted(display_days),
             "workspaces": [{"workspace": w, "framework": v, "counts": dict(n)} for (w, v), n in sorted(scopes.items())],
             "targets": [{"skill": skill, **details} for skill, details in sorted(targets.items())],
             "bottlenecks": sorted(bottlenecks.values(), key=lambda item: (-item["requests"], -item["last_at"],
@@ -254,8 +259,8 @@ def automation_markdown(analysis):
     if counts["requests"]:
         lines.extend(["", "| 请求阶段 | 轮次 |", "|---|---:|"])
         lines.extend(f"| {label} | {counts[k]} |" for k, label in COUNT_LABELS.items())
-        days = analysis["request_days"]
-        lines.append(f"\n这些请求分布在 {len(days)} 个 UTC 日期，最近一次为 {days[-1]['date_utc']}。"
+        days = analysis["request_dates_beijing"]
+        lines.append(f"\n这些请求分布在 {len(days)} 个自然日（北京时间），最近一次为 {days[-1]}。"
                      "按提交日期汇总的同轮执行、失败和收尾数可用于比较相同天数的采样窗口。")
     else:
         lines.append("当前没有可用于计算任务匹配率、执行率或完成率的请求样本。")

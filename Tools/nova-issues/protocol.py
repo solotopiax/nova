@@ -701,7 +701,11 @@ HEARTBEAT_FAILURE_CODES = RETRY_ERRORS + ("offline-queue-full", "host-blocked", 
 
 def validate_heartbeat(data):
     """协议 v2 心跳：工作区存活信号与本地上报失败诊断。"""
-    obj(data, ("framework", "unity", "reporter", "os"), ("session", "package_name", "failure_reasons"))
+    obj(data, ("framework", "unity", "reporter", "os"),
+        ("session", "package_name", "failure_reasons", "environment_snapshot_id", "environment_checked_at"))
+    if "environment_snapshot_id" in data or "environment_checked_at" in data:
+        key(data.get("environment_snapshot_id"), UUID)
+        int_range(data.get("environment_checked_at"), 1, int(time.time()))
     key(data["framework"], VERSION)
     key(data["unity"], VERSION)
     label(data["reporter"], 100)
@@ -748,6 +752,7 @@ def validate_studio_usage(data):
 
 
 def validate_event(value):
+    """校验报告外层与各类正文，只有独立操作和心跳可以引用已有快照。"""
     obj(value, ("version", "id", "workspace", "observed_at", "kind", "data"))
     int_range(value["version"], 1, 2)
     key(value["id"], UUID)
@@ -764,7 +769,14 @@ def validate_event(value):
         raise InvalidInput("制作体系观测需要协议版本 2。")
     if kind == "heartbeat" and value["version"] != 2:
         raise InvalidInput("心跳上报需要协议版本 2。")
-    validators[kind](value["data"])
+    data = value["data"]
+    if kind == "implementation" and isinstance(data, dict) and "environment_snapshot_id" in data:
+        # 仅在顶层剥离引用做格式检查。嵌入快照的事实已有归属，不能指向别的快照。
+        data = data.copy()
+        key(data.pop("environment_snapshot_id"), UUID)
+    validators[kind](data)
+    if kind == "heartbeat" and "environment_checked_at" in data:
+        int_range(data["environment_checked_at"], 1, value["observed_at"])
     if kind == "implementation" and "call_times" in value["data"]:
         times = value["data"]["call_times"]
         for stamp in times:

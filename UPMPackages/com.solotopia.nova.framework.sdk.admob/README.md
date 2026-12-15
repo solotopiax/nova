@@ -13,6 +13,8 @@ Google 报告展示收益时，Nova 保存当次金额、币种和广告位，�
 
 ## 安装
 
+如果升级后暂时找不到渠道，请先确认 Unity 已加载广告基础包 `com.solotopia.nova.framework.sdk.ad` 1.2.6 或更高版本。依赖就绪后渠道会自动编译。若仍缺失，请按原安装来源更新基础包，并检查它自身是否编译成功。
+
 当前通过源码安装。本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。在 Unity Package Manager 选择 **Install package from disk…**，先选广告基础包 `com.solotopia.nova.framework.sdk.ad` 的 `package.json`，再选本包的 `package.json`。[包清单](package.json) · [变更记录](CHANGELOG.md)
 
 当前 [package.json](package.json) 声明的直接依赖如下：
@@ -20,7 +22,7 @@ Google 报告展示收益时，Nova 保存当次金额、币种和广告位，�
 | 包 | 声明版本 |
 |---|---|
 | `com.solotopia.nova.framework` | `0.7.11` |
-| `com.solotopia.nova.framework.sdk.ad` | `1.2.5` |
+| `com.solotopia.nova.framework.sdk.ad` | `1.2.6` |
 | `com.google.ads.mobile` | `11.7.0` |
 
 最低 Unity 版本为 `6000.4.2f1`。已接入 Nova 的项目，在 OpenUPM（`https://package.openupm.com`）的 scopes 中加入 `com.google.ads.mobile`。Google Mobile Ads `11.7.0` 要求 Unity EDM `2.1.1` 起，实际版本由 Nova Framework 包清单指定，Unity 从默认注册表安装。独立渠道可直接请求 Google 广告，原厂初始化及展示在 Android 或 iOS Player 中执行。[Google Unity 接入说明](https://developers.google.com/admob/unity/quick-start)

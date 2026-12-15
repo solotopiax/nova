@@ -70,8 +70,8 @@ def compact(db, stamp, limit):
 def _facts(db, beats, project, since, until):
     """按工作区读取最少字段。旧版保留的原始记录和新版日汇总分别投影，不按日计数伪造事件。"""
     params = {"project": project, "since": since, "until": until}
-    for row in beats.execute("""SELECT workspace,framework,MAX(observed_at) AS stamp,MAX(id) AS id,COUNT(*) AS n
-            FROM heartbeats WHERE project=:project AND observed_at BETWEEN :since AND :until
+    for row in beats.execute("""SELECT workspace,framework,MAX(observed_at) AS stamp,MAX(id) AS id,SUM(samples) AS n
+            FROM heartbeat_activity WHERE project=:project AND observed_at BETWEEN :since AND :until
             GROUP BY workspace,framework""", params):
         yield row["workspace"], "heartbeat", "beat-" + str(row["id"]), row["stamp"], {"framework": row["framework"]}, row["n"]
 

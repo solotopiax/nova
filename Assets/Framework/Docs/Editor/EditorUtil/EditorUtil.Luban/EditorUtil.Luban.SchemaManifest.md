@@ -71,8 +71,8 @@ Schema manifest 是一次导出的 Excel 结构快照。每次调用 Luban 前�
 | `units` | 本次导出的数据源单元列表；路径经过标准化并按 `sourcePath` 稳定排序 |
 | `units[].sourcePath` | Excel 相对数据源根目录的路径，禁止绝对路径和 `..` 穿越 |
 | `units[].lubanInputPath` | 写入 `__tables__.xml` 的 Luban 输入路径；预过滤模块可指向 `_temp` |
-| `units[].datasExportPath` | 合并后的 JSON 输出路径 |
-| `units[].classesExportPath` | C# 类型输出目录 |
+| `units[].datasExportPath` | 数据输出路径，暂存文件以数据源目录为基准 |
+| `units[].classesExportPath` | C# 类型输出目录，暂存目录以数据源目录为基准 |
 | `units[].mode` | 小写的 `list`、`map` 或 `one` |
 | `units[].indexField` | Map 的索引字段；非 Map 单元为空字符串 |
 | `units[].tables` | Excel 扫描出的有效表，按表名稳定排序 |
@@ -90,6 +90,12 @@ Schema manifest 是一次导出的 Excel 结构快照。每次调用 Luban 前�
 `_configs/` 当前由仓库忽略。manifest 是从 Excel 和当前单元设置重建的派生事实，不应描述为需要版本控制的源文件。删除它不会丢失业务源数据；下一次成功导出会重新生成。
 
 所有 manifest 模型、校验、存储和构建类型都是 `internal`，只在 Editor 程序集中使用，不参与 Runtime 序列化或 Player 构建。
+
+### 两台机器导出后清单出现不同的本机路径
+
+本地化、UI 和网络导出会先把产物写到当前数据源下的 `_temp/_publish/`。如果两个工作区的清单仅在这个目录之前的路径上有差异，通常是旧版把本机暂存路径写进了清单。当前保存时只对清单副本里的这类路径去掉数据源前缀，例如 `_temp/_publish/code~`。其他输出位置沿用原配置，数据合并、Map 生成和文件发布仍使用本机路径。
+
+版本 1 的旧清单可继续读取。按原入口重新导出，新的清单会随结构同步写入，无需手动改路径。复验时，在两处工作区用相同表格、配置和导出方式生成，比较清单中的路径与正式代码。若表名、字段或代码正文也不同，继续核对输入、模板与版本。导出完成后暂存文件会被清理，验收正式产物请查看配置的输出目录。
 
 ---
 

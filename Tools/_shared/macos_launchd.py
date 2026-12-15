@@ -151,8 +151,10 @@ def listening_processes(port):
 
 def read_process(pid):
     """读取 macOS 的进程归属、启动时间、内核程序名和命令行。"""
+    # lstart 的日期在中文环境会少一列。仅对 ps 固定格式，确保下方五个时间字段稳定。
     result = command(
-        "/bin/ps", "-ww", "-p", str(pid), "-o", "uid=,lstart=,stat=,ucomm=,command=",
+        "/usr/bin/env", "LC_ALL=C", "/bin/ps", "-ww", "-p", str(pid),
+        "-o", "uid=,lstart=,stat=,ucomm=,command=",
         required=False,
     )
     fields = result.stdout.strip().split(maxsplit=8)

@@ -10,6 +10,8 @@
 
 using System;
 using System.Collections.Generic;
+using File = System.IO.File;
+using IOPath = System.IO.Path;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -211,6 +213,8 @@ namespace NovaFramework.Editor
                     lockData.dependencies.TryGetValue(remote.Name, out PackagesLockEntry lockEntry);
                     bool isNonRegistry = IsNonRegistryReference(remote.Name, manifest, lockEntry);
                     PackageStatus status = ResolvePackageStatus(localVersion, lockedVersion, isDirectDependency, remote.Version, isNonRegistry);
+                    if (localVersion != null && !NovaDependenciesReady(lockEntry, installedVersions))
+                        status = PackageStatus.ResolutionFailed;
 
                     entries.Add(new PackageDisplayEntry
                     {
@@ -354,18 +358,16 @@ namespace NovaFramework.Editor
             /// <param name="manifest">manifest 数据。</param>
             public static void SaveManifest(string manifestPath, ManifestData manifest)
             {
+                SaveManifestSnapshot(manifestPath, manifest, File.Exists(manifestPath) ? File.ReadAllText(manifestPath) : null);
+            }
+
+            /// <summary>同目录准备完整 JSON，复核原文后一次替换，避免 UPM 读到截断或部分升级的清单。</summary>
+            internal static void SaveManifestSnapshot(string manifestPath, ManifestData manifest, string original)
+            {
+                string temporary = manifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
                 try
                 {
-                    JObject root;
-                    if (Util.SysIO.File.Exists(manifestPath))
-                    {
-                        string existingJson = Util.SysIO.File.ReadAllTextSync(manifestPath);
-                        root = JObject.Parse(existingJson);
-                    }
-                    else
-                    {
-                        root = new JObject();
-                    }
+                    JObject root = original == null ? new JObject() : JObject.Parse(original);
 
                     if (manifest.scopedRegistries != null && manifest.scopedRegistries.Count > 0)
                     {
@@ -390,12 +392,26 @@ namespace NovaFramework.Editor
                     }
 
                     string json = root.ToString(Newtonsoft.Json.Formatting.Indented);
-                    Util.SysIO.File.WriteAllTextSync(manifestPath, json);
+                    File.WriteAllText(temporary, json, new System.Text.UTF8Encoding(false));
+                    if (original == null)
+                    {
+                        File.Move(temporary, manifestPath);
+                        return;
+                    }
+                    if (File.ReadAllText(manifestPath) != original)
+                    {
+                        throw new InvalidOperationException("项目包清单已变化，请刷新列表后重试。");
+                    }
+                    File.Replace(temporary, manifestPath, null);
                 }
                 catch (Exception e)
                 {
                     Log.Error(LogTag.Editor, "PlugPals.SaveManifest 保存 manifest.json 失败: {0}", e.Message);
                     throw;
+                }
+                finally
+                {
+                    if (File.Exists(temporary)) File.Delete(temporary);
                 }
             }
 
@@ -438,62 +454,175 @@ namespace NovaFramework.Editor
             /// </summary>
             public static bool InstallPackage(string manifestPath, string registryUrl, string registryName, PackageDisplayEntry entry, IReadOnlyDictionary<string, RegistrySource> knownRegistryPackages)
             {
-                ManifestData manifest = ReadManifest(manifestPath);
-                if (manifest == null)
+                var target = new RegistryPackageCandidate
                 {
+                    entry = entry,
+                    source = new RegistrySource { Url = registryUrl, Name = registryName }
+                };
+                return InstallPackages(manifestPath, new[] { target }, knownRegistryPackages);
+            }
+
+            /// <summary>单包与一键升级共用一次预检、一次清单替换和一次延迟 Resolve。</summary>
+            internal static bool InstallPackages(string manifestPath, IReadOnlyList<RegistryPackageCandidate> targets,
+                IReadOnlyDictionary<string, RegistrySource> knownRegistryPackages)
+            {
+                if (targets == null || targets.Count == 0) return false;
+                if (IsInstallBusy)
+                    throw new InvalidOperationException("Unity 正在编译或更新包，请等待完成后重试。");
+
+                string original = File.ReadAllText(manifestPath);
+                ManifestData manifest = Util.Json.Deserialize<ManifestData>(original);
+                var installed = ReadInstalledVersions() ?? throw new InvalidOperationException("无法核对已安装的包，请稍后刷新重试。");
+                var locked = ReadPackagesLock(IOPath.Combine(IOPath.GetDirectoryName(manifestPath), "packages-lock.json"));
+                var missing = PrepareInstall(manifest, targets, knownRegistryPackages, installed, locked);
+                if (missing.Count > 0)
+                {
+                    PlugPalsMissingRequiredLibrariesWindow.Open(missing);
                     return false;
                 }
 
-                manifest.dependencies ??= new Dictionary<string, string>();
-
-                var installedPackageNames = new HashSet<string>(StringComparer.Ordinal);
-                Dictionary<string, string> installedVersions = ReadInstalledVersions();
-                if (installedVersions != null)
-                {
-                    foreach (string name in installedVersions.Keys)
-                    {
-                        installedPackageNames.Add(name);
-                    }
-                }
-                foreach (string name in manifest.dependencies.Keys)
-                {
-                    installedPackageNames.Add(name);
-                }
-
-                DependencyCheckResult check = CheckDependencies(
-                    entry.Dependencies,
-                    installedPackageNames,
-                    knownRegistryPackages,
-                    entry.Nova,
-                    manifest.scopedRegistries,
-                    entry.Name,
-                    entry.DisplayName);
-
-                if (check.Missing.Count > 0)
-                {
-                    PlugPalsMissingRequiredLibrariesWindow.Open(check.Missing);
-                    return false;
-                }
-
-                ApplyInstallManifestChanges(manifest, registryUrl, registryName, entry, check);
-
-                string importantBatchId = ImportantUpdates.RecordUpgrade(entry);
-                try
-                {
-                    SaveManifest(manifestPath, manifest);
-                }
-                catch
-                {
-                    ImportantUpdates.CancelUpgrade(importantBatchId, entry.Name);
-                    throw;
-                }
+                ImportantUpdates.CommitUpgrade(ImportantUpdates.GetStatePath(), targets.Select(target => target.entry),
+                    () => SaveManifestSnapshot(manifestPath, manifest, original));
                 ResolvePackages();
                 ImportantUpdates.UpgradeSubmitted();
-
-                entry.LockedVersion = entry.LatestVersion;
-                entry.IsDirectDependency = true;
-                entry.Status = PackageStatus.ResolutionPending;
+                foreach (var target in targets)
+                {
+                    var entry = target.entry;
+                    entry.LockedVersion = entry.LatestVersion;
+                    entry.IsDirectDependency = true;
+                    entry.Status = PackageStatus.ResolutionPending;
+                }
                 return true;
+            }
+
+            private static bool IsInstallBusy => EditorApplication.isCompiling || EditorApplication.isUpdating ||
+                IsResolvePackagesQueued || AgentSkills.IsProjectPackageInstallActive;
+
+            /// <summary>只修改本次读取的清单副本。先收齐所有目标版本，再核对依赖，结果不受列表顺序影响。</summary>
+            internal static List<MissingRequiredLibraryInfo> PrepareInstall(ManifestData manifest,
+                IReadOnlyList<RegistryPackageCandidate> targets, IReadOnlyDictionary<string, RegistrySource> knownRegistryPackages,
+                IReadOnlyDictionary<string, string> installed, PackagesLockData locked)
+            {
+                if (manifest == null) throw new InvalidOperationException("无法读取项目包清单。");
+                manifest.dependencies ??= new Dictionary<string, string>();
+                var selected = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var target in targets)
+                {
+                    var entry = target?.entry;
+                    if (string.IsNullOrEmpty(entry?.Name) || string.IsNullOrEmpty(entry.LatestVersion) ||
+                        string.IsNullOrEmpty(target.source?.Url))
+                        throw new InvalidOperationException("升级目标缺少包名、版本或来源，请刷新列表。");
+                    if (!selected.Add(entry.Name))
+                        throw new InvalidOperationException($"多个来源包含 {entry.Name}，请在对应仓库单独升级。");
+                    PackagesLockEntry current = null;
+                    locked?.dependencies?.TryGetValue(entry.Name, out current);
+                    if (entry.IsNonRegistry || IsNonRegistryReference(entry.Name, manifest, current))
+                        throw new InvalidOperationException($"{entry.Name} 使用非仓库来源，不能直接替换。");
+                    manifest.dependencies[entry.Name] = entry.LatestVersion;
+                }
+
+                var names = new HashSet<string>(installed.Keys, StringComparer.Ordinal);
+                names.UnionWith(manifest.dependencies.Keys);
+                var missing = new List<MissingRequiredLibraryInfo>();
+                foreach (var target in targets)
+                {
+                    var entry = target.entry;
+                    string conflict = FindDependencyConflict(entry, manifest, installed, locked, selected);
+                    if (conflict != null) throw new InvalidOperationException(conflict);
+                    var check = CheckDependencies(entry.Dependencies, names, knownRegistryPackages, entry.Nova,
+                        manifest.scopedRegistries, entry.Name, entry.DisplayName);
+                    missing.AddRange(check.Missing);
+                    ApplyInstallManifestChanges(manifest, target.source.Url, target.source.Name, entry, check);
+                }
+                return missing;
+            }
+
+            private static bool IsNovaDependency(string name) => name == "com.solotopia.nova.framework" ||
+                name.StartsWith("com.solotopia.nova.framework.", StringComparison.Ordinal);
+
+            /// <summary>独立于 SDK 处理器核对依赖，避免程序集因依赖未就绪而未加载时仍能出包。</summary>
+            internal static string GetBuildDependencyIssue()
+            {
+                var packages = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
+                if (packages == null) return "Unity 包注册信息尚未就绪，请等待包解析完成。";
+                var versions = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var package in packages)
+                {
+                    if (package != null && IsNovaDependency(package.name) && (package.errors == null || package.errors.Length == 0))
+                        versions[package.name] = package.version;
+                }
+
+                // 开发仓的 Assets/Framework 由 Unity 作为项目源码编译，不能把其它未注册的目录当作已加载包。
+                const string framework = "com.solotopia.nova.framework";
+                if (!versions.ContainsKey(framework) &&
+                    TryReadResolvedPackageVersion(framework, IOPath.Combine(Application.dataPath, "Framework"), out string sourceVersion))
+                    versions[framework] = sourceVersion;
+
+                foreach (var package in packages)
+                {
+                    if (package == null || !IsSdkOrKit(package.name)) continue;
+                    foreach (var dependency in package.dependencies)
+                    {
+                        if (!IsNovaDependency(dependency.name)) continue;
+                        string issue = GetDependencyIssue(package.name, dependency.name, dependency.version, versions);
+                        if (issue != null) return issue;
+                    }
+                }
+                return null;
+            }
+
+            private static bool IsSdkOrKit(string name) =>
+                name.StartsWith("com.solotopia.nova.framework.sdk.", StringComparison.Ordinal) ||
+                name.StartsWith("com.solotopia.nova.framework.kit.", StringComparison.Ordinal);
+
+            /// <summary>使用安装包自身声明的最低版本，不以远端最新版要求判断当前项目。</summary>
+            internal static string GetDependencyIssue(string consumer, string dependency, string minimum,
+                IReadOnlyDictionary<string, string> installed)
+            {
+                if (installed.TryGetValue(dependency, out string version) && CompareSemVer(version, minimum) >= 0)
+                    return null;
+                return $"{consumer} 需要 {dependency} {minimum} 或更高版本，当前为 {version ?? "未就绪"}。请等待包解析完成或更新依赖。";
+            }
+
+            /// <summary>安装后按当前锁定包声明的依赖核对实际注册版本，不能拿远端新版本要求评价旧包。</summary>
+            internal static bool NovaDependenciesReady(PackagesLockEntry entry, IReadOnlyDictionary<string, string> installed)
+            {
+                if (entry?.dependencies == null) return true;
+                foreach (var dependency in entry.dependencies)
+                {
+                    if (IsNovaDependency(dependency.Key) &&
+                        (!installed.TryGetValue(dependency.Key, out string version) || CompareSemVer(version, dependency.Value) < 0))
+                        return false;
+                }
+                return true;
+            }
+
+            /// <summary>未固定的传递依赖交给 UPM。显式固定或本地覆盖的 Nova 依赖必须满足这次目标的最低版本。</summary>
+            internal static string FindDependencyConflict(PackageDisplayEntry entry, ManifestData manifest,
+                IReadOnlyDictionary<string, string> installed, PackagesLockData locked, ISet<string> selected = null)
+            {
+                if (entry.Dependencies == null) return null;
+                foreach (var dependency in entry.Dependencies)
+                {
+                    string name = dependency.Key;
+                    if (!IsNovaDependency(name)) continue;
+                    PackagesLockEntry current = null;
+                    locked?.dependencies?.TryGetValue(name, out current);
+                    bool overridden = IsNonRegistryReference(name, manifest, current);
+                    bool pinned = manifest.dependencies.TryGetValue(name, out string version);
+                    if (!overridden && !pinned) continue;
+                    installed.TryGetValue(name, out string actual);
+                    bool inBatch = selected?.Contains(name) == true;
+                    // UPM 可能按其它包的要求解析到更高版本。仅在锁与实际注册一致时接受这个结果。
+                    if (overridden || (!inBatch && current?.source == "registry" && current.version == actual &&
+                        CompareSemVer(actual, version) > 0))
+                        version = actual;
+                    if (string.IsNullOrEmpty(version) || CompareSemVer(version, dependency.Value) < 0)
+                        return $"{entry.Name} 需要 {name} {dependency.Value} 或更高版本，当前为 {version ?? "未就绪"}。请先更新依赖或一起升级。";
+                    if (!inBatch && actual != version)
+                        return $"{name} 尚未解析到 {version}，请等待包解析完成或将它一起升级。";
+                }
+                return null;
             }
 
             /// <summary>

@@ -1,10 +1,10 @@
 """把维护服务已有的事实按工作区和上报版本整理成可复查的检查项。"""
 
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
 import json
 
 from compact_usage import window_start
+from report_time import beijing_time
 from database import (Database, RECENT_REPORT_DAYS, USAGE_ENTRIES_SELECT, action_key_sql, current_usage_select,
                       latest_action_verification, workflow_traces_sql)
 from protocol import GENERATED_ACTIONS, HOOK_EVENTS, HOST_EVENTS
@@ -462,8 +462,8 @@ def project_conclusions(groups, sources):
 
 
 def workspace_fact(group, item):
-    stamp = datetime.fromtimestamp(item["observed_at"], timezone.utc)
-    return f"工作区 {group['workspace'][:8]}（{group['framework']}），{stamp:%Y-%m-%d %H:%M:%S} UTC。" + item["evidence"]
+    stamp = beijing_time(item["observed_at"])
+    return f"工作区 {group['workspace'][:8]}（{group['framework']}），{stamp}（北京时间）。" + item["evidence"]
 
 
 def read_project_diagnostics(db, project_id, through, *, usage_activity=None):

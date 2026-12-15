@@ -51,7 +51,8 @@ namespace NovaFramework.Editor
                 }
 
                 /// <summary>
-                /// 共用顺序执行链；窗口仅在上传尚未开始的检查点恢复，CLI 与 Job 不自动重放。
+                /// 共用顺序执行链；独立热更在编译、打资源及部署前复核目标主包。
+                /// 窗口仅在上传尚未开始的检查点恢复，CLI 与 Job 不自动重放。
                 /// </summary>
                 internal static async UniTask RunBatchCoreAsync(Batch batch, IPipifyProgressReporter reporter,
                     IReadOnlyDictionary<string, string> overrides, CancellationToken ct, WindowUploadCheckpoint checkpoint)
@@ -89,6 +90,7 @@ namespace NovaFramework.Editor
                     // HybridCLR Generate 与 Player 构建可能请求脚本编译；窗口上传前单独交接重载，不能假设整批没有重载。
                     try
                     {
+                        string hotUpdateReport = RestoreHotUpdateReport(batch, checkpoint);
                         PipifySettingsSO settings = FindSettingsContaining(batch);
                         if (!ReferenceEquals(settings, frozenSettings))
                         {
@@ -140,6 +142,13 @@ namespace NovaFramework.Editor
                                 Stopwatch sw = new Stopwatch();
                                 try
                                 {
+                                    // 先让 export.config 落地。独立热更按实际导出的渠道和环境核对，不暗改开关。
+                                    if (RequiresHotUpdateBaseline(batch, i, hotUpdateReport != null) ||
+                                        (hotUpdateReport != null && checkpoint?.NextStepIndex == i))
+                                    {
+                                        hotUpdateReport = PipifySteps.HotUpdateBaseline.Capture(frozenMasterGuid, Config.RuntimeProvider.GetCurrent())
+                                            .RequireMatch(EditorUserBuildSettings.development, hotUpdateReport);
+                                    }
                                     if ((checkpoint == null || checkpoint.NextStepIndex != i) && reporter is WindowReporter windowReporter &&
                                         string.Equals(item.StepId, "googleplay.upload_aab", StringComparison.Ordinal) &&
                                         buildState.LatestArtifact != null)
@@ -148,7 +157,7 @@ namespace NovaFramework.Editor
                                         var uploadInput = PipifySteps.ResolveGooglePlayInput(ctx,
                                             (PipifySteps.GooglePlayUploadParams)paramsInstance, System.IO.Path.GetDirectoryName(UnityEngine.Application.dataPath));
                                         await HandOffWindowUploadAsync(batch, i, buildState.LatestArtifact,
-                                            uploadInput, frozenMasterGuid, frozenPipifyGuid, windowReporter, ct, attempt, origin);
+                                            uploadInput, frozenMasterGuid, frozenPipifyGuid, windowReporter, ct, attempt, origin, hotUpdateReport);
                                     }
                                     object[] args = info.ParamsType == null ? new object[] { ctx } : new object[] { ctx, paramsInstance };
                                     sw.Start();
@@ -288,6 +297,46 @@ namespace NovaFramework.Editor
                     }
 
                     return null;
+                }
+
+                /// <summary>恢复上传前已检查的独立热更主包。旧检查点若跨过了热更生成而未带记录，不能补猜。</summary>
+                internal static string RestoreHotUpdateReport(Batch batch, WindowUploadCheckpoint checkpoint)
+                {
+                    if (checkpoint == null) return null;
+                    if (!string.IsNullOrWhiteSpace(checkpoint.HotUpdateReport)) return checkpoint.HotUpdateReport;
+                    for (int i = 0; i < checkpoint.NextStepIndex; i++)
+                    {
+                        if (RequiresHotUpdateBaseline(batch, i, false))
+                            throw new InvalidOperationException("[Pipify] 重载后缺少独立热更的主包标识，已停止上传，请核对已完成的步骤和主包记录。");
+                    }
+                    return null;
+                }
+
+                /// <summary>
+                /// 仅约束没有后续主包、会把 HybridCLR 产物打进资源或部署的组合。
+                /// 本地生成、只校验 link.xml 和普通资源流水线不依赖主包记录。
+                /// </summary>
+                internal static bool RequiresHotUpdateBaseline(Batch batch, int index, bool started)
+                {
+                    string step = batch.Items[index].StepId;
+                    if (started) return IsHybridCLRStep(step) || IsResourceDelivery(step);
+                    if (!IsHybridCLRStep(step) || step == "hybridclr.validate_linkxml") return false;
+
+                    bool delivers = false;
+                    for (int i = index + 1; i < batch.Items.Count; i++)
+                    {
+                        string next = batch.Items[i].StepId;
+                        if (next == "build.package") return false;
+                        if (IsResourceDelivery(next)) delivers = true;
+                    }
+                    return delivers;
+                }
+
+                /// <summary>识别使用热更产物构建资源或将资源、白名单版本发布到 CDN 的内置步骤。</summary>
+                private static bool IsResourceDelivery(string stepId)
+                {
+                    return stepId == "bundlebuilder.build" || stepId == "bundlebuilder.build_raw_file" ||
+                           stepId == "cdn.deploy" || stepId == "cdn.whitelist.deploy";
                 }
 
                 private static bool IsHybridCLRStep(string stepId)

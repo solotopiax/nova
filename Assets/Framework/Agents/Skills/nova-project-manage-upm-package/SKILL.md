@@ -37,7 +37,7 @@ description: Use when Nova 项目组要安装某个已配置 registry 包的最�
 2. 展示精确动作、包名、当前/目标版本、registry、缺失依赖、卸载消费者和清理边界。`blocked` / `not_applicable` 不得绕过。
 3. 安装、升级与卸载 Action 均可通过 MCP 执行；卸载仍含 `Destructive`，必须绑定当前一次性 PlanId 确认。Tool 缺失或 Action 未注册时返回 `blocked`，不得改用任意 C#、反射、手写 manifest 或旧 Action 绕过。
 4. 核对用户当前授权或上述长期安装授权是否覆盖精确计划；已覆盖时直接继续，不重复询问。未覆盖的动作先取得所需授权，再使用同一 action_id 调用 execute，并把当前 planId 作为 confirmation_token。任一状态漂移后重新计划并核对授权覆盖范围，不得自动重放；计划 token 不能替代授权，已有授权也不能替代当前 token。
-5. Execute 提交 Resolve 后只能报告 `partial`。Unity 稳定后用同一 action_id 验证；安装/升级必须精确命中目标 registry 版本，卸载必须同时从 direct manifest 和解析图消失。
+5. Execute 提交 Resolve 后只能报告 `partial`。Unity 稳定后用同一 action_id 验证。安装和升级须核对目标仓库、精确版本、Unity 实际注册的目标版本和锁定包声明的 Nova 直接依赖。卸载须同时从 direct manifest 和解析图消失。
 
 后台长期停留在 `partial` 时，先只读核对原回执、目标 manifest 与当前解析图。若目标写入已完成且仅解析未跟进，可按当前 live Schema 使用包外受控宿主的 Resolve 能力继续解析，再 Verify 原回执；不重新执行安装/卸载，不修改目标、registry 或其它依赖。宿主无此能力则保留 `partial`，不改用任意代码。
 

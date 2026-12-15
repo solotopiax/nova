@@ -90,7 +90,7 @@
     "只读 Plan 中冻结的动作、包名、当前版本、目标版本、registry、依赖和消费者",
     "本次有效授权依据（NA-014长期必要安装授权或其它精确用户授权），以及当前一次性PlanId/token的匹配；不能把机器token当作人类授权",
     "Execute 返回的 partial receipt，且没有自动重放",
-    "Unity 稳定后 manifest 与 packages-lock 的精确版本和 registry 来源，或卸载后的双重消失证据",
+    "Unity 稳定后 manifest 与 packages-lock 的精确版本、registry 来源、目标实际注册版本和 Nova 直接依赖的注册版本满足要求，或卸载后的双重消失证据",
     "未执行 SDK/Kit 启用、Sample、业务改动、构建、发布或 Git 操作的边界说明",
     "升级后的 CHANGELOG Important 按包分组、包内按完整 SemVer 从新到旧展示，需用户亲自阅读确认；Agent 不得自动确认或改写本地标记；安装成功与人工阅读状态分别报告。",
     "按任务选择必要PlugPals包的用途/兼容来源/版本/平台及依赖依据；已有足够能力不重复安装，多个必要包串行验收，正常传递依赖不无故提升为direct dependency"

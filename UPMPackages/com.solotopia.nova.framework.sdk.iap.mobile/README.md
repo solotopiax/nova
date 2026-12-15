@@ -1,17 +1,19 @@
 ﻿# Nova Framework - SDK - IAP - Mobile
 
 > 包名：`com.solotopia.nova.framework.sdk.iap.mobile`
-> 当前版本：`0.2.6`
+> 当前版本：`0.2.7`
 
 Google Play + iOS App Store 官方内购 Store，实现 Unity IAP 5.x 初始化、购买、Restore、服务端验单、补单、订阅到期与非消耗品持有状态。
 
 ## 安装
 
+如果升级后暂时找不到渠道，请先确认 Unity 已加载支付基础包 `com.solotopia.nova.framework.sdk.iap` 0.2.6 或更高版本。依赖就绪后渠道会自动编译。若仍缺失，请按原安装来源更新基础包，并检查它自身是否编译成功。
+
 已接入 Nova Framework 的项目可打开 `Nova → Open PlugPals → 外网仓库`，搜索并安装 `com.solotopia.nova.framework.sdk.iap.mobile`。手动配置 UPM 时使用 `https://upm.solotopiax.com`，scope 为 `com.solotopia`：
 
 ```json
 "dependencies": {
-  "com.solotopia.nova.framework.sdk.iap.mobile": "0.2.6"
+  "com.solotopia.nova.framework.sdk.iap.mobile": "0.2.7"
 }
 ```
 

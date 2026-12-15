@@ -1,7 +1,7 @@
 # Nova Framework - SDK - IAP - ThirdPay
 
 > 包名：`com.solotopia.nova.framework.sdk.iap.thirdpay`
-> 当前版本：`0.1.7`
+> 当前版本：`0.1.8`
 
 Nova 的应用内第三方支付 Store。客户端生成订单号与加密支付 URL，包内通过自有 iOS 系统浏览器桥或 Android Auth Tab / Custom Tabs 外部支付页承载支付；Android 当前调用 Unity Purchasing 5.4.4 的 `ExternalBillingProgramClient` 外部结算接口。平台计划资格和现行选择、披露及上报要求须另行核对；接入时须核对当前商品协议、支付网页参数和商户映射。
 
@@ -15,6 +15,8 @@ Android 重复点击购买时，默认在首次建单后的 30 分钟内先查�
 
 ## 安装
 
+如果升级后暂时找不到渠道，请先确认 Unity 已加载支付基础包 `com.solotopia.nova.framework.sdk.iap` 0.2.6 或更高版本。依赖就绪后渠道会自动编译。若仍缺失，请按原安装来源更新基础包，并检查它自身是否编译成功。
+
 在 Unity 中打开 `Nova/Open PlugPals`，从外网仓库查找并安装 `com.solotopia.nova.framework.sdk.iap.thirdpay`。外网仓库默认入口为 [upm.solotopiax.com](https://upm.solotopiax.com)，实际使用窗口中保存的仓库地址。
 
 当前包声明依赖 Nova Framework `0.7.13`、IAP `0.2.6`、UniTask `10.0.6` 和 Unity Purchasing `5.4.4`。Framework 从 `0.7.13` 起在 WebGL 构建预检中识别新版 ThirdPay 构建回调。支付页由包内实现，不再需要安装 UniWebView 或取得该插件授权。安装后核对 UPM 实际解析结果，再配置和导出 Runtime。下方是配置相应 registry 后的依赖片段。
@@ -22,7 +24,7 @@ Android 重复点击购买时，默认在首次建单后的 30 分钟内先查�
 ```json
 {
   "dependencies": {
-    "com.solotopia.nova.framework.sdk.iap.thirdpay": "0.1.7"
+    "com.solotopia.nova.framework.sdk.iap.thirdpay": "0.1.8"
   }
 }
 ```

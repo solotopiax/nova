@@ -1016,39 +1016,37 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 公网仓库就绪后批量调用既有安装入口，并用同一本地批次在升级完成及重载后合并重要声明。
+        /// 将用户确认的可见条目及各自来源一次交给工具层，预检失败时不提交任何包。
         /// </summary>
         private void UpgradeAll(IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries)
         {
             if (IsFetchingExternalRegistry || entries == null || entries.Count == 0 ||
-                !EditorUtility.DisplayDialog("确认一键升级", $"确认升级当前页面中的 {entries.Count} 个可升级包？", "确定", "取消"))
+                !EditorUtility.DisplayDialog("确认一键升级", $"确认升级当前页面中的 {entries.Count} 个可升级包？所有包通过检查后将一起提交。", "确定", "取消"))
             {
                 return;
             }
 
+            SubmitUpgrades(entries);
+        }
+
+        /// <summary>保留每个条目对应的仓库来源，仅在整批清单提交后提示已提交数量。</summary>
+        private void SubmitUpgrades(IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries)
+        {
             m_IsOperating = true;
-            int upgradedCount = 0;
             try
             {
-                using (EditorUtil.ImportantUpdates.BeginBatch())
+                var targets = new List<EditorUtil.PlugPals.RegistryPackageCandidate>(entries.Count);
+                foreach (var entry in entries)
                 {
-                    Dictionary<string, EditorUtil.PlugPals.RegistrySource> knownRegistryPackages = BuildKnownRegistryPackages();
-                    for (int i = 0; i < entries.Count; i++)
+                    targets.Add(new EditorUtil.PlugPals.RegistryPackageCandidate
                     {
-                        EditorUtil.PlugPals.PackageDisplayEntry entry = entries[i];
-                        if (EditorUtil.PlugPals.InstallPackage(
-                            GetManifestFullPath(),
-                            GetRegistryUrl(entry),
-                            GetRegistryName(entry),
-                            entry,
-                            knownRegistryPackages))
-                        {
-                            upgradedCount++;
-                        }
-                    }
+                        entry = entry,
+                        source = new EditorUtil.PlugPals.RegistrySource { Url = GetRegistryUrl(entry), Name = GetRegistryName(entry) }
+                    });
                 }
 
-                ShowNotification(new GUIContent($"已提交 {upgradedCount} 个包的升级"));
+                bool submitted = EditorUtil.PlugPals.InstallPackages(GetManifestFullPath(), targets, BuildKnownRegistryPackages());
+                ShowNotification(new GUIContent(submitted ? $"已提交 {entries.Count} 个包的升级" : "预检未通过，本次未升级任何包"));
             }
             catch (Exception e)
             {

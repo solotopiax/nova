@@ -1,11 +1,10 @@
 """nova-issues 采集监控层。
 
 提供协议 v2 心跳接入、断流检测、版本滞后诊断、跨组访问识别、告警汇总，
-以及供 AI 同事和自动化工具使用的只读 API 凭据管理。
+以及供 AI 同事和自动化工具使用的 API 凭据管理。
 """
 
 from contextlib import closing
-from datetime import datetime, timezone
 import hashlib
 import hmac
 import json
@@ -16,16 +15,23 @@ import threading
 import time
 from pathlib import Path
 
+import calendar_update
+import heartbeat_store
 import identity
 import patrol_rules
 import patrol_report
+import patrol_versions
+from report_time import OFFSET, beijing_day
 from registries import package_version
+from work_calendar import WorkCalendar
 
-HEARTBEAT_STALE_SECONDS = 24 * 3600
+HEARTBEAT_STALE_SECONDS = 8 * 3600
 LATEST_FRAMEWORK_PACKAGE = "com.solotopia.nova.framework"
 
 DEFAULT_SETTINGS = {
-    "heartbeat_interval_seconds": 1800,
+    "heartbeat_interval_seconds": 180,
+    "heartbeat_check_seconds": 60,
+    "heartbeat_window_seconds": 86400,
     "heartbeat_stale_seconds": HEARTBEAT_STALE_SECONDS,
     "heartbeat_warning_seconds": 4 * 3600,
     "patrol_interval_seconds": 300,
@@ -58,12 +64,15 @@ def monitor_settings(path):
                     not (order := package_version(v)) or not order[3] or "+" in v for v in fixes):
                 raise ValueError("major_fix_versions 只接受正式版号列表。")
             settings["major_fix_versions"] = list(dict.fromkeys(fixes))
-        limits = {"cold_module_days": 3650, "cross_group_percent": 100, "version_lag_releases": 10000}
+        limits = {"heartbeat_window_seconds": 86400, "cold_module_days": 3650,
+                  "cross_group_percent": 100, "version_lag_releases": 10000}
         if not isinstance(overrides, dict) or any(
                 key not in settings or type(value) is not int or not 1 <= value <= limits.get(key, 31536000)
                 for key, value in overrides.items()):
             raise ValueError("monitor.json 仅接受已知配置项，请检查整数范围和单位。")
         settings.update(overrides)
+        if settings["heartbeat_warning_seconds"] >= settings["heartbeat_stale_seconds"]:
+            raise ValueError("心跳预警阈值必须小于断流阈值。")
     return settings
 
 
@@ -75,6 +84,7 @@ CRITICAL_FIXES = (
     ("0.7.27", ("Reloading Domain 卡死修复（AgentSkills 检查线程退出）",)),
 )
 
+HEARTBEAT_RULES = ("no-heartbeat", "stream-broken", "send-failures")
 ALERT_RULES = ("stream-broken", "no-heartbeat", "version-lag", "send-failures", "cross-group",
                "hook-trust", "cold-modules", "major-fix")
 ALERT_SEVERITIES = {"high", "medium", "low", "info"}
@@ -93,11 +103,20 @@ class Monitor:
             self.settings["heartbeat_stale_seconds"] = stale_seconds
         self.stale_seconds = self.settings["heartbeat_stale_seconds"]
         self.stop = threading.Event()
+        self._patrol_requested = threading.Event()
         self.thread = None
         self.last_error = None
         self.last_patrol = None
         self.lock = threading.Lock()
+        self._round_lock = threading.Lock()
+        self._pending_calendar = None
+        self.metrics = {"interval_seconds": self.settings["patrol_interval_seconds"],
+                        "heartbeat_check_seconds": self.settings["heartbeat_check_seconds"],
+                        "warning_seconds": self.settings["heartbeat_warning_seconds"],
+                        "stale_seconds": self.stale_seconds,
+                        "full_at": None, "heartbeat_at": None, "full_ms": None, "heartbeat_ms": None}
         self._init()
+        self.calendar_updater = calendar_update.Updater(self.connect, self._on_calendar_update)
         self.sync_identity()
 
     def sync_identity(self):
@@ -119,6 +138,10 @@ class Monitor:
 
     def _init(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        cursor = 0
+        if self.database is not None:
+            with self.database.connect() as main:
+                cursor = main.execute("SELECT heartbeat_id FROM identity_sync WHERE id=1").fetchone()[0]
         with self.lock, closing(self.connect()) as db, db:
             db.executescript(
                 """
@@ -143,6 +166,10 @@ class Monitor:
                 CREATE TABLE IF NOT EXISTS patrol_snapshot(
                     id INTEGER PRIMARY KEY CHECK(id=1),
                     generated_at INTEGER NOT NULL,
+                    payload TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS patrol_versions(
+                    project TEXT PRIMARY KEY,
                     payload TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS api_tokens(
@@ -182,8 +209,26 @@ class Monitor:
                 db.execute("ALTER TABLE alert_states ADD COLUMN pending_hooks TEXT")
             if "context" not in {r[1] for r in db.execute("PRAGMA table_info(alert_events)")}:
                 db.execute("ALTER TABLE alert_events ADD COLUMN context TEXT")
-            row = db.execute("SELECT generated_at FROM patrol_snapshot WHERE id=1").fetchone()
-            self.last_patrol = row[0] if row else None
+            self.calendar = WorkCalendar.install(db)
+            calendar_update.install(db)
+            heartbeat_store.install(db, self.calendar, identity_cursor=cursor)
+            self.calendar_warning = calendar_update.warning(db, int(time.time()))
+            row = db.execute("SELECT generated_at,payload FROM patrol_snapshot WHERE id=1").fetchone()
+            if row:
+                self.last_patrol = row[0]
+                previous = json.loads(row[1])
+                self.metrics.update(full_at=previous.get("full_generated_at", row[0]), heartbeat_at=row[0])
+
+    def _on_calendar_update(self, calendar):
+        # 只在轮次之间替换日历，同一轮内项目、版本和覆盖率共用相同工作时段。
+        with self.lock:
+            self._pending_calendar = calendar
+        self.request_patrol()
+
+    def calendar_report(self, year):
+        with closing(self.connect()) as db:
+            data = calendar_update.report(db, year, int(time.time()))
+        return dict(data, patrol=self.metrics)
 
     def start(self):
         """启动时立即巡检，失败保留上次完整结果，下一周期自动重试。"""
@@ -191,158 +236,268 @@ class Monitor:
             self.thread = threading.Thread(target=self._run, name="nova-issues-patrol", daemon=True)
             self.thread.start()
 
+    def request_patrol(self):
+        """快照提交后唤醒唯一的巡检线程，上报请求不等待巡检。"""
+        self._patrol_requested.set()
+
     def _run(self):
+        """唯一调度线程。定时心跳复查不推迟全量巡检，也不重复核销无关规则。"""
+        full_due = heartbeat_due = 0
         while not self.stop.is_set():
+            delay = min(full_due, heartbeat_due) - time.monotonic()
+            if delay > 0 and self._patrol_requested.wait(delay):
+                # 从首次唤醒起合并一秒内的连续上报，持续写入也不会推迟巡检。
+                self.stop.wait(min(1, max(0, full_due - time.monotonic())))
+            full = time.monotonic() >= full_due or self._patrol_requested.is_set()
+            if full:
+                self._patrol_requested.clear()
+            if self.stop.is_set():
+                return
             try:
-                self.patrol()
+                if full:
+                    self.patrol()
+                else:
+                    self.check_heartbeats()
             except Exception as exc:
                 self.last_error = type(exc).__name__
                 logging.exception("采集巡检失败，将在下一周期重试")
-            self.stop.wait(self.settings["patrol_interval_seconds"])
+            now = time.monotonic()
+            if full:
+                full_due = now + self.settings["patrol_interval_seconds"]
+            heartbeat_due = now + self.settings["heartbeat_check_seconds"]
+            try:
+                self.calendar_updater.check(int(time.time()))
+            except Exception:
+                logging.exception("工作日历更新检查失败")
 
     def close(self):
         self.stop.set()
+        self._patrol_requested.set()
         if self.thread is not None:
             self.thread.join()
+        self.calendar_updater.close()
 
     def record_heartbeat(self, project, event):
-        data = event["data"]
         with self.lock, closing(self.connect()) as db, db:
-            db.execute(
-                """INSERT INTO heartbeats(project, workspace, framework, unity, reporter, os, session,
-                                          package_name, failure_reasons, observed_at, received_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                (project, event["workspace"], data["framework"], data["unity"], data["reporter"],
-                 data["os"], data.get("session", "editor"), data.get("package_name"),
-                 json.dumps(data.get("failure_reasons", ()), ensure_ascii=False),
-                 event["observed_at"], int(time.time())),
-            )
+            now = int(time.time())
+            previous = db.execute("SELECT framework,observed_at FROM heartbeats WHERE project=? AND workspace=?",
+                                  (project, event["workspace"])).fetchone()
+            added = heartbeat_store.record(db, project, event, now)
         self.sync_identity()
-        return True
-
-    # ---- 查询 ----
-
-    @staticmethod
-    def _include_report_heartbeats(db, reports):
-        """普通入口接收的少量 v2 心跳只投影到本轮临时表，不挂接主库。"""
-        db.execute("""CREATE TEMP TABLE report_beats AS SELECT id,project,workspace,observed_at,received_at,
-                      framework,unity,reporter,os,session,failure_reasons FROM heartbeats WHERE 0""")
-        db.executemany("INSERT INTO report_beats VALUES(?,?,?,?,?,?,?,?,?,?,?)", reports)
-        db.execute("""CREATE TEMP VIEW patrol_beats AS
-            SELECT id,project,workspace,observed_at,received_at,framework,unity,reporter,os,session,failure_reasons
-            FROM heartbeats UNION ALL SELECT * FROM report_beats""")
-
-    def _quality(self, db, project, now):
-        """按项目统计最近一个断流窗口，同一时段多工作区只算一次覆盖。"""
-        interval = self.settings["heartbeat_interval_seconds"]
-        expected = (self.stale_seconds + interval - 1) // interval
-        slots, reasons = set(), {}
-        total = clean = 0
-        for row in db.execute("""SELECT observed_at, failure_reasons FROM patrol_beats
-                                 WHERE project=? AND observed_at>? AND observed_at<=?""",
-                              (project, now - self.stale_seconds, now)):
-            total += 1
-            slots.add((now - row["observed_at"]) // interval)
-            failures = json.loads(row["failure_reasons"] or "[]")
-            if not failures:
-                clean += 1
-            for failure in failures:
-                key = failure["code"], failure["target"]
-                item = reasons.setdefault(key, {"code": key[0], "target": key[1], "count": 0, "last_observed_at": 0})
-                item["count"] += 1
-                item["last_observed_at"] = max(item["last_observed_at"],
-                                               failure.get("last_observed_at", row["observed_at"]))
-        # 客户端仅提供当前失败状态，不能据此反推真实请求总数。
-        return {"window_seconds": self.stale_seconds, "heartbeat_count": total,
-                "expected_slots": expected, "received_slots": len(slots),
-                "heartbeat_delivery_rate": round(len(slots) / expected, 4),
-                "clean_heartbeat_rate": round(clean / total, 4) if total else None,
-                "failure_reasons": [reasons[key] for key in sorted(reasons)]}
+        # 工作区首次出现或换版时重建分组。日常同版心跳走轻量复查，迟到的心跳不能切回旧版。
+        if (added and event["observed_at"] <= now and
+                (not previous or (previous["framework"] != event["data"]["framework"] and
+                                  previous["observed_at"] <= event["observed_at"]))):
+            self.request_patrol()
+        return added
 
     @staticmethod
-    def _projects(db):
-        """缺失心跳时，优先用最近环境快照中实际载入的版本诊断，不把快照当作心跳。"""
-        return db.execute("""
-                SELECT p.id,p.name,p.team,r.observed_at,r.kind,
+    def _reports(main):
+        """兼容普通上报入口。先持久化聚合及待确认项，再用回执替换主库中的原始心跳。"""
+        return main.execute("""
+            SELECT rowid,project_id,workspace,observed_at,received_at,json_extract(payload,'$.framework'),
+                   json_extract(payload,'$.unity'),json_extract(payload,'$.reporter'),
+                   json_extract(payload,'$.os'),COALESCE(json_extract(payload,'$.session'),'editor'),
+                   json_extract(payload,'$.failure_reasons'),json_extract(payload,'$.environment_snapshot_id'),
+                   json_extract(payload,'$.environment_checked_at'),id,digest,json_extract(payload,'$.package_name'),
+                   COALESCE(json_extract(payload,'$.__identity_deferred'),0)
+            FROM reports WHERE kind='heartbeat' ORDER BY rowid""").fetchall()
+
+    def _prepare(self, db, now):
+        with self.database.connect() as main:
+            reports = self._reports(main)
+        with self.lock, db:
+            pending = heartbeat_store.pending_receipts(db)
+            receipts = list(dict.fromkeys([*pending, *heartbeat_store.prepare(db, reports, now)]))
+            self.calendar_warning = calendar_update.warning(db, now)
+        if receipts:
+            self.database.acknowledge_heartbeats(receipts)
+            with self.lock, db:
+                heartbeat_store.acknowledge(db, receipts)
+        self.sync_identity()
+        db.execute("BEGIN")
+
+    @staticmethod
+    def _activity(main, now):
+        # 每个来源各取一条。心跳和 MCP 保活不能证明有人在操作，压缩过的调用仍要算。
+        return dict(main.execute("""
+            SELECT p.id, NULLIF(MAX(
+                COALESCE((SELECT r.observed_at FROM reports r
+                    WHERE r.project_id=p.id AND r.observed_at<=:now
+                      AND r.kind IN ('snapshot','usage','implementation','workflow','issue','task')
+                      AND (r.kind!='implementation' OR COALESCE(json_extract(r.payload,'$.stage'),'')!='unity-mcp-connection')
+                    ORDER BY r.observed_at DESC LIMIT 1),0),
+                COALESCE((SELECT MAX(last_used) FROM usage_rollups WHERE project_id=p.id AND last_used<=:now),0),
+                COALESCE((SELECT MAX(observed_at) FROM studio_events WHERE project_id=p.id AND observed_at<=:now),0)
+            ),0) FROM projects p WHERE p.screened=0""", {"now": now}))
+
+    @staticmethod
+    def _projects(db, now):
+        """按快照列表的顺序取最近有效版本，缺少快照时才用实施或问题记录。"""
+        # 两次按时间倒查，找到有效快照就不再查后备记录，避免把所有历史上报按类型重排。
+        latest = """SELECT s.rowid FROM reports s WHERE s.project_id=p.id AND s.kind IN ({kinds}) AND s.observed_at<=:now
+                    AND (json_extract(s.payload,'$.editor_framework') NOT IN ('','unknown')
+                         OR json_extract(s.payload,'$.framework') NOT IN ('','unknown'))
+                    ORDER BY s.observed_at DESC,s.received_at DESC,s.rowid DESC LIMIT 1"""
+        return db.execute(f"""
+                SELECT p.id,p.name,p.team,r.observed_at,r.received_at,r.kind,
+                       json_extract(r.payload,'$.unity') AS unity,
                        COALESCE(NULLIF(NULLIF(json_extract(r.payload,'$.editor_framework'),''),'unknown'),
                                 json_extract(r.payload,'$.framework')) AS framework
-                FROM projects p LEFT JOIN reports r ON r.rowid=(
-                    SELECT s.rowid FROM reports s WHERE s.project_id=p.id
-                        AND s.kind IN ('snapshot','implementation','issue')
-                        AND (json_extract(s.payload,'$.editor_framework') NOT IN ('','unknown')
-                             OR json_extract(s.payload,'$.framework') NOT IN ('','unknown'))
-                    ORDER BY s.observed_at DESC,s.received_at DESC,s.rowid DESC LIMIT 1)
-                WHERE p.screened=0 ORDER BY p.name,p.id""").fetchall()
+                FROM projects p LEFT JOIN reports r ON r.rowid=COALESCE(
+                    ({latest.format(kinds=":snapshot")}), ({latest.format(kinds=":implementation,:issue")}))
+                WHERE p.screened=0 ORDER BY p.name,p.id""",
+                {"now": now, "snapshot": "snapshot", "implementation": "implementation", "issue": "issue"}).fetchall()
 
-    def _latest_heartbeat(self, db, project):
+    def _latest_heartbeat(self, db, project, now):
+        """与分版本巡检使用相同观察截止时间，未来心跳不能提前解除断流。"""
         return db.execute(
-            """SELECT * FROM patrol_beats WHERE project=? ORDER BY observed_at DESC, received_at DESC, id DESC LIMIT 1""",
-            (project,),
+            """SELECT * FROM heartbeats WHERE project=? AND observed_at<=?
+               ORDER BY observed_at DESC, received_at DESC, id DESC LIMIT 1""",
+            (project, now),
         ).fetchone()
 
-    def _project_health(self, db, project, now, latest, versions):
+    def _heartbeat_health(self, db, project_id, now, activity):
+        heartbeat = self._latest_heartbeat(db, project_id, now)
+        at = heartbeat["observed_at"] if heartbeat else None
+        work_age = self.calendar.seconds(at, now) if heartbeat else None
+        stale = work_age is None or work_age >= self.stale_seconds
+        warning = work_age is not None and work_age >= self.settings["heartbeat_warning_seconds"]
+        active = activity is not None and (at is None or activity > at) and (
+            self.calendar.seconds(activity, now) < self.stale_seconds)
+        status = ("missing" if at is None else "channel-failure" if stale and active else
+                  "inactive" if stale else "warning" if warning else "normal")
+        failures = json.loads(heartbeat["failure_reasons"] or "[]") if heartbeat else []
+        return heartbeat, dict(
+            heartbeat_at=at, heartbeat_age=now - at if at is not None else None,
+            heartbeat_work_age=work_age, heartbeat_warning=warning, heartbeat_stale=stale,
+            heartbeat_status=status, last_activity_at=activity,
+            quality=heartbeat_store.quality(db, project_id, now, self.settings, self.calendar),
+            reporter=heartbeat["reporter"] if heartbeat else None, os=heartbeat["os"] if heartbeat else None,
+            session=heartbeat["session"] if heartbeat else None,
+            failure_codes=sorted({item["code"] for item in failures}))
+
+    def _project_health(self, db, project, now, latest, versions, activity):
         """以同一巡检时刻计算心跳年龄、失败分布及版本证据。"""
         project_id = project["id"]
-        heartbeat = self._latest_heartbeat(db, project_id)
-        age = max(0, now - heartbeat["observed_at"]) if heartbeat else None
-        stale = age is None or age > self.stale_seconds
-        framework = heartbeat["framework"] if heartbeat else None
-        source = "heartbeat" if heartbeat else None
-        if project["framework"] and (not heartbeat or framework == "unknown" or
-                                     (stale and project["observed_at"] > heartbeat["observed_at"])):
-            framework, source = project["framework"], project["kind"]
+        heartbeat, health = self._heartbeat_health(db, project_id, now, activity)
+        stale = health["heartbeat_stale"]
+        # 版本看采样时间，心跳覆盖和断流只看真实心跳。补发旧快照不能回退版本。
+        version, source = heartbeat, "heartbeat" if heartbeat else None
+        if project["framework"]:
+            newer = not heartbeat or (project["observed_at"], project["received_at"]) > (
+                heartbeat["observed_at"], heartbeat["received_at"])
+            if not heartbeat or heartbeat["framework"] == "unknown" or (newer and (project["kind"] == "snapshot" or stale)):
+                version, source = project, project["kind"]
+        framework = version["framework"] if version else None
         defect = REPORTING_DEFECTS[LATEST_FRAMEWORK_PACKAGE].get(framework)
-        health = {
+        health.update({
             "id": project_id, "name": project["name"], "team": project["team"],
-            "heartbeat_stale": stale, "heartbeat_warning": age is not None and age > self.settings["heartbeat_warning_seconds"],
-            "quality": self._quality(db, project_id, now),
             "framework_source": source,
+            "framework_observed_at": version["observed_at"] if version else None,
             "known_defect": ({"label": "疑似已知缺陷版本", "package": LATEST_FRAMEWORK_PACKAGE,
                               "version": framework, **defect} if defect else None),
-            "heartbeat_at": None, "heartbeat_age": None,
-            "framework": framework, "unity": None, "reporter": None, "os": None,
-            "failure_codes": [], "cross_group": False,
+            "framework": framework, "unity": version["unity"] if version else None, "cross_group": False,
             "version_lag": patrol_rules.version_gap(framework, latest, versions, CRITICAL_FIXES,
                                                     self.settings["version_lag_releases"]),
-        }
-        if heartbeat is None:
-            return health
-        health.update(
-            heartbeat_at=heartbeat["observed_at"],
-            heartbeat_age=age,
-            unity=heartbeat["unity"],
-            reporter=heartbeat["reporter"],
-            os=heartbeat["os"],
-            session=heartbeat["session"],
-        )
-        failures = json.loads(heartbeat["failure_reasons"] or "[]")
-        health["failure_codes"] = sorted({item.get("code") for item in failures})
+        })
         return health
 
+    def _heartbeat_alerts(self, health, alerts, checked):
+        pid, name, team = health["id"], health["name"], health["team"]
+        at = health["heartbeat_at"]
+        checked.add(f"no-heartbeat:{pid}")
+        if at is not None:
+            checked.update((f"stream-broken:{pid}", f"send-failures:{pid}"))
+        if health["heartbeat_stale"]:
+            rule = "no-heartbeat" if at is None else "stream-broken"
+            severity = "low" if at is None else "high"
+            if at is None:
+                title, detail = "尚无心跳数据", "项目已登记但从未收到协议 v2 心跳上报。"
+            else:
+                detail = f"最近一次心跳后已累计 {health['heartbeat_work_age'] // 60} 分钟工作时间。"
+                if health["heartbeat_status"] == "channel-failure":
+                    title = "心跳链路异常"
+                    detail += "仍有其他操作或快照上报，请优先检查心跳发送和鉴权。"
+                else:
+                    title = "疑似上报断流"
+                    detail += "近期也未观察到其他活动，请先确认项目是否仍在使用。"
+            evidence = {"last_heartbeat_at": at, "framework": health["framework"],
+                        "framework_source": health["framework_source"], "unity": health["unity"],
+                        "last_activity_at": health["last_activity_at"], "status": health["heartbeat_status"]}
+            defect = health["known_defect"]
+            if defect:
+                title = defect["label"]
+                detail += (f" Framework {health['framework']}：{defect['reason']}"
+                           f"修复版本：{defect['fixedIn']}。不能据此判定项目离线。")
+                evidence["known_defect"] = defect
+            alerts.append(self._alert(rule, severity, pid, name, team, title, detail, evidence))
+        if health["failure_codes"]:
+            codes = "、".join(health["failure_codes"][:6])
+            alerts.append(self._alert("send-failures", "medium", pid, name, team, "本地上报失败",
+                                      f"最近心跳携带失败原因：{codes}。", {"codes": health["failure_codes"]}))
+
+    def check_heartbeats(self):
+        """轻量复查沿用上轮非心跳结果，不访问包仓库、历史快照或模块排行。"""
+        with self._round_lock:
+            started = time.monotonic()
+            now = int(time.time())
+            with closing(self.connect()) as db:
+                self._prepare(db, now)
+                with self.database.connect() as main:
+                    activities = self._activity(main, now)
+                prior = db.execute("SELECT payload FROM patrol_snapshot WHERE id=1").fetchone()
+                if not prior:
+                    return
+                snapshot = json.loads(prior[0])
+                rows = [p for p in snapshot["projects"] if p["id"] in activities]
+                alerts = [a for a in snapshot["alerts"] if a["project"] in activities
+                          and a["rule"] not in HEARTBEAT_RULES]
+                checked = set()
+                for row in rows:
+                    pid = row["id"]
+                    latest, heartbeat = self._heartbeat_health(db, pid, now, activities[pid])
+                    row.update(heartbeat)
+                    if latest and latest["observed_at"] > (row.get("framework_observed_at") or 0):
+                        if latest["framework"] == row.get("framework"):
+                            row.update(framework_source="heartbeat", framework_observed_at=latest["observed_at"],
+                                       unity=latest["unity"])
+                        elif latest["framework"] != "unknown":
+                            # 普通上报入口及延后生效的心跳也可能首次带来新版本。
+                            self.request_patrol()
+                    self._heartbeat_alerts(row, alerts, checked)
+                version_rows = list(patrol_versions.refresh_heartbeats(db, now, self.calendar))
+            self._save(alerts, rows, checked, now, version_rows, started,
+                       full_at=snapshot.get("full_generated_at", snapshot["generated_at"]))
+
     def patrol(self):
-        """只由巡检任务计算规则，所有读者共享最近一次完整结果。"""
+        """完整巡检也包含本轮心跳判断。"""
+        with self._round_lock:
+            with self.lock:
+                if self._pending_calendar is not None:
+                    self.calendar, self._pending_calendar = self._pending_calendar, None
+            self._full_patrol(time.monotonic())
+
+    def _full_patrol(self, started):
         latest = self.latest_framework() if self.latest_framework else None
         versions = self.framework_releases() if latest and self.framework_releases else None
         now = int(time.time())
         alerts, rows, checked = [], [], set()
-        self.sync_identity()
-        with self.database.connect() as main:
-            main.execute("BEGIN")
-            projects = self._projects(main)
-            hooks = patrol_rules.hook_status(main, now)
-            ratios = patrol_rules.access_ratios(main, now, self.settings["cross_group_percent"])
-            cold = patrol_rules.cold_modules(main, now, self.settings["cold_module_days"])
-            reports = main.execute("""
-                SELECT rowid,project_id,workspace,observed_at,received_at,json_extract(payload,'$.framework'),
-                       json_extract(payload,'$.unity'),json_extract(payload,'$.reporter'),
-                       json_extract(payload,'$.os'),COALESCE(json_extract(payload,'$.session'),'editor'),
-                       json_extract(payload,'$.failure_reasons')
-                FROM reports WHERE kind='heartbeat'""").fetchall()
         with closing(self.connect()) as db:
-            self._include_report_heartbeats(db, reports)
+            self._prepare(db, now)
+            with self.database.connect() as main:
+                main.execute("BEGIN")
+                projects = self._projects(main, now)
+                hooks = patrol_rules.hook_status(main, now)
+                ratios = patrol_rules.access_ratios(main, now, self.settings["cross_group_percent"])
+                cold = patrol_rules.cold_modules(main, now, self.settings["cold_module_days"])
+                captured = patrol_versions.capture(main, now, self.settings)
+                activities = self._activity(main, now)
+            version_rows = list(patrol_versions.freeze(db, captured, now, latest, versions, CRITICAL_FIXES,
+                                                       self.settings, self.calendar))
             for project in projects:
                 project_id, name, team = project["id"], project["name"], project["team"]
-                health = self._project_health(db, project, now, latest, versions)
+                health = self._project_health(db, project, now, latest, versions, activities[project_id])
                 health.update(hook_trust=hooks[project_id], cross_group_ratio=ratios.get(project_id),
                               cold_modules=cold.get(project_id))
 
@@ -353,26 +508,7 @@ class Monitor:
                     checked.add(f"{rule}:{project_id}")
 
                 rows.append(health)
-                age = health["heartbeat_age"]
-                check("no-heartbeat")
-                if age is not None:
-                    check("stream-broken")
-                    check("send-failures")
-                if health["heartbeat_stale"]:
-                    defect = health["known_defect"]
-                    rule = "no-heartbeat" if age is None else "stream-broken"
-                    severity = "low" if age is None else "high"
-                    title = "尚无心跳数据" if age is None else "疑似上报断流"
-                    detail = ("项目已登记但从未收到协议 v2 心跳上报。" if age is None else
-                              f"最后心跳距今 {age // 60} 分钟，请核对客户端上报链路。")
-                    evidence = {"last_heartbeat_at": health["heartbeat_at"], "framework": health["framework"],
-                                "framework_source": health["framework_source"], "unity": health["unity"]}
-                    if defect:
-                        title = defect["label"]
-                        detail += (f" Framework {health['framework']}：{defect['reason']}"
-                                   f"修复版本：{defect['fixedIn']}。不能据此判定项目离线。")
-                        evidence["known_defect"] = defect
-                    alert(rule, severity, title, detail, evidence)
+                self._heartbeat_alerts(health, alerts, checked)
                 lag = health["version_lag"]
                 matched = bool(latest and versions and latest in versions and health["framework"] == latest
                                and package_version(latest) and package_version(latest)[3])
@@ -390,10 +526,6 @@ class Monitor:
                     if lag["missed_fixes"]:
                         detail += " 错过：" + "；".join(lag["missed_fixes"][:4])
                     alert("version-lag", "medium", "框架版本滞后", detail, lag)
-                if health["failure_codes"]:
-                    codes = "、".join(health["failure_codes"][:6])
-                    alert("send-failures", "medium", "本地上报失败", f"最近心跳携带失败原因：{codes}。",
-                          {"codes": health["failure_codes"]})
                 trust = health["hook_trust"]
                 if trust["comparable"]:
                     check("hook-trust")
@@ -417,20 +549,36 @@ class Monitor:
                     alert("cross-group", "low", "跨组工作区占比偏高",
                           f"近 {ratio['window_days']} 天 {ratio['external']}/{ratio['active']} 个活跃工作区跨组"
                           f"（{ratio['ratio']:.1%}），超过 {ratio['threshold_percent']}%。", ratio)
-        alerts.sort(key=lambda item: ({"high": 0, "medium": 1, "low": 2, "info": 3}[item["severity"]],
-                                      item["observed_at"]), reverse=False)
-        snapshot = {"alerts": alerts, "projects": rows, "generated_at": now, "settings": self.settings}
+        self._save(alerts, rows, checked, now, version_rows, started)
+
+    def _save(self, alerts, rows, checked, now, version_rows, started, *, full_at=None):
+        full = full_at is None
+        alerts.sort(key=lambda a: ({"high": 0, "medium": 1, "low": 2, "info": 3}[a["severity"]], a["observed_at"]))
+        snapshot = {"alerts": alerts, "projects": rows, "generated_at": now, "settings": self.settings,
+                    "full_generated_at": now if full else full_at}
         with self.lock, closing(self.connect()) as db, db:
             db.execute("INSERT OR REPLACE INTO patrol_snapshot(id,generated_at,payload) VALUES(1,?,?)",
                        (now, json.dumps(snapshot, ensure_ascii=False)))
-            self._auto_resolve(db, alerts, now, checked, rows)
-        self.last_patrol, self.last_error = now, None
+            if full:
+                db.execute("DELETE FROM patrol_versions")
+            db.executemany("INSERT OR REPLACE INTO patrol_versions(project,payload) VALUES(?,?)", version_rows)
+            reviewed = alerts if full else [a for a in alerts if a["rule"] in HEARTBEAT_RULES]
+            self._auto_resolve(db, reviewed, now, checked, rows)
+        elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+        self.last_patrol = now
+        if full:
+            self.metrics = dict(self.metrics, full_at=now, heartbeat_at=now, full_ms=elapsed_ms)
+            self.last_error = None
+        else:
+            self.metrics = dict(self.metrics, heartbeat_at=now, heartbeat_ms=elapsed_ms)
 
-    def snapshot(self, *, board=False, center=False, report_project=None):
+    def snapshot(self, *, board=False, center=False, report_project=None, include_versions=False):
         """只读上次成功巡检。即时排除新屏蔽项目，并合并最新人工处置状态。"""
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             row = db.execute("SELECT payload FROM patrol_snapshot WHERE id=1").fetchone()
+            versions = db.execute("SELECT payload FROM patrol_versions WHERE project=?", (report_project,)).fetchone() \
+                if include_versions and report_project else None
             # 单项目诊断只取巡检证据，不读取任何处置人和备注。
             states = {} if report_project else {
                 item["alert_id"]: dict(item) for item in db.execute("SELECT * FROM alert_states")}
@@ -449,6 +597,8 @@ class Monitor:
             visible = {r[0]: r[1] for r in db.execute(sql + " ORDER BY name,id", (report_project,) if report_project else ())}
         if board:
             result["registry"] = [{"id": pid, "name": name} for pid, name in visible.items()]
+        if versions and report_project in visible:
+            result["version_records"] = json.loads(versions[0])
         result["projects"] = [item for item in result["projects"] if item["id"] in visible]
         alerts = [item for item in result["alerts"] if item["project"] in visible]
         summary = dict.fromkeys(("high", "medium", "low", "info"), 0)
@@ -636,7 +786,7 @@ class Monitor:
         """本轮风险沿用工作台。期间的发现、核销、忽略按实际事件统计，复验和备注不重复计数。"""
         snapshot = self.snapshot(board=True)
         now = int(time.time())
-        since = (now // 86400 - days + 1) * 86400
+        since = ((now + OFFSET) // 86400 - days + 1) * 86400 - OFFSET
         active, _ = self._pending_alerts(snapshot["alerts"], now)
         names = {p["id"]: p["name"] for p in snapshot["registry"]}
         args = {"since": since, "now": now, "projects": json.dumps(list(names))}
@@ -645,7 +795,7 @@ class Monitor:
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             totals = {r["day"]: r for r in db.execute(f"""
-                SELECT e.created_at / 86400 AS day, SUM(e.action='discovered') AS found,
+                SELECT (e.created_at + {OFFSET}) / 86400 AS day, SUM(e.action='discovered') AS found,
                        SUM(e.action IN ('resolve','resolved')) AS resolved, SUM(e.action='ignore') AS ignored
                 FROM alert_events e WHERE {scope}
                   AND e.action IN ('discovered','resolve','resolved','ignore') GROUP BY day""", args)}
@@ -656,19 +806,19 @@ class Monitor:
                 ORDER BY e.created_at DESC,e.id DESC LIMIT 50""", args)]
         daily = []
         for timestamp in range(since, now + 1, 86400):
-            row = totals.get(timestamp // 86400)
-            day = datetime.fromtimestamp(timestamp, timezone.utc).date().isoformat()
+            row = totals.get((timestamp + OFFSET) // 86400)
+            day = beijing_day(timestamp).isoformat()
             daily.append({"date": day, **{k: row[k] if row else 0 for k in ("found", "resolved", "ignored")}})
         with self.database.connect() as main:
             issues = self.database.issue_counts(main)
         return {"through": now, "overview": patrol_report.overview(snapshot), "projects": snapshot["projects"],
                 "alerts": active, "issue_counts": issues, "daily": daily, "history": history}
 
-    def workbench(self):
+    def workbench(self, *, grouped=False):
         """工作台聚合：待办告警、已忽略、待处理问题与闭环历史，一次拉取。"""
         result = self.snapshot(board=True)
         active, ignored = self._pending_alerts(result["alerts"], int(time.time()))
-        issues, pagination = self.database.list_issues(status="open", sort="latest", page=(1, 20))
+        issues, pagination = self.database.list_issues(status="open", sort="latest", page=(1, 20), grouped=grouped)
         history = self.alert_history(7)
         summary = {
             "active": len(active),
@@ -676,7 +826,7 @@ class Monitor:
             "medium": sum(1 for item in active if item["severity"] == "medium"),
             "low": sum(1 for item in active if item["severity"] == "low"),
             "info": sum(1 for item in active if item["severity"] == "info"),
-            "open_issues": pagination.get("total", len(issues)) if isinstance(pagination, dict) else len(issues),
+            "open_issues": pagination.get("issue_count", pagination["total"]) if pagination else len(issues),
             "ignored": len(ignored),
             "resolved_week": sum(1 for item in history if item["status"] == "resolved"),
         }
@@ -699,18 +849,22 @@ class Monitor:
             "observed_at": int(time.time()),
         }
 
-    # ---- 只读 API 凭据 ----
+    # ---- API 凭据 ----
 
     @staticmethod
     def _token_hash(token):
         return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
-    def create_token(self, name, actor, project_id=None):
+    def create_token(self, name, actor, project_id=None, *, access="read"):
+        if access not in ("read", "analysis", "manage") or (project_id is not None and access != "read"):
+            raise ValueError("凭据权限与项目范围不匹配。")
         token = secrets.token_urlsafe(24)
-        # 老服务只按裸摘要匹配。给项目凭据的存储值加前缀，回滚后也不会被当作全局凭据。
+        # 每种用途使用独立前缀。旧服务只认裸摘要和 project:，回滚时新凭据自动失效。
         digest = self._token_hash(token)
         if project_id is not None:
             digest = "project:" + digest
+        elif access != "read":
+            digest = access + ":" + digest
         with self.lock, closing(self.connect()) as db, db:
             db.execute(
                 "INSERT INTO api_tokens(name, token_hash, created_by, created_at, project_id) VALUES(?,?,?,?,?)",
@@ -721,7 +875,22 @@ class Monitor:
     def list_tokens(self):
         with closing(self.connect()) as db:
             return [dict(row) for row in db.execute(
-                "SELECT id, name, created_by, created_at, last_used_at, project_id FROM api_tokens ORDER BY id")]
+                """SELECT id,name,created_by,created_at,last_used_at,project_id,
+                          CASE WHEN token_hash GLOB 'analysis:*' THEN 'analysis'
+                               WHEN token_hash GLOB 'manage:*' THEN 'manage' ELSE 'read' END AS access
+                   FROM api_tokens ORDER BY id""")]
+
+    def operations_scope(self, token):
+        """远程分析及维护单独签发，不接受旧全局、项目只读或工作区上报凭据。"""
+        digest = self._token_hash(token)
+        with self.lock, closing(self.connect()) as db, db:
+            row = db.execute("""SELECT id,created_by,substr(token_hash,1,instr(token_hash,':')-1) AS access
+                                FROM api_tokens WHERE project_id IS NULL AND token_hash IN (?,?)""",
+                             ("analysis:" + digest, "manage:" + digest)).fetchone()
+            if row is None:
+                return None
+            db.execute("UPDATE api_tokens SET last_used_at=? WHERE id=?", (int(time.time()), row["id"]))
+            return dict(row)
 
     def revoke_token(self, token_id):
         with self.lock, closing(self.connect()) as db, db:

@@ -94,7 +94,6 @@ namespace NovaFramework.Editor
                     return;
                 }
                 string waitingReason = AutomaticWindowGate.ReadWaitReason(AutomaticWindowGate.Stage.ImportantNotice);
-                if (s_ActiveBatchId != null) waitingReason = "等待本次包安装提交结束。";
                 if (!string.IsNullOrEmpty(waitingReason))
                 {
                     SetPresentationSchedulingState(s_Showing ? "awaiting-confirmation" : "waiting", waitingReason);

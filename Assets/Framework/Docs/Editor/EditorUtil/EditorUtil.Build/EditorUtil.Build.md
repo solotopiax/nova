@@ -15,6 +15,12 @@ iOS 隐私构建处理器从当前已导出的 `ConfigRuntimeSO.PrivacyConfigs` 
 
 ---
 
+## SDK 和 Kit 依赖检查
+
+[构建预处理器](../../../../Scripts/Editor/BuildProcessor/Core/NovaBuildPreprocessor.cs) 在创建上下文和发现处理器之前，检查已注册 SDK 和 Kit 声明的 Nova 直接依赖。缺失或版本过低时，构建会停止并指出消费包、依赖包和最低版本。即使某个渠道因依赖不足而暂未编译，也能发现问题。Android 的 HybridCLR Generate 计划复用同一检查，移动端另行核对依赖管理器。
+
+请先[检查依赖并等待编译恢复](../EditorUtil.PlugPals/EditorUtil.PlugPals.md#升级中出现编译错误或缺少功能)，再重新构建。此检查只判断包依赖，原生 SDK 配置和实际构建仍须分别验收。
+
 ## §2 文件表
 
 | 文件 | 类 | 说明 |

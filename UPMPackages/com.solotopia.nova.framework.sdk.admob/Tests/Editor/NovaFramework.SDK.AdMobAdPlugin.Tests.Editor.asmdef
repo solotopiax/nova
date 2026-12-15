@@ -21,7 +21,14 @@
     "GoogleMobileAds.Core.dll"
   ],
   "defineConstraints": [
-    "UNITY_INCLUDE_TESTS"
+    "UNITY_INCLUDE_TESTS",
+    "NOVA_ADMOB_AD_DEPENDENCY"
   ],
-  "versionDefines": []
+  "versionDefines": [
+    {
+      "name": "com.solotopia.nova.framework.sdk.ad",
+      "expression": "1.2.6",
+      "define": "NOVA_ADMOB_AD_DEPENDENCY"
+    }
+  ]
 }

@@ -42,9 +42,12 @@ def hook_status(db, now):
         SELECT r.project_id,r.workspace,r.observed_at,r.payload FROM workspace_identity w
         JOIN reports r ON r.rowid=(
             SELECT s.rowid FROM reports s WHERE s.project_id=w.project_id AND s.workspace=w.workspace
-            AND s.kind='snapshot' AND s.observed_at BETWEEN ? AND ?
+            AND s.kind='snapshot' AND s.observed_at<=:now
             ORDER BY s.observed_at DESC,s.received_at DESC,s.rowid DESC LIMIT 1)
-        WHERE w.classification!='cross-group'""", (now - RECENT_DAYS * DAY, now)):
+        LEFT JOIN snapshot_checks c ON c.project_id=r.project_id AND c.workspace=r.workspace AND c.snapshot_id=r.id
+        WHERE w.classification!='cross-group' AND (r.observed_at>=:cut OR
+              (c.checked_at BETWEEN :cut AND :now AND c.heartbeat_at<=:now))""",
+            {"cut": now - RECENT_DAYS * DAY, "now": now}):
         status = result[row["project_id"]]
         status["sampled"] += 1
         counts = hook_counts(json.loads(row["payload"]))

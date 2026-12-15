@@ -27,12 +27,13 @@ WORKDIR = Path("Library/Nova/Issues")
 REPORT_SERVER = "http://172.16.22.175:8787"
 HOOK_ACTIVITY_REPORT_KEY = "codex_hook_activity_report"
 HOOK_ACTIVITY_INTERVAL = 3600
-# 共享队列只按已确认的服务能力产生新版正文，已入队的报告按原内容重试。
+# 共享队列按已确认的服务能力产生新版正文。补传只允许移除服务已明确无法使用的快照引用。
 COMPACT_REPORTS_KEY = "compact_reports"
+SNAPSHOT_REFERENCE_KEY = "snapshot_reference"
 # 仅显式启用时保存当前工作区标识。普通自动反馈、工具安装和检查配置都不授予此权限。
 STUDIO_CONSENT = "studio_usage_consent_v1"
 ENVIRONMENT_REPORT_KEY = "editor_environment_report"
-ENVIRONMENT_CHECK_INTERVAL = 3600
+ENVIRONMENT_CHECK_INTERVAL = 300
 RECEIPT_RETENTION_SECONDS = 30 * 86400
 MINIMUM_RECLAIM_BYTES = 1 << 20
 MAX_INPUT = 4 << 20
@@ -914,9 +915,21 @@ def report_editor_environment(root, db, data, stamp, observation_id=None):
         rows.extend(f"{section}=" for section, values in runtime.items() if not values)
         fields.extend(("codex_runtime", "\n".join(sorted(rows))))
     signature = event_id(*fields)
-    if previous.get("hash") != signature:
-        enqueue(db, "snapshot", data, report_id, stamp)
-    save(db, ENVIRONMENT_REPORT_KEY, {"hash": signature, "checked_at": stamp})
+    snapshot_id = previous.get("snapshot_id")
+    snapshot_at = previous.get("snapshot_at")
+    workspace = state(db, "workspace")
+    # 与 Editor 共用同一个检查状态。已有待发报告时保留原编号，回执过期后才重新建立引用。
+    if previous.get("hash") != signature or (state(db, SNAPSHOT_REFERENCE_KEY) is True and (
+            previous.get("workspace") != workspace or previous.get("project") != project["id"] or
+            not db.execute("SELECT 1 FROM outbox WHERE id=? UNION ALL "
+                           "SELECT 1 FROM report_receipts WHERE id=? AND kind='snapshot'",
+                           (snapshot_id, snapshot_id)).fetchone())):
+        snapshot_id = report_id or uuid.uuid4().hex
+        snapshot_at = stamp
+        if not enqueue(db, "snapshot", data, snapshot_id, stamp):
+            return
+    save(db, ENVIRONMENT_REPORT_KEY, {"hash": signature, "checked_at": stamp, "snapshot_id": snapshot_id,
+                                     "snapshot_at": snapshot_at, "workspace": workspace, "project": project["id"]})
 
 
 def task_phrase(text):
@@ -2482,6 +2495,30 @@ def deliver(project, token, row):
         return (None, "transport")
 
 
+def deliver_implementation(root, folder, project, token, row, supports_reference):
+    """仅在服务降级或快照已失效时去掉可选引用。保留原编号、操作及其发生时间。"""
+    event = json.loads(row["payload"])
+    snapshot_id = event["data"].get("environment_snapshot_id")
+    if not snapshot_id or supports_reference:
+        receipt, error = deliver(project, token, row)
+        if not snapshot_id or error != "http-412":
+            return receipt, error
+    del event["data"]["environment_snapshot_id"]
+    detached = compact(event)
+    # 先落盘再重发，回执丢失时两个发送端继续使用同一正文。
+    if project_folder(root) != folder:
+        return None, "transport"
+    with ledger(folder) as db:
+        if state(db, "workspace") != event["workspace"]:
+            return None, "transport"
+        if supports_reference:
+            db.execute("DELETE FROM state WHERE key=? AND json_extract(value,'$.snapshot_id')=?",
+                       (ENVIRONMENT_REPORT_KEY, snapshot_id))
+        db.execute("UPDATE outbox SET payload=? WHERE id=? AND accepted IS NULL "
+                   "AND json_extract(payload,'$.data.environment_snapshot_id')=?", (detached, row["id"], snapshot_id))
+    return deliver(project, token, {**row, "payload": detached})
+
+
 def detached(args, folder):
     options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
                "cwd": folder}
@@ -2644,12 +2681,15 @@ def work(root, folder, worker_id, *, single=False):
             pending = has_pending_reports(db)
         health = automatic_report_health() if ready else {}
         compact_reports = health.get(COMPACT_REPORTS_KEY) is True
+        snapshot_reference = health.get(SNAPSHOT_REFERENCE_KEY) is True
         if health:
             with ledger(folder) as db:
                 if state(db, "workspace") != workspace:
                     return
                 if (state(db, COMPACT_REPORTS_KEY) is True) != compact_reports:
                     save(db, COMPACT_REPORTS_KEY, compact_reports)
+                if (state(db, SNAPSHOT_REFERENCE_KEY) is True) != snapshot_reference:
+                    save(db, SNAPSHOT_REFERENCE_KEY, snapshot_reference)
         delivered = False
         for item in ready:
             studio = item["kind"] == "studio_usage"
@@ -2713,6 +2753,8 @@ def work(root, folder, worker_id, *, single=False):
                 received, error = None, "server-upgrade-required"
             elif item["requires_compact_reports"] and not compact_reports:
                 received, error = None, "server-upgrade-required"
+            elif item["kind"] == "implementation":
+                received, error = deliver_implementation(root, folder, project, token, item, snapshot_reference)
             else:
                 received, error = deliver(project, token, item)
             if project_folder(root) != folder:

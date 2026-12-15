@@ -27,14 +27,18 @@ import time
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 import identity
+import operations
 import patrol_report
+import patrol_versions
+import version_health
 import studio
 from database import (
     ACTIVITY_SECTIONS, RECENT_REPORT_DAYS, TIMELINE_FIELDS, WORKFLOW_GAPS,
-    Conflict, Database, EnrollmentLimit,
+    Conflict, Database, EnrollmentLimit, SnapshotReferenceError,
 )
 from maintenance import DatabaseMaintenance, DiskCleanupBusy, backup, database_file_status, error_code, error_location, service_log
-from monitor import LATEST_FRAMEWORK_PACKAGE, Monitor
+from report_time import beijing_day
+from monitor import LATEST_FRAMEWORK_PACKAGE, REPORTING_DEFECTS, Monitor
 from diagnostic_export import ExportError, write_diagnostics
 from protocol import (
     InvalidInput, MAINTAINER_ISSUE_STATES, UUID, enum, int_range, key, label, obj, records, validate_event,
@@ -88,12 +92,12 @@ def source_gitlab_ssh_host():
         return ""
 
 
-def runtime_revision(assets=None, descriptions=None, modules=None):
+def runtime_revision(assets=None, descriptions=None, modules=None, notes=None):
     """用服务端源码和实际加载的 Web 内容生成可核对的版本标识。"""
     digest = hashlib.sha256()
-    for name in ("serve.py", "monitor.py", "patrol_rules.py", "patrol_report.py", "identity.py", "database.py", "maintenance.py", "capacity_monitor.py", "project_diagnostics.py", "diagnostic_export.py",
-                 "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py",
-                 "studio.py", "studio_catalog.py", "studio_metrics.py", "studio-catalog.json", "studio-events.json"):
+    for name in ("serve.py", "operations.py", "monitor.py", "patrol_rules.py", "patrol_report.py", "patrol_versions.py", "version_health.py", "report_time.py", "identity.py", "database.py", "maintenance.py", "capacity_monitor.py", "project_diagnostics.py", "diagnostic_export.py",
+                 "work_calendar.py", "calendar_update.py", "heartbeat_store.py", "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py",
+                 "compilation_review.py", "studio.py", "studio_catalog.py", "studio_metrics.py", "studio-catalog.json", "studio-events.json"):
         digest.update(hashlib.sha256((ROOT / name).read_bytes()).digest())
     if assets is None:
         assets = load_web_assets()
@@ -103,7 +107,9 @@ def runtime_revision(assets=None, descriptions=None, modules=None):
         descriptions = load_usage_descriptions()
     if modules is None:
         modules = load_usage_modules()
-    digest.update(hashlib.sha256(json.dumps([descriptions, modules], sort_keys=True).encode("utf-8")).digest())
+    if notes is None:
+        notes = version_health.release_notes(version_health.CHANGELOG)
+    digest.update(hashlib.sha256(json.dumps([descriptions, modules, notes], sort_keys=True).encode("utf-8")).digest())
     return digest.hexdigest()
 
 
@@ -281,9 +287,10 @@ class NovaIssuesServer(HTTPServer):
         self.assets = load_web_assets()
         self.usage_descriptions = load_usage_descriptions()
         self.usage_modules = load_usage_modules()
-        self.revision = runtime_revision(self.assets, self.usage_descriptions, self.usage_modules)
+        self.framework_notes = version_health.release_notes(version_health.CHANGELOG)
+        self.revision = runtime_revision(self.assets, self.usage_descriptions, self.usage_modules, self.framework_notes)
         self.maintenance = DatabaseMaintenance(database)
-        self.monitor = Monitor(database, database.path.with_name("nova-monitor.sqlite3"),
+        self.monitor = Monitor(database, self.maintenance.monitor_path,
                                latest_framework=self.latest_framework_version, framework_releases=self.framework_releases)
         self._latest_framework_cache = (None, 0.0, None)
         # 每个维护账号只保留最近一次确认，确认仅对发起预览的会话和范围有效。
@@ -371,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def reply_headers(self, status, content_type, length, headers):
+        if self.remote_action:
+            service_log(f"{self.remote_action}，HTTP {status}。", sys.stdout)
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(length))
@@ -485,10 +494,13 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch("DELETE")
 
     def dispatch(self, method):
+        self.remote_action = None
         try:
             self.route(method, urlsplit(self.path))
         except HttpError as exc:
             self.reply(exc.status, {"error": str(exc)})
+        except SnapshotReferenceError as exc:
+            self.reply(412, {"error": str(exc)})
         except (InvalidInput, UnicodeError) as exc:
             self.reply(400, {"error": str(exc) if isinstance(exc, InvalidInput) else "请求编码无效。"})
         except Conflict as exc:
@@ -521,9 +533,11 @@ class Handler(BaseHTTPRequestHandler):
                                  "revision": self.server.revision, "database_maintenance": maintenance})
                 return
             self.reply(200, {"status": "ok", "service": "nova-issues-server", "protocol": 1,
-                             "heartbeat_support": True, "monitor_api": True, "studio_usage": studio.capabilities(),
+                             "heartbeat_support": True, "snapshot_reference": True, "monitor_api": True, "studio_usage": studio.capabilities(),
                              "monitor_settings": self.server.monitor.settings,
+                             "work_calendar": self.server.monitor.calendar.status(int(time.time())),
                              "last_patrol_at": self.server.monitor.last_patrol,
+                             "last_full_patrol_at": self.server.monitor.metrics["full_at"],
                              "patrol_error": self.server.monitor.last_error,
                              "automatic_reporting": automatic, "codex_telemetry": True, "compiler_context": True,
                              "project_snapshot_details": True, "git_user_name_reporting": True,
@@ -570,6 +584,8 @@ class Handler(BaseHTTPRequestHandler):
             self.automatic_heartbeat()
         elif method == "GET" and path.startswith("/api/read/"):
             self.read_api(path)
+        elif path.startswith("/api/ops/"):
+            self.operations_api(method, url)
         elif method == "GET" and (match := re.fullmatch(r"/api/v1/issues/([0-9]{1,15})", path)):
             project, token = self.project_credentials()
             if not db.authorize_project(project, token):
@@ -616,16 +632,28 @@ class Handler(BaseHTTPRequestHandler):
         if event["kind"] != "heartbeat":
             raise InvalidInput("该接口只接收心跳上报。")
         self.server.database.authorize_heartbeat(
-            project, event["workspace"], token, name,
+            project, event["workspace"], token, name, event=event,
             allow_registration=lambda: self.server.enrollment_limits.allow(self.client_address[0]),
         )
-        self.server.monitor.record_heartbeat(project, event)
+        if self.server.monitor.record_heartbeat(project, event):
+            self.server.database.confirm_snapshot_check(project, event)
         self.reply(201, {"accepted": True, "id": event["id"], "received_at": int(time.time())})
 
-    def diagnosis(self, project, audience, extension):
+    def diagnosis(self, project, audience, extension, framework=None):
         """两个入口共享渲染器，受众由已认证的路由决定，忽略客户端自报身份。"""
-        result = patrol_report.diagnosis(self.server.monitor.snapshot(board=True, report_project=project), project,
-                                         external=audience == "external", modules=self.server.usage_modules)
+        internal = audience == "internal"
+        snapshot = self.server.monitor.snapshot(board=True, report_project=project,
+                                                include_versions=internal and framework is not None)
+        records = snapshot.get("version_records", {})
+        if internal and framework and framework not in records:
+            raise HttpError(404, "该项目没有对应版本的巡检记录。")
+        result = patrol_versions.report(
+            records, framework, snapshot["generated_at"], snapshot["settings"], self.server.usage_modules,
+            self.server.framework_notes, REPORTING_DEFECTS.get(LATEST_FRAMEWORK_PACKAGE, {})) if records else None
+        if result is not None:
+            patrol_report.complete_version_report(result, snapshot)
+        else:
+            result = patrol_report.diagnosis(snapshot, project, external=not internal, modules=self.server.usage_modules)
         if not result:
             raise HttpError(404, "没有找到对应项目。")
         if not extension:
@@ -701,9 +729,86 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(404, "找不到请求的入口。")
         self.reply(200, result)
 
+    def operations_api(self, method, url):
+        """专用 Bearer 入口，不能用登录会话或旧凭据替代。"""
+        auth = self.headers.get_all("Authorization", [])
+        scheme, _, token = (auth[0] if len(auth) == 1 else "").partition(" ")
+        scope = self.server.monitor.operations_scope(token) if scheme.lower() == "bearer" and TOKEN.fullmatch(token) else None
+        if not scope or scope["created_by"] not in self.server.accounts:
+            raise HttpError(401, "请提供有效的远程分析或维护凭据。")
+        path = url.path.removeprefix("/api/ops/")
+        route = operations.route(method, path)
+        if not route:
+            raise HttpError(404, "没有开放此操作。")
+        actor = f"api#{scope['id']}@{scope['created_by']}"
+        if method != "GET":
+            if scope["access"] != "manage":
+                raise HttpError(403, "远程分析凭据仅允许查询和导出。")
+            self.remote_action = f"远程维护 {actor} {method} {path}"
+        db = self.server.database
+        if route == "catalog":
+            self.reply(200, operations.catalog(scope["access"]))
+        elif method == "GET" and route == "projects":
+            options = obj(parse_qs(url.query, keep_blank_values=True), (), ("screened",))
+            screened = enum(options.get("screened", ["0"]), (["0"], ["1"])) == ["1"]
+            if screened and scope["access"] != "manage":
+                raise HttpError(403, "只有维护凭据可查看屏蔽名单。")
+            self.reply(200, operations.projects(db, screened=screened))
+        elif route == "projects/{project}/studio-history":
+            page = requested_page(parse_qs(url.query, keep_blank_values=True)) or (1, 50)
+            self.reply_found(operations.studio_history(db, path.split("/")[1], page))
+        elif route in ("projects/{project}/records", "projects/{project}/records.jsonl"):
+            project = path.split("/")[1]
+            page = operations.record_page(db, self.server.monitor, project, url.query)
+            if not page or not path.endswith(".jsonl"):
+                self.reply_found(page)
+                return
+            headers = [("Content-Disposition", f'attachment; filename="{project}-records.jsonl"')]
+            if page["next_cursor"]:
+                headers.append(("X-Next-Cursor", page["next_cursor"]))
+            content = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in page["records"])
+            self.reply(200, content.encode("utf-8"), "application/x-ndjson; charset=utf-8", headers)
+        elif route == "projects/{project}/issues":
+            data = obj(self.body(), ("id", "workspace", "observed_at", "data"))
+            if not isinstance(data["data"], dict) or "source" in data["data"]:
+                raise InvalidInput("请提供问题内容，登记来源由服务填写。")
+            data["data"]["source"] = "maintainer"
+            event = validate_event(dict(data, kind="issue", version=2))
+            result = db.ingest(path.split("/")[1], event, None, issue_actor=actor)
+            if result is None:
+                raise HttpError(404, "未找到可见项目中的对应工作区。")
+            self.report_receipt(event, result)
+        elif method == "DELETE" and route == "projects/{project}":
+            self.project_update(db.set_project_screening(path.split("/")[1], True, False))
+        elif method == "DELETE" and route == "issues/{issue}":
+            query = obj(parse_qs(url.query, keep_blank_values=True), ("revision",))
+            if len(query["revision"]) != 1:
+                raise InvalidInput("请提供单个问题版本号。")
+            revision = int(key(query["revision"][0], re.compile("[0-9]{1,10}")))
+            issue_id = int(path.split("/")[1])
+            if not db.manage_issues({issue_id: int_range(revision, 1, 10**9)}, {"status": "closed"}, actor):
+                raise HttpError(404, "没有找到对应问题。")
+            self.reply(200, {"id": issue_id, "status": "closed"})
+        elif route == "issues/batch":
+            self.batch_issues(actor, update_only=True)
+        else:
+            # 和维护台一致，未选版本时跟随项目实测的最高版本。
+            if "/diagnosis/internal" in route and "framework" not in parse_qs(url.query, keep_blank_values=True):
+                url = url._replace(query="framework=")
+            self.maintainer(method, url._replace(path="/api/maintainer/" + path), actor)
+
+    def project_update(self, result, *, status=200):
+        """项目及归属修改提交后，刷新依赖它们的巡检、告警和版本分组。"""
+        if result is None:
+            raise HttpError(404, "没有找到对应记录。")
+        self.server.monitor.request_patrol()
+        self.reply(status, result)
+
     def report_receipt(self, event, result):
         """返回约定回执，记录已存在时也带回原接收时间。"""
         created, issue_id, received = result
+        if created and event["kind"] == "snapshot":
+            self.server.monitor.request_patrol()
         self.reply(201 if created else 200, {
             "accepted": True, "id": event["id"], "issue_id": issue_id, "received_at": received,
         })
@@ -727,10 +832,12 @@ class Handler(BaseHTTPRequestHandler):
             changes["note"] = label(data["note"], 1000, empty=True)
         return changes
 
-    def batch_issues(self, actor):
+    def batch_issues(self, actor, *, update_only=False):
         """接受本页显式勾选的问题和版本，校验通过后一次提交。"""
         data = obj(self.body(), ("action", "issues"), ("changes",))
         action = enum(data["action"], ("update", "delete"))
+        if update_only and action == "delete":
+            raise HttpError(403, "远程操作保留原始记录，请批量关闭问题。")
         revisions = {}
         for item in records(data["issues"], 200):
             obj(item, ("id", "revision"))
@@ -799,7 +906,7 @@ class Handler(BaseHTTPRequestHandler):
             raise HttpError(503, f"无法访问服务数据文件。系统提示：{error.strerror or error}") from error
 
     def maintainer(self, method, url, actor):
-        """处理使用维护账号会话授权的查询和修改。"""
+        """复用业务校验。远程请求必须先通过独立的权限和路径检查。"""
         db = self.server.database
         path = url.path.removeprefix("/api/maintainer/")
         if method == "GET" and path == "identity":
@@ -817,7 +924,7 @@ class Handler(BaseHTTPRequestHandler):
                     connection, int_range(data["id"], 1, 2**63 - 1), label(data["team"], 100, empty=True),
                     enum(data["role"], ("", *identity.ROLES)), label(data["previous_team"], 100, empty=True),
                     enum(data["previous_role"], ("", *identity.ROLES)), actor, Conflict)
-            self.reply_found(result)
+            self.project_update(result)
             return
         if method == "POST" and path == "identity/workspace":
             data = obj(self.body(), ("project_id", "workspace", "reporter", "previous_reporter"))
@@ -827,7 +934,7 @@ class Handler(BaseHTTPRequestHandler):
                     connection, key(data["project_id"]), key(data["workspace"], UUID),
                     label(data["reporter"], 262, empty=True), label(data["previous_reporter"], 262, empty=True),
                     actor, Conflict)
-            self.reply_found(result)
+            self.project_update(result)
             return
         if method == "GET" and (match := re.fullmatch(r"alerts/([^/]+)/timeline", path)):
             self.reply_found(self.server.monitor.timeline(label(unquote(match[1]), 200)))
@@ -836,7 +943,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, self.server.monitor.alert_center())
             return
         if method == "GET" and path == "workbench":
-            self.reply(200, self.server.monitor.workbench())
+            grouped = enum(parse_qs(url.query).get("group", [""])[0], ("", "compilation")) == "compilation"
+            self.reply(200, self.server.monitor.workbench(grouped=grouped))
             return
         if method == "GET" and path == "period-report":
             days = parse_qs(url.query, keep_blank_values=True).get("days", ["7"])
@@ -859,7 +967,10 @@ class Handler(BaseHTTPRequestHandler):
                             if item["id"] == data["id"]), None)
             if current is None:
                 raise HttpError(404, "告警已不存在或已自动核销。")
-            days = int_range(int(data.get("days", 7)), 1, 90)
+            days = data.get("days", 7)
+            if isinstance(days, str) and re.fullmatch("[0-9]{1,2}", days):
+                days = int(days)
+            days = int_range(days, 1, 90)
             assignee = label(data["assignee"], 80, empty=True) if data.get("assignee") else None
             note = label(data["note"], 500, empty=True) if data.get("note") else None
             state = self.server.monitor.act(data["id"], action, actor, title=current["title"],
@@ -879,11 +990,14 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"tokens": self.server.monitor.list_tokens()})
             return
         if method == "POST" and path == "api-tokens":
-            data = obj(self.body(), ("name",), ("project_id",))
+            data = obj(self.body(), ("name",), ("project_id", "access"))
+            access = enum(data.get("access", "read"), ("read", "analysis", "manage"))
             project = key(data["project_id"]) if "project_id" in data else None
+            if project and access != "read":
+                raise InvalidInput("远程分析和维护凭据用于全局，请勿指定单个项目。")
             if project and not db.project_visible(project):
                 raise HttpError(404, "没有找到对应项目。")
-            token = self.server.monitor.create_token(label(data["name"], 60), actor, project)
+            token = self.server.monitor.create_token(label(data["name"], 60), actor, project, access=access)
             self.reply(201, {"token": token})
             return
         if method == "DELETE" and (match := re.fullmatch(r"api-tokens/([0-9]{1,12})", path)):
@@ -894,11 +1008,22 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and (match := re.fullmatch(
                 r"projects/([^/]+)/diagnosis/(internal|external)(?:\.(json|md))?", path)):
-            self.diagnosis(key(match[1]), match[2], match[3])
+            query = parse_qs(url.query, keep_blank_values=True)
+            version = query.get("framework", [None])
+            if len(version) != 1:
+                raise InvalidInput("一次只能查看一个框架版本。")
+            self.diagnosis(key(match[1]), match[2], match[3], version[0])
             return
         project_path = re.fullmatch(r"projects/([^/]+)(?:/([^/]+))?", path)
         if project_path and project_path[2] != "screening" and not db.project_visible(key(project_path[1])):
             raise HttpError(404, "没有找到对应项目。")
+        if method == "GET" and path == "work-calendar":
+            query = parse_qs(url.query, keep_blank_values=True)
+            year = query.get("year", [str(beijing_day(int(time.time())).year)])
+            if len(year) != 1 or not re.fullmatch(r"[1-9][0-9]{3}", year[0]):
+                raise InvalidInput("日历年份无效。")
+            self.reply(200, self.server.monitor.calendar_report(int(year[0])))
+            return
         if method == "GET" and path == "studio":
             query = parse_qs(url.query)
             period = query.get("days", ["30"])[0]
@@ -921,6 +1046,9 @@ class Handler(BaseHTTPRequestHandler):
                                        activity_positions(query, "after"), activity_positions(query, "seen"), known)
             maintenance = self.server.maintenance
             result["patrol_at"] = self.server.monitor.last_patrol
+            result["patrol"] = self.server.monitor.metrics
+            result["full_patrol_at"] = result["patrol"]["full_at"]
+            result["calendar_warning"] = self.server.monitor.calendar_warning
             result["capacity_alert_count"] = maintenance.capacity.active_alert_count() + int(bool(maintenance.capacity_read_error))
             if view == "issues":
                 result["assignees"] = sorted(self.server.accounts)
@@ -1011,6 +1139,7 @@ class Handler(BaseHTTPRequestHandler):
                 project_id=key(project) if project else "",
                 status=enum(status, MAINTAINER_ISSUE_STATES) if status else "",
                 include_recurred=enum(query.get("include_recurred", ["0"])[0], ("0", "1")) == "1",
+                grouped=enum(query.get("group", [""])[0], ("", "compilation")) == "compilation",
                 search=query.get("q", [""])[0].strip(),
                 sort=enum(query.get("sort", [""])[0], ("", "latest", "count")),
                 page=requested_page(query),
@@ -1024,7 +1153,7 @@ class Handler(BaseHTTPRequestHandler):
             data = obj(self.body(), ("id", "name", "team"))
             project_id = key(data["id"])
             token = db.register(project_id, label(data["name"], 100), label(data["team"], 100, empty=True))
-            self.reply(201, {"id": project_id, "token": token})
+            self.project_update({"id": project_id, "token": token}, status=201)
         elif method == "POST" and (match := re.fullmatch(r"projects/([^/]+)/rotate", path)):
             token = db.rotate(key(match[1]))
             self.reply_found({"id": match[1], "token": token} if token else None)
@@ -1032,12 +1161,12 @@ class Handler(BaseHTTPRequestHandler):
             data = obj(self.body(), ("screened", "previous_screened"))
             if type(data["screened"]) is not bool or type(data["previous_screened"]) is not bool:
                 raise InvalidInput("项目屏蔽状态无效。")
-            self.reply_found(db.set_project_screening(key(match[1]), data["screened"], data["previous_screened"]))
+            self.project_update(db.set_project_screening(key(match[1]), data["screened"], data["previous_screened"]))
         elif method == "POST" and (match := re.fullmatch(r"projects/([^/]+)/team", path)):
             data = obj(self.body(), ("team", "previous_team"))
             team = label(data["team"], 100, empty=True)
             previous = label(data["previous_team"], 100, empty=True)
-            self.reply_found(db.update_team(key(match[1]), team, previous))
+            self.project_update(db.update_team(key(match[1]), team, previous))
         elif method == "GET" and (match := re.fullmatch(r"projects/([^/]+)", path)):
             self.reply_found(db.project_detail(key(match[1])))
         elif method == "GET" and (match := re.fullmatch(r"projects/([^/]+)/activity", path)):
@@ -1070,10 +1199,10 @@ class Handler(BaseHTTPRequestHandler):
             for item in result.get("gaps", ()):
                 item["description"] = self.server.usage_descriptions.get(item["operation"], "")
             self.reply(200, result)
-        elif method == "DELETE" and (match := re.fullmatch(r"projects/([^/]+)", path)):
-            project = key(match[1])
-            self.server.monitor.revoke_project_tokens(project)
-            self.reply_found({"deleted": True} if db.delete_project(project) else None)
+        elif method == "DELETE" and (match := re.fullmatch(r"(projects|screened-projects)/([^/]+)", path)):
+            deleted = db.delete_project(key(match[2]), expected_screened=match[1] == "screened-projects",
+                                        revoke_tokens=self.server.monitor.revoke_project_tokens)
+            self.project_update({"deleted": True} if deleted else None)
         elif method == "GET" and (match := re.fullmatch(r"projects/([^/]+)/package-versions", path)):
             project_id = key(match[1])
             snapshot_ids = parse_qs(url.query, keep_blank_values=True).get("snapshot")

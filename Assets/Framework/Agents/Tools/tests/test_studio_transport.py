@@ -79,6 +79,77 @@ class StudioTransportTests(unittest.TestCase):
                 patch.object(self.agent, "deliver", deliver):
             self.agent.work(self.root, self.folder, "", single=True)
 
+    def test_shared_editor_snapshot_reference_survives_retry_and_missing_reference(self):
+        """共用账本的发送者保留采集、操作时间和编号。网络故障保留引用，明确失效才降级。"""
+        agent = self.agent
+        self.folder = agent.project_folder(self.root)
+        health = {"implementation_tracking": True, "snapshot_reference": True}
+        stamp = agent.now() - 1000
+        evidence = {"framework": self.version, "unity": "6000.4.2f1", "tools": {}, "packages": [], "coverage": {}}
+        with agent.ledger(self.folder) as db:
+            agent.save(db, agent.SNAPSHOT_REFERENCE_KEY, True)
+            agent.report_editor_environment(self.root, db, evidence, stamp)
+            snapshot = agent.state(db, agent.ENVIRONMENT_REPORT_KEY)["snapshot_id"]
+            agent.report_editor_environment(self.root, db, evidence, stamp + 300)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0], 1)
+            db.execute("UPDATE outbox SET accepted=?", (stamp + 301,))
+            agent.report_editor_environment(self.root, db, evidence, stamp + 600)
+            checked = agent.state(db, agent.ENVIRONMENT_REPORT_KEY)
+            self.assertEqual((checked["snapshot_id"], checked["snapshot_at"], checked["checked_at"]),
+                             (snapshot, stamp, stamp + 600))
+            agent.enqueue(db, "implementation", {"framework": self.version, "environment_snapshot_id": snapshot,
+                          "stage": "unity-mcp-connection", "state": "connected"}, "d" * 32, stamp + 610)
+        calls = []
+
+        def send(_project, _token, row):
+            calls.append(json.loads(row["payload"]))
+            if len(calls) == 1:
+                return None, "transport"
+            if len(calls) == 2:
+                return None, "http-412"
+            if len(calls) == 3:
+                return None, "transport"  # 失效后无引用的请求已发出，回执丢失。
+            return {"accepted": True, "id": row["id"]}, ""
+
+        health["unity_mcp_monitoring"] = True
+        self._flush(health, send)
+        self.assertEqual(len(calls), 1)
+        with agent.ledger(self.folder) as db:
+            self.assertEqual(agent.state(db, agent.ENVIRONMENT_REPORT_KEY), checked)
+            db.execute("UPDATE outbox SET ready_at=0")
+        self._flush(health, send)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0], calls[1])
+        self.assertEqual(calls[1]["observed_at"], stamp + 610)
+        self.assertEqual(calls[1]["data"].pop("environment_snapshot_id"), snapshot)
+        self.assertEqual(calls[1], calls[2])
+        with agent.ledger(self.folder) as db:
+            db.execute("UPDATE outbox SET ready_at=0")
+        self._flush(health, send)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[2], calls[3])
+        with agent.ledger(self.folder) as db:
+            self.assertIsNone(agent.state(db, agent.ENVIRONMENT_REPORT_KEY))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM report_receipts").fetchone()[0], 2)
+
+    def test_editor_action_omits_only_optional_reference_after_downgrade(self):
+        """旧服务沿用原操作及其发生时间，后续补传使用同一份不含引用的正文。"""
+        self.folder = self.agent.project_folder(self.root)
+        with self.agent.ledger(self.folder) as db:
+            self.agent.enqueue(db, "implementation", {"environment_snapshot_id": "b" * 32, "outcome": "success"},
+                               "a" * 32, 123)
+            row = db.execute("SELECT id,payload FROM outbox").fetchone()
+        with patch.object(self.agent, "deliver", return_value=(None, "transport")) as deliver:
+            self.assertEqual(self.agent.deliver_implementation(self.root, self.folder, {}, "", row, False),
+                             (None, "transport"))
+            sent = json.loads(deliver.call_args.args[2]["payload"])
+        original = json.loads(row["payload"])
+        del original["data"]["environment_snapshot_id"]
+        self.assertEqual(sent, original)
+        with self.agent.ledger(self.folder) as db:
+            self.assertEqual(json.loads(db.execute("SELECT payload FROM outbox").fetchone()[0]), sent)
+
     def test_separate_consent_revocation_and_workspace_scope(self):
         """普通反馈默认不授予制作观测；撤回授权清空制作待发，普通队列仍保留。"""
         self.assertFalse(self._read())

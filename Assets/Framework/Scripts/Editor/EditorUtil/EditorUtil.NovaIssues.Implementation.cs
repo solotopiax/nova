@@ -31,12 +31,15 @@ namespace NovaFramework.Editor
         {
             private const string c_WorkspaceImplementation = "implementation_workspace";
             private const string c_UnityMcpPackage = "com.coplaydev.unity-mcp";
+            private const string c_UnityMcpObservation = "unity_mcp_observation";
             private const double c_UnityMcpHeartbeatSeconds = 300;
             private const string c_StartupTrace = "Nova.Issues.EditorStartupTrace";
             private const string c_StartupReady = "Nova.Issues.EditorStartupReady";
             private const string c_StartupProblem = "Nova.Issues.EditorStartupProblem";
             // 待复验的问题和受影响程序集与当前工作区的账本一起跨域重载保存。
             private const string c_CompilationFollowup = "pending_editor_compilation_followup";
+            // 旧队列可能带有无法确定程序集的补采记录，不能让它永久阻断新回调的复验。
+            private const string c_LiveCompilationFollowup = "pending_live_compilation_followup";
             private const string c_SeenCompilerObservation = "seen_editor_compiler_observation.";
             private static readonly HashSet<string> s_CompiledAssemblies = new(StringComparer.Ordinal);
             private static object s_CompilationContext;
@@ -227,9 +230,20 @@ namespace NovaFramework.Editor
                     return;
                 }
 
-                var pending = ReadState(db, c_CompilationFollowup) as JObject;
-                string trace = ReportText(pending, "trace") ?? reportId;
                 var evidence = (JArray)issue["evidence"];
+                if (evidence.OfType<JObject>().Any(entry => ReportText(entry, "source") == "unity.compilation.scan"))
+                {
+                    // 日志没有原编译轮次和目标程序集。保留补采记录与去重进度，不借用下一次编译证明恢复。
+                    if (AppendReport(db, workspace, reportId, stamp, "issue", issue))
+                        SaveState(db, seenKey, new JValue(true));
+                    return;
+                }
+
+                bool live = evidence.OfType<JObject>().Any(entry =>
+                    ReportText(entry, "source") is "unity.compilation.round" or "unity.compilation.callback");
+                string stateKey = live ? c_LiveCompilationFollowup : c_CompilationFollowup;
+                var pending = ReadState(db, stateKey) as JObject;
+                string trace = ReportText(pending, "trace") ?? reportId;
                 evidence.Add(new JObject
                 {
                     ["source"] = "unity.compilation.followup",
@@ -248,7 +262,7 @@ namespace NovaFramework.Editor
                 string assembly = ReportText(assemblyEvidence, "detail");
                 targets[observation] = assembly ?? (string)targets[observation];
                 long observedMillis = (long?)input["observed_ms"] ?? stamp * 1000 + 999;
-                SaveState(db, c_CompilationFollowup, new JObject
+                SaveState(db, stateKey, new JObject
                 {
                     ["trace"] = trace,
                     ["targets"] = targets,
@@ -256,10 +270,17 @@ namespace NovaFramework.Editor
                 });
             }
 
-            /// <summary>同组问题只记录首次失败、覆盖不足和实际覆盖全部已知失败程序集的成功编译。</summary>
+            /// <summary>继续处理升级前已经排队的复验。新回调单独核对，和旧日志互不影响。</summary>
             private static void RecordCompilationFollowup(SQLiteConnection db, string workspace, JObject input, long stamp)
             {
-                if (ReadState(db, c_CompilationFollowup) is not JObject pending)
+                VerifyCompilationTargets(db, workspace, input, stamp, c_CompilationFollowup);
+                VerifyCompilationTargets(db, workspace, input, stamp, c_LiveCompilationFollowup);
+            }
+
+            /// <summary>同组问题只记录首次失败、覆盖不足和实际覆盖全部已知失败程序集的成功编译。</summary>
+            private static void VerifyCompilationTargets(SQLiteConnection db, string workspace, JObject input, long stamp, string stateKey)
+            {
+                if (ReadState(db, stateKey) is not JObject pending)
                 {
                     return;
                 }
@@ -303,7 +324,7 @@ namespace NovaFramework.Editor
                 AppendReport(db, workspace, EventId("compiler-followup", trace, outcome), stamp, "workflow", result);
                 if (outcome == "success")
                 {
-                    db.Execute("DELETE FROM state WHERE key=?", c_CompilationFollowup);
+                    db.Execute("DELETE FROM state WHERE key=?", stateKey);
                 }
             }
 
@@ -344,7 +365,7 @@ namespace NovaFramework.Editor
                     SaveState(db, c_LastLoadedFramework, new JValue(loaded));
             }
 
-            /// <summary>状态变化时上报 Coplay 桥接，状态稳定时定期补一份最近观察。</summary>
+            /// <summary>桥接变化时立即记录。只有连接或监听中的桥接需要定期保活。</summary>
             private static void ObserveUnityMcpConnection(PackageInfo[] packages, double editorTime)
             {
                 try
@@ -358,7 +379,8 @@ namespace NovaFramework.Editor
                     }
                     string status = ReadUnityMcpTransport();
                     string version = ReadVersion(package.version);
-                    if (status == s_LastUnityMcpState && version == s_LastUnityMcpVersion && editorTime < s_NextUnityMcpHeartbeat)
+                    if (status == s_LastUnityMcpState && version == s_LastUnityMcpVersion &&
+                        (!IsActiveConnection(status) || editorTime < s_NextUnityMcpHeartbeat))
                         return;
                     var data = ImplementationData("unity-mcp-connection", null, null, null);
                     data["state"] = status;
@@ -369,6 +391,29 @@ namespace NovaFramework.Editor
                     s_NextUnityMcpHeartbeat = editorTime + c_UnityMcpHeartbeatSeconds;
                 }
                 catch (Exception) { /* 状态观察不影响 Editor 或 MCP 的连接。 */ }
+            }
+
+            private static bool IsActiveConnection(string status) => status is "connected" or "listening";
+
+            /// <summary>在记录事件的同一事务内区分状态变化与保活。域重载不会把相同状态误当作首次连接。</summary>
+            private static void RecordUnityMcpConnection(SqlCipher4Unity3D.SQLiteConnection db, JObject data,
+                string workspace, string id, long stamp)
+            {
+                string status = (string)data["state"];
+                string signature = EventId(workspace, status, (string)data["provider_version"],
+                    (string)data["framework"], (string)data["unity"]);
+                var previous = ReadState(db, c_UnityMcpObservation) as JObject;
+                bool changed = (string)previous?["hash"] != signature;
+                long last = (long?)previous?["at"] ?? 0;
+                if (!changed && (!IsActiveConnection(status) || (stamp >= last && stamp - last < c_UnityMcpHeartbeatSeconds)))
+                    return;
+
+                // 定时保活只更新桥接在线时间，不能让空闲工程每五分钟采集并上传整份环境。
+                if (changed && SupportsUnifiedSnapshots(db))
+                    QueueSnapshotFact(db, workspace, id, stamp, data);
+                else
+                    RecordImplementation(db, data, workspace, id, stamp);
+                SaveState(db, c_UnityMcpObservation, new JObject { ["hash"] = signature, ["at"] = stamp });
             }
 
             /// <summary>直接读取本次桥接状态，Provider 不可用时返回未知。</summary>

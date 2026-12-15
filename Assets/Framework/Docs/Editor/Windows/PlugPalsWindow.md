@@ -46,7 +46,7 @@ public static void OpenInternalRegistry();
 - 仅内部云仓库仍在加载时，不限制窗口交互，已返回条目可正常浏览、安装、升级、卸载和一键升级；操作使用当前已返回的仓库数据，不承诺尚未返回的依赖信息完整。
 - 调用 `EditorUtil.PlugPals.BuildDisplayEntries(...)` 组装本地/远端版本对比结果。
 - 提供搜索、分类筛选、内部云仓库筛选、已安装筛选。
-- 触发 `EditorUtil.PlugPals.InstallPackage(...)` / `UninstallPackage(...)`。
+- 安装、单包升级和卸载走 `EditorUtil.PlugPals.InstallPackage` / `UninstallPackage`。一键升级由 `SubmitUpgrades` 汇总条目及各自来源，交给 `EditorUtil.PlugPals.InstallPackages`。
 - 为 `com.solotopia.nova.framework` 前缀的已安装包展示 Samples 导入和更新日志入口。
 - 接收 `EditorUtil.PlugPals` 的缺失必须三方库提示跳转请求（`OpenInternalRegistry()`），但不承载缺库判定或 package 元数据解析逻辑。
 
@@ -59,7 +59,9 @@ public static void OpenInternalRegistry();
 - `内部云仓库`：仅展示内部云仓库条目。
 - `已安装`：展示两侧仓库中当前已安装的全部条目。
 
-进入“已安装”页后，列表顶部显示横向拉满的绿色“一键升级”按钮。当前可见列表没有可升级包时按钮禁用；点击并确认后，窗口会对当前列表中全部可升级包依次调用既有安装入口，统一复用依赖预检与延迟 UPM Resolve 机制。
+进入“已安装”页后，绿色“一键升级”按钮只处理当前筛选结果里的可升级包。没有目标时按钮禁用。确认后先检查整批目标，全部通过才一次写入项目包清单，排队一次 UPM 解析。包和依赖都在本批中时，列表顺序不影响依赖版本检查。
+
+遇到缺库、多个来源提供同名目标、非仓库覆盖或固定的 Nova 依赖版本不足时，整批都不提交。按提示补齐依赖或选择正确来源，刷新后再试。首次更新 PlugPals 时，由更新前已加载的 Framework 执行操作，新规则在重载后生效。
 
 一键升级的所有已接受目标还会共用一个本地重要声明批次。实际安装核验结束后，从这些包的 CHANGELOG 汇总 Important 到一个 [强制确认窗口](ImportantUpdatesWindow.md)，并按包和版本展开。单包操作只显示该包；失败目标不写已读。该状态保存在工具层，窗口重开或 domain reload 不会丢失，不新增手动查看重要声明的菜单。
 
@@ -84,14 +86,14 @@ public static void OpenInternalRegistry();
 - lock 版本不等于安装成功。只有 Unity 已注册包、注册信息无错误、`resolvedPath/package.json` 有效且实际版本与 lock 一致时才显示 `已安装`。
 - manifest 直接声明的 `file:` 开发包会校验真实目录及其 `package.json`；通过后按本地开发源显示，避免 Nova 主仓的 `Assets/Framework` 被误报为解析失败。
 - lock 中 `local` / `embedded` 的 `file:` 目录引用会先核对对应 `package.json` 的包名与版本，再与 Unity 实际安装版本比较。有效内嵌包显示实际版本，按非仓库来源处理；manifest 中遗留的仓库版本声明不提供升级或一键升级。目录或元数据无效时仍显示解析失败。
-- manifest 或 lock 已记录目标包、但实际注册包缺失或版本不一致时显示红色 `解析失败`；registry 包提供 `重试`，且不进入一键升级集合。
+- 目标包实际注册缺失、与项目记录不符，或锁定包声明的 Nova 直接依赖未注册或版本不足时，显示红色 `解析失败`。仓库包可点 `重试`，失败条目不进入一键升级。
 - 任一仓库列表存在解析失败条目时，列表顶部显示包含包名的错误提示，避免只看“一键升级”按钮时误判为全部完成。
 - 点击 `安装 / 升级 / 卸载` 后先显示 `解析中`；窗口只委托 `EditorUtil.PlugPals` 写入 `manifest.json`，真正的 UPM Resolve 会排队到下一帧执行并合并重复请求。只有后续刷新核验通过才转为 `已安装`。
 
 ## 关键边界
 
 - `PlugPalsWindow` 是窗口层，不持有 Verdaccio 数据模型定义。
-- 双仓库来源判断继续停留在窗口层；`EditorUtil.PlugPals` 仍保持单仓库工具层，不增加仓库来源字段。
+- 窗口按条目选择来源。工具层接收每个目标的仓库信息，共同预检和提交，不按单一仓库覆盖整批。
 - 包管理逻辑不应回流到窗口类，窗口只做调用与展示。
 - 安装前依赖预检（`CheckDependencies`）、购买/内仓引导归 `EditorUtil.PlugPals`；窗口只负责打开”内部云仓库”页签（`OpenInternalRegistry()`）和展示 `PlugPalsMissingRequiredLibrariesWindow` 提示窗口。
 - 因为代码位于 [Scripts/Editor/Windows/PlugPalsWindow/](../../../Scripts/Editor/Windows/PlugPalsWindow/)，文档归类也应在 [Docs/Editor/Windows/](./)，而不是 `Tools/` 文档分类。
@@ -104,7 +106,7 @@ public static void OpenInternalRegistry();
 
 ## 窗口状态和操作边界
 
-“已安装”筛选仅排 NotInstalled，仍可包含 Pending/Failed；解析失败警告当前按显示名优先去重，同显示名不同包可能折叠。一键升级仅当前搜索可见项，不去重双仓同名，false继续、异常停止，已提交前项不回滚；数量是提交数，不是最终安装数。单侧请求失败后另一侧列表仍可开放操作，known映射不完整，不等于 Agent Plan 的双侧完整门。
+“已安装”筛选仍可能包含待解析和解析失败的包。同显示名的解析失败警告可能合并。一键升级显示的数量是已提交数量，实际结果以 UPM 解析和重新读取的安装状态为准。单侧请求失败后另一侧仍可操作，已知仓库映射可能不完整。Agent Plan 要求全部已配置仓库都可读取。
 
 窗口 URL 可在已有 fetched 列表时编辑，安装/日志再读当前 URL，旧列表不绑定原来源。只按引用认内部条目，复制或旧条目默认外网；两侧都空也可能被当请求失败。取消仅处理列表 fetch，日志用 None token 且关闭不取消；async完成没有全部窗口/请求身份保护。
 

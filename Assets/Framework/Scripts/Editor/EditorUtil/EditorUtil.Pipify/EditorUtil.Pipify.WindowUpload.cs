@@ -55,6 +55,8 @@ namespace NovaFramework.Editor
                 public BuildTarget Target;
                 public bool DevelopmentBuild;
                 public string PackageName;
+                // 只延续同一批次已核实的独立热更目标。未开始独立热更的普通上传无需此值。
+                public string HotUpdateReport;
 
                 /// <summary>恢复成功产物身份，禁止从重载后的 PlayerSettings 猜包名或文件。</summary>
                 internal PipifyBuildArtifact RestoreArtifact() => new PipifyBuildArtifact
@@ -64,10 +66,11 @@ namespace NovaFramework.Editor
                 };
             }
 
-            /// <summary>保存尚未调用的上传位置，主动让 Unity 完成编译与重载；原域的异步链不再启动上传。</summary>
+            /// <summary>保存尚未调用的上传位置和已核对的热更主包，交由新域复核；原域不再启动上传。</summary>
             private static async UniTask HandOffWindowUploadAsync(Batch batch, int nextStepIndex,
                 PipifyBuildArtifact artifact, PipifySteps.GooglePlayUploadInput uploadInput, string masterGuid, string settingsGuid,
-                WindowReporter reporter, CancellationToken ct, string feedbackAttempt, NovaIssues.UsageOrigin origin)
+                WindowReporter reporter, CancellationToken ct, string feedbackAttempt, NovaIssues.UsageOrigin origin,
+                string hotUpdateReport)
             {
                 PipifySettingsSO settings = FindSettingsContaining(batch);
                 var checkpoint = new WindowUploadCheckpoint
@@ -78,7 +81,8 @@ namespace NovaFramework.Editor
                     FeedbackDriver = origin.Driver, FeedbackParentAction = origin.ParentAction,
                     OutputFingerprint = GetArtifactFingerprint(artifact.OutputPath), Target = artifact.Target,
                     UploadPath = uploadInput.AabPath, UploadFingerprint = GetArtifactFingerprint(uploadInput.AabPath),
-                    DevelopmentBuild = artifact.DevelopmentBuild, PackageName = artifact.PackageName
+                    DevelopmentBuild = artifact.DevelopmentBuild, PackageName = artifact.PackageName,
+                    HotUpdateReport = hotUpdateReport
                 };
                 SessionState.SetString(c_WindowUploadCheckpointKey, JsonUtility.ToJson(checkpoint));
                 Log.Debug(LogTag.Editor, "{0} 构建已完成，等待编译与重载后继续第 {1} 步；尚未启动 Google Play 上传。",

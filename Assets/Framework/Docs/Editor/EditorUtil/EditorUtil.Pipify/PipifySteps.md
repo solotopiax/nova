@@ -420,6 +420,17 @@ These fields are visible only for Android builds, and the four value fields are 
 
 When enabled, the Step temporarily writes `PlayerSettings.Android.useCustomKeystore`, `keystoreName`, `keystorePass`, `keyaliasName`, and `keyaliasPass`, calls `EditorUtil.Build.BuildPackage`, then restores the previous PlayerSettings values in `finally`. Missing signing fields fail before `BuildPlayer` runs.
 
+## 独立热更与主包匹配
+
+主包能启动，更新 DLL 后才出现 `MissingMethodException` 时，先核对设备实际安装的包和实际下载的资源版本，再对照下列记录。仅凭异常名无法确认是开发构建开关导致的。
+
+1. **制作主包。** 在 Pipify 中让 HybridCLR 步骤、资源构建和 `build.package` 按顺序执行。生成时临时对齐后续 Player 的 `DevelopmentBuild`，含 CLI 覆盖。启用 HybridCLR 的工作区在打包成功且未取消时，按 Unity 构建报告保存真实开发开关和构建标识。文件名里的 Debug / Release 表示配置环境，不能判断开发开关。
+2. **保留构建记录。** 每个工作区、平台、已导出渠道及环境只保留最近一次成功记录。随目标主包归档项目内 `Library/Nova/Pipify/PlayerBaselines/<ConfigMaster GUID>/<平台>-<渠道>-<环境>.json`。仅保存标识和构建选项，不含签名凭据。没有导出配置时，渠道和环境记为 `None`。更换机器、清空 Library 或切回旧主包时，从对应构建存档原样恢复同一路径的文件，并核实报告标识。旧版没有可信记录时，用同批完整构建生成新主包，确认目标设备已切换后，再为它发布热更。
+3. **独立更新。** 例如 `hybridclr.compile_dll_active_build_target` → `hybridclr.copy_game_dll` → `bundlebuilder.build` → `cdn.deploy`。无后续主包的组合在首次生成或拷贝前检查，后续 HybridCLR、Bundle 和 CDN 步骤前复查同一构建标识。基线缺失、损坏，工作区、平台、应用标识、应用版本、Android 版本号或 iOS 构建号、渠道、环境、HybridCLR 启用情况或开发开关不匹配，均中断流水线。需要调整开关时，在 Unity Build Profiles 里按主包勾选或取消 Development Build，重新编译、拷贝业务 DLL，核对该主包配套的 AOT 补充元数据后再构建资源。生成失败时检查此前已完成的步骤，避免重复部署。
+4. **复验。** 分别用开发和非开发主包对照，反向设置应在生成前被拦截。匹配后核对实际使用的 DLL、AOT 元数据、资源清单和设备下载版本，再复测原调用。该检查只核对当前编译条件，无法证明手工复制的旧 DLL、指定的外部资源目录、线上主包或设备内容匹配。
+
+只做本地 DLL 调试、只补全 link.xml、纯资源构建或单独上传现成目录不触发此检查。入口由 [Pipify Runner](EditorUtil.Pipify.Runner.md) 统一执行，原生 Unity 直接打包、单独执行底层构建函数不写入这份 Pipify 记录。
+
 ### Bundle 加解密字段
 
 AssetBundle 与 RawFile 构建 Step 沿用 `BundleEncryptorClassName`、`ManifestEncryptorClassName`、`ManifestDecryptorClassName`，候选与排序和 YooAsset Bundle Builder 一致；不增加另一套方案配置。三个字段共用一个简短 HelpBox，只说明密钥在 Config → 通用配置 → 资源加解密配置中配置，以及清单 AES 对 AES、XOR 对 XOR。

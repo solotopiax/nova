@@ -41,6 +41,8 @@ class DiskCleanupHttpTest(unittest.TestCase):
         code, payload, _ = self.service.http(self.route, headers=self.session)
         self.assertEqual(code, 200)
         monitor = payload["capacity_monitor"]
+        self.assertGreater(disk["monitor_bytes"], 0)
+        self.assertEqual(monitor["database_history"][-1]["monitor_bytes"], disk["monitor_bytes"])
         self.assertEqual([(item["kind"], item["level"]) for item in monitor["alerts"]], [("disk", "critical")])
         self.assertGreater(monitor["last_backup_at"], 0)
         self.assertGreater(monitor["required_bytes"], 0)

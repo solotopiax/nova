@@ -23,6 +23,11 @@ class Node {
   get textContent() { return this.children.map(x => x instanceof Node ? x.textContent : String(x)).join(" "); }
   set textContent(value) { this.replaceChildren(value); }
   get childElementCount() { return this.children.length; }
+  get firstChild() { return this.children[0]; }
+  get lastElementChild() { return this.children.at(-1); }
+  closest() { return null; }
+  contains(node) { return [...this.walk()].includes(node); }
+  querySelectorAll(tags) { return [...this.walk()].filter(n => tags.split(", ").includes(n.tag)); }
   get classList() { return { add: name => { this.className = ((this.className || "") + " " + name).trim(); } }; }
   addEventListener(type, callback) { this[type] = callback; }
   setAttribute(key, value) { this[key] = value; }
@@ -32,7 +37,10 @@ class Node {
     yield this;
     for (const child of this.children) if (child instanceof Node) yield* child.walk();
   }
-  querySelector(tag) { return [...this.walk()].find(n => n.tag === tag); }
+  querySelector(selector) {
+    return [...this.walk()].find(n => selector.startsWith(".")
+      ? n.className?.split(" ").includes(selector.slice(1)) : n.tag === selector);
+  }
   row() { const entry = new Node("row"); this.append(entry); return entry; }
   createTHead() { return this.row(); }
   createTBody() { return this.row(); }
@@ -44,7 +52,7 @@ const nodes = {};
 const document = {
   createElement: tag => new Node(tag),
   getElementById: id => nodes[id] ??= new Node(id),
-  addEventListener() {},
+  addEventListener(type, handler) { if (type === "popstate") this.popstate = handler; },
 };
 const window = document;
 const setInterval = () => {};
@@ -110,13 +118,73 @@ const click = (page, label) => [...page.walk()].find(n => n.tag === "button" && 
 
 @unittest.skipUnless(shutil.which("node"), "需 Node.js 执行维护台脚本")
 class StudioWebTest(unittest.TestCase):
+    def test_compilation_projects_and_issue_hierarchy(self):
+        """同一项目的分组相邻，同名项目分开，普通问题不隶属于任意编译组。"""
+        self.run_script(r"""
+document.querySelector = () => null;
+data = {activity:{latest:20}};
+unreadRows.issues = new Map([["2", [10]], ["3", [11]]]);
+const item = id => ({id, title:"问题" + id, status:"open", projects:1, occurrences:1, last_seen:50});
+const group = (project_id, ids) => ({
+  project_id, name:"同名项目", workspace:"cafe", key:String(ids[0]), kind:"legacy",
+  members:ids.map(item), codes:{CS0246:ids.length}, packages:[], assemblies:[],
+  compilation:{origin:"unknown", state:"unknown", at:50}
+});
+const items = [group("one", [2,3]), item(4), group("two", [5]), group("one", [6])];
+const result = selectableIssueRows(items, () => {});
+const projects = result.querySelectorAll("h4");
+assert.equal(projects.length, 2);
+assert.match(projects[0].textContent, /同名项目.*one.*2 组.*3 个问题/);
+assert.match(projects[1].textContent, /同名项目.*two.*1 组.*1 个问题/);
+assert.match(result.lastElementChild.textContent, /其他问题.*#4/);
+const groups = result.querySelectorAll("details");
+assert.deepEqual(groups.map(g => g.dataset.liveKey), ["compile-2", "compile-6", "compile-5"]);
+assert.match(groups[0].textContent, /2 个未读/);
+assert.doesNotMatch(groups[0].textContent, /#2/);
+groups[0].open = true;
+groups[0].toggle();
+assert.match(groups[0].textContent, /2 个未读.*组内问题.*#2.*#3/);
+assert.doesNotMatch(groups[0].textContent, /#4|#5|#6/);
+assert.equal(groups[1].querySelector("table"), undefined);
+process.stdout.write("ok");
+""")
+
+    def test_screened_project_delete_column(self):
+        self.run_script(r"""
+(async () => {
+  const list = screenedProjectRows([{name:"Consumer", id:"same-a"}, {name:"Consumer", id:"same-b"}]);
+  const buttons = [...list.walk()].filter(n => n.tag === "button");
+  assert.deepEqual(buttons.map(n => n.textContent), ["解除屏蔽", "删除项目", "解除屏蔽", "删除项目"]);
+  const [,, restore, remove] = buttons;
+  assert.equal(remove.className, "danger");
+  const calls = [];
+  request = async (path, body, method) => calls.push([method, path]);
+  refresh = async force => calls.push(["refresh", force]);
+  window.confirm = message => {
+    assert.match(message, /Consumer.*same-b.*无法撤销/s);
+    return false;
+  };
+  await remove.click();
+  assert.deepEqual(calls, []);
+  window.confirm = () => true;
+  await remove.click();
+  assert(restore.disabled && remove.disabled);
+  assert.deepEqual(calls, [["DELETE", "/api/maintainer/screened-projects/same-b"], ["refresh", true]]);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
     def test_navigation_and_workbench(self):
         """实际导航入口、巡检风险和卡片点击后的明细应与本轮计数一致。"""
         html = Path(__file__).with_name("web").joinpath("index.html").read_text(encoding="utf-8")
         views = re.findall(r'data-view="(\w+)"', html)
-        self.assertEqual(views[:4], ["workbench", "projects", "issues", "alerts"])
+        self.assertEqual(views, ["workbench", "projects", "issues", "alerts", "reports",
+                                 "studio", "analysis", "usage", "settings"])
+        self.assertNotIn("nav-alert-count", html)
         self.assertEqual(re.findall(r'class="nav-children"[^>]+aria-labelledby="nav-(\w+)"', html),
-                         ["reports", "settings"])
+                         ["reports"])
+        self.assertIn('aria-controls="report-links" aria-expanded="false"', html)
+        self.assertRegex(html, r'id="report-links"[^>]* hidden>')
         self.run_script(f"\nconst views={json.dumps(views)};\n" + r"""
 (async () => {
   const nav = byId("nav");
@@ -124,10 +192,33 @@ class StudioWebTest(unittest.TestCase):
   nav.querySelectorAll = () => entries;
   window.scrollTo = () => {};
   refresh = () => {};
-  for (const key of ["issues", "alerts", "studio", "analysis", "usage", "disk"]) {
+  const navClick = entry => nav.click({target: {closest: () => entry}});
+  const toggle = byId("report-toggle");
+  const links = byId("report-links");
+  unreadRows.usage = new Map([["x", [1, 2]], ["y", [3]]]);
+  setReportsExpanded(false);
+  assert.equal(byId("report-unread").textContent, "2");
+  navClick(toggle);
+  assert.equal(view, "workbench");
+  assert.equal(toggle["aria-expanded"], "true");
+  assert.equal(byId("report-unread").hidden, true);
+  navClick(toggle);
+  assert.equal(links.hidden, true);
+  const reports = entries.find(n => n.dataset.view === "reports");
+  navClick(reports);
+  assert.equal(view, "reports");
+  assert.equal(links.hidden, false);
+  navClick(reports);
+  assert.equal(links.hidden, true);
+  for (const key of ["issues", "alerts", "studio", "analysis", "usage", "settings"]) {
     const entry = entries.find(n => n.dataset.view === key);
     assert(entry);
-    nav.click({target: {closest: () => entry}});
+    navClick(entry);
+    if (["studio", "analysis", "usage"].includes(key)) {
+      assert.equal(links.hidden, false);
+      navClick(toggle);
+      assert.equal(links.hidden, true);
+    }
     assert.equal(view, key);
     if (key === "issues" || key === "alerts") {
       assert.equal(byId("page-title").textContent, key === "issues" ? "问题" : "告警");
@@ -143,13 +234,19 @@ class StudioWebTest(unittest.TestCase):
     ...p, health:["high","healthy","low","unknown"][i], alerts:{high:i ? 0 : 2, medium:0, low:0}}));
   const overview = {cards, generated_at:100, summary:{projects:4, pending:1, stream_broken:1, no_heartbeat:1,
     high:2, cross_group:1, versions:{"0.7.28":2, unknown:2}, failures:{}}};
-  const result = {projects, overview};
+  const result = {projects, overview, alerts:Array(8).fill({})};
   const strip = node("div");
   const board = overviewPanel(result, strip);
   updatePatrolStatus(overview);
   assert.equal(byId("sidebar-status-text").textContent, "高危 · 1 个项目");
   const click = (box, label) => [...box.walk()].find(n => n.tag === "button" && n.textContent.startsWith(label)).click();
   assert.equal(strip.children.length, 4);
+  let located = false;
+  const pending = byId("workbench-pending");
+  pending.focus = () => {};
+  pending.scrollIntoView = () => { located = true; };
+  click(board, "待办告警 · 8");
+  assert(located);
   assert.doesNotMatch(strip.textContent, /跨组/);
   click(board, "跨组项目");
   const [cross] = workbenchCollection(result, workbenchDetail);
@@ -179,6 +276,7 @@ class StudioWebTest(unittest.TestCase):
     {...alert,state:"resolved",title:"本轮已核销"}, {...alert,state:"ignored",title:"本轮已忽略"},
     {...alert,current:false,title:"历史高危"}, {...alert,severity:"low",title:"低级别"}]});
   const list = alertsPage();
+  await paintLists();
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.match(list.textContent, /本轮已核销.*本轮已忽略/);
   assert.doesNotMatch(list.textContent, /历史高危|低级别/);
@@ -186,6 +284,419 @@ class StudioWebTest(unittest.TestCase):
   assert.equal(workbenchDetail, "");
   assert.deepEqual(alertFilters, {...alertDefaults, group:"ignored", project:"c"});
   assert.equal(listPages.get("alert-center").page, 3);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_browser_history(self):
+        """在同一浏览器记录中逐步前进后退，恢复筛选和详情，不重放操作。"""
+        self.run_script(r"""
+(async () => {
+  const entries = [];
+  let cursor = 0;
+  window.location = { pathname: "/", search: "", hash: "" };
+  window.scrollY = 0;
+  window.scrollTo = () => {};
+  const history = window.history = {
+    replaceState(state, title, url) {
+      entries[cursor] = structuredClone(state);
+      this.state = entries[cursor];
+      window.location.hash = url.slice(url.indexOf("#"));
+    },
+    pushState(...args) { entries.splice(++cursor); this.replaceState(...args); },
+    go(delta) {
+      cursor += delta;
+      this.state = entries[cursor];
+      window.popstate({ state: structuredClone(this.state) });
+    },
+    back() { this.go(-1); },
+  };
+  const dialog = byId("details");
+  dialog.scrollTop = 0;
+  dialog.close = () => { dialog.open = false; };
+  byId("nav").querySelectorAll = () => [];
+  session = { username: "test" };
+  refresh = async () => { paintLists = () => {}; };
+  startHistory(session);
+  assert.equal(entries.length, 1);
+  await openView("issues");
+  await openView("issues");
+  filters.search = "本地搜索词";
+  listPages.set("issues", {page: 2, size: 50});
+  await openView("reports");
+  await openView("studio");
+  setReportsExpanded(false);
+  assert.equal(entries.length, 4);
+  returnToView("reports");
+  assert.equal(view, "reports");
+  history.back();
+  assert.equal(view, "issues");
+  assert.equal(listPages.get("issues").page, 2);
+  assert.equal(filters.search, "本地搜索词");
+  assert(!JSON.stringify(entries).includes(filters.search));
+  history.go(1);
+  assert.equal(view, "reports");
+  history.go(1);
+  assert.equal(view, "studio");
+  history.go(-2);
+  assert.equal(view, "issues");
+  let reads = 0;
+  request = async (path, body) => {
+    assert.equal(path, "/api/maintainer/issues/7/projects");
+    assert.equal(body, undefined);
+    reads++;
+    return {projects:[]};
+  };
+  await openIssueProjects(7);
+  assert.equal(entries.length, 3);
+  history.back();
+  assert.equal(dialog.open, false);
+  history.go(1);
+  assert.equal(dialog.open, true);
+  assert.equal(reads, 2);
+  assert.equal(entries.length, 3);
+  closeDialog();
+  assert.equal(cursor, 1);
+  await openView("workbench");
+  await openView("workbench", "versions");
+  assert.equal(window.location.hash, "#workbench/versions");
+  history.back();
+  assert.equal(workbenchDetail, "");
+  history.go(1);
+  assert.equal(workbenchDetail, "versions");
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_detail_receipts_preserve_new_and_unrelated_reports(self):
+        self.run_script(r"""
+(async () => {
+  document.querySelectorAll = () => [];
+  session = {username:"reader"};
+  data = {activity:{latest:5, sections:{
+    projects:{after:0, items:[[1,"a"],[2,"b"],[3,"a"]]},
+    issues:{after:0, items:[[4,"30"],[5,"31"]]},
+  },project_changes:{1:{kind:"project"},3:{kind:"snapshot"},6:{kind:"snapshot"}}}};
+  updateUnread();
+  const opening = detailReceipt("projects", "a");
+  const highlights = unreadProjectChanges("a", opening.ids);
+  data.activity.latest = 6;
+  data.activity.sections.projects.items.push([6,"a"]);
+  updateUnread();
+  opening.confirm();
+  assert.deepEqual([...highlights.keys()], [1,3]);
+  assert.deepEqual([...unreadProjectChanges("a").keys()], [6]);
+  assert.deepEqual(unreadRows.projects.get("b"), [2]);
+  assert.deepEqual(unreadRows.issues.get("30"), [4]);
+  detailReceipt("projects", "a").confirm();
+  assert.equal(unreadProjectChanges("a").size, 0);
+  const issue = detailReceipt("issues", 30);
+  data.activity.latest = 7;
+  data.activity.sections.issues.items.push([7,"30"]);
+  updateUnread();
+  issue.confirm();
+  assert.deepEqual(unreadRows.issues.get("30"), [7]);
+  assert.deepEqual(unreadRows.issues.get("31"), [5]);
+  request = async () => { throw new Error("读取失败"); };
+  await openProject("b");
+  await openIssue(31);
+  assert.deepEqual(unreadRows.projects.get("b"), [2]);
+  assert.deepEqual(unreadRows.issues.get("31"), [5]);
+  const saved = detailReceipt("projects", "b");
+  session = {username:"another"};
+  saved.confirm();
+  assert.deepEqual(unreadRows.projects.get("b"), [2]);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_usage_reads_visible_rows_across_scroll_refresh_history_and_hidden_tabs(self):
+        """实际露出的行即时扣减。隐藏页、过期节点和没看到的新回执不扣减。"""
+        self.run_script(r"""
+(() => {
+  const saved = new Map();
+  global.localStorage = {getItem:key => saved.get(key), setItem:(key,value) => saved.set(key,value)};
+  global.IntersectionObserver = class {
+    constructor(callback) { this.deliver = callback; }
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  };
+  session = {username:"reader"};
+  view = "usage";
+  document.querySelectorAll = () => [];
+  byId("report-links").hidden = true;
+  data = {activity:{latest:4, sections:{usage:{after:0,items:[[1,"a"],[2,"b"],[3,"c"],[4,"d"]]}}}};
+  const row = id => ({isConnected:true, querySelector:()=>({dataset:{usageReceipt:String(id)}})});
+  const shown = id => ({target:row(id),isIntersecting:true,intersectionRatio:1});
+  updateUnread();
+  observeUsageGroups();
+  const old = visibleUsageGroups;
+  old.deliver([shown(1), {...shown(2),isIntersecting:false}]);
+  assert.equal(byId("report-unread").textContent,"3");
+  old.deliver([shown(2)]);
+  assert.deepEqual([...unreadUsageIds],[3,4]);
+  data.activity.latest = 5;
+  data.activity.sections.usage.items[0] = [5,"a"];
+  updateUnread({sidebarOnly:true});
+  observeUsageGroups();
+  old.deliver([shown(3)]);
+  visibleUsageGroups.deliver([shown(1)]);
+  assert.equal(unreadUsageIds.size,3);
+  document.hidden = true;
+  visibleUsageGroups.deliver([shown(3)]);
+  assert.equal(unreadUsageIds.size,3);
+  document.hidden = false;
+  unreadOnly.add("usage");
+  observeUsageGroups();
+  visibleUsageGroups.deliver([shown(3)]);
+  assert.deepEqual([...unreadUsageIds],[5,4]);
+  window.innerWidth = 1000;
+  window.innerHeight = 700;
+  byId("content").querySelectorAll = () => [[4,705],[5,630]].map(([id, top]) => ({
+    dataset:{usageReceipt:String(id)}, closest:()=>({getBoundingClientRect:()=>({top,bottom:top+50,height:50,left:10,right:300})})
+  }));
+  leaveUsagePage();
+  readProgress = {};
+  updateUnread();
+  assert.deepEqual([...unreadUsageIds],[4]);
+  assert.equal(byId("report-unread").textContent,"1");
+  process.stdout.write("ok");
+})();
+""")
+
+    def test_incremental_refresh(self):
+        """不重复挂载，巡检只刷新局部，过期结果不能在切页或手动刷新后生效。"""
+        self.run_script(r"""
+(async () => {
+  session = {username: "test"};
+  const make = (at, sections = {}) => ({
+    patrol_at: at, server_time: at, versions: {}, activity: {latest: 7, sections}
+  });
+  data = make(100);
+  updateCapacityBadge = updateUnread = () => {};
+  const root = byId("content"), list = node("section"), filter = node("input");
+  filter.value = "保留搜索";
+  root.append(filter, list);
+  list.append(node("p", "原内容"));
+  const requests = [], paints = [];
+  render = () => { throw new Error("刷新不应重新挂载页面"); };
+  paintLists = options => {
+    paints.push(options);
+    keepReading(list, () => {
+      window.scrollY = 0;
+      list.replaceChildren(node("p", String(data.patrol_at)));
+    });
+  };
+  window.scrollY = 50;
+  window.scrollTo = (_, y) => { window.scrollY = y; };
+  request = url => new Promise(resolve => requests.push({url, resolve}));
+  document.hidden = true;
+  await refresh();
+  assert.equal(requests.length, 0);
+  document.hidden = false;
+  const idle = refresh();
+  await refresh();
+  assert.equal(requests.length, 1);
+  assert.match(requests[0].url, /changes\?/);
+  requests.shift().resolve(make(100));
+  await idle;
+  assert.equal(paints.length, 0);
+  const poll = refresh();
+  window.scrollY = 368;
+  requests.shift().resolve(make(101));
+  await poll;
+  assert.equal(requests.length, 0);
+  assert.deepEqual(paints, [{background:true, live:true, manual:false}]);
+  assert.equal(root.children[0], filter);
+  assert.equal(list.textContent, "101");
+  assert.equal(window.scrollY, 368);
+  const late = refresh();
+  const manual = refresh(true);
+  assert.match(requests[1].url, /page\?.*view=workbench/);
+  requests.pop().resolve(make(104));
+  await manual;
+  requests.shift().resolve(make(102, {projects:{}}));
+  await late;
+  assert.equal(requests.length, 0);
+  assert.equal(paints.length, 2);
+  assert(paints.at(-1).manual);
+  assert.equal(data.patrol_at, 104);
+  assert.equal(list.textContent, "104");
+  assert.equal(window.scrollY, 368);
+  view = "studio";
+  const studio = refresh();
+  requests.shift().resolve({...make(104), revision: "standalone-studio-event"});
+  await studio;
+  assert.equal(paints.length, 3);
+  assert.equal(window.scrollY, 368);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_calendar_and_live_patrol(self):
+        """一年只读一次。轻巡检不覆盖所选年月，缺少日历时不把全年误报为放假。"""
+        self.run_script(r"""
+(async () => {
+  data = {server_time: Date.parse("2027-01-31T17:00:00Z") / 1000};
+  const patrol = {heartbeat_check_seconds:60, interval_seconds:300, warning_seconds:14400, stale_seconds:28800,
+    full_at:data.server_time, heartbeat_at:data.server_time, full_ms:24.2, heartbeat_ms:0.9};
+  const days = [
+    {day:"2027-02-01", national:"工作日", hours:"10:00-12:00,13:30-19:30"},
+    ...[2,3,4].map(n => ({day:"2027-02-0" + n, national:"工作日", spring_early:true, hours:""})),
+    {day:"2027-02-05", national:"春节", hours:""},
+    {day:"2027-02-14", national:"调休上班", hours:"10:00-12:00,13:30-19:30"},
+  ];
+  const requests = [];
+  request = async url => {
+    requests.push(url);
+    return {year:2027, years:[2026,2027], hours:"10:00-12:00,13:30-19:30", days, patrol};
+  };
+  const calendar = workCalendar();
+  await calendar.load();
+  const box = calendar.element;
+  assert.match(box.textContent, /每 1 分钟.*0\.9 毫秒.*每 5 分钟.*24\.2 毫秒.*4 个工作小时.*8 个工作小时/);
+  assert.match(box.textContent, /2 月 · 2 个工作日.*10:00-12:00、13:30-19:30.*2–4 日 · 春节提前放假.*14 日 · 调休上班/);
+  const picker = box.querySelector("select");
+  calendar.update({...patrol, heartbeat_ms:1.3}, "日历更新提醒");
+  assert.equal(box.querySelector("select"), picker);
+  assert.deepEqual(requests, ["/api/maintainer/work-calendar"]);
+  assert.match(box.textContent, /日历更新提醒.*1\.3 毫秒/);
+  request = async () => ({year:2028, years:[2026,2027], days:[], warning:"缺失日历", patrol});
+  await calendar.load(2028);
+  assert.match(box.textContent, /缺失日历.*2028 年的安排尚未核实/);
+  assert.doesNotMatch(box.textContent, /0 个工作日/);
+  const samples = [{at:data.server_time, database_bytes:1024, monitor_bytes:null},
+    {at:data.server_time+86400, database_bytes:2048, monitor_bytes:4096}];
+  const chart = capacityPanel({alerts:[], events:[], database_history:samples});
+  assert.match(chart.textContent, /近 7 天主库占用.*1 KiB.*02-01.*2 KiB.*02-02.*监控库（含心跳）.*4 KiB/);
+  assert.doesNotMatch(chart.textContent, /增加|减少|无变化/);
+  assert.deepEqual(chart.querySelectorAll("i").map(n=>n.style.height), ["50%", "100%"]);
+  samples.push({at:data.server_time+2*86400, database_bytes:1536, monitor_bytes:6144});
+  assert.match(capacityPanel({alerts:[],events:[],database_history:samples}).textContent,
+    /监控库（含心跳）.*6 KiB.*增加 2 KiB/);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_project_list_uses_snapshot_framework_and_does_not_borrow_a_reporter(self):
+        self.run_script(r"""
+const latest = {project_id:"p", observed_at:20, framework:"0.7.31", editor_framework:"unknown"};
+const older = {project_id:"p", observed_at:10, framework:"0.7.26", editor_framework:"0.7.26", git_user_name:"旧署名"};
+data = {projects:[{id:"p"}], workspaces:[latest,older], snapshot_states:[latest,older]};
+for (const states of [[latest,older], []]) {
+  data.snapshot_states = states;
+  const [row] = projectReports();
+  assert.equal(row.framework, "0.7.31");
+  assert.equal(row.reporter, "");
+  assert.equal(row.snapshotAt, 20);
+}
+process.stdout.write("ok");
+""")
+
+    def test_remote_token_scopes(self):
+        self.run_script(r"""
+(async () => {
+  view = "settings";
+  data = { projects: [{id:"project-a", name:"项目甲"}] };
+  Node.prototype.remove = function() {};
+  Node.prototype.replaceWith = function() {};
+  const issued = [];
+  request = async (url, body) => {
+    assert.equal(url, "/api/maintainer/api-tokens");
+    if (body) { issued.push(body); return {token:"once"}; }
+    return {tokens:[{id:7, name:"工具", access:"manage", created_by:"tester"}]};
+  };
+  for (const value of ["@analysis","@manage","*","project-a"]) {
+    const panel = await renderTokens();
+    assert.match(panel.textContent, /工具 · 远程维护（读写） · #7/);
+    panel.querySelector("input").value = "例";
+    const scope = panel.querySelector("select");
+    assert.equal(scope.value, "");
+    scope.value = value;
+    const create = panel.querySelector("button");
+    if (value === "@manage") {
+      window.confirm = () => false;
+      await create.click();
+      assert.equal(issued.length, 1);
+      window.confirm = () => true;
+    }
+    await create.click();
+  }
+  assert.deepEqual(issued, [{name:"例",access:"analysis"}, {name:"例",access:"manage"},
+    {name:"例"}, {name:"例",project_id:"project-a"}]);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_project_details_refresh_while_scrolled(self):
+        self.run_script(r"""
+(async () => {
+  session = {username:"test"};
+  data = {revision:2, patrol_at:2, server_time:100};
+  const dialog = byId("details");
+  dialog.open = true;
+  dialog.scrollTop = 370;
+  const body = node("section");
+  body.closest = () => dialog;
+  const first = node("div"), rankings = node("div");
+  body.append(first, rankings);
+  first.parentElement = body;
+  first.replaceWith = rankings.replaceWith = () => { dialog.scrollTop = 0; };
+  const calls = [];
+  const current = projectLive = {id:"project-a", revision:1, patrolAt:1, team:"QA", changes:new Map(),
+    implementation:first, rankings, implementationChanges:new Set(), path:"project", nextExpiry:Infinity,
+    activity:{refreshActivity:()=>calls.push("activity")}, diagnosis:{refreshDiagnosis:()=>calls.push("diagnosis")},
+    snapshots:{paint:()=>calls.push("snapshots")}};
+  request = async () => ({project:{team:"QA"}});
+  implementationEvidence = () => "new";
+  implementationPanel = () => node("div", "已更新");
+  projectUsageBoard = () => node("div", "排行");
+  paintProjectChanges = () => {};
+  await refreshProjectDetail();
+  assert.equal(current.revision, 2);
+  assert.equal(current.implementation.textContent, "已更新");
+  assert.equal(dialog.scrollTop, 370);
+  assert.deepEqual(calls, ["diagnosis", "activity", "snapshots"]);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_inline_disk_settings(self):
+        """磁盘刷新只更新设置中的占用与监控，旧页面返回的清理预览失效。"""
+        self.run_script(r"""
+(async () => {
+  view = "settings";
+  const badge = node("span");
+  byId("nav-settings").querySelector = () => badge;
+  renderTokens = async () => new Promise(() => {});
+  const settings = settingsPage();
+  for (const child of settings.walk()) if (child.id) nodes[child.id] = child;
+  byId("content").append(settings);
+  const stats = {volume_free_bytes: 2048, capacity_monitor: {alerts:[{level:"warning",message:"容量提醒"}],events:[]}};
+  request = async path => { assert.equal(path, diskCleanupPath); return stats; };
+  await loadDisk();
+  assert.match(settings.textContent, /团队与成员.*API 凭据.*磁盘清理.*磁盘占用.*容量提醒.*预览日常清理.*预览清空全部历史数据/);
+  assert.doesNotMatch(settings.textContent, /打开磁盘清理/);
+  assert.equal(badge.textContent, "1");
+  assert.match(byId("nav-settings")["aria-label"], /设置，1 条磁盘或备份告警/);
+  request = async () => { throw new Error("读取失败"); };
+  await loadDisk();
+  assert.equal(byId("disk-error").textContent, "读取失败");
+  assert.equal(byId("disk-refresh").disabled, false);
+  request = async () => ({...stats, capacity_monitor:{alerts:[], events:[]}});
+  disk.lastPoll = disk.updated = 0;
+  await loadDisk(true);
+  assert.equal(byId("disk-error").hidden, true);
+  assert.equal(badge.hidden, true);
+  assert.equal(byId("content").children[0], settings);
+  let finish;
+  request = () => new Promise(resolve => { finish = resolve; });
+  const delayed = previewDisk("routine");
+  byId("disk-content").isConnected = false;
+  finish({scope:"routine", token:"test"});
+  await delayed;
+  assert(!byId("details").open);
   process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
@@ -219,7 +730,7 @@ class StudioWebTest(unittest.TestCase):
   select.value = "B";
   select.change();
   const path = "/api/maintainer/projects/B/diagnosis/internal";
-  assert.deepEqual(pending.map(p => p.path), ["/api/maintainer/projects/A/diagnosis/internal", path]);
+  assert.deepEqual(pending.map(p => p.path), ["/api/maintainer/projects/A/diagnosis/internal?framework=", path + "?framework="]);
   const report = {framework: "0.7.30", conclusion: "需要跟进", health: "medium", settings: {limit: 5},
     checks: [{title: "跨组占比", status: "risk", action: "核对归属", summary: "涉及跨组", evidence: {active: 2}}]};
   pending[1].resolve(report);
@@ -231,10 +742,33 @@ class StudioWebTest(unittest.TestCase):
   assert.match(box.querySelector("pre").textContent, /"limit": 5[\s\S]*"active": 2/);
   assert.deepEqual([...box.walk()].filter(n => n.tag === "a").map(n => n.href), [path + ".md", path + ".json"]);
   request = async () => report;
+  data = {patrol_at: 100, revision: 4, server_time: 100};
   const detail = diagnosisPanel(projects, "B");
   await flush();
   assert.equal(detail.querySelector("select"), undefined);
   assert.equal(detail.querySelector("a").href, path + ".md");
+  detail.querySelector("details").open = true;
+  let activityUpdates = 0;
+  projectLive = {id: "B", diagnosis: detail, implementation: new Node("div"), revision: 4, nextExpiry: Infinity,
+    patrolAt: data.patrol_at, activity: {refreshActivity() { activityUpdates++; }}};
+  const dialog = byId("details");
+  dialog.open = true;
+  dialog.scrollTop = 120;
+  request = url => new Promise(resolve => pending.push({path:url, resolve}));
+  await refreshProjectDetail();
+  assert.equal(pending.length, 2);
+  data.patrol_at++;
+  await refreshProjectDetail();
+  assert.equal(activityUpdates, 1);
+  assert.equal(pending[2].path, path + "?framework=");
+  assert.match(detail.textContent, /0\.7\.30/);
+  pending[2].resolve({...report, framework: "0.7.31", framework_source: "snapshot", framework_observed_at: 99});
+  await flush();
+  assert.match(detail.textContent, /0\.7\.31.*版本取自项目快照/);
+  assert.equal(detail.querySelector("details").open, true);
+  assert.equal(dialog.scrollTop, 120);
+  assert.equal([...detail.walk()].filter(n => n.tag === "a").length, 2);
+  projectLive = null;
   request = async () => ({alerts: [], workspaces: [
     {workspace: "abc", classification: "unclaimed", development_calls: 0, play_calls: 255887, last_seen: 100},
     {workspace: "xyz", classification: "cross-group"}]});
@@ -245,6 +779,162 @@ class StudioWebTest(unittest.TestCase):
   const counts = [...activity.walk()].filter(n => n["data-label"] === "开发");
   assert.deepEqual(counts.map(n => n.textContent), ["0", "—"]);
   assert.equal(activity.querySelector("time").dateTime, "1970-01-01T00:01:40.000Z");
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_snapshot_hook_review_badge(self):
+        self.run_script(r"""
+const events = Object.fromEntries(["session_start", "user_prompt_submit", "post_tool_use", "stop", "interrupt"]
+  .map(key => [key, "unapproved"]));
+const snap = {point_in_time:true, tools:{}, packages:[], coverage:{codex:"unverified"}, enabled:[],
+  codex_hooks:"complete", codex_hook_script:"current", codex_hook_evidence:{config:"ready", prepare:"current",
+    SessionStart:"verified", UserPromptSubmit:"verified", PostToolUse:"verified", Stop:"verified",
+    Interrupt:"verified", UnityMcp:"verified"},
+  codex_hook_counts:{added:6, expected:6}, codex_hook_events:events, codex_hook_review:"unapproved"};
+const reason = "五个反馈事件：尚未获授权。在 Codex 的钩子审查列表核对待授权的事件。";
+const snapshotView = snapshotPanel({workspace:"abc12345", observed_at:100, data:snap, diagnosis:{review:reason}});
+const label = snapshotView.querySelectorAll("dt").find(term => term.dataset.projectChange === "hook-review");
+assert.equal(label.textContent, "钩子授权");
+assert.match(snapshotView.textContent, /配置齐全（6\/6） 钩子授权 未授权（0\/5）/);
+assert.match(snapshotView.textContent, /未授权（0\/5） 钩子执行 本次未观测到执行 已启用SDK\/Kit 无/);
+assert.doesNotMatch(snapshotView.querySelectorAll("dt").map(n => n.textContent).join(), /Codex 钩子执行|钩子核对依据|任务反馈脚本/);
+const evidence = snapshotView.querySelectorAll("details").find(n => n.className === "hook-evidence");
+assert.equal(evidence.open, false);
+assert.equal(evidence.firstChild.dataset.projectChange, "hook-script");
+assert.ok(evidence.textContent.includes(reason));
+assert.match(evidence.textContent, /记录任务的脚本是否已更新.*与安装包一致.*任务的开始、结束或中断/);
+assert.match(evidence.textContent, /哪些钩子已配好.*采集前的准备记录/);
+assert.equal(evidence.querySelectorAll("li").length, 6);
+assert.ok(evidence.querySelectorAll("li").every(entry => entry.textContent.includes("已配好")));
+const outdated = hookEvidence({data:{codex_hook_script:"outdated"}});
+assert.ok(outdated.open);
+assert.match(outdated.textContent, /旧脚本.*漏记任务结果/);
+assert.doesNotMatch(outdated.textContent, /哪些钩子已配好/);
+const absent = hookEvidence({data:{codex_hook_evidence:{config:"ready",Stop:"script_missing"}}});
+assert.ok(absent.open);
+assert.match(absent.textContent, /任务收尾.*需处理.*脚本文件缺失/);
+assert.doesNotMatch(absent.textContent, /已更新|已配好 ✓/);
+assert.equal(hookEvidence({data:{}}), null);
+const badge = snapshotView.querySelectorAll("span").find(n => n.textContent === "未授权（0/5）");
+assert.equal(badge.className, "pill warning");
+assert.ok(badge.title.includes(reason));
+for (const key of Object.keys(events)) events[key] = "ready";
+delete snap.codex_hook_review;
+assert.equal(hookReviewStatus(snap).textContent, "已授权（5/5）");
+assert.equal(hookReviewStatus(snap).className, "pill success");
+for (const state of ["unapproved", "disabled_unapproved"]) {
+  events.stop = state;
+  assert.equal(hookReviewStatus(snap).textContent, "部分授权（4/5）");
+}
+for (const state of ["disabled", "trust_unknown", "project_untrusted", "probe_unavailable", undefined]) {
+  events.stop = state;
+  const value = hookReviewStatus(snap);
+  assert.doesNotMatch(value.textContent, /未授权|\//);
+  assert.notEqual(value.className, "pill success");
+}
+assert.equal(hookReviewStatus({codex_hook_review:"unapproved"}).textContent, "有待授权项");
+assert.equal(hookReviewStatus({}).textContent, "本次未采集");
+process.stdout.write("ok");
+""")
+
+    def test_version_health_and_independent_workspace_checks(self):
+        self.run_script(r"""
+(async () => {
+  const scope = {id:"a", version:"0.7.30", expanded:new Set(), filters:new Map()};
+  const report = {
+    framework:scope.version, framework_source:"heartbeat", framework_observed_at:90, generated_at:100,
+    settings:{cold_module_days:30},
+    version_health:{coverage:{current:1,total:4}, behind:1, latest:"0.7.31", major:[], issues:[],
+      conclusion:"暂无需升级", reason:"无优先修复", level:"healthy",
+      releases:[{version:"0.7.31",changes:[{category:"新增",kind:"Added",title:"制作手册"}]}]},
+    checks:[{code:"hook-trust", title:"钩子授权", summary:"1 个工作区有 5 项待授权", details:[{}]},
+      {code:"cold-modules",title:"模块使用",summary:"有调用 1",details:[{}]}],
+  };
+  const page = new Node("main");
+  page.append(...versionHealthSummary(report, scope, true));
+  assert.match(page.textContent, /暂无需升级.*落后 1 版.*25%.*升级收益.*新增 1.*制作手册.*心跳确认于/);
+  assert.doesNotMatch(page.textContent, /待授权|钩子|undefined|NaN/);
+  assert.match(workspaceCheck(report, "hook-trust", scope).textContent, /钩子授权.*0.7.30.*5 项待授权/);
+  report.version_health.issues = [{id:77, title:"框架缺陷", fixed_in:"0.7.31"}];
+  page.replaceChildren(...versionHealthSummary(report, scope, false));
+  assert.match(page.textContent, /已知缺陷.*1 项.*#77 框架缺陷.*修复版 0.7.31.*查看工作区与快照/);
+  data = {patrol_at:100};
+  resetUsageFilters(analysisFilters, 30);
+  for (const [key, value] of [["project",scope.id], ["framework",scope.version]]) {
+    analysisFilters[key].all = false;
+    analysisFilters[key].values.add(value);
+  }
+  const panel = analysisWorkspaces();
+  let calls = 0;
+  request = async () => {calls++; return report;};
+  await panel.paint();
+  assert.equal(panel.element.hidden, false);
+  assert.match(panel.element.textContent, /模块使用.*0.7.30.*近 30 天.*有调用 1/);
+  analysisFilters.module.values.add("table");
+  await panel.paint();
+  assert.equal(panel.element.hidden, true);
+  assert.equal(calls, 1);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_version_filter_drilldown_and_beijing_time(self):
+        self.run_script(r"""
+(async () => {
+  const at = Date.parse("2026-12-15T02:19:05+00:00") / 1000;
+  assert.match(preciseStamp(at), /2026年12月15日 10:19:05/);
+  assert.equal(tableTime(at).textContent, "2026-12-15 10:19");
+  assert.match(stamp(at + 14*3600), /12月16日 00:19/);
+  const heading = snapshotPanel({observed_at:at, received_at:at+86400, workspace:"abc12345",
+    data:{framework:"0.7.29", unity:"6000.4.0f1", point_in_time:true, capture_started_at:at-6,
+      git_user_name:"edmond", coverage:{}, packages:[], tools:{}}}).querySelector("summary");
+  assert.match(heading.textContent, /采集于 2026年12月15日 10:19/);
+  assert.match(heading.title, /北京时间.*10:18:59.*10:19:05/);
+  assert.doesNotMatch(heading.textContent + heading.title, /12月16日/);
+  const versions = ["0.7.31", "0.7.9"].map(framework => ({framework, current: 2, total: 2}));
+  const details = [
+    {workspace: "abcdef", reporter:"甲", status:"risk", classification:"local", label:"含未授权", detail:"任务收尾", observed_at:at},
+    {workspace: "uvwxyz", reporter:"乙", status:"clear", classification:"local", label:"已授权", detail:"已授权 5/5", observed_at:at}
+  ];
+  const requests = [];
+  request = async path => {
+    requests.push(path);
+    const framework = new URL(path, "https://example.invalid").searchParams.get("framework") || versions[0]?.framework;
+    return {versions, framework, generated_at: at, health:"medium", conclusion:"需要跟进", checks:[
+      {code:"hook-trust", title:"钩子授权", status:"risk", summary:"检查结果", details}
+    ]};
+  };
+  const box = diagnosisPanel([{id:"a", name:"项目"}], "a");
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  await flush();
+  const version = box.querySelector("select");
+  assert.match(version.textContent, /最新 · 0\.7\.31.*0\.7\.9/);
+  assert.match(box.querySelector("a").href, /\.md\?framework=0\.7\.31$/);
+  box.querySelector("button").click();
+  assert.match(box.textContent, /甲.*任务收尾.*乙.*已授权/);
+  const filter = [...box.walk()].filter(n=>n.tag==="select")[1];
+  filter.value = "risk";
+  filter.change();
+  assert.doesNotMatch(box.textContent, /乙/);
+  version.value = "0.7.9";
+  version.change();
+  await flush();
+  await box.refreshDiagnosis();
+  assert.match(requests.at(-1), /framework=0\.7\.9$/);
+  assert.match(box.querySelector("a").href, /\.md\?framework=0\.7\.9$/);
+  assert.match(box.textContent, /甲.*乙/);
+  assert.doesNotMatch(box.textContent, /\+00:00|NaN|undefined/);
+  versions.pop();
+  await box.refreshDiagnosis();
+  assert.match(requests.at(-1), /framework=$/);
+  assert.match(box.textContent, /近 30 天/);
+  assert.doesNotMatch(box.textContent, /0\.7\.9/);
+  assert.match(box.querySelector("a").href, /\.md\?framework=0\.7\.31$/);
+  versions.pop();
+  await box.refreshDiagnosis();
+  assert.match(box.textContent, /近 30 天暂无可选版本/);
+  assert.match(box.querySelector("a").href, /internal\.md$/);
   process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)

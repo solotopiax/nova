@@ -37,3 +37,8 @@ related:
 广告接入团队于 2026-12-08 确认下发服务已上线。业务客户端请求 `POST /api/v1/ad/config`，传入 `app_key`、`platform`、`placement_key`、`app_version`。服务端匹配应用、平台、版位和版本范围，返回按加载顺序排列的 `units`，各项含 `max_ad_unit_id`、`tier`、`sort_order`。结果用 Redis 缓存，后台保存配置后使对应版位缓存失效。弱网取不到配置时，使用客户端内置的 Default 单元。
 
 **证据与适用范围。** 后台发布状态和项目策略来自广告接入团队。各档底价、串行方案和监控指标来自该团队提供的 AppLovin 方案。Nova 的 `com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/AdPlugin.md`、`Nova/Doc/AdChannelPluginBase.md` 可核对就绪报价、组间并行和组内串行。当前广告包中未核实上述下发接口的通用调用、业务内置 Default 的配置位置或两个原厂参数的自动设置。展示后的实际收入及奖励回调见 [[PAT-148-ad-revenue-track-callback-boundary|PAT-148]]。[定位已安装的广告包](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
+
+## 2026-12-14 · 新接广告网络的分工与放行口径
+
+- MAX 后台开通网络、建 ad unit/placement、报表/API 凭证与底价配置由**广告运营**操作；客户端负责添加 Android/iOS 双平台 adapter 版本、处理 EDM4U/CocoaPods 依赖与通过 Mediation Debugger 验证。
+- 没有特别高发的“最坑一步”：adapter 与 MAX core 版本不兼容、依赖冲突、iOS 双 target、SKAdNetwork 漏配等通常在编译导出阶段就暴露，“编译通过才发布”本身就是卡口。客户端放行标准可定为：双平台编译导出通过 + Mediation Debugger 能拉到该网络。

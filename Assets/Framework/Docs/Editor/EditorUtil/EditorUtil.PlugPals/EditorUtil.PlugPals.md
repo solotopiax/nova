@@ -129,9 +129,23 @@ public static void UninstallPackage(string manifestPath, string registryUrl, Pac
 public static void ResolvePackages()
 ```
 
-### Agent 单包 Adapter
+### 安装与一键升级
 
-安装提交前，`InstallPackage` 会把显式包名、原版本和目标版本写入本地重要声明批次；已提交仍不等于实际成功。UPM 稳定后由 [ImportantUpdates](../EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) 从实际包内 CHANGELOG 提取并强制展示。单包只显示当前包，批量 GUI 使用一个工具层批次合并；这不会替代原有依赖预检、Resolve 或 Agent Verify，也不会把普通更新的“跳过版本”当作重要声明已读。
+单包 `InstallPackage` 和一键升级共用 `InstallPackages`。先在内存中收齐各来源的目标版本，再按整批结果检查库与依赖。重复包名、非仓库目标或缺库会阻止整批提交。
+
+对目标直接依赖的 Nova 包，同批目标按拟安装版本检查。未参与升级的仓库依赖若实际版本高于项目清单要求，只有锁定版本与实际注册版本一致才采信。目录覆盖沿用本地包校验规则。未固定的传递依赖仍交给 UPM 解析。
+
+预检通过后，[ImportantUpdates](../EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) 一次记录本批目标，工具层一次替换清单并安排一次 Resolve。替换失败会撤销本批记录。清单提交后 UPM 下载或解析失败不会自动回滚。安装稳定后，从实际安装包的 CHANGELOG 提取重要声明，单包只显示当前包，一键升级合并展示。普通更新的“跳过版本”不会确认重要声明。
+
+### 升级中出现编译错误或缺少功能
+
+升级 SDK 或 Kit 时，受保护的程序集会等依赖达到要求后再编译。发布包按自身声明检查 Framework 版本，跨子包的运行时、编辑器和测试程序集也可分别等待对应依赖。已发布的旧版本沿用原有条件。只升级 Framework 不会改写旧包的编译规则。
+
+如果出现成组的 `CS0234` 或 `CS0246`，或升级后找不到渠道，先在“已安装”页检查“解析失败”。核对消费包的 `package.json`、项目锁定版本和 Unity 实际注册版本。仓库包可在 PlugPals 中更新或重试，本地目录与 Git 引用需从原来源修复。版本满足后仍报错时，检查被引用程序集的第一条编译错误、平台条件和实际引用。请保留 Console 的完整记录，复验从提交到重载结束的每一轮编译及功能是否恢复。
+
+构建时还会在发现 SDK 处理器之前[检查 SDK 和 Kit 的直接依赖](../EditorUtil.Build/EditorUtil.Build.md#sdk-和-kit-依赖检查)。该检查独立于窗口和渠道程序集。
+
+### Agent 单包 Adapter
 
 消费端 Skill 的稳定入口为安装/升级 Action `nova.project.upm.manage-latest` 与独立卸载 Action `nova.project.upm.uninstall-direct`，由 `EditorUtil.AgentActions` 提供统一 Registry、一次性计划、确认令牌、资源锁与结果协议；这些 Handler 复用以下 PlugPals 领域实现，不复制 UPM 业务逻辑。
 
@@ -151,7 +165,7 @@ public static ProjectPackageOperationResult VerifyProjectPackageOperation(
     ProjectPackageOperationReceipt receipt)
 ```
 
-领域适配支持 `install-latest`、`upgrade-latest` 与 `uninstall`，MCP 卸载仍使用上述独立 Action；不接受指定版本、降级、任意 registry、来源切换或 Framework 自身。Plan 必须完整读取全部已配置 registry，任一来源失败都会阻断，避免在来源或依赖信息不完整时写项目；Execute 仅消费一次授权已覆盖、token 匹配且未漂移的计划，写入 manifest 并排队 Resolve 后返回 `partial`；只有 Verify 在 Unity 包更新与 domain reload 稳定后核对 manifest、packages-lock 的精确版本与 registry URL，才返回 `success`。卸载前会遍历 packages-lock 的依赖图阻止仍有消费者的目标，并使用当前已安装包元数据判断共享 registry。
+领域适配支持 `install-latest`、`upgrade-latest` 与 `uninstall`，卸载使用独立 Action。不接受指定版本、降级、任意 registry、来源切换或 Framework 自身。Plan 要求完整读取全部已配置 registry。Execute 只消费一次授权已覆盖、token 匹配且未漂移的计划，提交后返回 `partial`。安装和升级须等 Unity 稳定，由 Verify 同时核对 manifest、packages-lock 精确版本、锁定来源 URL、目标包的实际注册版本及 Nova 直接依赖是否就绪。卸载前遍历 packages-lock 依赖图并检查共享 registry。
 
 ### 版本比较
 
@@ -292,12 +306,12 @@ else
 
 ## 来源、解析状态与后验的实际范围
 
-显示链 ReadInstalledVersions 会核真实注册/error/metadata，但领域 ResolveInstalledVersion 对 registry 仍主要返回 lock.version，不能因名字就当真实安装版本。Agent Verify 的安装分支核 manifest、lock版本/来源 URL，尚未重新证明 registered/errors/resolvedPath；卸载分支若读取失败被底层投影 null，也可能与“双不存在”混同，必须先独立确认 manifest/lock 可读有效。领域 success 不应扩大成编译、包 API 或安装已就绪的保证。
+列表和安装后验均以 `ReadInstalledVersions` 核对 Unity 注册状态。依赖要求来自当前锁定包，不能用仓库最新版要求判断旧安装。单独调用 `ResolveInstalledVersion` 对仓库包只提供锁定版本。安装核验通过后仍须按任务验证实际编译和运行。卸载核验还需确认 manifest 与 lock 可读，避免误把读取失败当作两个文件都无此包。
 
-计划读取远端期间未反复冻结本地模型，Store 的 fingerprint 可能晚于模型读取；Execute 消费内存计划后重查 latest，但远端 await 后未再核本地 Hash，依赖/nova/scopes 也不只靠版本号保证相同。fingerprint 只含 manifest/lock，缺失与空等同，不含实际包、registry存档或 Editor状态。确认/锁/Play门由 Action 组合，底层方法不独立提供完整保护。
+安装、升级在 Plan 和 Execute 查询仓库前后核对忙碌状态和 manifest / lock 指纹，变化时须重新计划。指纹不含实际包内容和仓库存档，远端同版本的元数据变化仍可能遗漏。确认、资源锁和 Play Mode 限制由 Action 组合。
 
-依赖预检只按名字/声明 scope，未核依赖版本约束或完整递归图；manifest 已声明未 Resolve 也被当存在。自动 scope 取包名前两段，声明同 URL 可整条覆盖用户 scopes，卸载主 scope 清理和 legacy 顶层依赖删除不是可靠所有权账本；GUI legacy 卸载可删来源不明 direct 项，领域 Action 的消费者保护不能反推 GUI 也有。提交后 true 只表示已写 manifest/排队 Resolve，异常可发生在 entry Pending 状态更新前，无回滚。
+版本预检限于 Nova 直接依赖，完整递归图和第三方版本由 UPM 解析。自动 scope 取包名前两段，同 URL 的声明可能覆盖已有 scopes。窗口卸载时对主 scope 和旧版顶层依赖的清理缺少完整归属记录，不能套用 Agent 卸载的消费者保护。
 
-SaveManifest 读全文保留未知字段后直接重写 dependencies/scopedRegistries，非原子且有并发覆盖窗口。registry存档失败可能只告警，窗口仍继续同步 manifest。远端版本比较剥预发布、按数字段或文本回退，不是完整 SemVer；git缓存取首个目录也不绑定准确 revision，不能据缓存证明当前加载。
+保存时保留未知顶层字段，在同目录准备临时文件，复核原文后整体替换。安装以预检开始时读取的原文为准，未提供跨进程互斥。仓库存档失败可能只告警。版本比较会剥离预发布部分，未覆盖完整 SemVer 规则。Git 缓存目录也不能证明实际加载的 revision。
 
 CHANGELOG 缓存按包名/版本，不含 registry，跨源同名同版本可能复用旧日志。tar 先同步 ReadToEnd 再进入15秒等待，stdout未排干，不能承诺总耗时15秒；token不终止 tar。下载/解压错误通常 null，但 finally 清理仍可外抛、并发同名临时路径可冲突。Sample Import 覆盖旧导入，不提供整批事务。

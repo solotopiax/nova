@@ -157,6 +157,67 @@ class UnifiedSnapshotTest(unittest.TestCase):
         self.assertEqual(detail["snapshot_id"], "b" * 32)
         self.assertEqual(detail["implementation"]["editor_framework"], "0.7.26")
 
+    def test_bridge_keepalive_refreshes_connection_without_changing_snapshot_or_unread(self):
+        stamp = int(time.time()) - 650
+        state = {"stage": "unity-mcp-connection", "provider_version": "10.3.0", "state": "connected"}
+        snapshot = self.snapshot("a" * 32, stamp, "0.7.29",
+                                 [dict(state, id="b" * 32, observed_at=stamp - 5)])
+        protocol.validate_event(snapshot)
+        self.db.ingest(self.project, snapshot, self.token)
+        unread = self.db.overview(30)["activity_totals"]
+        pulse = dict(snapshot, kind="implementation", id="c" * 32, observed_at=stamp + 600,
+                     data=dict(state, framework="0.7.29", unity="6000.4.3f1"))
+        protocol.validate_event(pulse)
+        self.db.ingest(self.project, pulse, self.token)
+        self.db.ingest(self.project, dict(pulse, id="d" * 32, observed_at=stamp + 300), self.token)
+        detail = self.db.project_detail(self.project)
+        self.assertEqual(detail["unity_mcp_connections"][0]["observed_at"], stamp + 600)
+        self.assertEqual([r["observed_at"] for r in detail["snapshots"]], [stamp])
+        self.assertEqual(self.db.overview(30)["activity_totals"], unread)
+
+    def test_delayed_events_keep_capture_times_and_never_refresh_project_to_arrival_time(self):
+        latest = int(time.time()) - 2 * 86400
+        snapshot = self.snapshot("a" * 32, latest, "0.7.31")
+        snapshot["data"].update(point_in_time=True, capture_started_at=latest - 8)
+        protocol.validate_event(snapshot)
+        created, _, received = self.db.ingest(self.project, snapshot, self.token)
+        self.assertTrue(created)
+        self.assertGreater(received, latest + 86400)
+        self.assertEqual(self.db.ingest(self.project, snapshot, self.token), (False, None, received))
+        older = self.snapshot("b" * 32, latest - 300, "0.7.29")
+        self.db.ingest(self.project, older, self.token)
+        usage = {"framework": "0.7.29", "module": "table", "operation": "nova-project-export-tables",
+                 "source": "codex", "entry": "skill", "outcome": "success"}
+        self.db.ingest(self.project, dict(older, id="c" * 32, kind="usage", data=usage), self.token)
+        overview = self.db.overview(30)
+        self.assertEqual(overview["snapshot_count_24h"], 0)
+        self.assertEqual(overview["projects"][0]["last_seen"], latest)
+        detail = self.db.project_detail(self.project)
+        self.assertEqual([r["observed_at"] for r in detail["snapshots"]], [latest, latest - 300])
+        self.assertEqual(detail["snapshots"][0]["data"]["capture_started_at"], latest - 8)
+        with self.db.connect() as db:
+            db.execute("UPDATE projects SET last_seen=?", (received,))  # 模拟旧库曾使用收件时间
+        reopened = Database(self.db.path)
+        self.assertEqual(reopened.project_detail(self.project)["project"]["last_seen"], latest)
+        reopened.ingest(self.project, dict(older, id="d" * 32, kind="usage", data=usage,
+                                           observed_at=latest + 60), self.token)
+        self.assertEqual(reopened.overview(30)["projects"][0]["last_seen"], latest + 60)
+
+    def test_issue_and_task_details_sort_by_occurrence_before_limiting(self):
+        latest = int(time.time()) - 300
+        issue = {"code": "sdk-case", "area": "sdk", "source": "editor", "framework": "0.7.29",
+                 "title": "启动未完成", "summary": "启动阶段等待。", "expected": "插件应返回终态。",
+                 "actual": "初始化仍在等待。", "priority": "P1",
+                 "evidence": [{"source": "editor.preload", "detail": "阶段状态仍在等待。"}]}
+        for index, at in enumerate((latest, latest - 300)):
+            event = self.snapshot(str(index) * 32, at, "0.7.29")
+            _, issue_id, _ = self.db.ingest(self.project, dict(event, kind="issue", data=issue), self.token)
+            self.db.ingest(self.project, dict(event, id=str(index + 2) * 32, kind="task",
+                           data={"framework": "0.7.29", "unity": "6000.4.0f1"}), self.token)
+        for rows in (self.db.issue_detail(issue_id)["occurrences"], self.db.project_detail(self.project)["tasks"]):
+            self.assertEqual([r["observed_at"] for r in rows], [latest, latest - 300])
+        self.assertEqual(self.db.overview(30)["codex_activity"][0]["last_report"], latest)
+
     def test_duplicate_snapshot_does_not_duplicate_projection(self):
         stamp = int(time.time())
         event = self.snapshot("a" * 32, stamp, "0.7.26")

@@ -171,13 +171,14 @@ namespace NovaFramework.Editor
                     return plan;
                 }
 
-                if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+                if (IsInstallBusy)
                 {
                     return BlockPlan(plan, "Unity 正在编译或更新包，请稳定后重新计划。");
                 }
 
                 string manifestPath = GetProjectManifestPath();
                 string lockPath = GetProjectLockPath();
+                string fingerprint = ComputePackageStateFingerprint(manifestPath, lockPath);
                 ManifestData manifest = ReadManifest(manifestPath);
                 PackagesLockData lockData = ReadPackagesLock(lockPath);
                 if (manifest == null || lockData?.dependencies == null)
@@ -195,7 +196,8 @@ namespace NovaFramework.Editor
                     return PlanUninstall(plan, manifest, lockData, directValue, manifestPath, lockPath);
                 }
 
-                if (!string.IsNullOrEmpty(directValue) && IsNonRegistryValue(directValue, lockEntry))
+                if (IsNonRegistryReference(plan.packageName, manifest, lockEntry) ||
+                    (!string.IsNullOrEmpty(directValue) && IsNonRegistryValue(directValue, lockEntry)))
                 {
                     return BlockPlan(plan, "目标包当前来自 file/git/embedded 等非 registry 来源，禁止隐式切换来源。");
                 }
@@ -247,7 +249,16 @@ namespace NovaFramework.Editor
                     return NotApplicablePlan(plan, "远端最新版本未高于当前版本，禁止降级或重复写入。");
                 }
 
-                DependencyCheckResult dependencyCheck = BuildAgentDependencyCheck(manifest, candidate.entry, catalog.knownPackages);
+                if (IsInstallBusy || ComputePackageStateFingerprint(manifestPath, lockPath) != fingerprint)
+                    return BlockPlan(plan, "查询期间工程包状态已变化，请重新计划。");
+                var installed = ReadInstalledVersions();
+                if (installed == null) return BlockPlan(plan, "Unity 包注册信息尚未就绪。");
+                string conflict = FindDependencyConflict(candidate.entry, manifest, installed, lockData);
+                if (conflict != null) return BlockPlan(plan, conflict);
+                var names = new HashSet<string>(installed.Keys, StringComparer.Ordinal);
+                names.UnionWith(manifest.dependencies.Keys);
+                var dependencyCheck = CheckDependencies(candidate.entry.Dependencies, names, catalog.knownPackages,
+                    candidate.entry.Nova, manifest.scopedRegistries, candidate.entry.Name, candidate.entry.DisplayName);
                 if (dependencyCheck.Missing.Count > 0)
                 {
                     plan.missingDependencies.AddRange(dependencyCheck.Missing.Select(item => item.PackageName));
@@ -282,7 +293,7 @@ namespace NovaFramework.Editor
                 }
 
                 s_AgentPackagePlans.Remove(planId);
-                if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+                if (IsInstallBusy)
                 {
                     return CreateResult("blocked", "Unity 正在编译或更新包，请重新计划。", null);
                 }
@@ -312,6 +323,9 @@ namespace NovaFramework.Editor
                         return CreateResult("blocked", "远端最新版本或 registry 可达性已变化，旧计划失效。", null);
                     }
                 }
+
+                if (IsInstallBusy || ComputePackageStateFingerprint(state.manifestPath, state.lockPath) != state.stateFingerprint)
+                    return CreateResult("blocked", "复核期间工程包状态已变化，请重新计划。", null);
 
                 if (state.plan.action == "uninstall")
                 {
@@ -361,7 +375,7 @@ namespace NovaFramework.Editor
                     return CreateResult("blocked", "验证凭据为空。", null);
                 }
 
-                if (EditorApplication.isCompiling || EditorApplication.isUpdating)
+                if (IsInstallBusy)
                 {
                     return CreateResult("partial", "Unity 仍在编译或更新包。", receipt);
                 }
@@ -382,13 +396,16 @@ namespace NovaFramework.Editor
                 }
 
                 string installedVersion = ResolveInstalledVersion(receipt.packageName, lockEntry);
+                var registered = ReadInstalledVersions();
                 bool exact = directValue == receipt.expectedVersion &&
                              installedVersion == receipt.expectedVersion &&
                              lockEntry?.source == "registry" &&
-                             lockEntry.url == receipt.expectedRegistryUrl;
+                             lockEntry.url == receipt.expectedRegistryUrl &&
+                             registered != null && registered.TryGetValue(receipt.packageName, out string actual) &&
+                             actual == receipt.expectedVersion && NovaDependenciesReady(lockEntry, registered);
                 return exact
-                    ? CreateResult("success", "manifest 与 packages-lock 已解析到计划的精确 registry 版本。", receipt)
-                    : CreateResult("partial", "UPM 尚未解析到计划的精确 registry 版本；不会自动重放写操作。", receipt);
+                    ? CreateResult("success", "已核对目标包的仓库、版本和 Nova 直接依赖的实际注册版本。", receipt)
+                    : CreateResult("partial", "目标包或其 Nova 依赖尚未按计划就绪，不会自动重复提交。", receipt);
             }
 
             /// <summary>
@@ -587,35 +604,6 @@ namespace NovaFramework.Editor
                 }
 
                 return candidates[0];
-            }
-
-            /// <summary>
-            /// 使用当前 manifest、解析图和已成功 registry 目录执行不产生 UI 的依赖预检。
-            /// </summary>
-            private static DependencyCheckResult BuildAgentDependencyCheck(
-                ManifestData manifest,
-                PackageDisplayEntry entry,
-                IReadOnlyDictionary<string, RegistrySource> knownPackages)
-            {
-                var installedNames = new HashSet<string>(StringComparer.Ordinal);
-                Dictionary<string, string> installedVersions = ReadInstalledVersions();
-                if (installedVersions != null)
-                {
-                    installedNames.UnionWith(installedVersions.Keys);
-                }
-                if (manifest.dependencies != null)
-                {
-                    installedNames.UnionWith(manifest.dependencies.Keys);
-                }
-
-                return CheckDependencies(
-                    entry.Dependencies,
-                    installedNames,
-                    knownPackages,
-                    entry.Nova,
-                    manifest.scopedRegistries,
-                    entry.Name,
-                    entry.DisplayName);
             }
 
             /// <summary>
@@ -859,7 +847,7 @@ namespace NovaFramework.Editor
                 public readonly List<string> errors = new List<string>();
             }
 
-            private sealed class RegistryPackageCandidate
+            internal sealed class RegistryPackageCandidate
             {
                 public PackageDisplayEntry entry;
                 public RegistrySource source;

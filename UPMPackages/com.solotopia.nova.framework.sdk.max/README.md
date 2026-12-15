@@ -1,7 +1,7 @@
 # Nova Framework - SDK - MAX
 
 > 包名：`com.solotopia.nova.framework.sdk.max`
-> 当前版本：`0.2.7`
+> 当前版本见 [package.json](package.json)
 
 MAX 广告聚合插件，提供广告展示服务。
 
@@ -16,6 +16,12 @@ Android 构建不再由 Nova 额外改写 SafeDK launcher manifest；Quality Ser
 ## 安装
 
 在 **Nova → Open PlugPals → SDK** 的外网仓库安装 `com.solotopia.nova.framework.sdk.max`。UPM 会按包清单解析广告基础包。
+
+MAX 需要广告基础包 `com.solotopia.nova.framework.sdk.ad` 1.2.6 或更高版本。升级期间如果 Unity 尚未识别到符合要求的版本，MAX 运行时会等待，编辑器会提示，并阻止 Android 和 iOS 出包。依赖就绪后 Unity 自动编译 MAX。
+
+如果包解析结束后仍提示等待，或旧版在 `MaxAdPlugin.cs` 连续报 `CS0234`、`CS0246`，请先在 PlugPals 的“已安装”页检查广告基础包和 MAX。对标记“解析失败”的仓库包点“重试”。若广告基础包版本过低，仓库包可在外网仓库升级，本地目录或 Git 引用需在原来源更新。正常由 MAX 自动带入的依赖无需手动固定。
+
+若仍报错，请核对 `Packages/packages-lock.json` 和 Unity 实际注册的广告基础包版本，并检查 `NovaFramework.SDK.AdPlugin.Runtime` 自身最早的编译错误。包版本符合要求但程序集损坏或编译失败时，仍需修复该错误。复验时保留 Console 记录，检查从提交升级到脚本重载完成的每次编译，确认中途也没有报错。
 
 本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。最低 Unity 为 `6000.4.2f1`。MAX `8.6.6` 仍声明旧 Google 包名，工程保留 OpenUPM scope 以便首次解析，Unity 会为旧包名生成兼容占位包。[包清单](package.json)
 

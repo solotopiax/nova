@@ -14,6 +14,7 @@ from threading import Condition, Lock
 import time
 
 import compact_usage
+import compilation_review
 import identity
 import studio
 from protocol import INSPECTOR_OPERATIONS, RETIRED_SDK_ISSUE, VERSION, retired_feedback, validate_issue_attribution
@@ -372,6 +373,7 @@ FROM dashboard_activity WHERE section=:unread_section AND {UNREAD_IDS}
 CURRENT_REPORTS = f"""CREATE VIEW IF NOT EXISTS current_reports AS
 SELECT r.rowid, r.* FROM reports r JOIN projects p ON p.id=r.project_id AND p.screened=0
 WHERE CASE r.kind
+    WHEN 'heartbeat' THEN 0
     WHEN 'usage' THEN COALESCE(json_extract(r.payload,'$.operation'),'')!='editor.preload.sdk'
     WHEN 'issue' THEN COALESCE(json_extract(r.payload,'$.code'),'')!='{RETIRED_SDK_ISSUE}'
     WHEN 'implementation' THEN COALESCE(json_extract(r.payload,'$.stage'),'') NOT IN ('sdk-device','sdk-preload')
@@ -419,6 +421,13 @@ CREATE INDEX IF NOT EXISTS reports_mcp_workspace ON reports(project_id, workspac
     WHERE kind='implementation' AND json_extract(payload,'$.stage')='unity-mcp-connection';
 CREATE INDEX IF NOT EXISTS reports_issue ON reports(issue_id, received_at DESC);
 CREATE INDEX IF NOT EXISTS reports_retention_received ON reports(received_at);
+-- 只保留工作区已核实的最近环境复查时间。删除原快照时引用随之失效。
+CREATE TABLE IF NOT EXISTS snapshot_checks (
+    project_id TEXT NOT NULL, workspace TEXT NOT NULL, snapshot_id TEXT NOT NULL,
+    checked_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL,
+    PRIMARY KEY (project_id,workspace),
+    FOREIGN KEY (project_id,snapshot_id) REFERENCES reports(project_id,id) ON DELETE CASCADE
+) WITHOUT ROWID;
 -- 统一快照把工程事实放在同一份记录里；服务端仍投影成实施明细，
 -- 通过此表保留事实与快照、明细之间的来源关系，供统一视图和排查使用。
 CREATE TABLE IF NOT EXISTS snapshot_facts (
@@ -493,6 +502,10 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 class Conflict(Exception):
     pass
+
+
+class SnapshotReferenceError(Exception):
+    """引用无法核实，客户端可以去掉引用并沿用原操作编号补报。"""
 
 
 class EnrollmentLimit(Exception):
@@ -939,10 +952,27 @@ class Database:
                 db.execute("DROP VIEW IF EXISTS dashboard_activity")
                 db.execute(DASHBOARD_ACTIVITY)
                 db.execute("PRAGMA user_version=19")
+            # 旧库的项目活跃时间曾取收件时间。用已按发生时间维护的工作区汇总纠正，避免扫描报告明细。
+            db.execute("""WITH activity AS (
+                    SELECT project_id,MAX(last_seen) AS latest FROM workspace_facts GROUP BY project_id
+                )
+                UPDATE projects SET last_seen=activity.latest FROM activity
+                WHERE projects.id=activity.project_id AND projects.last_seen IS NOT activity.latest""")
 
     @staticmethod
     def init_dashboard_clock(db):
         """与业务写入一起更新变更编号；浏览器轮询只读一行，回滚、会话续期不会制造数据变化。"""
+        # 普通入口的心跳仅在主库中转，不能改变自动登记首份报告和未读归属。
+        # 兼容已有的 19 版数据库，同一事务替换旧视图及触发器，保留原始计数和阅读进度。
+        if db.execute("""SELECT 1 FROM sqlite_master
+                WHERE name IN ('current_reports','dashboard_report_INSERT','dashboard_report_DELETE')
+                  AND sql NOT LIKE '%heartbeat%' LIMIT 1""").fetchone():
+            if not db.in_transaction:
+                db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP VIEW IF EXISTS current_reports")
+            db.execute(CURRENT_REPORTS)
+            db.execute("DROP TRIGGER IF EXISTS dashboard_report_INSERT")
+            db.execute("DROP TRIGGER IF EXISTS dashboard_report_DELETE")
         db.execute("""CREATE TABLE IF NOT EXISTS dashboard_clock (
             id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL DEFAULT 0,
             projects INTEGER NOT NULL DEFAULT 0, issues INTEGER NOT NULL DEFAULT 0,
@@ -951,9 +981,17 @@ class Database:
         for operation, row in (("INSERT", "NEW"), ("DELETE", "OLD")):
             # 删除可以改变旧快照归因及最初登记的提醒。普通追加的流水不改变已冻结的接收范围。
             removed = int(operation == "DELETE")
+            # 复验只改变展示，不生成问题未读回执。旧数据库也安装此触发器。
+            db.execute(f"""CREATE TRIGGER IF NOT EXISTS dashboard_compilation_{operation}
+                AFTER {operation} ON reports
+                WHEN {row}.kind='workflow' AND json_extract({row}.payload,'$.source')='editor'
+                  AND (json_extract({row}.payload,'$.operation')='editor-compilation'
+                       OR json_extract({row}.payload,'$.stage')='upgrade')
+                  AND EXISTS (SELECT 1 FROM projects WHERE id={row}.project_id AND screened=0)
+                BEGIN UPDATE dashboard_clock SET issues=issues+1 WHERE id=1; END""")
             db.execute(f"""CREATE TRIGGER IF NOT EXISTS dashboard_report_{operation}
                 AFTER {operation} ON reports
-                WHEN EXISTS (SELECT 1 FROM projects WHERE id={row}.project_id AND screened=0)
+                WHEN {row}.kind!='heartbeat' AND EXISTS (SELECT 1 FROM projects WHERE id={row}.project_id AND screened=0)
                 BEGIN UPDATE dashboard_clock SET revision=revision+1,
                 projects=projects+({removed} OR {row}.kind IN ('snapshot','hook_activity')),
                 issues=issues+({row}.kind='issue'), usage=usage+({row}.kind IN ('usage','implementation')),
@@ -1062,7 +1100,7 @@ class Database:
             issue_id = issue["id"]
             if not issue["package_id"]:
                 reports = db.execute("""
-                    SELECT payload FROM current_reports WHERE issue_id=? AND kind='issue' ORDER BY received_at,rowid
+                    SELECT payload FROM current_reports WHERE issue_id=? AND kind='issue' ORDER BY observed_at,received_at,rowid
                     """, (issue_id,))
                 for report in reports:
                     data = json.loads(report["payload"])
@@ -1262,12 +1300,15 @@ class Database:
         with self.connect() as db:
             return db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is not None
 
-    def delete_project(self, project_id):
-        """删除项目及其上报，按剩余发生记录更新共享问题。"""
+    def delete_project(self, project_id, *, expected_screened=False, revoke_tokens=None):
+        """在同一写事务中核对屏蔽状态、删除项目及其上报，并重算共享问题。"""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project_id,)).fetchone() is None:
+            row = db.execute("SELECT screened FROM projects WHERE id=?", (project_id,)).fetchone()
+            if row is None:
                 return False
+            if bool(row["screened"]) != expected_screened:
+                raise Conflict("项目屏蔽状态已被更新，请刷新后重试。")
             affected = db.execute("SELECT DISTINCT issue_id FROM reports WHERE project_id=? AND issue_id IS NOT NULL",
                                   (project_id,)).fetchall()
             db.execute("DELETE FROM reports WHERE project_id=?", (project_id,))
@@ -1279,6 +1320,9 @@ class Database:
                 else:
                     refresh_visible_issue_fields(db, [issue_id])
             identity.infer(db)
+            # 主库提交后同一标识即可重新登记，先撤销监控库中的旧项目凭据。
+            if deleted and revoke_tokens is not None:
+                revoke_tokens(project_id)
             return bool(deleted)
 
     def authorize_project(self, project_id, token):
@@ -1330,20 +1374,98 @@ class Database:
         db.execute("INSERT INTO automatic_workspaces VALUES (?, ?, ?)", (workspace, project_id, token_hash))
         db.execute("INSERT OR IGNORE INTO workspace_facts(project_id,workspace) VALUES(?,?)", (project_id, workspace))
 
-    def authorize_heartbeat(self, project_id, workspace, token, name, allow_registration):
+    def authorize_heartbeat(self, project_id, workspace, token, name, allow_registration, *, event=None):
         """心跳可能先于普通上报抵达，按相同事务规则绑定凭据，不写入报告表。"""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self.authorize_workspace(db, project_id, workspace, token, name, allow_registration)
+            if event is not None:
+                if event["kind"] != "heartbeat" or event["workspace"] != workspace:
+                    raise PermissionError()
+                self.check_snapshot_reference(db, project_id, event)
 
-    def ingest(self, project_id, event, token, *, automatic_name=None, allow_registration=None):
+    @staticmethod
+    def check_snapshot_reference(db, project_id, event):
+        """鉴权后按发生时间核实引用，不能把后续快照关联到较早发生的操作。"""
+        data = event["data"]
+        snapshot_id = data.get("environment_snapshot_id")
+        if not snapshot_id:
+            return
+        workspace = event["workspace"]
+        observed = event["observed_at"]
+        checked = data.get("environment_checked_at", observed)
+        # 与使用汇总的快照归属顺序相同，延迟上报不能将旧工作区环境关联到后续操作。
+        row = db.execute("""
+            SELECT id, COALESCE(NULLIF(NULLIF(json_extract(payload,'$.editor_framework'),''),'unknown'),
+                                json_extract(payload,'$.framework')) AS framework, json_extract(payload,'$.unity') AS unity
+            FROM reports WHERE project_id=? AND workspace=? AND kind='snapshot' AND observed_at<=?
+            ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 1
+            """, (project_id, workspace, checked)).fetchone()
+        if (not row or row["id"] != snapshot_id or row["framework"] != data["framework"]
+                or row["unity"] != data["unity"] or checked > observed or observed > now()):
+            raise SnapshotReferenceError("引用的环境快照无法核实，请重新检查环境。")
+
+    def confirm_snapshot_check(self, project_id, event):
+        """独立心跳通过引用校验且首次写入监控库后，才将明确给出的复查时间记入主库。"""
+        if "environment_checked_at" in event["data"]:
+            with self.connect() as db:
+                self._save_snapshot_check(db, project_id, event)
+
+    @staticmethod
+    def _save_snapshot_check(db, project_id, event):
+        """复查记录与原快照分开保存，防止迟到心跳回退检查时间或复活清理过的快照。"""
+        data = event["data"]
+        db.execute("""
+            INSERT INTO snapshot_checks(project_id,workspace,snapshot_id,checked_at,heartbeat_at)
+            SELECT r.project_id,r.workspace,r.id,:checked,:observed FROM reports r
+            JOIN workspace_facts w ON w.project_id=r.project_id AND w.workspace=r.workspace
+            WHERE r.project_id=:project AND r.workspace=:workspace AND r.id=:snapshot AND r.kind='snapshot'
+                AND COALESCE(w.last_heartbeat,0)<=:observed
+            ON CONFLICT(project_id,workspace) DO UPDATE SET snapshot_id=excluded.snapshot_id,
+                checked_at=excluded.checked_at,heartbeat_at=excluded.heartbeat_at
+            WHERE excluded.checked_at>=snapshot_checks.checked_at AND excluded.heartbeat_at>=snapshot_checks.heartbeat_at
+            """, {"project": project_id, "workspace": event["workspace"], "snapshot": data["environment_snapshot_id"],
+                  "checked": data["environment_checked_at"], "observed": event["observed_at"]})
+
+    def acknowledge_heartbeats(self, receipts):
+        """普通入口的心跳已写入监控库后，原子地用限期去重回执替换对应正文。"""
+        if not receipts:
+            return
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            for project_id, report_id, signature in receipts:
+                binary_id = compact_usage.receipt_id(report_id)
+                row = db.execute("SELECT kind,digest,received_at,observed_at FROM reports WHERE project_id=? AND id=?",
+                                 (project_id, report_id)).fetchone()
+                if row is None:
+                    # 上次主库已提交、监控库尚未清除待确认项时，重试无需再次写入。
+                    saved = db.execute("""SELECT lower(hex(digest)) FROM usage_rollup_receipts
+                                          WHERE project_id=? AND report_id=?""", (project_id, binary_id)).fetchone()
+                    if saved and saved[0] != signature:
+                        raise Conflict("待确认的心跳与已有回执不一致。")
+                    continue
+                if row["kind"] != "heartbeat" or row["digest"] != signature:
+                    raise Conflict("待确认的心跳与原报告不一致。")
+                db.execute("INSERT INTO usage_rollup_receipts VALUES(?,?,?,?,?)",
+                           (project_id, binary_id, bytes.fromhex(signature), row["received_at"], row["observed_at"]))
+                db.execute("DELETE FROM reports WHERE project_id=? AND id=?", (project_id, report_id))
+
+    def ingest(self, project_id, event, token, *, automatic_name=None, allow_registration=None, issue_actor=None):
         """接受与凭据绑定的上报，同一项目的同一记录重复提交时复用回执。"""
         stamp = now()
         content = encoded(event)
         payload_hash = digest(content)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if event["kind"] == "studio_usage":
+            if issue_actor is not None:
+                # 远程补录必须绑定已有工作区，并把登记人写入同一事务的处理历史。
+                if not issue_actor or event["kind"] != "issue" or event["data"]["source"] != "maintainer":
+                    raise PermissionError()
+                if not db.execute("""SELECT 1 FROM workspace_facts w JOIN projects p ON p.id=w.project_id
+                                     WHERE p.screened=0 AND p.id=? AND w.workspace=?""",
+                                  (project_id, event["workspace"])).fetchone():
+                    return None
+            elif event["kind"] == "studio_usage":
                 # 制作观测没有项目名称和自动登记权限，必须先由原上报或心跳完成工作区绑定。
                 bound = db.execute("SELECT token_hash FROM automatic_workspaces WHERE project_id=? AND workspace=?",
                                    (project_id, event["workspace"])).fetchone()
@@ -1372,24 +1494,34 @@ class Database:
                 return (False, existing["issue_id"], existing["received_at"])
             if event["kind"] == "studio_usage":
                 created = studio.record(db, project_id, event, payload_hash, stamp)
+                if created:
+                    identity.observe(db, project_id, event["workspace"], event["observed_at"])
                 if created and visible_project:
                     db.execute("UPDATE dashboard_clock SET revision=revision+1 WHERE id=1")
                 return created, None, stamp
             if event["kind"] == "issue":
                 validate_issue_attribution(event["data"])
-            historical_detail = event["kind"] in ("task", "workflow") or compact_usage.applies(event["kind"], event["data"])
+            historical_detail = (event["kind"] in ("task", "workflow", "heartbeat")
+                                 or compact_usage.applies(event["kind"], event["data"]))
             if historical_detail and event["observed_at"] < stamp - ARCHIVE_REPORT_DAYS * 86400:
                 return (False, None, stamp)
-            # 已通过鉴权、去重与时效检查；压缩写入也必须保留所属工作区。
-            identity.observe(db, project_id, event["workspace"], event["observed_at"],
-                             kind=event["kind"], data=event["data"])
+            if event["kind"] in ("heartbeat", "implementation"):
+                self.check_snapshot_reference(db, project_id, event)
+                if event["kind"] == "heartbeat" and "environment_checked_at" in event["data"]:
+                    self._save_snapshot_check(db, project_id, event)
+            # 时钟快的客户端可能发来未来心跳，由监控库到达发生时间后再同步身份。
+            if event["kind"] != "heartbeat" or event["observed_at"] <= stamp:
+                identity.observe(db, project_id, event["workspace"], event["observed_at"],
+                                 kind=event["kind"], data=event["data"])
             if compact_usage.record_usage(db, project_id, event, payload_hash, stamp):
-                db.execute("UPDATE projects SET last_seen=? WHERE id=?", (stamp, project_id))
                 if visible_project:
                     db.execute("UPDATE dashboard_clock SET revision=revision+1,usage=usage+1,history_edits=history_edits+1 WHERE id=1")
                 return True, None, stamp
             issue_id = self.attach_issue(db, event) if event["kind"] == "issue" else None
             data = event["data"]
+            if event["kind"] == "heartbeat" and event["observed_at"] > stamp:
+                # 只标记新版尚未确认身份的未来样本。旧版时钟超前时已记过身份，不可重复累计。
+                data = dict(data, __identity_deferred=True)
             # 已归档的执行遇到迟到回执时只补足其历史发起方，保持一个操作身份。
             if event["kind"] == "usage" and data.get("action_operation"):
                 driver = data.get("driver") or ("codex" if data.get("source") == "codex" else None)
@@ -1409,9 +1541,16 @@ class Database:
                         payload_hash, encoded(data), event["observed_at"], stamp, issue_id))
             if issue_id is not None:
                 refresh_visible_issue_fields(db, [issue_id])
+                if issue_actor is not None:
+                    db.execute("""INSERT INTO history(issue_id,actor,status,note,created_at)
+                                  SELECT id,?,status,?,? FROM issues WHERE id=?""",
+                               (issue_actor, "远程登记发生记录 " + event["id"], stamp, issue_id))
             compact_usage.refresh_legacy_action(db, project_id, event)
             if event["kind"] == "snapshot":
                 self.project_snapshot_facts(db, project_id, event, stamp)
+            if event["kind"] == "implementation" and "environment_snapshot_id" in data:
+                db.execute("INSERT INTO snapshot_facts VALUES (?,?,?,?)",
+                           (project_id, data["environment_snapshot_id"], event["id"], event["id"]))
             if event["kind"] == "implementation" and "call_times" in data:
                 first = 1
                 for call_time, same_second in groupby(data["call_times"]):
@@ -1429,7 +1568,6 @@ class Database:
                     SELECT project_id,report_id,'implementation' FROM implementation_usage
                     WHERE project_id=? AND report_id=?
                     """, (project_id, event["id"]))
-            db.execute("UPDATE projects SET last_seen=? WHERE id=?", (stamp, project_id))
             return (True, issue_id, stamp)
 
     @staticmethod
@@ -1647,9 +1785,10 @@ class Database:
                     WHERE r.day>=:day_since AND r.last_used<=:until
                 ORDER BY module
                 """, limits)
+            # 保留旧版概览的 last_report 字段，两个最近时间均按任务发生时间展示。
             codex_activity = db.execute("""
                 SELECT project_id, COUNT(*) AS turns, COUNT(DISTINCT workspace) AS workspaces,
-                       MAX(observed_at) AS last_task, MAX(received_at) AS last_report
+                       MAX(observed_at) AS last_task, MAX(observed_at) AS last_report
                 FROM project_events WHERE kind='task' AND observed_at>=? GROUP BY project_id
                 """, (since,))
             codex_modules = db.execute("""
@@ -2306,7 +2445,7 @@ class Database:
         # 仅汇总日常开发记录。跨日的 Play 批次及采不到次数的旧场次不进入开发频次的分母。
         daily = """
             SELECT project_id,NULL,NULL,source,entry,SUM(report_count),NULL,SUM(development_call),NULL,NULL,NULL,NULL,
-                   NULL,NULL,NULL,NULL,NULL,NULL,NULL,date(last_used,'unixepoch') AS day
+                   NULL,NULL,NULL,NULL,NULL,NULL,NULL,date(last_used,'unixepoch','+8 hours') AS day
             FROM matching_reports WHERE entry!='play' GROUP BY project_id,day,source,entry"""
         rows = db.execute(query + f"SELECT summary.*,NULL AS workspace,NULL AS framework,NULL AS outcome,"
                           f"NULL AS unmeasured_play_reports,NULL AS day FROM ({summary}) summary"
@@ -2328,15 +2467,17 @@ class Database:
                 activity.append(item)
         return summary_rows, activity, days_observed
 
-    def list_issues(self, *, project_id="", status="", search="", sort="", page=None, unread=None, include_recurred=False):
+    def list_issues(self, *, project_id="", status="", search="", sort="", page=None, unread=None, include_recurred=False,
+                    grouped=False):
         """按维护台选择的筛选与排序读取问题列表。"""
         with self.connect() as db:
             db.execute("BEGIN")
             return self.issue_rows(db, project_id, status, search, sort, page=page, unread=unread,
-                                   include_recurred=include_recurred)
+                                   include_recurred=include_recurred, grouped=grouped)
 
     @staticmethod
-    def issue_rows(db, project_id="", status="", search="", sort="", *, page=None, unread=None, include_recurred=False):
+    def issue_rows(db, project_id="", status="", search="", sort="", *, page=None, unread=None, include_recurred=False,
+                   grouped=False):
         """按项目、状态及未读条件筛选问题，保留匹配问题的全部发生次数。"""
         conditions = ["i.code!=:retired_code",
                       "EXISTS (SELECT 1 FROM current_reports visible WHERE visible.issue_id=i.id AND visible.kind='issue')"]
@@ -2364,10 +2505,16 @@ class Database:
             order = f"COUNT(r.id) DESC, {order}"
         elif sort != "latest":
             order = f"({MAINTAINER_ISSUE_STATUS})='closed', {order}"
-        ranked, pagination = select_list_page(db, f"{rank} ORDER BY {order}",
-                                             f"SELECT COUNT(*) FROM issues i {where}", bindings, page)
+        if grouped:
+            # 不能先截断原始编号，否则同一批诊断会跨页重复出现。
+            ranked, pagination = db.execute(rank, bindings), None
+        else:
+            ranked, pagination = select_list_page(db, f"{rank} ORDER BY {order}",
+                                                 f"SELECT COUNT(*) FROM issues i {where}", bindings, page)
         ids = [row["id"] for row in ranked]
         if not ids:
+            if grouped and page:
+                pagination = {"page": 1, "page_size": page[1], "total": 0, "issue_count": 0}
             return [], pagination
 
         # 两次读取共用调用方的事务快照，按选定编号保留跨项目发生总数及最新包归属。
@@ -2381,7 +2528,11 @@ class Database:
             GROUP BY i.id
             ORDER BY {order}
             """, (encoded(ids),))
-        return list(map(issue_summary, rows)), pagination
+        summaries = list(map(issue_summary, rows))
+        if grouped:
+            return compilation_review.grouped_page(db, summaries, project_id, page, issue_report_details,
+                                                   f"NOT {ISSUE_RECURRED} OR {ISSUE_FIX_MATCH}")
+        return summaries, pagination
 
     def issue_projects(self, issue_id):
         """读取该问题全部发生记录对应的去重项目，包含较早的上报。"""
@@ -2505,7 +2656,7 @@ class Database:
             tasks = db.execute("""
                 SELECT workspace, observed_at, received_at, payload FROM project_events
                 WHERE project_id=? AND kind='task' AND observed_at>=?
-                ORDER BY received_at DESC, rowid DESC LIMIT 30
+                ORDER BY observed_at DESC, received_at DESC, rowid DESC LIMIT 30
                 """, (project_id, since))
             hook_activity = db.execute("""
                 SELECT workspace, observed_at AS last_run, json_extract(payload,'$.framework') AS framework
@@ -2741,15 +2892,20 @@ class Database:
             reports = db.execute("""
                 SELECT r.project_id, p.name, r.workspace, r.observed_at, r.received_at, r.payload
                 FROM current_reports r JOIN projects p ON p.id=r.project_id AND p.screened=0 WHERE r.issue_id=?
-                ORDER BY r.received_at DESC, r.rowid DESC LIMIT 200
+                ORDER BY r.observed_at DESC, r.received_at DESC, r.rowid DESC LIMIT 200
                 """, (issue_id,))
             history = db.execute(f"""
                 SELECT actor,{MAINTAINER_ISSUE_STATUS} AS status,note,created_at FROM history
                 WHERE issue_id=? ORDER BY id DESC LIMIT 100
                 """, (issue_id,))
             occurrences = list(map(self.decode, reports))
+            events = compilation_review.workflows(db, {r["project_id"] for r in occurrences
+                                                       if r["data"]["area"] == "editor-compilation"})
             for occurrence in occurrences:
                 occurrence["package"], occurrence["error_log"] = issue_report_details(occurrence["data"])
+                review = compilation_review.observation(occurrence, events)
+                if review:
+                    occurrence["compilation"] = review
             return {"issue": summary, "occurrences": occurrences,
                     "history": list(map(dict, history))}
 

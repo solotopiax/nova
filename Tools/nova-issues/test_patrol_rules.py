@@ -13,6 +13,7 @@ from monitor import LATEST_FRAMEWORK_PACKAGE, Monitor
 from patrol_rules import DAY
 from protocol import HOOK_EVENTS, HOST_EVENTS
 from registries import REGISTRIES
+from test_heartbeat import work_time
 import test_nova_issues as fixtures
 
 
@@ -227,8 +228,10 @@ class PatrolTest(unittest.TestCase):
         self.beat(framework="0.7.28")
         self.assertEqual(set(self.patrol()), {"version-lag", "major-fix", "cold-modules"})
 
+    @patch("monitor.time.time", work_time)
     def test_timeline_discovery_recheck_ignore_expiry_recovery_and_recurrence(self):
-        self.beat(self.now - 2 * DAY)
+        self.now = work_time()
+        self.beat(self.now - 7 * DAY)
         alert = self.patrol()["stream-broken"]
         self.assertEqual(alert["severity"], "high")
         self.patrol()
@@ -259,7 +262,7 @@ class PatrolTest(unittest.TestCase):
         self.assertEqual(self.service.http("/api/maintainer/" + path, headers=self.session)[1], result)
         restored = Monitor(self.db, self.monitor.path)
         self.assertEqual(restored.timeline(alert["id"]), result)
-        self.patrol(self.now + 4 * DAY)
+        self.patrol(self.now + 9 * DAY)
         again = self.read(path)
         self.assertEqual((again["status"], again["events"][-1]["action"]), ("open", "discovered"))
 

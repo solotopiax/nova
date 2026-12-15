@@ -30,8 +30,6 @@ namespace NovaFramework.Editor
         /// </summary>
         internal static partial class ImportantUpdates
         {
-            private static string s_ActiveBatchId;
-
             /// <summary>本地可恢复状态；观察版本只用于展示，绝不代替逐版本的人工确认记录。</summary>
             [Serializable]
             internal sealed class LocalState
@@ -96,22 +94,6 @@ namespace NovaFramework.Editor
                 internal List<Notice> Notices = new List<Notice>();
             }
 
-            /// <summary>管理批次调用范围；释放后只安排核验，不触发新的安装行为。</summary>
-            private sealed class BatchScope : IDisposable
-            {
-                private readonly string m_Previous;
-
-                /// <summary>保存进入批次前的上下文，使嵌套调用能够恢复外层范围。</summary>
-                internal BatchScope(string previous) => m_Previous = previous;
-
-                /// <summary>结束同步提交范围并安排一次安装结果检查。</summary>
-                public void Dispose()
-                {
-                    s_ActiveBatchId = m_Previous;
-                    QueueCheck(false);
-                }
-            }
-
             /// <summary>获取被 Library 忽略规则覆盖的项目内用户专属状态位置。</summary>
             internal static string GetStatePath()
             {
@@ -124,30 +106,27 @@ namespace NovaFramework.Editor
                 }
             }
 
-            /// <summary>开始合并多个同步安装提交；每个目标仍由 InstallPackage 的既有预检决定是否接受。</summary>
-            internal static IDisposable BeginBatch()
+            /// <summary>整批预检通过后一次保存显式目标。清单替换失败时仅撤销本次新增的批次。</summary>
+            internal static void CommitUpgrade(string path, IEnumerable<PlugPals.PackageDisplayEntry> entries, Action saveManifest)
             {
-                string previous = s_ActiveBatchId;
-                s_ActiveBatchId = previous ?? Guid.NewGuid().ToString("N");
-                return new BatchScope(previous);
-            }
-
-            /// <summary>在修改 manifest 前持久化目标；写入失败时抛错，避免失去单包或批量范围。</summary>
-            internal static string RecordUpgrade(PlugPals.PackageDisplayEntry entry)
-            {
-                if (entry == null || string.IsNullOrEmpty(entry.Name) || string.IsNullOrEmpty(entry.LatestVersion))
-                {
-                    throw new ArgumentException("重要升级记录缺少包名或目标版本。", nameof(entry));
-                }
-
-                string id = s_ActiveBatchId ?? Guid.NewGuid().ToString("N");
-                string path = GetStatePath();
+                string id = Guid.NewGuid().ToString("N");
                 LocalState state = LoadState(path);
-                RecordTarget(state, id, entry);
+                foreach (PlugPals.PackageDisplayEntry entry in entries)
+                {
+                    RecordTarget(state, id, entry);
+                }
                 SaveState(path, state);
-                // SessionState 仅用于同一 Editor 会话的调度隔离，不承担用户确认持久化。
-                SessionState.SetBool(c_ScopedSessionKey, true);
-                return id;
+                try
+                {
+                    saveManifest();
+                }
+                catch
+                {
+                    state = LoadState(path);
+                    state.Pending.RemoveAll(batch => batch.Id == id);
+                    SaveState(path, state);
+                    throw;
+                }
             }
 
             /// <summary>只更新内存中的显式批次，供真实提交和隔离测试复用，不合并其他操作或传递依赖。</summary>
@@ -169,20 +148,12 @@ namespace NovaFramework.Editor
                 });
             }
 
-            /// <summary>manifest 未成功保存时撤销当前目标，保留同批次内其他已提交的包。</summary>
-            internal static void CancelUpgrade(string batchId, string packageName)
+            /// <summary>清单提交且 Resolve 已排队后再安排核验。失败的提交不改变会话范围。</summary>
+            internal static void UpgradeSubmitted()
             {
-                string path = GetStatePath();
-                LocalState state = LoadState(path);
-                UpgradeBatch batch = state.Pending.Find(item => item.Id == batchId);
-                if (batch == null) return;
-                batch.Targets.RemoveAll(item => item.PackageName == packageName);
-                state.Pending.RemoveAll(item => item.Targets.Count == 0);
-                SaveState(path, state);
+                SessionState.SetBool(c_ScopedSessionKey, true);
+                QueueCheck(false);
             }
-
-            /// <summary>现有 Resolve 已排队后请求核验，确保查询不早于本轮安装提交。</summary>
-            internal static void UpgradeSubmitted() => QueueCheck(false);
 
             /// <summary>读取本地状态并严格校验结构；损坏记录不能被静默当作已读或空记录。</summary>
             internal static LocalState LoadState(string path)

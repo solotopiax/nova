@@ -3,11 +3,12 @@
 import json
 import os
 from copy import deepcopy
-from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
 from time import time
+
+from report_time import beijing_day, beijing_time
 
 
 HOUR = 3600
@@ -58,7 +59,7 @@ def disk_alert(disk, trend, last_backup_at, required_bytes):
         message += (f"近 7 天整盘可用空间变化 {trend['free_change_bytes'] / GIB:+.2f} GiB，"
                     f"服务占用变化 {trend['service_change_bytes'] / 1024**2:+.2f} MiB。")
     if level == "critical":
-        stamp = datetime.fromtimestamp(last_backup_at).strftime("%Y-%m-%d %H:%M") if last_backup_at else "暂无记录"
+        stamp = beijing_time(last_backup_at) + "（北京时间）" if last_backup_at else "暂无记录"
         message += f"最近有效备份：{stamp}。"
         if required_bytes is not None:
             message += f"下一份备份预计需要 {required_bytes / 1024**2:.2f} MiB。"
@@ -126,6 +127,7 @@ class CapacityMonitor:
                  and all(notice(v) and stamp(v.get("at")) for v in data["events"])
                  and isinstance(data["samples"], list) and len(data["samples"]) <= 30 * 24 + 1
                  and all(isinstance(s, dict) and stamp(s.get("at"))
+                         and ("monitor_bytes" not in s or (type(s["monitor_bytes"]) is int and s["monitor_bytes"] >= 0))
                          and all(type(s.get(k)) is int and s[k] >= 0 for k in SAMPLE_KEYS) for s in data["samples"]))
         failure = data.get("backup_failure") if isinstance(data, dict) else None
         if not valid or "backup_failure" not in data or (failure is not None and not (
@@ -178,7 +180,10 @@ class CapacityMonitor:
             hourly = not samples or stamp // HOUR != samples[-1]["at"] // HOUR
             if hourly:
                 samples[:] = [s for s in samples if stamp - 30 * DAY < s["at"] < stamp]
-                samples.append({"at": stamp, **{k: disk[k] for k in SAMPLE_KEYS}})
+                sample = {"at": stamp, **{k: disk[k] for k in SAMPLE_KEYS}}
+                if "monitor_bytes" in disk:
+                    sample["monitor_bytes"] = disk["monitor_bytes"]
+                samples.append(sample)
             trend = weekly_trend(samples)
             failure = data["backup_failure"]
             if backup_error:
@@ -231,7 +236,15 @@ class CapacityMonitor:
         with self.lock:
             data = self.data
             samples = data["samples"]
-            return {"sampled_at": samples[-1]["at"] if samples else None, "sample_count": len(samples),
+            daily = {}
+            if samples:
+                today = beijing_day(samples[-1]["at"])
+                for sample in reversed(samples):
+                    day = beijing_day(sample["at"])
+                    if (today - day).days >= 7:
+                        break
+                    daily.setdefault(day, {k: sample[k] for k in ("at", "database_bytes", "monitor_bytes") if k in sample})
+            return {"database_history": list(reversed(daily.values())), "sampled_at": samples[-1]["at"] if samples else None, "sample_count": len(samples),
                     "trend": weekly_trend(samples) if samples else None, "last_backup_at": data["last_backup_at"],
                     "required_bytes": data["required_bytes"], "alerts": deepcopy(list(data["alerts"].values())),
                     "events": deepcopy(data["events"])}

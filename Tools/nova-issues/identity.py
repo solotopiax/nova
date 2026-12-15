@@ -143,6 +143,9 @@ def observe(db, project, workspace, stamp, *, kind="", data=None, samples=1, ref
         os_at=CASE WHEN excluded.os_at>=COALESCE(os_at,0) THEN excluded.os_at ELSE os_at END""",
                (project, workspace, stamp, stamp if kind == "heartbeat" else None, os_name,
                 stamp if os_name else None, samples))
+    # 项目与工作区共用发生时间。先到的新记录不能被补传的旧事件覆盖。
+    db.execute("""UPDATE projects SET last_seen=? WHERE id=? AND (last_seen IS NULL OR last_seen<?)""",
+               (stamp, project, stamp))
     reporter = (reporter or "").strip()
     if not reporter or reporter.casefold() == "unknown":
         return
@@ -206,25 +209,29 @@ def migrate(db, development_call):
 
 
 def sync_heartbeats(database, monitor):
-    """按监控库自增编号分批只读提取。进度与主库归属事实同事务落盘，失败后可重放。"""
+    """按原心跳序号分批同步。主库进度和归属同事务提交后再清理待同步项。"""
     while True:
         with database.connect() as db:
             start = db.execute("SELECT heartbeat_id FROM identity_sync WHERE id=1").fetchone()[0]
             rows = monitor.execute("""SELECT id,project,workspace,observed_at,reporter,os
-                                      FROM heartbeats WHERE id>? ORDER BY id LIMIT 500""", (start,)).fetchall()
-            if not rows:
-                return
-            db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT heartbeat_id FROM identity_sync WHERE id=1").fetchone()[0] != start:
-                continue
-            for row in rows:
-                if db.execute("SELECT 1 FROM projects WHERE id=?", (row["project"],)).fetchone():
-                    observe(db, row["project"], row["workspace"], row["observed_at"],
-                            kind="heartbeat", data=dict(row), refresh=len(rows) == 1)
-            if len(rows) > 1:
-                infer(db)
-                invalidate(db)
-            db.execute("UPDATE identity_sync SET heartbeat_id=? WHERE id=1", (rows[-1]["id"],))
+                                      FROM heartbeat_identity WHERE id>? ORDER BY id LIMIT 500""", (start,)).fetchall()
+            if rows:
+                db.execute("BEGIN IMMEDIATE")
+                if db.execute("SELECT heartbeat_id FROM identity_sync WHERE id=1").fetchone()[0] != start:
+                    continue
+                for row in rows:
+                    if db.execute("SELECT 1 FROM projects WHERE id=?", (row["project"],)).fetchone():
+                        observe(db, row["project"], row["workspace"], row["observed_at"],
+                                kind="heartbeat", data=dict(row), refresh=len(rows) == 1)
+                if len(rows) > 1:
+                    infer(db)
+                    invalidate(db)
+                db.execute("UPDATE identity_sync SET heartbeat_id=? WHERE id=1", (rows[-1]["id"],))
+        # 两个库不同时持有写锁。即使上次提交后中断，也只清理主库已确认的序号。
+        through = rows[-1]["id"] if rows else start
+        if rows or monitor.execute("SELECT 1 FROM heartbeat_identity WHERE id<=? LIMIT 1", (through,)).fetchone():
+            with monitor:
+                monitor.execute("DELETE FROM heartbeat_identity WHERE id<=?", (through,))
         if len(rows) < 500:
             return
 

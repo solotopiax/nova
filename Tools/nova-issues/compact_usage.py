@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS usage_rollups (
     fixed_id TEXT NOT NULL DEFAULT '', fixed_fact TEXT NOT NULL DEFAULT '', UNIQUE({COLUMNS})
 );
 CREATE INDEX IF NOT EXISTS compact_usage_days ON usage_rollups(day,project_id);
+CREATE INDEX IF NOT EXISTS compact_usage_latest ON usage_rollups(project_id,last_used DESC);
 CREATE INDEX IF NOT EXISTS compact_usage_pending ON usage_rollups(pending_at) WHERE pending_at>0;
 CREATE TABLE IF NOT EXISTS usage_rollup_receipts (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, report_id BLOB NOT NULL, digest BLOB NOT NULL,

@@ -11,3 +11,5 @@ python3 Tools/nova-verdaccio/nova-verdaccio-macos.py
 首次执行可接管已确认的手动实例。已由 `launchd` 正常运行的实例继续运行。服务日志位于 `~/Library/Logs/nova-services/`。
 
 要一次注册并启动 Verdaccio 和 [Nova Issues](../nova-issues/README.md)，从 Nova 根目录执行 `python3 Tools/nova-services-macos.py`。
+
+从本机更新内网服务 Mac 时，设置一次公钥登录后即可双击 [nova-services-remote.command](../nova-services-remote.command)。日常更新只检查已注册的 Verdaccio，安装或修复时使用 `--repair` 并确认管理员授权。详见[从本机更新服务 Mac](../nova-issues/README.md#从本机更新服务-mac)。

@@ -10,8 +10,10 @@
 
 using NovaFramework.Editor;
 using NovaFramework.Runtime;
+#if NOVA_MAX_AD_DEPENDENCY
 using NovaFramework.SDK.AdPlugin.Runtime;
 using NovaFramework.SDK.MaxAdPlugin.Runtime;
+#endif
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 
@@ -25,6 +27,18 @@ namespace NovaFramework.SDK.MaxAdPlugin.Editor
     /// </summary>
     public sealed class MaxAdPluginBuildProcessor : NovaSDKBuildProcessor
     {
+#if !NOVA_MAX_AD_DEPENDENCY
+        private const string c_MissingAd = "MAX 正在等待广告基础包 com.solotopia.nova.framework.sdk.ad 1.2.6 或更高版本。" +
+            "如包解析完成后仍有提示，请在 Nova → Open PlugPals 的外网 SDK 列表安装或升级广告基础包。";
+
+        /// <summary>保留编辑器诊断和构建拦截，防止依赖丢失时发布缺少 MAX 的安装包。</summary>
+        [InitializeOnLoadMethod]
+        private static void ReportMissingAd()
+        {
+            Log.Warning(LogTag.Editor, c_MissingAd);
+        }
+#endif
+
         /// <summary>
         /// 预处理优先级，沿用 Solar 老实现的 600；值越小越早执行。
         /// </summary>
@@ -73,6 +87,9 @@ namespace NovaFramework.SDK.MaxAdPlugin.Editor
         /// <param name="isAndroid">true 写入 AdMobAndroidAppId；false 写入 AdMobIosAppId。</param>
         private void ApplyMaxSettings(bool isAndroid)
         {
+#if !NOVA_MAX_AD_DEPENDENCY
+            throw new UnityEditor.Build.BuildFailedException(c_MissingAd);
+#else
             AdPluginConfig adConfig = GetSDKConfig<AdPluginConfig>();
             if (adConfig == null) return;
 
@@ -116,6 +133,7 @@ namespace NovaFramework.SDK.MaxAdPlugin.Editor
             Log.Debug(LogTag.Editor, $"[MaxAdPluginBuildProcessor] {platform} AppLovinSettings 已注入：SdkKey 与 AdMob AppId 已写入 AppLovinSettings.asset。");
 #else
             Log.Warning(LogTag.Editor, "[MaxAdPluginBuildProcessor] AppLovin MAX（com.applovin.mediation.ads）未安装，跳过 AppLovinSettings 注入。");
+#endif
 #endif
         }
 

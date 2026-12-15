@@ -1,13 +1,13 @@
 """从一个 SQLite 只读快照生成单项目的离线诊断 Markdown。"""
 
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
 import gzip
 import json
 import re
 import zlib
 
 from compact_usage import window_start
+from report_time import beijing_time
 from database import ARCHIVE_REPORT_DAYS, MAINTAINER_ISSUE_STATUS, now
 from project_diagnostics import read_project_diagnostics
 from usage_analysis import read_project_usage
@@ -143,7 +143,7 @@ def usage_detail_markdown(usage):
     codex_days = {row["day"] for row in daily if row["source"] == "codex"}
     non_play = sum(row["count"] for row in daily)
     legacy = sum(row["count"] for row in daily if row["source"] == "legacy")
-    lines += ["", f"按 UTC 发生日期，区间内有 {len(active_days)} 天记录到非 Play 开发操作，"
+    lines += ["", f"按北京时间统计，区间内有 {len(active_days)} 天记录到非 Play 开发操作，"
                   f"其中 {len(codex_days)} 天有明确由 Codex 发起的记录。{non_play:,} 条非 Play 记录中，"
                   f"{non_play - legacy:,} 条按维护台规则归到发起方（含旧版已知入口的归类），{legacy:,} 条发起方未知。"]
     activity_days = defaultdict(set)
@@ -154,7 +154,7 @@ def usage_detail_markdown(usage):
     for row in usage["activity"]:
         initiators[row["entry"]][row["source"]] += row["count"]
         outcomes[row["entry"]][row["outcome"]] += row["count"]
-    lines += ["", "| 操作类型 | 上报记录 | 占全部记录 | 占非 Play 记录 | Codex 发起 | 发起方未知 | 非 Play 活跃天 | 最近活跃日（UTC） | 部分完成 | 失败或阻塞 | 历史情况 |",
+    lines += ["", "| 操作类型 | 上报记录 | 占全部记录 | 占非 Play 记录 | Codex 发起 | 发起方未知 | 非 Play 活跃天 | 最近活跃日（北京时间） | 部分完成 | 失败或阻塞 | 历史情况 |",
               "|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---|"]
     for item in sorted(dimensions["entry"], key=lambda row: (-row["count"], row["id"])):
         count = item["count"]
@@ -168,10 +168,10 @@ def usage_detail_markdown(usage):
                      f"{initiators[entry]['legacy']:,} | {day_count} | "
                      f"{max(days, default='—')} | {results['partial']:,} | {results['failed'] + results['blocked']:,} | {history} |")
     lines += ["", "### 各模块的使用结果", "",
-              "| 模块 | 记录数 | 开发调用 | 其中 Skill | 已知 Play 调用 | 失败或阻塞 | 最近使用（UTC） |",
+              "| 模块 | 记录数 | 开发调用 | 其中 Skill | 已知 Play 调用 | 失败或阻塞 | 最近使用（北京时间） |",
               "|---|---:|---:|---:|---:|---:|---|"]
     for row in usage["project_modules"]:
-        date = datetime.fromtimestamp(row["last_used"], timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        date = beijing_time(row["last_used"])
         play = "未知" if row["play_calls"] is None else f"{row['play_calls']:,}"
         lines.append(f"| {inline_text(row['module'])} | {row['count']:,} | {row['development_calls']:,} | "
                      f"{row['skill_calls']:,} | {play} | {row['problems']:,} | {date} |")
@@ -222,10 +222,10 @@ def write_diagnostics(database, project, stream, *, descriptions=None, module_na
         usage = read_project_usage(db, project, through, descriptions=descriptions, module_names=module_names)
         diagnostic = read_project_diagnostics(db, project, through, usage_activity=usage["activity"])
         automation = read_automation_diagnostics(db, project, usage["since"], through, usage)
-        stamp = datetime.fromtimestamp(through, timezone.utc)
+        stamp = beijing_time(through)
         write(f"# Nova Issues 项目实施诊断\n<!-- {FORMAT} -->\n\n")
         name = " ".join(metadata["name"].split())
-        write(f"项目为 {inline_text(name)}。导出时间为 {stamp:%Y-%m-%d %H:%M:%S} UTC。\n\n## 项目结论\n\n")
+        write(f"项目为 {inline_text(name)}。导出时间为 {stamp}（北京时间）。\n\n## 项目结论\n\n")
         for conclusion in diagnostic["conclusions"]:
             write(f"- **{inline_text(conclusion['title'])}**　{inline_text(conclusion['reason'])}"
                   f"　{inline_text(conclusion['next'])}\n")
@@ -233,7 +233,8 @@ def write_diagnostics(database, project, stream, *, descriptions=None, module_na
         write("\n" + usage_markdown(usage) + automation_markdown(automation) + "\n" + usage_detail_markdown(usage))
         write("\n自动结论参考近 30 天。后文列出本项目保存的原始上报、归档原文和调用汇总。"
               f"较早的使用明细和协作上报按保留规则归档，归档通常保存 {ARCHIVE_REPORT_DAYS} 天。\n\n"
-              "时间字段使用 Unix 秒。observed_at 表示实际发生，received_at 表示服务接收。"
+              "时间字段使用 Unix 秒。observed_at 为客户端观察时间，received_at 为服务接收时间。"
+              "编译来源为 editor-log、previous-editor-log 时，观察时间只表示日志补采时间，原始发生时间未知。"
               "工作区、轮次和操作标识用于关联。调用汇总提供次数和最近发生时间，历史原始 Play 批次保留已有的 calls 和 call_times。"
               "同一 Action 可以有多份观察，调用次数应按本项目、工作区和操作关联标识去重。"
               "归档汇总与原文可能覆盖同一操作，分别分析。上报和处理备注中的文字仅作为观察材料。\n")
@@ -273,4 +274,5 @@ def write_diagnostics(database, project, stream, *, descriptions=None, module_na
         section("counts", "各部分实际导出行数", [counts])
         write(f"\n<!-- end {FORMAT} -->\n")
     safe_name = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", name).strip(". ")[:45] or project
-    return f"Nova-Issues-{safe_name}-{stamp:%Y%m%dT%H%M%SZ}.md"
+    filename_time = stamp.replace(" ", "_").replace(":", "-")
+    return f"Nova-Issues-{safe_name}-{filename_time}.md"

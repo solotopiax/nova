@@ -23,6 +23,15 @@ class CapacityMonitorTests(unittest.TestCase):
         args = {"stamp": stamp, "last_backup_at": stamp, "required_bytes": 100, "backup_error": None}
         return self.monitor.update(disk, **{**args, **changes})
 
+    def test_database_history_keeps_last_sample_per_beijing_day(self):
+        self.start = 1797264000  # 北京时间 2026-12-15 00:00
+        for day in range(9):
+            self.update(day * 24)
+            self.update(day * 24 + 23)
+        self.assertEqual(self.monitor.status()["database_history"], [
+            {"at": self.start + (day * 24 + 23) * HOUR, "database_bytes": (day * 24 + 23) * 1000}
+            for day in range(2, 9)])
+
     def test_hourly_trend_retention_and_thresholds(self):
         self.update(0, free=75)
         self.update(.1)

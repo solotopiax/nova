@@ -1,7 +1,9 @@
 """制作体系观测。只由目录和结果回执认定能力，入口读取、系统核对与采用分别计数。"""
 
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
+
+from report_time import beijing_day
 
 import studio_catalog
 from compact_usage import DAY
@@ -98,13 +100,13 @@ class _Totals:
             self.adoption[item].add(pid)
             self.adoption[category].add(pid)
         if field == "reads":
-            day = datetime.fromtimestamp(stamp, timezone.utc).date()
+            day = beijing_day(stamp)
             self.daily[day.isoformat(), pid, item] += count
             if self.first_read is None or stamp < self.first_read:
                 # 旧的 UTC 日汇总不保留当日首次读取的精确时刻。
-                self.first_read = stamp // DAY * DAY
+                self.first_read = stamp
         if field in FUNNEL and category in ("skill", "workflow"):
-            day = datetime.fromtimestamp(stamp, timezone.utc).date()
+            day = beijing_day(stamp)
             monday = day - timedelta(days=day.weekday())
             self.weekly[monday.isoformat(), pid, item][field] += count
 

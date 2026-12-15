@@ -49,6 +49,8 @@ internal static bool ExportSupportedLanguages(...);
 
 完整导出必须先验证所有暂存产物，再调用 `Apply()`。因此预过滤、Luban、代码或 Map 阶段失败时，不会修改正式产物。
 
+两台机器导出相同文本时，代码暂存目录在结构清单里统一记为 `_temp/_publish/code~`。旧清单仍能读取，重新导出即可更新。排查 Git 中的本机路径差异时，参见[清单路径与跨工作区复验](../../../EditorUtil/EditorUtil.Luban/EditorUtil.Luban.SchemaManifest.md#两台机器导出后清单出现不同的本机路径)。
+
 文本数据和支持语言列表采用 JSON/Binary 二选一发布。成功生成 `.json` 时，同一事务删除同名 `.bytes` 及其 `.meta`；成功生成 `.bytes` 时反向删除同名 `.json` 及其 `.meta`。仅代码导出不改变正式数据文件。
 
 ## 职责边界

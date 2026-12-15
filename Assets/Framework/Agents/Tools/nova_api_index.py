@@ -501,8 +501,9 @@ def _build(snapshot: Path, path: Path, identity: dict) -> None:
         connection.commit()
         connection.close()
         connection = None
-        with temporary.open('rb') as reader:
-            os.fsync(reader.fileno())
+        # Windows 同步文件需要写权限。仅以读写模式打开已建好的临时库，保留内容。
+        with temporary.open('r+b') as handle:
+            os.fsync(handle.fileno())
         os.replace(temporary, path)
     finally:
         if connection is not None:

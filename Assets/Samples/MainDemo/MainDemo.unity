@@ -315,6 +315,10 @@ PrefabInstance:
       propertyPath: m_Settings.NetCmdSettings.NetCmdUnits.Array.data[1].ClassesExportPath
       value: Assets/Samples/MainDemo/Scripts/Runtime/DataTypes/Networks/Cmds
       objectReference: {fileID: 0}
+    - target: {fileID: 8596829632786430674, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_EnableAppUpdate
+      value: 0
+      objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []

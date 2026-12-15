@@ -1,5 +1,7 @@
 # 平台构建、CDN 部署与缓存清理
 
+启用 HybridCLR 时，Pipify 主包构建成功后随目标包归档对应的构建记录。独立生成或拷贝 HybridCLR 产物再打 Bundle、部署前，核对主包构建标识、应用版本、平台、渠道、环境和实际 Development Build。恢复错配或缺失记录、区分纯本地调试和设备验收时，按[独立热更与主包匹配](../../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md#独立热更与主包匹配)执行。不得为通过检查手改记录或从 Release 文件名推断开关。
+
 用户要保存可重复使用的平台构建/部署 Batch 时读取本页；只配置不执行。仍用 `nova.project.pipify.inspect-settings` / `configure-batch` 读真实 Step Schema 和保存目标 Batch，明确要求运行后用 `nova.project.pipify.run-batch`。只有已有 Action 可调度；下面的 Step/C# 方法不是独立 MCP Tool。
 
 ## 本地准备与平台闭包

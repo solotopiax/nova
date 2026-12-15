@@ -112,6 +112,7 @@ Registry 还会在内部统一收集 Batch 中未注册的 StepId。Window 用�
    - 调用 `ApplyOverridesForItem` 应用仅本次执行有效的 CLI 参数；标记 `[PipifyReadOnly]` 的平台字段会直接跳过 CLI 值解析，随后统一同步到 Unity 当前 Active BuildTarget。故 `export.config.Platform`、`build.package.Target`、`bundlebuilder.build.Target`、`bundlebuilder.build_raw_file.Target` 的旧 ParamsJson 或 CLI override 不会改变实际平台；其他字段仍按既有规则覆盖且不回写
    - 在 Step 调用前递归解析参数对象全部公开字符串字段及列表元素中的 `{Platform}` / `{Channel}` / `{Package}` / `{Version}` / `{Time}`；上下文来自当前激活 ConfigMaster、canonical [Nova.prefab](../../../../Prefabs/Nova.prefab) 默认包、`Application.version` 与该 Step 的统一解析时刻。替换只作用于本次参数快照，不回写 ParamsJson 或 Config 资产；未知占位符保持原样
    - `hybridclr.*` Step 若后续存在 `build.package`：先按同一套参数解析规则（含 CLI override）取得该 Player 构建的 `DevelopmentBuild`，仅在该 HybridCLR Step 执行期间临时镜像到 `EditorUserBuildSettings.development`，并在成功、失败或取消后还原；没有后续 Player 构建的纯热更 Batch 不改全局设置
+   - 没有后续 Player 且会将 HybridCLR 产物用于 Bundle 或 CDN 时，按[独立热更与主包匹配](PipifySteps.md#独立热更与主包匹配)复核成功构建的主包记录。记录只供兼容性检查，不是可上传的 Player 产物
    - 构造 `PipifyContext` 并下发
    - `reporter.ReportStep(i, name, 0f)` 返回 true 时抛 `OperationCanceledException`（Window 取消按钮）
    - `info.Method.Invoke(null, args)` 反射调用，得 `UniTask` 后 `await`

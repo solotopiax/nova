@@ -57,6 +57,10 @@
 
 `export.config.Platform`、`build.package.Target`、`bundlebuilder.build.Target`、`bundlebuilder.build_raw_file.Target` 属于只读同步字段：CLI 中即使保留这些旧 key 也会跳过值解析，并在参数解析的最后一步同步为 Unity 当前 Active BuildTarget。
 
+### 独立热更
+
+窗口、CLI 和 Job 共用同一检查。若当前 HybridCLR 步骤之后没有 `build.package`，却要构建资源或部署，则首次生成或拷贝时读取目标主包记录，在后续 HybridCLR、Bundle 与 CDN 步骤执行前复核。窗口若在独立热更过程中进入 Google Play 上传前的脚本重载，检查点会保留已核对的主包标识，恢复后在上传前复查。缺少该标识、开关或目标不一致时停止，保留编辑器原值。适用范围、存档与复验见[独立热更与主包匹配](PipifySteps.md#独立热更与主包匹配)。
+
 ### ConvertOverrideValue 类型转换顺序
 
 `string` → enum（`Enum.Parse` 大小写敏感）→ `Convert.ChangeType`（数字 / bool）。

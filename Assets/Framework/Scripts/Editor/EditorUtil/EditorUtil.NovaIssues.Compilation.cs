@@ -146,8 +146,10 @@ namespace NovaFramework.Editor
                         return;
                     if (s_DiagnosticScan.Status == TaskStatus.RanToCompletion)
                     {
-                        foreach (var diagnostic in s_DiagnosticScan.Result)
-                            QueueDiagnostic(diagnostic);
+                        var diagnostics = s_DiagnosticScan.Result;
+                        string scan = diagnostics.Length == 0 ? null : Guid.NewGuid().ToString("N");
+                        foreach (var diagnostic in diagnostics)
+                            QueueDiagnostic(diagnostic, scan: scan);
                     }
                     else
                         _ = s_DiagnosticScan.Exception;
@@ -171,7 +173,8 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>按工作区和轮次登记同一位置的错误。日志回放沿用旧编号，真实失败携带当轮的第一条错误。</summary>
-            private static void QueueDiagnostic(EditorDiagnostic diagnostic, bool fromCompilation = false, string assemblyPath = null)
+            private static void QueueDiagnostic(EditorDiagnostic diagnostic, bool fromCompilation = false,
+                string assemblyPath = null, string scan = null)
             {
                 if (diagnostic == null)
                     return;
@@ -180,7 +183,7 @@ namespace NovaFramework.Editor
                     return;
 
                 JObject context = fromCompilation ? s_CompilerEvidence.AssemblyContext(s_Project, assemblyPath) : null;
-                var issue = diagnostic.ToIssue(context, fromCompilation ? s_CompilerEvidence : null);
+                var issue = diagnostic.ToIssue(context, fromCompilation ? s_CompilerEvidence : null, scan);
                 if (fromCompilation && diagnostic.RegisteredCollectorDependency(s_Project) is string dependency)
                     ((JArray)issue["evidence"]).Add(DiagnosticEvidence("unity.compiler.dependency", dependency));
                 var input = new JObject
@@ -275,6 +278,15 @@ namespace NovaFramework.Editor
                         }
                         break;
                     }
+                }
+
+                /// <summary>仅完整监听时标记编译轮次。中途挂接的编号只能关联同一程序集回调。</summary>
+                internal void AddBatchEvidence(JArray evidence)
+                {
+                    if (_roundToken != null)
+                        evidence.Add(DiagnosticEvidence("unity.compilation.round", _roundToken));
+                    else if (_assemblyToken != null)
+                        evidence.Add(DiagnosticEvidence("unity.compilation.callback", _assemblyToken));
                 }
 
                 /// <summary>真实轮次或中途挂接的程序集回调分别去重；日志回放始终沿用稳定编号。</summary>
@@ -650,7 +662,7 @@ namespace NovaFramework.Editor
                 }
 
                 /// <summary>实时回调复用本轮现场和文件指纹，独立诊断单次取样，日志仅附原先读到的错误行。</summary>
-                internal JObject ToIssue(JObject liveContext = null, CompilerEvidenceTracker round = null)
+                internal JObject ToIssue(JObject liveContext = null, CompilerEvidenceTracker round = null, string scan = null)
                 {
                     string title = _import ? "Nova 包资源 GUID 无效" : $"Nova 编译错误 {_code}";
                     string actual = _actual ?? (_import ? "Unity 忽略了对应资源。" : $"Unity 编译器报告 {_code}。");
@@ -671,7 +683,10 @@ namespace NovaFramework.Editor
                         evidence.Add(DiagnosticEvidence("unity.compiler.framework", versions));
                         string fingerprint = round == null ? PackageFileFingerprint(_root, _asset) : round.SourceFingerprint(_root, _asset);
                         evidence.Add(DiagnosticEvidence("unity.package.file", fingerprint));
+                        round?.AddBatchEvidence(evidence);
                     }
+                    else if (!_import && scan != null)
+                        evidence.Add(DiagnosticEvidence("unity.compilation.scan", scan));
                     var issue = new JObject
                     {
                         ["code"] = _issueCode,

@@ -60,6 +60,7 @@
     "allow": [
       "confirmed target PipifySettingsSO Batch name/description/ordered Steps and exact editable public parameter fields",
       "explicitly requested saved Batch execution only within separately confirmed Step write sets",
+      "successful build.package with HybridCLR enabled saves its player identity and build options under Library/Nova/Pipify/PlayerBaselines for the active workspace and exported configuration",
       "optional spriteatlas.generate/recover: only explicitly requested execution of saved Batch, declared owned atlas/meta/manifest output and its settings-GUID recovery transaction; settings source edited only through actual Unity Editor asset channel"
     ],
     "deny": [
@@ -100,6 +101,7 @@
     "configure-batch complete file/state verification and no-op preservation",
     "credential redaction, untouched fields and draft protection",
     "optional requested execution Job final state plus actual Step artifacts/evidence without treating saved configuration as runtime proof",
+    "独立 HybridCLR 生成或拷贝再构建资源或部署时，目标主包记录、平台、标识、版本、渠道、环境及实际 Development Build 必须匹配。记录缺失或不符时停止，不手改记录。设备安装与资源下载需另验。",
     "temporary verification cleanup and retained formal Batch",
     "new-project MainDemo reference source and relevant Batch/Step comparison; project-specific prerequisites, platform/coordinate, dependencies, package/version/cache/output/signing and external-effects differences; reference does not rebind workspace, modify Demo, execute Sample Batch, or authorize extra steps",
     "完整Android/iOS/WebGL打包按PROJECT_STRUCTURE三平台构建与HybridCLR基线：Config/HostKey/NetCmd正式导出、link保留、GenerateAll、当前目标业务编译、AOT/Game DLL拷贝、Bundle、Player，Android另有EDM4U前置。按实际项目、平台和前置适配，平台只读字段不冒充切换；保存Batch不证明安装/启用/生成，不扩大运行或外部副作用授权。",

@@ -1418,7 +1418,7 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual(self.http(f"/api/v1/issues/{issue}", headers=legacy_headers)[1]["fixed_version"], "0.7.14")
         copied = self.base / "backup.sqlite3"
         backup(self.database.path, copied)
-        with sqlite3.connect(copied) as db:
+        with closing(sqlite3.connect(copied)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reports").fetchone()[0], 2)
 
     def test_issue_project_filter_combines_with_search_and_finds_older_issues(self):
@@ -3212,10 +3212,10 @@ class IssuesTest(unittest.TestCase):
             {"workspace": another_workspace, "last_run": recent - 3600, "framework": "0.7.14"},
         ])
 
-    def test_editor_environment_checks_hourly_and_only_reports_changes(self):
+    def test_editor_environment_checks_every_five_minutes_and_only_reports_changes(self):
         """重开账本仍沿用检查时间，编译不会重置间隔或补报相同快照。"""
         root, folder = self.fixture_project()
-        started = int(time.time()) - 5 * 3600
+        started = int(time.time()) - 5 * 300
         observed = {"event": "snapshot", "packages": [], "tools": {}, "enabled": []}
         def observe(offset, event, expected):
             stamp = started + offset
@@ -3227,19 +3227,19 @@ class IssuesTest(unittest.TestCase):
         observe(0, observed | {"id": "snapshot-1"}, 1)
         package = root / "Packages" / agent.FRAMEWORK / "package.json"
         package.write_text(json.dumps({"name": agent.FRAMEWORK, "version": "0.7.14"}))
-        observe(3599, observed, 1)
-        observe(3600, observed | {"id": "snapshot-2"}, 2)
-        observe(3600, observed | {"id": "snapshot-2"}, 2)
+        observe(299, observed, 1)
+        observe(300, observed | {"id": "snapshot-2"}, 2)
+        observe(300, observed | {"id": "snapshot-2"}, 2)
         with agent.ledger(folder) as db:
-            agent.save(db, "codex_tools", {"codex": {"at": started + 7100, "tool": {"state": "observed"}}})
-            agent.save(db, "codex_seen", started + 7100)
+            agent.save(db, "codex_tools", {"codex": {"at": started + 591, "tool": {"state": "observed"}}})
+            agent.save(db, "codex_seen", started + 591)
             agent.save(db, "cli_versions", {"unity-cli": "9.9.9"})
-        observe(7200, observed, 2)
+        observe(600, observed, 2)
         (root / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: 6000.4.3f1\n")
-        observe(10799, {"event": "compile-finished", "id": "compile-1"}, 2)
-        observe(10800, {"event": "compile-finished", "id": "compile-no-observation"}, 2)
-        observe(10800, observed, 3)
-        observe(14400, {"event": "compile-finished", "id": "compile-2"}, 3)
+        observe(899, {"event": "compile-finished", "id": "compile-1"}, 2)
+        observe(900, {"event": "compile-finished", "id": "compile-no-observation"}, 2)
+        observe(900, observed, 3)
+        observe(1200, {"event": "compile-finished", "id": "compile-2"}, 3)
 
         with patch.object(agent, "REPORT_SERVER", self.url), patch.object(agent, "deliver", return_value=(None, "transport")):
             agent.work(root, folder, "", single=True)
@@ -3257,7 +3257,7 @@ class IssuesTest(unittest.TestCase):
         self.assertTrue(all(item["data"]["point_in_time"] and not item["data"]["tools"]
                             and "codex" not in item["data"]["coverage"] for item in project["snapshots"]))
         self.assertEqual(overview["snapshot_count_24h"], 3)
-        self.assertEqual(overview["workspaces"][0]["observed_at"], started + 10800)
+        self.assertEqual(overview["workspaces"][0]["observed_at"], started + 900)
         workflow, _ = self.database.list_workflow(project["project"]["id"], "", (1, 10))
         self.assertEqual(len(workflow), 1)
         self.assertEqual((workflow[0]["data"]["pending"], workflow[0]["data"]["retries"]), (3, 3))

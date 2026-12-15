@@ -77,6 +77,9 @@ virtual void OnDepthChanged(int uiGroupDepth, int depthInUIGroup);
 
 // ===== 业务层调用 =====
 
+// 为运行中刚挂入、尚未参加页面排层的子画布补齐一次深度偏移
+void ApplyDepthToNewCanvas(Canvas canvas);
+
 // 关闭视图
 void Close();
 
@@ -125,6 +128,22 @@ deltaDepth  = targetDepth - (oldDepth - OriginalDepth)
 遍历所有子 Canvas 统一加同一个 delta，保留了 View 内部子 Canvas 的相对层级关系。两个换算系数由 UIComponent Inspector 配置，UIManager 透传至 UIGroup，再由 UIView 通过 `m_UIGroup` 直接读取。
 
 这里使用 int 乘加，没有组 Helper 的 short 钳制或 long 溢出保护；缺 Canvas/分组或逐 Canvas 写入失败仍会中断，不能把 Helper 的检查推导成所有子 Canvas 都有同样保护。
+
+### 弹层被挡住或点击落到下层页面
+
+如果页面打开时已有的按钮正常，后来才加载的弹层却被遮挡，先看弹层是否带有独立排序的子 Canvas（`overrideSorting` 已开启）。页面上次排层时它还没挂入，可能仍使用预制体里的排序值。
+
+从 Framework 0.7.29 起，在业务 `UIView` 中把新弹层挂到当前页面后，立即给每个新加入、还没参加过页面排层的独立排序 Canvas 调用一次：
+
+```csharp
+// popupPrefab 的根节点带有独立排序的 Canvas。
+var popup = Instantiate(popupPrefab, transform, false);
+ApplyDepthToNewCanvas(popup.GetComponent<Canvas>());
+```
+
+该方法只补上页面已增加的深度（`Depth - OriginalDepth`）。例如页面从 4 排到 24，子画布原本是 5，补齐后就是 25。之后页面调到 34，子画布会自动跟到 35。不要把页面根画布传进去，也不要在每次显示、复用或调深度时重复调用。之前已参加页面排层的子画布即使当时未激活，也已计算在内。
+
+复验时让弹层按钮与下层按钮重叠，点击一次应只触发弹层按钮。再切换页面层级并返回，确认两者的相对顺序没有漂移。若显示顺序正确仍点不到，检查子画布上的 `GraphicRaycaster`、按钮图形的 `Raycast Target`、父级 `CanvasGroup` 和遮挡点击的透明图形。深度同步不会增设点击组件。
 
 ## 关联文档
 

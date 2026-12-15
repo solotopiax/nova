@@ -8,6 +8,10 @@
 
 ---
 
+## 升级期间的依赖检查
+
+运行时和编辑器程序集都按广告基础包 `com.solotopia.nova.framework.sdk.ad` 1.2.6 或更高版本定义 `NOVA_MAX_AD_DEPENDENCY`。未满足时，`NovaFramework.SDK.MaxAdPlugin.Runtime` 暂不编译，编辑器处理器仍能加载并提示缺失依赖。Android 与 iOS 预处理会抛出 `BuildFailedException`，防止漏掉 MAX 配置。恢复方法见 [安装说明](../../README.md#安装)。
+
 ## §2 文件表
 
 | 文件 | 类 | 说明 |

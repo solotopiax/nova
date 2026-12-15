@@ -13,7 +13,7 @@
     "dependencies": {
     "com.google.ads.mobile": "11.7.0",
     "com.solotopia.nova.framework": "0.7.11",
-    "com.solotopia.nova.framework.sdk.ad": "1.2.5"
+    "com.solotopia.nova.framework.sdk.ad": "1.2.6"
     },
     "nova": {
       "requiredFrameworkApiVersion": "0.7.27"

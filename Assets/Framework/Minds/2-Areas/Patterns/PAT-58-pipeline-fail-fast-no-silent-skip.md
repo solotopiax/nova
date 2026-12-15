@@ -10,6 +10,9 @@ aliases:
   - PAT-58
 keywords:
   - PAT-58
+  - 独立热更
+  - Development Build
+  - 主包基线
   - Pipeline 步骤失败必须显式抛错而非静默跳过
   - Missing Step
   - 未注册 Step
@@ -38,6 +41,12 @@ tags:
 5. Window、CLI 和外部任务入口必须复用同一 Runner 门禁。Window 还应禁用运行按钮、明确显示禁用原因，并将缺失条目标为 `[Missing] StepId`。
 6. Missing Step 的 `StepId + ParamsJson` 应继续保留，不得因提供方 Package 暂时不可用而自动删除；重新安装同一 Package 且 StepId 保持稳定后应自动恢复。
 
+### 跨批次产物也要有可核对的依据
+
+同一批先生成 HybridCLR 产物再打主包时，后续 Player 的参数可用于对齐编译条件。独立热更没有后续 Player，当前编辑器开关可能已变化。主包文件名中的 Release 是配置环境，无法证明 Unity 的开发构建选项。需要保留实际成功的构建报告标识、平台、应用标识、版本和开发开关，生成前核对，交付前再确认目标未切换。仅调试本地 DLL 的任务不应因此要求先发布主包。
+
+对照时固定主包，将热更开发开关设为相反值，验证流水线在生成前停止。再按正确设置重建，复查配套的 AOT 元数据、设备实际安装和资源下载版本。单凭 `MissingMethodException` 或一次编译成功不能归因，也不能证明设备已经恢复。相关做法见 [Pipify 主包与热更](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md#独立热更与主包匹配)及 [[ADR-026-pipify-runner-no-batch-locking|Pipify 执行边界]]。
+
 ## 原因
 
 - 只在循环执行到缺失项时失败，会让前序导出、构建或上传步骤先产生不可回滚的副作用。
@@ -54,6 +63,8 @@ tags:
 - **Console 被刷掉就当 warning 不存在**：依赖 Console 残留状态来判断成功，而不依赖产物落地校验。
 
 ## 来源与验证
+
+- 跨批次核对见 `PipifySteps.HotUpdateBaseline` 与 `PipifyHybridClrDevelopmentBuildTests.HotUpdateBaseline_RequiresExactPlayerAndDevelopmentBuild`，覆盖两种开发开关、主包身份变化和记录损坏。
 
 - 当前实现：`EditorUtil.Pipify.Registry.GetMissingStepIds` / `GetMissingStepsReason` / `EnsureAllStepsRegistered`，以及 `PipifyWindow.DrawExecute`。
 - 契约测试：`PipifyHybridClrDevelopmentBuildTests.RunBatchAsync_MissingStepFailsBeforeAnyStepExecutes` 验证缺失项位于中间时前序 Step 不执行；`GetMissingStepIds_DeduplicatesInFirstSeenOrder` 验证缺失列表稳定去重。

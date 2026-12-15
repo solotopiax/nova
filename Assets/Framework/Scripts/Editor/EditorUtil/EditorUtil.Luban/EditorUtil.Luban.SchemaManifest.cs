@@ -5,7 +5,7 @@
  * filename:  EditorUtil.Luban.SchemaManifest.cs
  * author:    taoye
  * created:   2026/7/16
- * descrip:   Luban Excel schema manifest model, validation, storage, and builder
+ * descrip:   Luban 表格结构清单的定义、校验、存储与构建
  ***************************************************************/
 
 using System;
@@ -74,6 +74,26 @@ namespace NovaFramework.Editor
 
                 [JsonProperty("tables", Required = Required.Always)]
                 public List<LubanSchemaTable> Tables = new List<LubanSchemaTable>();
+
+                /// <summary>
+                /// 为序列化复制已校验的单元。只去掉本次暂存输出的源目录前缀，
+                /// 保留正式路径及后续数据合并、Map 生成使用的内存绝对路径。
+                /// </summary>
+                internal LubanSchemaUnit ForStorage(string sourcePrefix, string stagingPrefix)
+                {
+                    var copy = (LubanSchemaUnit)MemberwiseClone();
+                    if (DatasExportPath.StartsWith(stagingPrefix, StringComparison.Ordinal))
+                    {
+                        copy.DatasExportPath = DatasExportPath.Substring(sourcePrefix.Length);
+                    }
+
+                    if (ClassesExportPath.StartsWith(stagingPrefix, StringComparison.Ordinal))
+                    {
+                        copy.ClassesExportPath = ClassesExportPath.Substring(sourcePrefix.Length);
+                    }
+
+                    return copy;
+                }
             }
 
             [Serializable]
@@ -250,13 +270,27 @@ namespace NovaFramework.Editor
                     }
                 }
 
+                /// <summary>
+                /// 按原有格式原子保存清单。暂存输出以当前数据源为基准，旧清单中的绝对路径仍可读取，
+                /// 下次导出时由新扫描的单元替换。
+                /// </summary>
                 internal static void Save(
                     string sourceDirPath,
                     LubanSchemaManifest manifest,
                     Action<string, string> replaceExisting = null)
                 {
                     LubanSchemaManifestValidator.ValidateAndNormalize(manifest);
-                    string json = Util.Json.Serialize(manifest, Formatting.Indented);
+                    string sourceRoot = System.IO.Path.GetFullPath(sourceDirPath);
+                    string stagingRoot = FileSystem.OutputApplier.GetStagingRoot(System.IO.Path.Combine(sourceRoot, "_temp"));
+                    string sourcePrefix = LubanSchemaManifestValidator.NormalizePath(sourceRoot) + "/";
+                    string stagingPrefix = LubanSchemaManifestValidator.NormalizePath(stagingRoot) + "/";
+                    var stored = new LubanSchemaManifest
+                    {
+                        SchemaVersion = manifest.SchemaVersion,
+                        ProfileId = manifest.ProfileId,
+                        Units = manifest.Units.Select(unit => unit.ForStorage(sourcePrefix, stagingPrefix)).ToList(),
+                    };
+                    string json = Util.Json.Serialize(stored, Formatting.Indented);
                     string destinationPath = GetPath(sourceDirPath);
                     string directoryPath = System.IO.Path.GetDirectoryName(destinationPath);
                     if (!Directory.Exists(directoryPath))

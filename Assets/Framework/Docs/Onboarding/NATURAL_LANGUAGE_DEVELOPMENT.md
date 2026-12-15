@@ -26,6 +26,8 @@ python3 -B Assets/Framework/Agents/Tools/nova_capabilities.py --root . describe 
 
 日常函数查询只取命中的索引条目、所属导航和实际来源文件，不加载全库 Docs/知识/源文件。首次使用便携快照时在项目 `Library/Nova/AgentIndex/` 建立 SQLite 派生缓存；后续按键读取。快照变化则重建缓存，缓存可删除，不入 Git。安装包已携带便携索引，查询只需 Python 标准库，无需 .NET。
 
+Windows 上首次查询或快照变化后若出现 `[Errno 9] Bad file descriptor`，先核对报错是否在 [nova_api_index.py](../../Agents/Tools/nova_api_index.py) 的 `_build` 同步临时库时出现。旧版在此处使用了只读句柄。升级到包含修复的 Framework 后，直接重试原查询，再查一次确认可复用缓存。新版仅对临时库使用可写句柄，磁盘同步成功后才替换原缓存。同步失败会保留原缓存，下一次查询仍会按当前快照重新检查。
+
 输出的 `sourceStatus` 区分 `current / stale / unavailable / not_applicable`，只说明当前位置是否可用；`semanticReview=not-performed` 明确工具没有进行人工语义审查。`full` 只在文件和 span 指纹均匹配时返回正文及附近 XML。参数含义与来源在 XML/Docs 查阅；声明默认值不能当作当前资产值。读取源码不授予执行任意 C# 的权限。
 
 固定的导出、构建、包管理等操作复用已声明的 Action 或已有 CLI/Pipify。Project Action 使用 `nova_project_action` 的 live `describe → plan → execute → verify`；确认与目标绑定，重复调用、domain reload、取消和失败按当前契约处理。开放式页面设计与业务代码仍由 Operation Skill 编排，通过 Unity Editor 修改资产并验证，不能用万能反射入口代替。

@@ -14,7 +14,15 @@
   "overrideReferences": false,
   "precompiledReferences": [],
   "autoReferenced": true,
-  "defineConstraints": [],
-  "versionDefines": [],
+  "defineConstraints": [
+    "NOVA_THIRDPAY_IAP_DEPENDENCY"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.solotopia.nova.framework.sdk.iap",
+      "expression": "0.2.6",
+      "define": "NOVA_THIRDPAY_IAP_DEPENDENCY"
+    }
+  ],
   "noEngineReferences": false
 }

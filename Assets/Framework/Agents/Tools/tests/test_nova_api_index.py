@@ -184,6 +184,28 @@ class ApiIndexTests(unittest.TestCase):
             self.assertEqual(cache, index.cache_path)
             self.assertEqual('New', index.get_function(self.function['id'])['name'])
 
+    def test_cache_sync_requires_write_access_and_preserves_old_index_on_failure(self):
+        """验证同步使用可写句柄，失败时旧库可读且不残留临时库。"""
+        with api.open_index(self.root, self.agents) as index:
+            cache = index.cache_path
+        self.function['name'] = 'Updated'
+        self.write()
+
+        def fail_sync(descriptor):
+            """用零字节写入检查同步句柄的写权限，然后模拟磁盘同步失败。"""
+            os.write(descriptor, b'')
+            raise OSError('模拟磁盘同步失败')
+
+        with patch.object(api.os, 'fsync', side_effect=fail_sync):
+            with self.assertRaisesRegex(OSError, '模拟磁盘同步失败'):
+                api.open_index(self.root, self.agents)
+        self.assertEqual([], list(cache.parent.glob('.index-*')))
+        with closing(api._connect(cache)) as connection:
+            row = connection.execute("SELECT data FROM records WHERE kind='function'").fetchone()
+            self.assertEqual('Run', json.loads(row[0])['name'])
+        with api.open_index(self.root, self.agents) as index:
+            self.assertEqual('Updated', index.get_function(self.function['id'])['name'])
+
     def test_corrupt_or_incomplete_cache_schema_and_metadata_are_rebuilt(self):
         """即使缓存文件存在，损坏、缺表、元数据及记录缺失也必须重建。"""
         with api.open_index(self.root, self.agents) as index:

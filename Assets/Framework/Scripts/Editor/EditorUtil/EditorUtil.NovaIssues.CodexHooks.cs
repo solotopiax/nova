@@ -504,16 +504,17 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>通过仓库已有进程工具在目标工程执行固定的 Git 查询。</summary>
-            private static ProcessRunner.ProcessResult CodexGit(string project, string arguments, CancellationToken cancellation)
+            private static ProcessRunner.ProcessResult CodexGit(string project, string arguments, CancellationToken cancellation,
+                int timeoutMs = 1000)
             {
                 string command = $"--no-optional-locks -C {Quote(project)} {arguments}";
-                var result = ProcessRunner.RunCancellable("git", command, 1000, cancellation);
+                var result = ProcessRunner.RunCancellable("git", command, timeoutMs, cancellation);
                 if (result.ExitCode != -1 || result.TimedOut) return result;
                 // 从桌面启动的 Unity 可能未继承终端 PATH。账本检查与署名读取使用同一套 Git。
                 foreach (string path in GitFallbackPaths(Path.DirectorySeparatorChar == '\\', System.Environment.GetEnvironmentVariable))
                 {
                     if (!File.Exists(path)) continue;
-                    result = ProcessRunner.RunCancellable(path, command, 1000, cancellation);
+                    result = ProcessRunner.RunCancellable(path, command, timeoutMs, cancellation);
                     if (result.ExitCode != -1 || result.TimedOut) break;
                 }
                 return result;
