@@ -27,67 +27,106 @@ namespace NovaFramework.Editor
             private const int c_PlayCallBatchSize = 500;
             private const int c_PlayReportLimit = 20;
             private const int c_PlayWindowSeconds = 60;
-            private static readonly LinkedList<List<long>>[] s_PlayCallBatches = new LinkedList<List<long>>[s_PlayModules.Length];
+            private static readonly PlayCallBuffer[] s_PlayCallBatches = s_PlayModules.Select(_ => new PlayCallBuffer()).ToArray();
+            // 只有当前域仍能追加调用。旧域意外中断时，下次打开工程可从最后一次落盘恢复。
+            private const string c_PlayDraftPrefix = "play_draft.";
+            private static readonly string s_PlayDraftOwner = Guid.NewGuid().ToString("N");
+            private static bool s_PlayDraftsRestored;
             // 域重载后的首帧也能记录调用，框架包归属由已有工作区检查更新。
             private static volatile bool s_CollectPlayCalls = true;
             private static string s_PlayAttempt;
             private static double s_NextPlayCallsReport;
 
-            /// <summary>只在消费工程的调用点记录秒级时间。高频入口仅写内存。</summary>
-            private static void ObservePlayCall(EditorPlayModule module)
+            /// <summary>一个模块独占一条按发生顺序排列的队列。每个分钟批次从首次保存到最终入队沿用同一编号。</summary>
+            internal sealed class PlayCallBuffer
             {
-                if (!s_CollectPlayCalls)
-                    return;
-                long stamp = Now();
-                lock (s_PlayCallBatches)
+                private sealed class Batch
                 {
-                    var batches = s_PlayCallBatches[(int)module] ??= new LinkedList<List<long>>();
-                    if (batches.Last == null || batches.Last.Value.Count == c_PlayCallBatchSize)
-                        batches.AddLast(new List<long>());
-                    batches.Last.Value.Add(stamp);
+                    internal readonly List<long> Times = new();
+                    internal string Id;
+                    internal int Saved;
+                    internal long ReadyAt;
+                }
+
+                private readonly LinkedList<Batch> _batches = new();
+
+                /// <summary>按调用秒所属的自然分钟分批。时间回拨也不排序，不跨分钟拼接。</summary>
+                internal void Add(long stamp)
+                {
+                    long readyAt = PlayReadyAt(stamp);
+                    lock (_batches)
+                    {
+                        var batch = _batches.Last?.Value;
+                        if (batch == null || batch.ReadyAt != readyAt || batch.Times.Count == c_PlayCallBatchSize)
+                            batch = _batches.AddLast(new Batch { ReadyAt = readyAt }).Value;
+                        batch.Times.Add(stamp);
+                    }
+                }
+
+                /// <summary>定时保存当前分钟的累计副本。满批、跨分钟或强制收尾时才提交，失败后仍从原批重试。</summary>
+                internal bool Flush(long now, bool finish, Func<string, List<long>, bool, bool> submit)
+                {
+                    while (true)
+                    {
+                        Batch batch;
+                        List<long> times;
+                        bool draft;
+                        lock (_batches)
+                        {
+                            batch = _batches.First?.Value;
+                            if (batch == null) return false;
+                            draft = !finish && _batches.Count == 1 && batch.ReadyAt == PlayReadyAt(now) &&
+                                    batch.Times.Count < c_PlayCallBatchSize;
+                            if (draft && batch.Saved == batch.Times.Count) return false;
+                            if (!draft) _batches.RemoveFirst();
+                            times = draft ? new List<long>(batch.Times) : batch.Times;
+                        }
+                        // 调用方只在主线程提交；不在锁内查询包或写入后台队列。
+                        batch.Id ??= Guid.NewGuid().ToString("N");
+                        if (!submit(batch.Id, times, draft))
+                        {
+                            if (!draft) lock (_batches) _batches.AddFirst(batch);
+                            return false;
+                        }
+                        if (draft)
+                        {
+                            batch.Saved = times.Count;
+                            return false;
+                        }
+                        if (!finish)
+                        {
+                            lock (_batches) return _batches.Count != 0;
+                        }
+                    }
                 }
             }
 
-            /// <summary>定时提交。积压时逐帧提交每个模块的一批，避免在一帧处理整段高频调用。</summary>
+            /// <summary>只在消费工程的调用点记录秒级时间。高频入口仅写内存。</summary>
+            private static void ObservePlayCall(EditorPlayModule module)
+            {
+                if (s_CollectPlayCalls) s_PlayCallBatches[(int)module].Add(Now());
+            }
+
+            /// <summary>每 15 秒保存进度，整分钟及时提交。积压时每帧每个模块最多处理一批。</summary>
             private static void PollPlayCalls(double editorTime)
             {
                 if (editorTime < s_NextPlayCallsReport)
                     return;
+                long now = Now();
                 bool more = FlushPlayCalls(oneBatchPerModule: true);
-                s_NextPlayCallsReport = more ? editorTime : editorTime + c_PlayCallsIntervalSeconds;
+                s_NextPlayCallsReport = more ? editorTime : editorTime + Math.Min(c_PlayCallsIntervalSeconds, PlayReadyAt(now) - now);
             }
 
-            /// <summary>退出和重载前提交全部批次，入队失败的批次保留原时间等待重试。</summary>
+            /// <summary>退出和重载前提交全部批次，定时收集只将未满的当前分钟保存到本地。</summary>
             private static bool FlushPlayCalls(bool oneBatchPerModule = false)
             {
                 bool more = false;
+                long now = Now();
                 foreach (var module in s_PlayModules)
                 {
-                    while (true)
-                    {
-                        List<long> times;
-                        lock (s_PlayCallBatches)
-                        {
-                            var batches = s_PlayCallBatches[(int)module];
-                            if (batches?.First == null)
-                                break;
-                            times = batches.First.Value;
-                            batches.RemoveFirst();
-                        }
-                        if (!ObserveImplementation("editor-module", "success", step: module.ToString().ToLowerInvariant(),
-                                callTimes: times, origin: UsageOrigin.Editor))
-                        {
-                            lock (s_PlayCallBatches)
-                                s_PlayCallBatches[(int)module].AddFirst(times);
-                            break;
-                        }
-                        if (oneBatchPerModule)
-                        {
-                            lock (s_PlayCallBatches)
-                                more |= s_PlayCallBatches[(int)module].Count != 0;
-                            break;
-                        }
-                    }
+                    more |= s_PlayCallBatches[(int)module].Flush(now, !oneBatchPerModule, (id, times, draft) =>
+                        ObserveImplementation("editor-module", "success", step: module.ToString().ToLowerInvariant(),
+                            reportId: id, callTimes: times, origin: UsageOrigin.Editor, playDraft: draft));
                 }
                 return more;
             }
@@ -100,6 +139,50 @@ namespace NovaFramework.Editor
 
             /// <summary>同一分钟内完成的批次一起就绪。仅延迟发送，原编号、发生时间和落盘时机不变。</summary>
             internal static long PlayReadyAt(long stamp) => stamp - stamp % c_PlayWindowSeconds + c_PlayWindowSeconds;
+
+            /// <summary>在记录事件的事务内只更新累计草稿。生成正式报告后，重放旧进度也不能改写待发或已确认的正文。</summary>
+            private static void RecordPlayBatch(SQLiteConnection db, string workspace, string id, long stamp,
+                JObject data, string owner)
+            {
+                string key = c_PlayDraftPrefix + id;
+                if (owner == null)
+                {
+                    AppendReport(db, workspace, id, stamp, "implementation", data);
+                    db.Execute("DELETE FROM state WHERE key=?", key);
+                    return;
+                }
+                if (db.ExecuteScalar<int>(@"SELECT EXISTS(SELECT 1 FROM outbox WHERE id=?
+                    UNION ALL SELECT 1 FROM report_receipts WHERE id=?)", id, id) != 0)
+                    return;
+                // 重载和退出可能重放同一队列。用累计次数判断新旧，不能依赖可能回拨的时钟。
+                if (ReadState(db, key) is JObject saved && (int)saved["data"]["calls"] >= (int)data["calls"])
+                    return;
+                SaveState(db, key, new JObject
+                {
+                    ["owner"] = owner, ["workspace"] = workspace, ["observed_at"] = stamp, ["data"] = data
+                });
+            }
+
+            /// <summary>异常退出后按原编号补交最后一次保存的调用。跳过本域还在收集的批次，旧工作区和损坏的记录保持原样。</summary>
+            internal static void RestorePlayDrafts(SQLiteConnection db)
+            {
+                string workspace = RawState(db, "workspace");
+                if (workspace == null) return;
+                foreach (string key in db.QueryScalars<string>("SELECT key FROM state WHERE key GLOB ?", c_PlayDraftPrefix + "*"))
+                {
+                    string id = key.Substring(c_PlayDraftPrefix.Length);
+                    if (!Guid.TryParseExact(id, "N", out _)) continue;
+                    db.RunInTransaction(() =>
+                    {
+                        string raw = RawState(db, key);
+                        if (raw == null || ReadQueuedReport(raw) is not JObject saved ||
+                            ReportText(saved, "owner") == s_PlayDraftOwner || ReportText(saved, "workspace") != workspace ||
+                            saved["observed_at"]?.Type != JTokenType.Integer ||
+                            saved["data"] is not JObject data || !IsPlayUsage(data)) return;
+                        RecordPlayBatch(db, workspace, id, (long)saved["observed_at"], data, null);
+                    });
+                }
+            }
 
             /// <summary>将旧版尚未打包的 Play 记录按原编号原子移出快照队列，返回是否还有需要采样的操作。</summary>
             internal static bool RestorePendingFacts(SQLiteConnection db)

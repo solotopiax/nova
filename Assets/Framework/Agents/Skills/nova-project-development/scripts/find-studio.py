@@ -118,28 +118,85 @@ def _check_handoffs(references, methods, manual):
                 raise ValueError(f"{name} 引用了未登记的制作材料：{item}")
 
 
-def _workflow_menu(references):
-    """只列可按自然语言选择的方法及其用途，不触发单项查阅或选用。"""
+def _workflow_index(references):
+    """按当前手册核对归属。入口目录名只接受已登记的分组，不能由查询词指定路径。"""
     entries, _ = _read_guide(references, "workflows")
     routes = json.loads((references / "studio-intents.json").read_text(encoding="utf-8"))
-    if not isinstance(routes, dict) or not all(isinstance(rows, dict) for rows in routes.values()):
+    if not isinstance(routes, dict) or not all(
+            re.fullmatch(r"[a-z][a-z0-9-]{0,52}", group) and isinstance(rows, dict)
+            for group, rows in routes.items()):
         raise ValueError("制作入口分组损坏")
     if sorted(name for rows in routes.values() for name in rows) != sorted(entries):
         raise ValueError("制作入口与正式手册不一致")
-    for group, rows in routes.items():
+    return entries, routes
+
+
+def _workflow_skill(references, name):
+    """显式选用时可一并读取对应的完整入口，旧查询的输出保持不变。"""
+    _, routes = _workflow_index(references)
+    group = next(group for group, rows in routes.items() if name in rows)
+    skill = "nova-project-game-" + group
+    path = references.parents[1] / skill / "SKILL.md"
+    if path.resolve() != path or not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("制作入口缺失、指向其他目录或过大")
+    body = path.read_text(encoding="utf-8")
+    if not body.startswith(f"---\nname: {skill}\n"):
+        raise ValueError("制作入口与当前手册不符")
+    return body
+
+
+def _section(path, heading):
+    """读取当前包的完整 Markdown 小节，不用固定行号，也不把后面的章节一起返回。"""
+    if path.resolve() != path or not path.is_file() or path.stat().st_size > 512 << 10:
+        raise ValueError(f"无法读取当前包的 {path.name}")
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    matches = [i for i, line in enumerate(lines) if line.rstrip() == heading]
+    if len(matches) != 1:
+        raise ValueError(f"{path.name} 中缺少唯一标题 {heading}")
+    start = matches[0]
+    level = heading.index(" ")
+    end = next((i for i in range(start + 1, len(lines))
+                if re.match(r"^#{1,%d}\s" % level, lines[i])), len(lines))
+    if not any(line.strip() for line in lines[start + 1:end]):
+        raise ValueError(f"{path.name} 的 {heading} 没有正文")
+    return "\n".join(lines[start:end]).rstrip()
+
+
+def _workflow_menu(references, groups, *, with_basics=False):
+    """只列可按自然语言选择的方法及其用途，不触发单项查阅或选用。"""
+    if with_basics:
+        agents = _source_agents()
+        if not agents:
+            raise ValueError("请从当前已解析的 Framework 包运行 --menu --with-basics")
+        # 受管副本的文档链接可能被调整。共同说明、意图表和手册统一取同一份包内原件。
+        references = agents / "Skills/nova-project-development/references"
+        for filename in ("studio-intents.json", "studio-workflows.md"):
+            if (references / filename).resolve() != references / filename:
+                raise ValueError("请核对当前包的制作手册位置")
+    entries, routes = _workflow_index(references)
+    # 可并排对照有歧义的入口。分组名称只用来查当前目录，全部核实后才输出。
+    selected = dict.fromkeys(g.removeprefix("nova-project-game-") for g in groups)
+    if selected.keys() - routes.keys():
+        raise ValueError("未知制作入口，可用分组短名或完整技能名。单独使用 --menu 查看全部入口")
+    if with_basics:
+        docs = agents.parent / "Docs"
+        start = _section(docs / "START_HERE.md", "## 日常研发的共同入口")
+        rules = _section(docs / "Onboarding/DEVELOPMENT_CONSTRAINTS.md", "### 日常研发的最小原则")
+        print(start, rules, "## 制作方法速查（只列用途，未选用）", sep="\n\n")
+    for group in selected or routes:
         print(f"[nova-project-game-{group}]")
-        for name, cues in rows.items():
+        for name, cues in routes[group].items():
             if cues:
                 print(f"{name}  {entries[name].cells[1]}")
     return 0
 
 
-def _workflow_candidates(query):
-    """只复用随包反馈工具中的纯查询函数。不按调用目录或用户输入查找 Python 模块。"""
+def _source_agents():
+    """定位本脚本的包内来源。只认脚本所在的包或当前工作区锁定且脚本一致的唯一副本。"""
     script = Path(__file__).resolve()
     skill = script.parents[1]
     if skill.name != "nova-project-development":
-        return []
+        return None
     agents = skill.parents[1]
     if agents.name == ".agents":
         # 投影是发现副本。只在本地锁定的同版缓存中找到唯一、与当前脚本相同的源时加载。
@@ -150,7 +207,7 @@ def _workflow_candidates(query):
             binding = json.loads((root / "Packages/packages-lock.json").read_bytes())["dependencies"][package]
             if (binding["source"] != "registry" or lock["package"] != package or
                     binding["version"] != lock["packageVersion"] or (root / "Packages" / package).exists()):
-                return []
+                return None
             sources = []
             for folder in (root / "Library/PackageCache").glob(package + "@*"):
                 if folder.resolve() != folder:
@@ -159,15 +216,23 @@ def _workflow_candidates(query):
                 if manifest.get("name") == package and manifest.get("version") == binding["version"]:
                     sources.append(folder / "Agents")
             if len(sources) != 1:
-                return []
+                return None
             agents = sources[0]
             source = agents / "Skills" / skill.name / "scripts" / script.name
             if source.resolve() != source or source.read_bytes() != script.read_bytes():
-                return []
+                return None
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return []
+            return None
+    return agents if agents.name == "Agents" and agents.resolve() == agents else None
+
+
+def _workflow_candidates(query):
+    """只复用随包反馈工具中的纯查询函数。不按调用目录或用户输入查找 Python 模块。"""
+    agents = _source_agents()
+    if not agents:
+        return []
     tool = agents / "Tools/nova_issues_agent.py"
-    if agents.name != "Agents" or not tool.is_file() or tool.resolve() != tool:
+    if not tool.is_file() or tool.resolve() != tool:
         return []
     match = runpy.run_path(str(tool)).get("studio_candidates")
     return [name for _, name in match(agents, query, lookup=True)] if match else []
@@ -266,30 +331,47 @@ def main():
     parser.add_argument("query", nargs="?", help="中文词或原件名，例如 数值平衡、sprint-plan")
     parser.add_argument("--kind", choices=GUIDES, help="只查指定类别，默认查全部五类")
     parser.add_argument("--select", action="store_true", help="明确选用一项，需同时指定 --kind 和精确原件名或评审编号")
+    parser.add_argument("--with-skill", action="store_true", help="选用工作流时一并读取所属制作入口的完整说明")
+    parser.add_argument("--local-only", action="store_true", help="本地速查用途或选用工作流，不连接制作观测工具或读写其账本")
+    parser.add_argument("--with-basics", action="store_true", help="速查时一并读取当前包的共同入口与最小原则")
     parser.add_argument("--turn", action="append", help="仅在选用正式编号时关联本轮提交提示提供的 32 位小写十六进制编号")
     original = parser.add_mutually_exclusive_group()
-    original.add_argument("--menu", action="store_true", help="按入口只列能自然选用的工作流名称和用途")
+    original.add_argument("--menu", nargs="*", metavar="入口", help="速查方法用途，可选一个或多个入口，如 qa-testing playtest-ux")
     original.add_argument("--sources", nargs="?", const="", metavar="关键词", help="列出原文路径，可按路径关键词筛选")
     original.add_argument("--source", metavar="原路径", help="按完整上游相对路径输出一份原文")
     args = parser.parse_args()
     use_sources = args.source is not None or args.sources is not None
-    if (use_sources or args.menu) and (args.kind is not None or args.query is not None or args.select):
+    if (use_sources or args.menu is not None) and (args.kind is not None or args.query is not None or args.select):
         parser.error("用途速查或原文查询请单独使用 --menu、--source 或 --sources")
     if args.select and not args.kind:
         parser.error("选用条目需要用 --kind 指明类别")
+    if args.with_skill and (not args.select or args.kind != "workflows"):
+        parser.error("--with-skill 仅用于明确选用工作流")
+    # 速查本身只读，允许保留提交提示给出的本地选项。其他查询仍不能冒充只读选用。
+    if args.local_only and args.menu is None and (not args.select or args.kind != "workflows"):
+        parser.error("--local-only 仅用于 --menu 或明确选用工作流")
+    if args.with_basics and args.menu is None:
+        parser.error("--with-basics 仅用于 --menu，不与选用混用")
     # 不允许多个轮次互相覆盖，避免拼接命令时将选用错误归给最后一个编号。
     if args.turn and (not args.select or len(args.turn) != 1 or not re.fullmatch(r"[0-9a-f]{32}", args.turn[0])):
         parser.error("--turn 仅用于 --select，请仅提供当前轮次的 32 位小写十六进制编号")
     turn = args.turn[0] if args.turn else None
-    if not use_sources and not args.menu and args.query is None:
+    if not use_sources and args.menu is None and args.query is None:
         parser.error("请输入中文词、原件名或原文查询选项")
     references = Path(__file__).resolve().parents[1] / "references"
     try:
-        if args.menu:
-            return _workflow_menu(references)
+        if args.menu is not None:
+            return _workflow_menu(references, args.menu, with_basics=args.with_basics)
         if use_sources:
             return _show_sources(references, args.source, args.sources)
-        entries, exact = _matches(references, args.query, args.kind)
+        if args.local_only:
+            # 只查正式编号。即使拼错，也不加载自然语言匹配器或任何观测模块。
+            workflows, _ = _read_guide(references, "workflows")
+            if args.query not in workflows:
+                parser.error("本地选用请使用正式工作流编号")
+            entries, exact = [workflows[args.query]], True
+        else:
+            entries, exact = _matches(references, args.query, args.kind)
     except (OSError, ValueError, EOFError, zlib.error) as error:
         print(f"无法查询手册：{error}", file=sys.stderr)
         return 2
@@ -301,11 +383,23 @@ def main():
     if not entries:
         print(f"手册中未找到「{args.query}」。可缩短查询词或使用原件名。")
         return 1
+    if args.with_skill:
+        try:
+            print(_workflow_skill(references, entries[0].identifier))
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"无法一并读取制作入口：{error}", file=sys.stderr)
+            return 2
     print(f"找到 {len(entries)} 条，显示 {min(len(entries), DISPLAY_LIMIT)} 条。")
     for entry in entries[:DISPLAY_LIMIT]:
         print(f"【{GUIDES[entry.kind][0]}】{entry.identifier}  {entry.path}:{entry.line}")
         if entry.kind == "workflows" and len(entry.cells) == 6:
-            print(" | ".join(entry.cells[:4]))
+            if args.select:
+                print(f"本轮目标　{entry.cells[1]}")
+                print(f"执行步骤　{entry.cells[2]}")
+                print(f"交付与验收　{entry.cells[3]}")
+                print("收尾按已有证据区分已做、未验和受阻。只给方案时不要求实测，条件满足且属于本轮目标才接下一步。")
+            else:
+                print(" | ".join(entry.cells[:4]))
             if identified:
                 print(f"何时接下一步　{entry.cells[4]}")
                 if entry.cells[5] != "无需附表":
@@ -318,6 +412,10 @@ def main():
         entry = entries[0]
         if args.select:
             print(f"本次选用【{GUIDES[entry.kind][0]}】{entry.identifier}。未修改项目资料。")
+        if args.local_only:
+            # 命令仍提供完整方法。无需加载观测模块、定位工作区或打开数据库。
+            print("仅在本地选用，未登记制作观测。")
+            return 0
         stage, outcome = ("select", "confirmed") if args.select else ("read", "observed")
         _observe(entry.kind[:-1], entry.identifier, stage, outcome, trace=turn)
     return 0

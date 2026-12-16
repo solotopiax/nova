@@ -1,7 +1,10 @@
 """工作台和诊断出口的真实 HTTP 契约，沿用 3b 的巡检测试库。"""
 
 from contextlib import closing
+import gzip
+import http.client
 import json
+import threading
 import unittest
 from unittest.mock import Mock, patch
 import uuid
@@ -35,6 +38,60 @@ class DashboardTest(unittest.TestCase):
     def token(self):
         data = self.call("/api/maintainer/api-tokens", {"name": "仅项目甲", "project_id": "project-a"}, expected=201)
         return {"Authorization": "Bearer " + data["token"]}
+
+    def test_dashboard_compression_keeps_plain_clients_and_json(self):
+        """首屏资源和大查询允许压缩。显式禁用时同一份数据仍可直接读取。"""
+        def read(path, accept):
+            with closing(http.client.HTTPConnection("127.0.0.1", self.f.service.server.server_port, timeout=5)) as conn:
+                conn.request("GET", path, headers={**self.session, "Accept-Encoding": accept})
+                response = conn.getresponse()
+                content = response.read()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(int(response.getheader("Content-Length")), len(content))
+                self.assertEqual(response.getheader("Vary"), "Accept-Encoding")
+                return response.getheader("Content-Encoding"), content
+
+        for path in ("/app.js", "/api/maintainer/studio"):
+            with self.subTest(path=path), patch("studio.time.time", return_value=work_time()):
+                encoding, plain = read(path, "br, gzip;q=0")
+                self.assertIsNone(encoding)
+                encoding, compressed = read(path, "br, GZIP;q=0.5")
+                self.assertEqual(encoding, "gzip")
+                self.assertLess(len(compressed), len(plain))
+                self.assertEqual(gzip.decompress(compressed), plain)
+
+    def test_prepared_usage_views_are_reused_until_data_changes(self):
+        """真实页面请求准备两个默认视图，不确认未读；新汇总到达后立即按新版本读取。"""
+        f = self.f
+        f.usage("table")
+        ready = threading.Event()
+        original = f.server._warm_usage_views
+
+        def prepare(*args):
+            original(*args)
+            ready.set()
+
+        root = "/api/maintainer/"
+        with patch("database.now", return_value=f.now), patch.object(f.server, "_warm_usage_views", side_effect=prepare) as warm:
+            page = self.call(root + "page?view=workbench&usage_after=0")
+            self.assertTrue(ready.wait(5))
+            through = page["activity"]["latest"]
+            route = root + f"usage-timeline?days=30&match=exact&play=grouped&through={through}"
+            with patch.object(self.db, "usage_analysis_rows", side_effect=AssertionError("重复统计")):
+                self.assertEqual(self.call(root + f"usage-analysis?days=14&through={through}")["total"], 1)
+            self.assertEqual(len(self.db._usage_page_cache), 1)
+            first = next(iter(self.db._usage_page_cache.values()))
+            self.assertEqual(self.call(route)["usage-timeline"][0]["call_count"], 1)
+            self.assertIs(first, next(reversed(self.db._usage_page_cache.values())))
+            self.assertEqual(self.call(root + "page?view=usage&usage_after=0")["activity"], page["activity"])
+            warm.assert_called_once()
+            f.usage("table")
+            latest = self.call(root + "page?view=analysis&usage_after=0")
+            self.assertEqual(latest["usage_modules"], ["table"])
+            end = latest["activity"]["latest"]
+            self.assertEqual(self.call(root + f"usage-analysis?days=14&through={end}")["total"], 2)
+            rows = self.call(root + f"usage-timeline?days=30&play=grouped&through={end}")
+            self.assertEqual(rows["usage-timeline"][0]["call_count"], 2)
 
     def test_work_calendar_and_two_patrol_clocks(self):
         path = "/api/maintainer/work-calendar"
@@ -257,6 +314,49 @@ class DashboardTest(unittest.TestCase):
             card, = self.call("/api/maintainer/workbench")["overview"]["cards"]
             self.assertEqual((card["alerts"]["high"], card["alerts"]["medium"], card["alerts"]["low"]), (2, 3, 2))
             self.assertEqual(card["health"], report["health"])
+
+    def test_shared_framework_evidence_in_workbench_projects_and_poll(self):
+        """新心跳与另一工作区旧快照并存，旧版历史、过期快照和使用记录不制造混用。"""
+        f = self.f
+        other = uuid.uuid4().hex
+        page = "/api/maintainer/page?view=projects"
+        poll = "/api/maintainer/changes?project_patrol_at="
+        board = "/api/maintainer/workbench"
+        f.snap(f.now - 31 * DAY, uuid.uuid4().hex, editor_framework="0.7.20")
+        f.snap(f.now - 600, editor_framework="0.7.21")
+        f.snap(f.now - 300, other, editor_framework="0.7.23")
+        f.beat(f.now - 120, "0.7.35")
+        f.usage("sound", f.now - 100, other)
+        self.assertEqual(self.call(page)["project_frameworks"], {})
+        f.patrol(f.now - 60)
+        first = self.call(page)
+        result = self.call(board)
+        self.assertEqual(first["project_frameworks"], result["project_frameworks"])
+        info = first["project_frameworks"]["project-a"]
+        self.assertEqual(info["framework"], result["overview"]["cards"][0]["framework"])
+        self.assertEqual((info["framework"], info["source"], info["observed_at"]),
+                         ("0.7.35", "heartbeat", f.now - 120))
+        self.assertEqual(info["workspaces"], [
+            dict(workspace=f.ws, framework="0.7.35", source="heartbeat", observed_at=f.now - 120),
+            dict(workspace=other, framework="0.7.23", source="snapshot", observed_at=f.now - 300)])
+        self.assertEqual(first["snapshot_states"][0]["observed_at"], f.now - 300)
+        self.assertNotIn("project_frameworks", self.call(poll + str(first["patrol_at"])))
+        f.beat(f.now - 10, "0.7.35")
+        self.monitor.check_heartbeats()
+        delta = self.call(poll + str(first["patrol_at"]))
+        self.assertNotIn("snapshot_states", delta)
+        self.assertEqual(delta["project_frameworks"]["project-a"]["workspaces"][0]["observed_at"], f.now - 10)
+        # 更晚的快照决定主版本，之后补发的旧采样不能把同一工作区算两遍。
+        f.snap(f.now - 5, editor_framework="0.7.23")
+        f.snap(f.now - 30, editor_framework="0.7.36")
+        f.patrol()
+        latest = self.call(page)["project_frameworks"]["project-a"]
+        self.assertEqual((latest["framework"], latest["source"]), ("0.7.23", "snapshot"))
+        self.assertEqual([item["framework"] for item in latest["workspaces"]], ["0.7.23", "0.7.23"])
+        self.assertEqual(self.call(board)["project_frameworks"]["project-a"], latest)
+        self.db.set_project_screening("project-a", True, False)
+        for path in (page, board, poll + "0"):
+            self.assertEqual(self.call(path)["project_frameworks"], {})
 
     def test_snapshot_updates_diagnosis_and_version_alerts_without_adding_heartbeats(self):
         f = self.f

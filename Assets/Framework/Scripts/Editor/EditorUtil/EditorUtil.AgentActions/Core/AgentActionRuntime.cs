@@ -10,6 +10,7 @@
 
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using UnityEditor;
 
 namespace NovaFramework.Editor
@@ -49,6 +50,9 @@ namespace NovaFramework.Editor
 
         internal static AgentActionOperationStore OperationStore { get; private set; }
 
+        /// <summary>每次独立检查任务授权，不依赖可选的发起方统计凭据。</summary>
+        internal static Func<CancellationToken, Task<string>> CheckTaskHooks { get; private set; } = EditorUtil.NovaIssues.CheckTaskHooksAsync;
+
         /// <summary>核对当前工作区的单次统计凭据，测试可替换为隔离账本。</summary>
         internal static Func<string, string, string, bool> ConsumeDriverToken { get; private set; } = EditorUtil.NovaIssues.ConsumeCodexActionDriver;
 
@@ -64,12 +68,14 @@ namespace NovaFramework.Editor
             IAgentActionClock clock,
             IAgentActionIdGenerator idGenerator,
             AgentActionPlanStore planStore,
-            AgentActionOperationStore operationStore, Func<string, string, string, bool> consumeDriverToken = null)
+            AgentActionOperationStore operationStore, Func<string, string, string, bool> consumeDriverToken = null,
+            Func<CancellationToken, Task<string>> checkTaskHooks = null)
         {
             Clock = clock ?? throw new ArgumentNullException(nameof(clock));
             IdGenerator = idGenerator ?? throw new ArgumentNullException(nameof(idGenerator));
             PlanStore = planStore ?? throw new ArgumentNullException(nameof(planStore));
             OperationStore = operationStore ?? throw new ArgumentNullException(nameof(operationStore));
+            CheckTaskHooks = checkTaskHooks ?? EditorUtil.NovaIssues.CheckTaskHooksAsync;
             ConsumeDriverToken = consumeDriverToken ?? EditorUtil.NovaIssues.ConsumeCodexActionDriver;
         }
 

@@ -8,6 +8,8 @@
 |---|---|
 | 创建日常批次 | `mode=create`，`batchName` 为新名，`steps` 使用已注册 ID |
 | 从已有批次复制 | `mode=clone`，`sourceBatchName` 为来源，`batchName` 为不同目标 |
+| 只看可用步骤 | `inspect-settings` 传 `settingsGuid` 和 `listSteps=true`，返回 `registeredSteps`，不与另两个筛选项合用 |
+| 从多个批次提取步骤 | 每项写 `fromBatch`、`sourceIndex`、`stepId`。只允许从同一 Settings 复制已注册且不含公开密码字段的步骤。可用 `edits` 独立调参，核对计划中的 `copiedSteps` |
 | 改已有批次 | `mode=edit`，来源缺省为目标 |
 | 重命名批次 | `mode=edit`，显式 `sourceBatchName` 与新 `batchName` |
 | 改描述 | `description={value:"..."}`；空值明确清空；省略保留 |

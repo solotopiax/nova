@@ -511,13 +511,23 @@ def _studio_intent_errors(agents_root: Path, skill_ids: set[str], tasks: list[di
     base = agents_root / 'Skills'
     ref = base / 'nova-project-development/references'
     try:
-        rules = _read(ref / 'studio-intents.json')
+        # 以实际提示脚本能读到的目录为准，避免打包检查通过、所有候选和选用归属却同时消失。
+        source = agents_root / nova_issues_agent.STUDIO_INTENTS
+        budget = nova_issues_agent.STUDIO_INTENT_BYTES
+        if source.is_symlink() or not source.resolve().is_relative_to(agents_root.resolve()):
+            return ['制作提示词表不能指向其他目录']
+        if source.stat().st_size > budget:
+            return [f'制作提示词表超过当前提交提示与选用核对可读取的 {budget} 字节上限']
+        rules = _read(source)
         if not isinstance(rules, dict) or {prefix + key for key in rules} != skills:
             return ['制作提示分组与已登记入口不一致']
         guide = (ref / 'studio-workflows.md').read_text(encoding='utf-8').split('## 旧名称与来源')[0]
         names = re.findall(r'^\| `([a-z][a-z0-9-]*)` \|', guide, re.M)
         owned = []
         errors = []
+        operations = nova_issues_agent.studio_document_operations(agents_root)
+        if not operations:
+            errors.append('制作入口的资料操作词表缺失、超限、格式无效或指向其他目录')
         for group, rows in rules.items():
             skill = prefix + group
             modes = [t['execution']['mode'] for t in tasks if t['skill'] == skill]
@@ -536,6 +546,9 @@ def _studio_intent_errors(agents_root: Path, skill_ids: set[str], tasks: list[di
                     errors.append('制作提示词格式或仅限点名规则错误：' + name)
         if sorted(owned) != sorted(names):
             errors.append('每项正式工作流必须恰好归属一个入口')
+        for name, *_ in operations.get('outcomes', []):
+            if name not in owned or name in nova_issues_agent.STUDIO_MANUAL:
+                errors.append('交付条件只能指向当前可自然选用的制作方法：' + name)
         return errors
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return ['无法核对制作提示入口：' + str(exc)]

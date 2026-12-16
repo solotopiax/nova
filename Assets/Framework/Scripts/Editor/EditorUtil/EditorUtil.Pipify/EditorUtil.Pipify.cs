@@ -73,13 +73,15 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// 定位实际持有指定 Batch 实例的 PipifySettingsSO，供旧参数首次执行时精确保存原存档。
+            /// 定位指定实例所属的 PipifySettingsSO。日常批次只认本次 Job 绑定，旧参数仍由实际存档定位。
             /// </summary>
             /// <param name="batch">待定位归属的 Batch 实例。</param>
             /// <returns>持有该实例的 PipifySettingsSO；未找到时返回 null。</returns>
             internal static PipifySettingsSO FindSettingsContaining(Batch batch)
             {
                 if (batch == null) return null;
+                var dailyOwner = DailyBatches.OwnerOf(batch);
+                if (dailyOwner != null) return dailyOwner;
                 string[] guids = AssetDatabase.FindAssets("t:" + nameof(PipifySettingsSO));
                 for (int i = 0; i < guids.Length; i++)
                 {

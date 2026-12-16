@@ -624,6 +624,7 @@ def _summary(plan):
 def execute_plan(root, plan_path, token, receipt_path):
     """复用同项目表源写锁，写前备份与持久 Receipt，原子提交并禁止重放已消费计划。"""
     project=table._project_root(root)
+    table._require_task_ready(project)
     with table._write_lock(project):
         plan=table._read_state(project,plan_path);payload=_validate(project,plan)
         if plan_path==receipt_path or plan['executionStarted'] or token!=plan['planId']:
@@ -779,6 +780,8 @@ def main(argv=None):
     args=parser.parse_args(argv)
     try:
         project=table._project_root(args.project_root)
+        if args.command in ('inspect', 'plan'):
+            table._require_task_ready(project)
         if args.command=='inspect':
             snapshot=table._read_state(project,args.registry)
             result=inspect_source(project,args.source,snapshot,args.owner_root)

@@ -19,7 +19,7 @@ import identity
 import studio
 from protocol import INSPECTOR_OPERATIONS, RETIRED_SDK_ISSUE, VERSION, retired_feedback, validate_issue_attribution
 from registries import package_version
-from snapshot_reasons import snapshot_reasons
+from snapshot_reasons import hook_execution_hint, snapshot_reasons
 
 
 # 维护台按两种状态读取历史记录，旧版上报和项目查询继续使用原有字段。
@@ -48,11 +48,11 @@ DATABASE_WAIT_SECONDS = 5
 WORKFLOW_GAPS = ("unmatched", "missing_terminal", "missing_execution_receipt")
 
 # 一轮收尾时已明确缺回执的事实予以保留；同名执行可能是另一调用，不能覆盖该检查。
-def workflow_traces_sql(by_framework=False):
+def workflow_traces_sql(by_framework=False, *, project_scope=False):
     """普通协作记录按轮合并；版本诊断仅关联同一版本的阶段。"""
     partition = "workspace,framework,trace" if by_framework else "workspace,trace"
-    # 版本诊断读取原始事实，可用于离线报告库。项目协作统计才套用当前归属。
-    source = "reports" if by_framework else "project_events"
+    # 离线报告库仅有原始表。服务端分析须使用项目视图，排除已确认的跨组工作区。
+    source = "reports" if by_framework and not project_scope else "project_events"
     return f"""
 WITH events AS (
     SELECT workspace, observed_at, received_at, rowid AS seq, json_extract(payload,'$.trace') AS trace,
@@ -75,6 +75,7 @@ WITH events AS (
     FROM evidence
 ), traces AS (
     SELECT {partition},terminal,MAX(observed_at) AS event_at,
+           MIN(CASE WHEN is_prompt THEN observed_at END) AS first_prompt_at,
            MAX(CASE WHEN is_prompt THEN observed_at END) AS prompt_at,
            MAX(CASE WHEN terminal_reason IS NOT NULL THEN observed_at END) AS terminal_at,
            MAX(CASE WHEN stage='entry' THEN observed_at END) AS entry_at,
@@ -176,7 +177,7 @@ USAGE_ATTENTION_KEY = f"json_array(project_id,{CANONICAL_MODULE},operation,sourc
 ROLLUP_USAGE = f"""
 SELECT r.project_id,r.workspace,r.day,r.module,r.operation,r.source,r.entry,r.outcome,r.framework,
        COALESCE(NULLIF(NULLIF(r.unity,''),'unknown'),json_extract(s.payload,'$.unity')) AS unity,
-       r.last_used AS observed_at,r.last_received,r.last_report_id AS report_id,
+       r.last_used AS observed_at,r.last_received,r.last_report_id AS report_id,s.rowid AS snapshot_rowid,
        (SELECT id FROM activity_receipts a WHERE a.project_id=r.project_id AND a.kind='usage-group'
         AND a.project_fields=json_array(r.project_id,{canonical_module_sql('r.module')},r.operation,r.source,r.entry,r.outcome)) AS activity_id,
        r.reports AS report_count,r.development_calls AS development_call,
@@ -239,6 +240,17 @@ MODULE_DEVELOPMENT_CALL = """CASE WHEN entry IS NOT 'skill' AND operation IN (
 USAGE_DEVELOPMENT_CALL = f"CASE WHEN entry IN {DEVELOPMENT_ENTRIES} THEN {MODULE_DEVELOPMENT_CALL} ELSE 0 END"
 
 # 模块排行和项目详情共用执行证据。没有 calls 的旧记录只提供场次。
+USAGE_STAGES = (*compact_usage.TOOL_MODULES, "editor-module")
+
+
+def usage_module_sql(stage, step):
+    cases = " ".join(f"WHEN '{key}' THEN '{module}'" for key, module in compact_usage.TOOL_MODULES.items())
+    return f"CASE {stage} {cases} ELSE {step} END"
+
+
+MODULE_COLUMN = usage_module_sql("json_extract(payload,'$.stage')", "json_extract(payload,'$.step')")
+MODULE_RECORD = f"""kind='implementation' AND json_extract(payload,'$.stage') IN {USAGE_STAGES}
+    AND (json_extract(payload,'$.stage')!='editor-module' OR json_extract(payload,'$.outcome')='success')"""
 MODULE_IMPLEMENTATION_SELECT = """
 SELECT project_id,report_id,workspace,observed_at,framework,outcome,stage,
        COALESCE(CASE WHEN parent_id IS NOT NULL THEN (
@@ -258,9 +270,7 @@ SELECT project_id,report_id,workspace,observed_at,framework,outcome,stage,
        ) END, CASE WHEN driver IN ('codex','editor') THEN driver
                    WHEN driver IS NULL AND stage IN ('editor-module','config-load','plugpals-query') THEN 'editor'
                    ELSE 'legacy' END) AS source,
-       CASE stage WHEN 'config-export' THEN 'config' WHEN 'config-load' THEN 'config'
-                  WHEN 'pipify-batch' THEN 'pipify' WHEN 'plugpals-query' THEN 'upm'
-                  WHEN 'bundle-build' THEN 'bundle' ELSE step END AS module,
+       {usage_module} AS module,
        CASE WHEN stage IN ('config-export','pipify-batch','plugpals-query','bundle-build')
             THEN 1 ELSE 0 END AS development_call,
        CASE WHEN stage='editor-module' AND outcome='success' AND calls IS NULL
@@ -276,11 +286,12 @@ FROM (
            json_extract(payload,'$.parent_action_operation') AS parent_id
     FROM {report_source} WHERE kind='implementation'
 ) event
-WHERE stage IN ('config-export','pipify-batch','plugpals-query','bundle-build','config-load','editor-module')
+WHERE stage IN {usage_stages}
 """
 def implementation_events_sql(report_source, parent_source="reports"):
     return MODULE_IMPLEMENTATION_SELECT.format(report_source=report_source, parent_source=parent_source,
-                                             parent_key=action_key_sql("parent"))
+                                             parent_key=action_key_sql("parent"), usage_module=usage_module_sql("stage", "step"),
+                                             usage_stages=USAGE_STAGES)
 
 
 MODULE_IMPLEMENTATION_EVENTS = implementation_events_sql("current_reports")
@@ -347,11 +358,22 @@ SELECT MAX(id),'usage',item FROM (
 ) WHERE id IS NOT NULL GROUP BY item
 """
 
+# editor-module 只有成功的 Play 进入统计，永远没有未读。LIMIT -1 保持阶段索引优先于外层时间条件。
+NOTICE_REPORTS = f"""(SELECT * FROM current_reports WHERE kind='implementation'
+                    AND json_extract(payload,'$.stage') IN {tuple(compact_usage.TOOL_MODULES)} LIMIT -1)"""
+NOTICE_IMPLEMENTATIONS = IMPLEMENTATION_USAGE_SELECT.format(implementation_events=implementation_events_sql(NOTICE_REPORTS))
+
 # 一个逻辑使用组只保留最新提醒；成功 Play、已过时间窗和已撤回来源的组都不产生红点。
 RECENT_USAGE_ACTIVITY = f"""
+WITH notices AS (
+    SELECT project_id,workspace,module,operation,source,entry,outcome,activity_id,observed_at FROM usage_entries
+    UNION ALL
+    SELECT project_id,workspace,module,operation,source,entry,outcome,activity_id,observed_at FROM ({NOTICE_IMPLEMENTATIONS})
+)
 SELECT MAX(id) AS id,'usage' AS section,item FROM (
     SELECT activity_id AS id,{USAGE_ATTENTION_KEY} AS item
-    FROM project_usage WHERE observed_at>=:usage_unread_since AND NOT {SUCCESSFUL_PLAY}
+    FROM notices n WHERE observed_at>=:usage_unread_since AND NOT {SUCCESSFUL_PLAY}
+    AND NOT EXISTS (SELECT 1 FROM cross_workspaces x WHERE x.project_id=n.project_id AND x.workspace=n.workspace)
     UNION ALL
     SELECT a.id,a.project_fields FROM activity_receipts a JOIN (
     SELECT DISTINCT {USAGE_ATTENTION_KEY} AS item FROM project_rollups r
@@ -416,6 +438,16 @@ CREATE INDEX IF NOT EXISTS reports_project_workspace ON reports(project_id, work
 CREATE INDEX IF NOT EXISTS reports_project_observed ON reports(project_id, observed_at DESC);
 CREATE INDEX IF NOT EXISTS reports_workflow_window ON reports(project_id, observed_at DESC) WHERE kind='workflow';
 CREATE INDEX IF NOT EXISTS reports_snapshot_workspace ON reports(project_id, workspace, observed_at DESC, received_at DESC)
+    WHERE kind='snapshot';
+-- 工作区最新状态与工具配置无需扫描 Play 调用和连接上报。
+CREATE INDEX IF NOT EXISTS reports_implementation_stage
+    ON reports(kind,json_extract(payload,'$.stage'),project_id,workspace,observed_at DESC,received_at DESC)
+    WHERE kind='implementation';
+CREATE INDEX IF NOT EXISTS reports_usage_modules
+    ON reports(observed_at,project_id,workspace,{MODULE_COLUMN}) WHERE {MODULE_RECORD};
+-- 制作体系按工作区和 Framework 读取最后一次快照。旧快照只需版本、时间和上报编号。
+CREATE INDEX IF NOT EXISTS reports_snapshot_framework
+    ON reports(project_id,workspace,json_extract(payload,'$.framework'),observed_at DESC,id)
     WHERE kind='snapshot';
 CREATE INDEX IF NOT EXISTS reports_mcp_workspace ON reports(project_id, workspace, observed_at DESC, received_at DESC)
     WHERE kind='implementation' AND json_extract(payload,'$.stage')='unity-mcp-connection';
@@ -581,13 +613,14 @@ def timeline_spans(through, scope, *, recent_only=False):
     implementation_cutoff = ""
     if through is not None:
         # 跨页冻结 Action 的两侧回执；后来到达的 Editor 结果不应改变旧页中的 Codex 记录。
-        available = """(SELECT r.* FROM current_reports r JOIN activity_receipts a
-                       ON a.project_id=r.project_id AND a.report_id=r.id
-                       WHERE a.id<=:through"""
-        if recent_only:
-            available += " AND r.observed_at>=:since"
-        available += ")"
-        ctes.append("available_usage AS (" + CURRENT_USAGE_SELECT.format(report_source=available) + ")")
+        # 父调用与明细共用已按截止编号筛过的 usage，避免每次归因遍历项目。
+        window = "AND r.observed_at>=:since" if recent_only else ""
+        ctes.append(f"""received_usage AS (
+            SELECT r.* FROM current_reports r JOIN activity_receipts a
+            ON a.project_id=r.project_id AND a.report_id=r.id
+            WHERE a.id<=:through AND r.kind='usage' {window}
+        )""")
+        ctes.append("available_usage AS (" + CURRENT_USAGE_SELECT.format(report_source="received_usage") + ")")
         ctes.append("available_entries AS (" + USAGE_ENTRIES_SELECT.format(usage_source="available_usage") + ")")
         entries = "available_entries"
         implementations = "available_implementation"
@@ -597,7 +630,7 @@ def timeline_spans(through, scope, *, recent_only=False):
                                        WHERE a.id<=:through AND r.kind='implementation' AND r.observed_at>=:since)"""
         else:
             implementation_source = "current_reports"
-        events = implementation_events_sql(implementation_source, available)
+        events = implementation_events_sql(implementation_source, "received_usage")
         ctes.append(implementations + " AS (" + IMPLEMENTATION_USAGE_SELECT.format(implementation_events=events) + ")")
         implementation_cutoff = "WHERE activity_id<=:through OR activity_id IS NULL"
     elif recent_only:
@@ -637,13 +670,18 @@ def timeline_spans(through, scope, *, recent_only=False):
     return ctes
 
 
-def timeline_environment(source, through):
-    """按调用发生时工作区已有的快照补齐显示和筛选字段，跨页沿用同一个接收截止编号。"""
+def timeline_snapshot(through):
+    """旧明细按发生时间匹配快照，跨页排除截止编号之后才收到的快照。"""
     receipt_scope = "" if through is None else """
         AND NOT EXISTS (SELECT 1 FROM activity_receipts receipt WHERE receipt.project_id=candidate.project_id
                         AND receipt.report_id=candidate.id AND receipt.id>:through)
         """
-    snapshot = USAGE_SNAPSHOT_QUERY.format(receipt_scope=receipt_scope)
+    return USAGE_SNAPSHOT_QUERY.format(receipt_scope=receipt_scope)
+
+
+def timeline_environment(source, through):
+    """仅在需要环境筛选或展示时读取快照正文。"""
+    snapshot = timeline_snapshot(through)
     return f"""
         SELECT usage.*,COALESCE(NULLIF(usage.reported_unity,'unknown'),json_extract(s.payload,'$.unity')) AS unity,
                json_extract(s.payload,'$.git_user_name') AS git_user_name,
@@ -666,22 +704,37 @@ def weighted_usage_ctes(through, scope, environment, *, include_reporter=False, 
     """旧报告按真实时间区间过滤后去重；新日汇总直接贡献已有次数。"""
     ctes = timeline_spans(through, scope, recent_only=recent_only)
     spans = filtered_timeline_spans(ctes, through, environment)
-    if include_reporter and not environment:
-        ctes.append("attributed_spans AS (" + timeline_environment(spans, through) + ")")
-        spans = "attributed_spans"
-    attribution = ",git_user_name,snapshot_at,report_id" if include_reporter else ""
+    # 筛选仍按每个时间区间的现场判断。展示只需每组最后一次的快照，避免正文随区间一起排序。
+    legacy = ",report_id,workspace AS lookup_workspace,NULL AS snapshot_rowid" if include_reporter else ""
+    compact = ",report_id,NULL AS lookup_workspace,snapshot_rowid" if include_reporter else ""
     compact_scope = scope + (" AND " + " AND ".join(environment) if environment else "")
     if through is not None:
         compact_scope += " AND (activity_id IS NULL OR activity_id<=:through)"
-    ctes.append(f"""matching_reports AS (
+    if environment:
+        legacy_rows = f"""
         SELECT project_id,module,operation,source,entry,outcome,development_call,workspace,framework,
                MAX(activity_id) AS activity_id,
                SUM(CASE WHEN play_calls IS NOT NULL THEN last_index-first_index+1 END) AS matched_calls,
-               MAX(observed_at) AS last_used,session_only AS unmeasured_play,1 AS report_count{attribution}
-        FROM {spans} WHERE observed_at<=:until GROUP BY project_id,activity_id,report_id
+               MAX(observed_at) AS last_used,session_only AS unmeasured_play,1 AS report_count{legacy}
+        FROM {spans} WHERE observed_at<=:until GROUP BY project_id,activity_id,report_id"""
+    else:
+        # 批次时间是最后一次调用时间。仅按时间截取时在该批索引内求和，无需展开所有调用再排序分组。
+        within = """FROM play_call_spans s WHERE s.project_id=m.project_id AND s.report_id=m.report_id
+                    AND s.observed_at BETWEEN :since AND :until"""
+        legacy_rows = f"""
+        SELECT project_id,module,operation,source,entry,outcome,development_call,workspace,framework,
+               activity_id,CASE WHEN play_calls>1 THEN
+                   COALESCE((SELECT SUM(last_index-first_index+1) {within}),play_calls) ELSE play_calls END AS matched_calls,
+               CASE WHEN observed_at<=:until THEN observed_at
+                    ELSE (SELECT MAX(s.observed_at) {within}) END AS last_used,
+               operation='editor-module' AND entry='play' AND play_calls IS NULL AS unmeasured_play,
+               1 AS report_count{legacy}
+        FROM matching m WHERE observed_at<=:until OR EXISTS (SELECT 1 {within})"""
+    ctes.append(f"""matching_reports AS (
+        {legacy_rows}
         UNION ALL
         SELECT project_id,module,operation,source,entry,outcome,development_call,workspace,framework,
-               activity_id,play_calls,observed_at,session_only,report_count{attribution}
+               activity_id,play_calls,observed_at,session_only,report_count{compact}
         FROM ({ROLLUP_USAGE}) WHERE day>=:day_since AND observed_at<=:until AND {compact_scope}
     )""")
     return ctes
@@ -1123,6 +1176,22 @@ class Database:
         row = db.execute("""SELECT history_edits, COALESCE((SELECT seq FROM sqlite_sequence
                            WHERE name='activity_receipts'),0) FROM dashboard_clock WHERE id=1""").fetchone()
         return f"{self.dashboard_instance}:{row[0]}:{min(through, row[1])}"
+
+    @staticmethod
+    def usage_window(db, stamp, days):
+        """预先计算的结果也必须在调用移出窗口或未来记录生效时失效。索引只读时间边界。"""
+        since = stamp - days * 86400
+        return tuple(db.execute(f"""SELECT
+            (SELECT MIN(observed_at) FROM reports WHERE kind='usage' AND observed_at>=:since),
+            (SELECT MIN(observed_at) FROM reports INDEXED BY reports_usage_modules
+             WHERE {MODULE_RECORD} AND observed_at>=:since),
+            (SELECT MIN(observed_at) FROM play_call_spans WHERE observed_at>=:since),
+            (SELECT MIN(observed_at) FROM reports WHERE kind='usage' AND observed_at>:stamp),
+            (SELECT MIN(observed_at) FROM reports INDEXED BY reports_usage_modules
+             WHERE {MODULE_RECORD} AND observed_at>:stamp),
+            (SELECT MIN(observed_at) FROM play_call_spans WHERE observed_at>:stamp),
+            (SELECT MIN(pending_at) FROM usage_rollups WHERE pending_at>:stamp)
+        """, {"since": since, "stamp": stamp}).fetchone())
 
     @staticmethod
     def migrate_activity(db):
@@ -1856,66 +1925,62 @@ class Database:
         return row["id"]
 
     @staticmethod
+    def latest_workspace_reports(db, *, project_id=None, implementation=False):
+        """先按原有三项顺序选每个工作区的行号，再读取正文，避免整份快照参与窗口排序。"""
+        kind = ("kind='implementation' AND json_extract(payload,'$.stage')='workspace'"
+                if implementation else "kind='snapshot'")
+        project = "AND project_id=?" if project_id is not None else ""
+        facts = ""
+        if not implementation and project_id is None:
+            facts = """,(SELECT COUNT(*) FROM snapshot_facts f
+                         WHERE f.project_id=r.project_id AND f.snapshot_id=r.id) AS fact_count"""
+        return db.execute(f"""
+            WITH ranked AS (
+                SELECT rowid AS report_order,ROW_NUMBER() OVER (
+                    PARTITION BY project_id,workspace ORDER BY observed_at DESC,received_at DESC,rowid DESC
+                ) AS n FROM current_reports WHERE {kind} {project}
+            )
+            SELECT r.project_id,r.workspace,r.id,r.observed_at,r.received_at,r.payload{facts}
+            FROM ranked JOIN reports r ON r.rowid=ranked.report_order WHERE n=1
+            ORDER BY r.observed_at DESC,r.received_at DESC,r.rowid DESC
+            """, (project_id,) if project_id is not None else ())
+
+    @staticmethod
+    def workspace_snapshots(db, project_id=None):
+        """列表和详情使用同一份最新快照。详情不返回项目号和投影计数。"""
+        workspaces, states = [], []
+        for row in Database.latest_workspace_reports(db, project_id=project_id):
+            payload = json.loads(row["payload"])
+            common = {key: row[key] for key in ("workspace", "observed_at", "received_at")}
+            common.update({key: payload.get(key) for key in ("framework", "unity", "git_user_name")})
+            if project_id is None:
+                common["project_id"] = row["project_id"]
+                coverage = payload.get("coverage")
+                workspaces.append(dict(common, coverage=encoded(coverage) if coverage is not None else None))
+            state = dict(common, snapshot_id=row["id"], editor_framework=payload.get("editor_framework"),
+                         implementation=payload.get("implementation"))
+            if project_id is None:
+                state["fact_count"] = row["fact_count"]
+            states.append(state)
+        return workspaces, states
+
+    @staticmethod
     def project_report_summary(db):
         """两张项目列表共用各工作区的环境、实际载入版本和项目已确认的工具配置。"""
-        latest = db.execute("""
-            SELECT workspace, project_id, observed_at, received_at, json_extract(payload,'$.framework') AS framework,
-                   json_extract(payload,'$.unity') AS unity,
-                   json_extract(payload,'$.git_user_name') AS git_user_name,
-                   json_extract(payload,'$.coverage') AS coverage
-            FROM (
-                SELECT *, rowid AS report_order, ROW_NUMBER() OVER (
-                    PARTITION BY project_id, workspace ORDER BY observed_at DESC, received_at DESC, rowid DESC) AS n
-                FROM current_reports WHERE kind='snapshot'
-            ) WHERE n=1 ORDER BY observed_at DESC,received_at DESC,report_order DESC
-            """)
-        implementation = db.execute("""
-            SELECT latest.project_id,latest.workspace,latest.observed_at,latest.received_at,
-                   latest.tools,latest.framework,latest.requested_framework,
-                   COALESCE((
-                       SELECT NULLIF(NULLIF(json_extract(s.payload,'$.editor_framework'),''),'unknown')
-                       FROM current_reports s
-                       WHERE s.kind='snapshot' AND s.project_id=latest.project_id AND s.workspace=latest.workspace
-                         AND s.observed_at>=latest.observed_at
-                       ORDER BY s.observed_at DESC,s.received_at DESC,s.rowid DESC LIMIT 1
-                   ),latest.editor_framework) AS editor_framework
-            FROM (
-                SELECT project_id,workspace,observed_at,received_at,
-                       json_extract(payload,'$.tools') AS tools,
-                       json_extract(payload,'$.framework') AS framework,
-                       json_extract(payload,'$.requested_framework') AS requested_framework,
-                       json_extract(payload,'$.editor_framework') AS editor_framework,
-                       rowid AS report_order, ROW_NUMBER() OVER (
-                           PARTITION BY project_id,workspace ORDER BY observed_at DESC,received_at DESC,rowid DESC
-                       ) AS n
-                FROM current_reports WHERE kind='implementation' AND json_extract(payload,'$.stage')='workspace'
-            ) latest WHERE latest.n=1 ORDER BY latest.observed_at DESC,latest.received_at DESC,latest.report_order DESC
-            """)
-        snapshot_states = db.execute("""
-            SELECT latest.project_id,latest.workspace,latest.snapshot_id,latest.observed_at,latest.received_at,
-                   latest.framework,latest.unity,latest.git_user_name,latest.editor_framework,latest.implementation,latest.fact_count
-            FROM (
-                SELECT s.project_id,s.workspace,s.id AS snapshot_id,s.observed_at,s.received_at,
-                       json_extract(s.payload,'$.framework') AS framework,
-                       json_extract(s.payload,'$.unity') AS unity,
-                       json_extract(s.payload,'$.git_user_name') AS git_user_name,
-                       json_extract(s.payload,'$.editor_framework') AS editor_framework,
-                       json_extract(s.payload,'$.implementation') AS implementation,
-                       (SELECT COUNT(*) FROM snapshot_facts f
-                        WHERE f.project_id=s.project_id AND f.snapshot_id=s.id) AS fact_count,
-                       rowid AS report_order, ROW_NUMBER() OVER (
-                           PARTITION BY s.project_id,s.workspace ORDER BY s.observed_at DESC,s.received_at DESC,s.rowid DESC
-                       ) AS n
-                FROM current_reports s WHERE s.kind='snapshot'
-            ) latest WHERE latest.n=1 ORDER BY latest.observed_at DESC,latest.received_at DESC,latest.report_order DESC
-            """)
-        return {"workspaces": list(map(dict, latest)),
-                "snapshot_states": [{
-                    **dict(item),
-                    "implementation": json.loads(item["implementation"]) if item["implementation"] else None,
-                } for item in snapshot_states],
-                "configured_tools": Database.configured_implementation_tools(db),
-                "implementation": [{**dict(item), "tools": json.loads(item["tools"])} for item in implementation]}
+        workspaces, states = Database.workspace_snapshots(db)
+        snapshots = {(s["project_id"], s["workspace"]): s for s in states}
+        implementation = []
+        for row in Database.latest_workspace_reports(db, implementation=True):
+            payload = json.loads(row["payload"])
+            item = {key: row[key] for key in ("project_id", "workspace", "observed_at", "received_at")}
+            item.update({key: payload.get(key) for key in ("tools", "framework", "requested_framework", "editor_framework")})
+            snapshot = snapshots.get((row["project_id"], row["workspace"]))
+            if (snapshot and snapshot["observed_at"] >= row["observed_at"]
+                    and snapshot["editor_framework"] not in (None, "", "unknown")):
+                item["editor_framework"] = snapshot["editor_framework"]
+            implementation.append(item)
+        return {"workspaces": workspaces, "snapshot_states": states,
+                "configured_tools": Database.configured_implementation_tools(db), "implementation": implementation}
 
     @staticmethod
     def issue_counts(db):
@@ -2028,11 +2093,20 @@ class Database:
                 result["snapshot_count_24h"] = db.execute(
                     "SELECT COUNT(*) FROM current_reports WHERE kind='snapshot' AND observed_at>=?", (stamp - 86400,)).fetchone()[0]
             elif view == "analysis":
+                # 模块选项无须展开每一批的来源、次数和回执。先按工作区去重，再套用项目可见性。
                 result["usage_modules"] = [row[0] for row in db.execute(
-                    """SELECT module FROM project_usage WHERE observed_at>=? UNION
+                    f"""WITH candidates AS (
+                        SELECT project_id,workspace,module FROM usage_entries WHERE observed_at>=:since
+                        UNION SELECT project_id,workspace,{MODULE_COLUMN} FROM reports INDEXED BY reports_usage_modules
+                        WHERE {MODULE_RECORD} AND observed_at>=:since
+                    )
+                    SELECT c.module FROM candidates c JOIN projects p ON p.id=c.project_id AND p.screened=0
+                    WHERE NOT EXISTS (SELECT 1 FROM cross_workspaces x
+                                      WHERE x.project_id=c.project_id AND x.workspace=c.workspace)
+                    UNION
                     SELECT r.module FROM project_rollups r JOIN projects p ON p.id=r.project_id AND p.screened=0
-                    WHERE r.day>=? ORDER BY module""",
-                    (stamp - days * 86400, compact_usage.window_start(stamp, days)))]
+                    WHERE r.day>=:day_since ORDER BY module""",
+                    {"since": stamp - days * 86400, "day_since": compact_usage.window_start(stamp, days)})]
             return result
 
     @staticmethod
@@ -2233,8 +2307,36 @@ class Database:
         """从同一快照返回筛选候选和最早失效时间，供翻页时判断能否继续使用。"""
         ctes = timeline_spans(through, "observed_at>=:since", recent_only=True)
         option_columns = "project_id,module,operation,source,entry,outcome,framework,unity,git_user_name,operating_system,observed_at"
-        ctes.append(f"""options_source AS (
-            SELECT {option_columns} FROM ({timeline_environment('spans', through)})
+        # 批次时间就是最后一次调用。先定位该次快照，只有跨快照的批次还需回查更早的环境。
+        ctes.append(f"""batches AS (
+            SELECT project_id,module,operation,source,entry,outcome,framework,reported_unity,workspace,report_id,
+                   ({timeline_snapshot(through)}) AS last_snapshot,
+                   COALESCE((SELECT MIN(s.observed_at) FROM play_call_spans s
+                             WHERE s.project_id=usage.project_id AND s.report_id=usage.report_id
+                             AND s.observed_at>=:since),observed_at) AS first_at
+            FROM matching usage
+        ), points AS (
+            SELECT project_id,module,operation,source,entry,outcome,framework,reported_unity,
+                   last_snapshot AS snapshot_rowid,first_at AS observed_at FROM batches
+            UNION ALL
+            SELECT project_id,module,operation,source,entry,outcome,framework,reported_unity,
+                   ({timeline_snapshot(through)}) AS snapshot_rowid,observed_at
+            FROM (
+                SELECT b.*,s.observed_at FROM batches b JOIN reports latest ON latest.rowid=b.last_snapshot
+                JOIN play_call_spans s ON s.project_id=b.project_id AND s.report_id=b.report_id
+                WHERE b.first_at<latest.observed_at AND s.observed_at>=:since AND s.observed_at<latest.observed_at
+            ) usage
+        ), option_keys AS (
+            SELECT project_id,module,operation,source,entry,outcome,framework,reported_unity,
+                   snapshot_rowid,MIN(observed_at) AS observed_at
+            FROM points GROUP BY project_id,module,operation,source,entry,outcome,framework,
+                                      reported_unity,snapshot_rowid
+        ), options_source AS (
+            SELECT k.project_id,k.module,k.operation,k.source,k.entry,k.outcome,k.framework,
+                   COALESCE(NULLIF(k.reported_unity,'unknown'),json_extract(s.payload,'$.unity')) AS unity,
+                   json_extract(s.payload,'$.git_user_name') AS git_user_name,
+                   json_extract(s.payload,'$.operating_system') AS operating_system,k.observed_at
+            FROM option_keys k LEFT JOIN reports s ON s.rowid=k.snapshot_rowid
             UNION ALL SELECT {option_columns} FROM ({ROLLUP_USAGE}) WHERE day>=:day_since AND observed_at<=:until
             AND (:through IS NULL OR activity_id IS NULL OR activity_id<=:through)
         )""")
@@ -2314,11 +2416,10 @@ class Database:
                                 ELSE report_count END) AS call_count,
                        SUM(unmeasured_play) AS unmeasured_sessions,MAX(last_used) AS observed_at,
                        MAX(activity_id) AS activity_id,
-                       MAX(CASE WHEN position=1 THEN git_user_name END) AS git_user_name,
-                       MAX(CASE WHEN position=1 THEN snapshot_at END) AS snapshot_at
+                       MAX(CASE WHEN position=1 THEN lookup_workspace END) AS workspace,
+                       MAX(CASE WHEN position=1 THEN snapshot_rowid END) AS snapshot_rowid
                 FROM ranked GROUP BY project_id,{CANONICAL_MODULE},operation,source,entry,outcome
-            ), timeline AS (SELECT * FROM grouped)""")
-            base = "WITH " + ", ".join(ctes)
+            )""")
             filter_groups = (" WHERE activity_id>:unread_after AND activity_id<=:unread_through"
                              " AND activity_id NOT IN (SELECT value FROM json_each(:unread_viewed))") if unread is not None else ""
             with self.connect() as db:
@@ -2326,18 +2427,38 @@ class Database:
                 revision = self.timeline_revision(db, through)
                 cache_filters = {key: value for key, value in bindings.items()
                                  if key not in ("until", "day_since", "usage_until") and not key.endswith("since")}
-                cache_key = ("usage-page", days, page, through, revision, stamp // 60, digest(encoded(cache_filters)))
+                cache_key = ("usage-page", days, page, through, revision, stamp // 60,
+                             self.usage_window(db, stamp, days), digest(encoded(cache_filters)))
                 with self._usage_page_lock:
                     cached = self._usage_page_cache.get(cache_key)
                     if cached is not None:
                         self._usage_page_cache.move_to_end(cache_key)
                         cached_items, cached_pagination = cached
                         return [dict(item) for item in cached_items], dict(cached_pagination)
-                rows, pagination = select_list_page(db, base + " SELECT * FROM timeline" + filter_groups +
-                    " ORDER BY observed_at DESC,project_id,module,operation,source,entry,outcome",
-                    base + " SELECT COUNT(*) FROM timeline" + filter_groups, bindings, page)
-                items = [dict(row, time_kind="usage_group", call_index=1, batch_size=1) for row in rows]
-                pagination.update(revision=revision, as_of=stamp)
+                # 总数和末页回退共用本次分组，分页后才读取上报人。日汇总只能使用入库时绑定的快照。
+                ctes.append(f"""timeline AS (SELECT * FROM grouped{filter_groups}),
+                    totals AS (SELECT COUNT(*) AS total FROM timeline),
+                    page AS (
+                        SELECT * FROM timeline ORDER BY observed_at DESC,project_id,module,operation,source,entry,outcome
+                        LIMIT :size OFFSET (SELECT MIN(:offset,MAX(0,(total-1)/:size)*:size) FROM totals)
+                    )""")
+                query = "WITH " + ", ".join(ctes) + f"""
+                    SELECT usage.project_id,usage.module,usage.operation,usage.source,usage.entry,usage.outcome,
+                           usage.call_count,usage.unmeasured_sessions,usage.observed_at,usage.activity_id,
+                           json_extract(s.payload,'$.git_user_name') AS git_user_name,s.observed_at AS snapshot_at,
+                           (SELECT total FROM totals) AS total
+                    FROM page usage LEFT JOIN reports s ON s.rowid=CASE WHEN usage.workspace IS NULL
+                        THEN usage.snapshot_rowid ELSE ({timeline_snapshot(through)}) END
+                    ORDER BY usage.observed_at DESC,usage.project_id,module,operation,source,entry,outcome"""
+                rows = db.execute(query, bindings | {"size": size, "offset": (number-1)*size}).fetchall()
+                total = rows[0]["total"] if rows else 0
+                items = []
+                for row in rows:
+                    item = dict(row, time_kind="usage_group", call_index=1, batch_size=1)
+                    del item["total"]
+                    items.append(item)
+                pagination = {"page": min(number, max(1, (total+size-1)//size)), "page_size": size,
+                              "total": total, "revision": revision, "as_of": stamp}
                 with self._usage_page_lock:
                     self._usage_page_cache[cache_key] = (items, pagination)
                     self._usage_page_cache.move_to_end(cache_key)
@@ -2406,7 +2527,8 @@ class Database:
         result = self.workflow_page(project_id, trace, page, include_coverage=False)
         return result["workflow"], result["pagination"]
 
-    def workflow_page(self, project_id, trace, page, *, workspace="", gap="", as_of=None, include_coverage=True):
+    def workflow_page(self, project_id, trace, page, *, workspace="", gap="", as_of=None, include_coverage=True,
+                      framework=""):
         """在同一读取事务中返回明细，并为无追踪筛选的首页汇总整窗证据。"""
         through = now() if as_of is None else as_of
         with self.connect() as db:
@@ -2422,6 +2544,9 @@ class Database:
                 scope += " AND (json_extract(payload,'$.trace')=:trace OR json_extract(payload,'$.receipt')=:trace)"
             if workspace:
                 scope += " AND workspace=:workspace"
+            if framework:
+                scope += " AND json_extract(payload,'$.framework')=:framework"
+                bindings["framework"] = framework
             rows, pagination = select_list_page(db, f"SELECT workspace,observed_at,payload {scope} "
                                                 "ORDER BY observed_at DESC,rowid DESC",
                                                 f"SELECT COUNT(*) {scope}", bindings, page)
@@ -2533,18 +2658,20 @@ class Database:
                        exact_filters=None, excluded_filters=None):
         """按命中的调用区间统计 Play 次数，同一上报只计一次，历史证据只随项目筛选。"""
         with self.connect() as db:
+            db.execute("BEGIN")
             revision = self.timeline_revision(db, through)
-            cache_key = ("usage-analysis", days, now() // 60, revision, digest(encoded({
+            stamp = now()
+            cache_key = ("usage-analysis", days, stamp // 60, self.usage_window(db, stamp, days), revision, digest(encoded({
                 "project_id": project_id, "module": module, "source": source, "entry": entry,
-                "unread": unread, "through": through, "exact_filters": exact_filters,
-                "excluded_filters": excluded_filters,
+                "unread": unread, "through": through, "exact_filters": exact_filters or {},
+                "excluded_filters": excluded_filters or {},
             })))
             with self._usage_analysis_lock:
                 cached = self._usage_analysis_cache.get(cache_key)
                 if cached is not None:
                     self._usage_analysis_cache.move_to_end(cache_key)
                     return [dict(row) for row in cached]
-            rows, _, _ = self.usage_analysis_rows(db, days, now(), project_id=project_id, module=module, source=source,
+            rows, _, _ = self.usage_analysis_rows(db, days, stamp, project_id=project_id, module=module, source=source,
                                                   entry=entry, unread=unread, through=through,
                                                   exact_filters=exact_filters, excluded_filters=excluded_filters)
             with self._usage_analysis_lock:
@@ -2661,11 +2788,12 @@ class Database:
             conditions.append(f"i.id IN (SELECT CAST(item AS INTEGER) {UNREAD_SCOPE})")
             bindings.update(unread, unread_section="issues")
         where = "WHERE " + " AND ".join(conditions)
+        # 可见性条件已保证存在发生记录。内连接让 SQLite 按问题索引查询，避免物化整个上报视图。
         # 仅发生次数排序需要先统计所有匹配问题；时间排序直接从问题表选出本页编号。
         rank = f"SELECT i.id FROM issues i {where}"
         order = f"{ISSUE_DISPLAY_AT} DESC, i.id DESC"
         if sort == "count":
-            rank = f"SELECT i.id FROM issues i LEFT JOIN current_reports r ON r.issue_id=i.id {where} GROUP BY i.id"
+            rank = f"SELECT i.id FROM issues i JOIN current_reports r ON r.issue_id=i.id AND r.kind='issue' {where} GROUP BY i.id"
             order = f"COUNT(r.id) DESC, {order}"
         elif sort != "latest":
             order = f"({MAINTAINER_ISSUE_STATUS})='closed', {order}"
@@ -2687,7 +2815,7 @@ class Database:
                    i.first_seen,{ISSUE_DISPLAY_AT} AS last_seen,i.duplicate_of,i.revision,{ISSUE_RECURRED} AS recurred,
                    COUNT(r.id) AS occurrences, COUNT(DISTINCT r.project_id) AS projects,
                    {ISSUE_LATEST_PAYLOAD} AS latest_payload
-            FROM issues i LEFT JOIN current_reports r ON r.issue_id=i.id
+            FROM issues i JOIN current_reports r ON r.issue_id=i.id AND r.kind='issue'
             WHERE i.id IN (SELECT value FROM json_each(?))
             GROUP BY i.id
             ORDER BY {order}
@@ -2720,12 +2848,26 @@ class Database:
         item["unity_mcp_state"] = mcp["state"] if mcp else None
         item["unity_mcp_observed_at"] = item["observed_at"] if mcp else None
         previous = item.pop("previous_payload")
+        previous_at = item.pop("previous_observed_at", 0)
         if previous is None:
             item["changed_fields"] = []
             return item
+        previous = json.loads(previous)
+        # 相邻快照的对照提示随补报重新计算，不混入本次快照与诊断附件共用的单次检查原因。
+        hint = hook_execution_hint(previous, previous_at, snapshot)
+        if hint:
+            item["hook_execution_hint"] = hint
 
         def visible_fields(snapshot):
+            """钩子红点只比较执行状态，保留原始采样标志和每次回调时间供复核。"""
             captured = snapshot.get("point_in_time")
+            coverage = dict(snapshot["coverage"]) if captured else {}
+            callbacks = snapshot.get("codex_runtime", {}).get("callbacks")
+            if captured and callbacks is not None:
+                if callbacks:
+                    coverage["codex"] = "recorded"
+                elif coverage.get("codex") != "observed":
+                    coverage["codex"] = "empty"
             return {
                 "framework": snapshot.get("editor_framework", snapshot.get("framework")),
                 "unity": snapshot.get("unity"),
@@ -2739,12 +2881,12 @@ class Database:
                 "hook-script": (snapshot.get("codex_hook_script"), (snapshot.get("codex_hook_evidence") or {}).get("script")),
                 "enabled": set(snapshot["enabled"]) if "enabled" in snapshot else None,
                 "packages": {(p["id"], p["version"], p["source"], p.get("latest_compatible")) for p in snapshot["packages"]},
-                **{f"coverage:{name}": state for name, state in snapshot["coverage"].items() if captured},
+                **{f"coverage:{name}": state for name, state in coverage.items()},
                 **{f"tool:{name}": value for name, value in snapshot["tools"].items()
                    if captured and name in ("unity-cli", "unity-mcp", "codex")},
             }
 
-        before, after = visible_fields(json.loads(previous)), visible_fields(item["data"])
+        before, after = visible_fields(previous), visible_fields(snapshot)
         item["changed_fields"] = sorted(key for key in before.keys() | after.keys() if before.get(key) != after.get(key))
         return item
 
@@ -2773,7 +2915,7 @@ class Database:
         scope = "WHERE snapshot.project_id=:project AND snapshot.kind='snapshot'"
         query = f"""
             SELECT snapshot.id,snapshot.workspace,snapshot.observed_at,snapshot.received_at,snapshot.payload,
-                   previous.payload AS previous_payload
+                   previous.payload AS previous_payload,previous.observed_at AS previous_observed_at
             FROM reports AS snapshot
             LEFT JOIN reports AS previous ON previous.rowid=(
                 SELECT candidate.rowid FROM reports AS candidate
@@ -2834,30 +2976,7 @@ class Database:
                       AND k.workspace=latest.workspace AND k.report_id=latest.id
                 WHERE n=1 ORDER BY observed_at DESC,received_at DESC,report_order DESC
                 """, (project_id,))
-            implementation = db.execute("""
-                SELECT workspace,observed_at,received_at,payload FROM (
-                    SELECT *, ROW_NUMBER() OVER (
-                        PARTITION BY workspace ORDER BY observed_at DESC,received_at DESC,rowid DESC
-                    ) AS n FROM current_reports WHERE project_id=? AND kind='implementation'
-                      AND json_extract(payload,'$.stage')='workspace'
-                ) WHERE n=1 ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 400
-                """, (project_id,))
-            snapshot_states = db.execute("""
-                SELECT latest.workspace,latest.snapshot_id,latest.observed_at,latest.received_at,
-                       latest.framework,latest.unity,latest.git_user_name,latest.editor_framework,latest.implementation
-                FROM (
-                    SELECT s.workspace,s.id AS snapshot_id,s.observed_at,s.received_at,
-                           json_extract(s.payload,'$.framework') AS framework,
-                           json_extract(s.payload,'$.unity') AS unity,
-                           json_extract(s.payload,'$.git_user_name') AS git_user_name,
-                           json_extract(s.payload,'$.editor_framework') AS editor_framework,
-                           json_extract(s.payload,'$.implementation') AS implementation,
-                           rowid AS report_order, ROW_NUMBER() OVER (
-                               PARTITION BY s.workspace ORDER BY s.observed_at DESC,s.received_at DESC,s.rowid DESC
-                           ) AS n
-                    FROM current_reports s WHERE s.project_id=? AND s.kind='snapshot'
-                ) latest WHERE latest.n=1 ORDER BY latest.observed_at DESC,latest.received_at DESC,latest.report_order DESC
-                """, (project_id,))
+            _, snapshot_states = self.workspace_snapshots(db, project_id)
             # 成功和其余结果各取最近一条，保留早于当前结果的验证证据。
             outcomes = db.execute("""
                 WITH facts AS (
@@ -2972,14 +3091,14 @@ class Database:
             archived_play_at = db.execute("SELECT COALESCE(MAX(last_play),0) FROM project_module_history WHERE project_id=?",
                                           (project_id,)).fetchone()[0]
             return {"project": dict(project), "snapshots": list(map(self.decode_snapshot, snapshots)),
-                    "snapshot_states": [{
-                        **dict(item),
-                        "implementation": json.loads(item["implementation"]) if item["implementation"] else None,
-                    } for item in snapshot_states],
+                    "snapshot_states": snapshot_states,
                     "tasks": list(map(self.decode, tasks)), "hook_activity": list(map(dict, hook_activity)),
                     "archived_play_at": archived_play_at,
                     "unity_mcp_connections": list(map(self.decode, unity_mcp_connections)),
-                    "implementation": list(map(self.decode, implementation)),
+                    "implementation": [dict(workspace=r["workspace"], observed_at=r["observed_at"],
+                                            received_at=r["received_at"], data=json.loads(r["payload"]))
+                                       for r in self.latest_workspace_reports(db, project_id=project_id,
+                                                                              implementation=True).fetchmany(400)],
                     "configured_tools": self.configured_implementation_tools(db, project_id).get(project_id, []),
                     "implementation_outcomes": list(map(self.decode, outcomes)),
                     "module_evidence": [row for row in modules if row["workspace"] is not None],

@@ -1,5 +1,7 @@
 # PipifyStepAttribute
 
+从现有步骤接收结果或把项目计算结果交给后续步骤，见[项目定制步骤示例](./PipifyContext.md#项目定制步骤)。注册后可用[步骤目录](./EditorUtil.Pipify.ConfigurationEditing.md#从不同批次提取步骤)核对当前 Editor 的实际可用项。
+
 ## §1 文件头
 
 | 项 | 值 |

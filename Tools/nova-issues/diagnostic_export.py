@@ -221,7 +221,8 @@ def write_diagnostics(database, project, stream, *, descriptions=None, module_na
         through = now()
         usage = read_project_usage(db, project, through, descriptions=descriptions, module_names=module_names)
         diagnostic = read_project_diagnostics(db, project, through, usage_activity=usage["activity"])
-        automation = read_automation_diagnostics(db, project, usage["since"], through, usage)
+        # 分析按维护台可见的项目归属统计，下方原始记录仍完整保留用于复查。
+        automation = read_automation_diagnostics(db, project, usage["since"], through, usage, project_scope=True)
         stamp = beijing_time(through)
         write(f"# Nova Issues 项目实施诊断\n<!-- {FORMAT} -->\n\n")
         name = " ".join(metadata["name"].split())

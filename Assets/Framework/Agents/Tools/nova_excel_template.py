@@ -297,6 +297,7 @@ def _summary(plan: dict) -> dict:
 def execute_plan(root: str | Path, plan_path: str, token: str, receipt_path: str) -> dict:
     """与既有表源编辑共用单写者锁；一次消费、写前重核，失败不自动重放或回滚。"""
     project = table._project_root(root)
+    table._require_task_ready(project)
     with table._write_lock(project):
         if plan_path == receipt_path:
             raise table.TableSourceError("Plan 与 Receipt 必须不同。")
@@ -362,6 +363,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         project = table._project_root(args.project_root)
+        if args.operation in ("inspect", "plan"):
+            table._require_task_ready(project)
         if args.operation == "inspect":
             result = inspect_template(args.template, args.mode)
         elif args.operation == "plan":

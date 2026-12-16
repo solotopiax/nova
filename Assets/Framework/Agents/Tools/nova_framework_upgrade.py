@@ -84,6 +84,14 @@ def run(args):
             raise ValueError("当前 manifest 和 packages-lock 尚未解析一致")
         if version_key(args.target) <= version_key(previous):
             return {"status": "not_applicable", "reason": "target_not_higher"}
+        # 只阻止新升级。在途作业的提交回执和只读续验不能因新包要求重新授权而丢失。
+        try:
+            from nova_hook_review import project_task_blocker
+            blocker = project_task_blocker(root)
+        except (ImportError, RuntimeError, OSError, ValueError):
+            return {"status": "blocked", "reason": "feedback_check_unavailable"}
+        if blocker:
+            return {"status": "blocked", "reason": "feedback_not_ready", "message": blocker}
         path.parent.mkdir(parents=True, exist_ok=True)
         mode = "rwc"
     else:

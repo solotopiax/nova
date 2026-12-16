@@ -79,6 +79,50 @@ class CompactUsageTest(unittest.TestCase):
             db.execute("DROP TRIGGER test_abort_usage")
         self.assertTrue(self.put(event)[0])
 
+    def test_grouped_page_counts_once_and_clamps_before_reading_reporter(self):
+        """总数、超出范围的末页和上报人共用一次分组，迟到快照不得改写旧页。"""
+        snap = dict(packages=[], tools={}, coverage={}, unity="6000.0")
+        self.put(self.event("snapshot", self.time - 90, git_user_name="first", **snap))
+        with patch("compact_usage.record_usage", return_value=False):
+            for step in ("table", "sound", "asset"):
+                self.put(self.event("implementation", self.time - 10, stage="editor-module", outcome="success",
+                                    step=step, unity="6000.0", calls=2, call_times=[self.time - 30, self.time - 10]))
+        through = self.rows("SELECT MAX(id) FROM activity_receipts")[0][0]
+        self.put(self.event("snapshot", self.time - 20, git_user_name="late", **snap))
+        statements = []
+        with self.store.connect() as db, patch("database.now", return_value=self.time):
+            db.set_trace_callback(statements.append)
+            with patch.object(self.store, "connect", return_value=db):
+                rows, page = self.store.list_usage_timeline(1, through=through, play_view="grouped", page=(99, 2))
+        self.assertEqual((page["page"], page["total"]), (2, 3))
+        self.assertEqual([(r["module"], r["call_count"], r["git_user_name"]) for r in rows], [("table", 2, "first")])
+        self.assertEqual(sum("matching_reports AS" in sql for sql in statements), 1)
+        with patch("database.now", return_value=self.time):
+            rows, page = self.store.list_usage_timeline(1, play_view="grouped", page=(99, 2), reporter="missing")
+        self.assertEqual((rows, page["page"], page["total"]), ([], 1, 0))
+
+    def test_usage_window_tracks_unsorted_calls_and_snapshot_changes_within_one_minute(self):
+        """预先读取后同一分钟有调用过期、未来调用生效，批次计数与筛选环境都要随之变化。"""
+        start = self.time - DAY
+        snap = dict(packages=[], tools={}, coverage={}, unity="6000.0")
+        self.put(self.event("snapshot", start - 1, git_user_name="early", **snap))
+        self.put(self.event("snapshot", start + 2, git_user_name="late", **snap))
+        times = [self.time + 2, start, self.time - 5, start]
+        with patch("compact_usage.record_usage", return_value=False):
+            self.put(self.event("implementation", max(times), stage="editor-module", outcome="success",
+                                step="table", unity="6000.0", calls=4, call_times=times))
+        through = self.rows("SELECT MAX(id) FROM activity_receipts")[0][0]
+        for offset, count, reporters in [(0, 3, ["early", "late"]), (1, 1, ["late"]), (2, 2, ["late"])]:
+            with patch("database.now", return_value=self.time + offset):
+                items, _ = self.store.list_usage_timeline(1, play_view="grouped", through=through)
+                analysis = self.store.usage_analysis(1, through=through)
+                choices = self.store.usage_timeline_options(1, through=through)
+                self.assertEqual([row["call_count"] for row in items], [count])
+                self.assertEqual([row["play_calls"] for row in analysis], [count])
+                self.assertEqual(choices["reporter"], reporters)
+                self.assertEqual(items[0]["observed_at"], self.time + (2 if offset == 2 else -5))
+                self.assertEqual(items[0]["git_user_name"], "late")
+
     def test_group_reporter_tracks_latest_matching_call_across_workspaces(self):
         def report(workspace, kind, age, **fields):
             self.put(self.event(kind, self.time - age, **fields) | {"workspace": workspace})

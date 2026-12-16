@@ -120,7 +120,7 @@ def operation_highlights(rows):
 
 
 def usage_breakdown(rows, descriptions, module_names, selected_modules, excluded_modules):
-    """按操作明细的上报条数及调用次数汇总各维度。"""
+    """保留各维度的全部记录，另标出来源和操作中的 Play 上报，供开发操作排行排除。"""
     def category(identifier, **metadata):
         return {"id": identifier, "count": 0, "history": 0, **metadata}
 
@@ -168,17 +168,23 @@ def usage_breakdown(rows, descriptions, module_names, selected_modules, excluded
         module = modules.setdefault(domain, module_category(domain))
         if operation not in operations:
             operations[operation] = category(operation, description=usage_description(report, descriptions))
-        categories = [
-            operations[operation],
-            sources.setdefault(report["source"], category(report["source"])),
-            entries.setdefault(report["entry"], category(report["entry"])),
-        ]
         # 只按实际来源归属操作；同名操作可以分别在两个来源留下记录。
+        source_categories = [sources.setdefault(report["source"], category(report["source"]))]
         by_operation = operations_by_source.get(report["source"])
         if by_operation is not None and (report["history"] or report["count"]):
             if operation not in by_operation:
                 by_operation[operation] = category(operation, description=operations[operation]["description"])
-            categories.append(by_operation[operation])
+            source_categories.append(by_operation[operation])
+        # 在合并同名操作前按入口区分，不能用模块调用次数抵扣批次上报条数。
+        if report["entry"] == "play":
+            for item in source_categories:
+                item["play_reports"] = item.get("play_reports", 0) + report["count"]
+                item["play_report_history"] = item.get("play_report_history", 0) + report["history"]
+        categories = [
+            *source_categories,
+            operations[operation],
+            entries.setdefault(report["entry"], category(report["entry"])),
+        ]
         if report["entry"] in (*DEVELOPMENT_ENTRIES, "editor-tool"):
             module["tracked"] = True
             categories.append(module)

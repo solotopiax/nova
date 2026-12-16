@@ -150,6 +150,22 @@ def refresh_heartbeats(db, now, calendar):
             yield pid, json.dumps(records, ensure_ascii=False, separators=(",", ":"))
 
 
+def _current_sample(item, version, cutoff):
+    """沿用巡检已确认的工作区版本。换版前的记录和仅有调用的版本不算当前环境。"""
+    return (item["current_framework"] == version and item["source"] != "usage"
+            and max(item["observed_at"], item.get("checked_at") or 0) >= cutoff)
+
+
+def current_workspaces(records, now):
+    """给维护台两个列表提供同轮的工作区版本，不附带署名、告警及使用明细。"""
+    cutoff = now - DAY * RECENT_DAYS
+    rows = [dict(workspace=item["workspace"], framework=version, source=item["source"],
+                 observed_at=item["observed_at"])
+            for version, group in records.items() for item in group["workspaces"]
+            if _current_sample(item, version, cutoff)]
+    return sorted(rows, key=lambda item: (-item["observed_at"], item["workspace"]))
+
+
 def versions(records, now):
     """按本轮巡检时间筛选近 30 天有环境依据的版本，默认取最高语义版本。"""
     cutoff = now - DAY * RECENT_DAYS
@@ -160,8 +176,7 @@ def versions(records, now):
         # 复查可确认旧快照仍有效，但不能改写原始采集时间。模块调用不作为版本依据。
         if at < cutoff and not any((i.get("checked_at") or 0) >= cutoff for i in items):
             continue
-        active = sum(i["current_framework"] == version and i["source"] != "usage"
-                     and max(i["observed_at"], i.get("checked_at") or 0) >= cutoff for i in items)
+        active = sum(_current_sample(i, version, cutoff) for i in items)
         result.append(dict(framework=version, observed_at=at, total=len(items), current=active))
     return sorted(result, key=lambda i: (package_version(i["framework"]) or (), i["observed_at"], i["framework"]),
                   reverse=True)

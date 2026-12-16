@@ -693,17 +693,20 @@ namespace NovaFramework.Editor
                 else if ((string)evidence["config"] != "ready") reason = "config_unreadable";
                 else if (digest != null)
                 {
-                    // 完整的受管定义已证明五个反馈事件绑定同一份脚本。
-                    switch ((string)evidence["SessionStart"])
+                    // 缺少任一反馈脚本时，即使其余事件已核实，也不能将整组标为当前版本。
+                    var failure = s_CodexHookLabels.Select(item => (string)evidence[item.Event] ?? "script_unreadable")
+                        .FirstOrDefault(value => value != "verified");
+                    switch (failure ?? "verified")
                     {
                         case "verified":
                             try
                             {
-                                using var stream = File.OpenRead(CodexAgentSource(frameworkRoot));
+                                var scripts = CodexEventScripts(File.ReadAllBytes(CodexAgentSource(frameworkRoot)));
                                 using var sha = SHA256.Create();
-                                state = Hex(sha.ComputeHash(stream)) == digest ? "current" : "outdated";
+                                var expected = scripts.ToDictionary(item => item.Key, item => Hex(sha.ComputeHash(item.Value)));
+                                state = FeedbackScriptIdentity(expected) == digest ? "current" : "outdated";
                             }
-                            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or DecoderFallbackException)
                             { reason = "package_unreadable"; }
                             break;
                         case "script_missing": state = "missing"; break;
@@ -716,6 +719,119 @@ namespace NovaFramework.Editor
                 if (state == "unknown") evidence["script"] = reason;
                 else evidence.Remove("script");
             }
+
+            // 只在主线程合并同一轮尚未发起的查询。取走任务后才启动探针，绝不缓存授权结论。
+            private static (string Agents, CancellationToken Token, Task<string> Task) s_QueuedHookCheck;
+            private const string c_HookUnavailable = "无法核实 Nova 自动反馈授权，任务已暂停。请检查当前工程的 Framework、Python 和 Codex，再重新检查。";
+            private const string c_DevHookUnavailable = "无法核实 Nova 开发辅助，任务已暂停。请检查开发仓脚本、Python 和 Codex 的四项钩子授权。";
+            private static readonly string[] s_DevHookNames = { "user_prompt_submit", "post_tool_use", "stop", "interrupt" };
+
+            /// <summary>在计划和执行前分别检查当前包。只共享取消范围一致且尚未启动的本次宿主查询。</summary>
+            internal static Task<string> CheckTaskHooksAsync(CancellationToken cancellation)
+            {
+                try
+                {
+                    if (cancellation.IsCancellationRequested) return Task.FromResult(c_HookUnavailable);
+                    string agents = AgentSkills.ResolveAgentsRoot();
+                    bool development = agents == Path.GetFullPath(Path.Combine(Application.dataPath, "Framework", "Agents"));
+                    // 公开源码副本不含开发仓规则及本地工具，不向其要求内部开发授权。
+                    if (development && !Directory.Exists(Path.Combine(s_Project, ".nova")) &&
+                        !Directory.Exists(Path.Combine(s_Project, ".agents", "skills", "nova-workflow-health")))
+                        return Task.FromResult<string>(null);
+                    if (s_QueuedHookCheck.Agents == agents && s_QueuedHookCheck.Token == cancellation &&
+                        s_QueuedHookCheck.Task != null) return s_QueuedHookCheck.Task;
+                    var task = ProbeTaskHooksAsync(agents, development, cancellation);
+                    s_QueuedHookCheck = (agents, cancellation, task);
+                    return task;
+                }
+                catch (Exception) { return Task.FromResult(c_HookUnavailable); }
+            }
+
+            /// <summary>等待主线程提交本批检查后立即清空队列。重新解析框架，切包、重载或取消时阻止后续写入。</summary>
+            private static async Task<string> ProbeTaskHooksAsync(string agents, bool development, CancellationToken cancellation)
+            {
+                string unavailable = development ? c_DevHookUnavailable : c_HookUnavailable;
+                await Task.Yield();
+                if (s_QueuedHookCheck.Agents == agents && s_QueuedHookCheck.Token == cancellation)
+                    s_QueuedHookCheck = default;
+                try
+                {
+                    string script = Path.Combine(agents, "Tools", "nova_hook_review.py");
+                    if (agents != AgentSkills.ResolveAgentsRoot() || !File.Exists(script)) return unavailable;
+                    using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                    AssemblyReloadEvents.beforeAssemblyReload += lifetime.Cancel;
+                    EditorApplication.quitting += lifetime.Cancel;
+                    try
+                    {
+                        var token = lifetime.Token;
+                        string args = $"-B {Quote(script)} --project {Quote(s_Project)} --task-start";
+                        string blocker = await UniTask.RunOnThreadPool(() => ProbeTaskHooks(agents, args, development, token),
+                            cancellationToken: token);
+                        await UniTask.SwitchToMainThread();
+                        return token.IsCancellationRequested || agents != AgentSkills.ResolveAgentsRoot() ? unavailable : blocker;
+                    }
+                    finally
+                    {
+                        AssemblyReloadEvents.beforeAssemblyReload -= lifetime.Cancel;
+                        EditorApplication.quitting -= lifetime.Cancel;
+                    }
+                }
+                catch (OperationCanceledException) { return "Nova 任务授权检查已取消，任务已暂停。"; }
+                catch (Exception) { return unavailable; }
+            }
+
+            /// <summary>只有缺少受管定义或绑定过期时，才尝试一次原有的安全准备流程。准备后必须重新查询宿主。</summary>
+            private static string ProbeTaskHooks(string agents, string args, bool development, CancellationToken token)
+            {
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var (result, failure) = RunSnapshotProbe(args, Path.DirectorySeparatorChar == '\\', (launcher, command, budget) =>
+                        ProcessRunner.RunCancellable(launcher, command, budget, token, killTree: true));
+                    // 本地辅助与反馈定义互不通用。开发仓任何失败都不能触发消费端配置准备或账本写入。
+                    if (development)
+                    {
+                        if (failure == null && result.Success)
+                            return DevelopmentHooksReady(JObject.Parse(result.Stdout)) ? null : c_DevHookUnavailable;
+                        if (result.ExitCode != 2 || string.IsNullOrEmpty(result.Stdout)) return c_DevHookUnavailable;
+                        var denied = JObject.Parse(result.Stdout);
+                        return (string)denied["scope"] == "development" && (string)denied["status"] == "blocked" &&
+                            (string)denied["message"] is { Length: > 0 and <= 1024 } detail ? detail : c_DevHookUnavailable;
+                    }
+                    if (failure == null && result.Success)
+                        return TaskHooksReady(JObject.Parse(result.Stdout)) ? null : c_HookUnavailable;
+                    if (result.ExitCode != 2 || string.IsNullOrEmpty(result.Stdout)) return c_HookUnavailable;
+                    var review = JObject.Parse(result.Stdout);
+                    if ((string)review["status"] != "blocked") return c_HookUnavailable;
+                    if (attempt == 0 && (string)review["scriptStatus"] is "missing" or "outdated")
+                    {
+                        string framework = Path.GetDirectoryName(agents);
+                        string version = (string)JObject.Parse(File.ReadAllText(Path.Combine(framework, "package.json")))["version"];
+                        if (string.IsNullOrEmpty(version)) return c_HookUnavailable;
+                        string preparation = PrepareCodexHooksIfNeeded(s_Project, framework, version, LedgerPath(token),
+                            verifyBeforeSnapshot: true, cancellation: token);
+                        if (preparation is "updated" or "current") continue;
+                    }
+                    return (string)review["message"] is { Length: > 0 and <= 1024 } message ? message : c_HookUnavailable;
+                }
+                return c_HookUnavailable;
+            }
+
+            /// <summary>开发仓只接受本地辅助的四项完整授权，不接受消费端反馈或混合结果。</summary>
+            internal static bool DevelopmentHooksReady(JObject review) =>
+                review["reason"] == null && (string)review["scope"] == "development" && (string)review["status"] == "ready" &&
+                review["eventStatus"] is JObject events && events.Count == s_DevHookNames.Length &&
+                s_DevHookNames.All(name => (string)events[name] == "ready");
+
+            /// <summary>只采信本次五个反馈事件和当前脚本的完整结果，不接受旧版暂缓或快照摘要。</summary>
+            internal static bool TaskHooksReady(JObject review) =>
+                review["reason"] == null && (string)review["status"] == "ready" && (string)review["authorization"] == "ready" &&
+                (string)review["scriptStatus"] == "current" &&
+                review["pending"]?.Type == JTokenType.Integer && (int)review["pending"] == 0 &&
+                review["disabled"]?.Type == JTokenType.Integer && (int)review["disabled"] == 0 &&
+                review["unapproved"]?.Type == JTokenType.Integer && (int)review["unapproved"] == 0 &&
+                review["eventStatus"] is JObject events && events.Count == s_FeedbackEventNames.Length &&
+                s_FeedbackEventNames.All(name => (string)events[name] == "ready");
 
             /// <summary>一次查询取得反馈钩子的宿主授权和绑定脚本状态，旧探针缺项保持未采集。</summary>
             private static JObject ReadSnapshotHookReview(string frameworkRoot, JObject evidence, CancellationToken cancellation)
@@ -815,6 +931,9 @@ namespace NovaFramework.Editor
                         continue;
                     }
                     if (result.ExitCode == -1) continue;
+                    // 已收到任务探针的结构化暂停回执，无需再拉起解释器检查版本。
+                    if (result.ExitCode == 2 && args.EndsWith(" --task-start", StringComparison.Ordinal) &&
+                        !string.IsNullOrWhiteSpace(result.Stdout)) return (result, "probe_exit_nonzero");
                     // 启动器自己的非零退出码不能证明 Python 跑过探针；核实实际选中的解释器及版本。
                     remaining = budgetMs - (int)clock.ElapsedMilliseconds;
                     if (remaining <= 0) return (default, "probe_timeout");
@@ -1122,6 +1241,12 @@ namespace NovaFramework.Editor
                                 ReadEnvironmentCheck(db);
                             s_Pending.TryDequeue(out _);
                         }
+                        // 先处理域重载带回的最终批次，再补交异常中断的上一域草稿。
+                        if (!s_PlayDraftsRestored)
+                        {
+                            RestorePlayDrafts(db);
+                            s_PlayDraftsRestored = true;
+                        }
                         drained = true;
                         long check = Now();
                         bool more = SendPending(db);
@@ -1305,8 +1430,13 @@ namespace NovaFramework.Editor
                     case "implementation":
                         var implementation = input["implementation"] as JObject;
                         string implementationStage = ReportText(implementation, "stage");
-                        if (IsPlayUsage(implementation) || (IsPreparation(implementation) &&
-                            (bool?)ReadState(db, c_OperationBatchKey) == true))
+                        if (IsPlayUsage(implementation))
+                        {
+                            RecordPlayBatch(db, workspace, EventId("snapshot-fact", workspace, id), stamp,
+                                implementation, ReportText(input, "play_draft"));
+                            break;
+                        }
+                        if (IsPreparation(implementation) && (bool?)ReadState(db, c_OperationBatchKey) == true)
                         {
                             // 统计类调用直接交给共享队列。即使在长时间 Play 中也不等待环境采集。
                             AppendReport(db, workspace, EventId("snapshot-fact", workspace, id), stamp,

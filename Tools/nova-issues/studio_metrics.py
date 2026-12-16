@@ -1,7 +1,7 @@
 """制作体系观测。只由目录和结果回执认定能力，入口读取、系统核对与采用分别计数。"""
 
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import date, timedelta
 
 from report_time import beijing_day
 
@@ -16,6 +16,7 @@ CHECKS = ("qa", "playtest", "delivery-stop")
 DECISIONS = {"ready", "not_assessed", "failed", "deliverables", "hash_mismatch"}
 FRAMEWORK = "com.solotopia.nova.framework"
 STUDIO_PREFIX = "nova-project-game-"
+UNKNOWN_FRAMEWORK = "__unknown__"
 
 
 def _rate(value, total):
@@ -38,10 +39,11 @@ def _activity(kind, data):
     return kind in ("heartbeat", "snapshot", "usage")
 
 
-def _window(projects, events, since, until):
-    """先隔离跨组和非活跃工作区。窗口前快照仅作版本来源及旧钩子授权的参考。"""
+def _window(projects, events, since, until, framework):
+    """按事件当时的版本筛选。窗口前快照仅作同版来源及旧钩子授权的参考。"""
     seen, active, enabled = set(), defaultdict(set), defaultdict(dict)
-    snapshots, audit, records = {}, {}, []
+    active_days = defaultdict(set)
+    snapshots, audit, records, actions, versions = {}, {}, [], {}, set()
     for event in events:
         pid, workspace = event["project_id"], event["workspace"]
         if pid not in projects:
@@ -54,14 +56,25 @@ def _window(projects, events, since, until):
         if identity in seen:
             continue
         seen.add(identity)
-        scope = (pid, workspace, data.get("framework"))
+        version = data.get("framework")
+        scope = (pid, workspace, version)
+        classification = event["classification"]
+        # 同一操作的异版或版本冲突回执仍须阻止误认成功，但不能增加筛选后的活跃、次数或缺口明细。
+        if (classification != "cross-group" and kind == "usage" and data.get("action_operation")
+                and (data.get("source") == "editor" or not version)):
+            actions[scope[:2], data["operation"], data["action_operation"]] = version, data["outcome"]
+        # 先收集当前时间、团队、项目下的全部选项。不能回显未经目录核实的原始字符串。
+        option = version if studio_catalog.items_for(version) is not None else UNKNOWN_FRAMEWORK
+        if not baseline:
+            versions.add(option)
+        if framework and option != framework:
+            continue
         if kind == "snapshot":
             candidate = (stamp, _version_uncertain(data), data.get("codex_hook_review") in ("unapproved", "disabled"))
             snapshots[scope] = max(candidate, snapshots.get(scope, candidate))
         if baseline:
             continue
         count = event.get("count", 1)
-        classification = event["classification"]
         if classification != "local":
             key = classification, pid, workspace
             row = audit.setdefault(key, {**projects[pid], "workspace": workspace, "events": 0, "reads": 0})
@@ -69,10 +82,11 @@ def _window(projects, events, since, until):
         if classification != "cross-group":
             if _activity(kind, data):
                 active[pid].add(scope)
+                active_days[scope].add(stamp // DAY)
             if kind == "studio_usage":
                 day = stamp // DAY
                 enabled[scope][day] = min(stamp, enabled[scope].get(day, stamp))
-        if ((kind == "usage" and (data.get("entry") == "skill" or data.get("action_operation")))
+        if ((kind == "usage" and data.get("entry") == "skill")
                 or (kind == "workflow" and (data["stage"] in ("started", "check", "execute", "verify")
                     or data["stage"] == "entry" and data["operation"].startswith(STUDIO_PREFIX)))
                 or kind == "studio_usage"):
@@ -80,7 +94,7 @@ def _window(projects, events, since, until):
 
     uncertain = {scope for scope, (_, local, _) in snapshots.items() if local}
     unapproved = {scope for scope, (_, _, off) in snapshots.items() if off}
-    return active, enabled, uncertain, unapproved, audit, records
+    return active, active_days, enabled, uncertain, unapproved, audit, records, actions, versions
 
 
 class _Totals:
@@ -89,18 +103,25 @@ class _Totals:
         self.counts = defaultdict(Counter)
         self.projects = defaultdict(Counter)
         self.adoption = defaultdict(set)
+        self.adopted_days = defaultdict(set)
         self.daily = Counter()
         self.weekly = defaultdict(Counter)
         self.first_read = None
 
     def add(self, scope, item, field, stamp, count=1, *, adopted=False):
+        """累计条目和类别。制作方向只认发生时版本登记的工作流归属，按项目去重。"""
         pid, category = scope[0], item[0]
         self.projects[pid][field] += count
         self.counts[item][field] += count
         self.counts[category][field] += count
         if adopted and scope in self.enabled:
+            self.adopted_days[scope].add(stamp // DAY)
             self.adoption[item].add(pid)
             self.adoption[category].add(pid)
+            if category == "workflow":
+                owner = studio_catalog.workflow_skill(scope[2], item[1])
+                if owner:
+                    self.adoption["direction", owner].add(pid)
         if field == "reads":
             day = beijing_day(stamp)
             self.daily[day.isoformat(), pid, item] += count
@@ -295,21 +316,93 @@ def _agreement(version, suggested, choices):
     return "partial" if matched else "changed"
 
 
-def _routing(active, uncertain, enabled, workflows, tasks):
+def _selected_progress(stages, choice):
+    """同一工作流按发生时间核对。第一次失败后复验成功也能支持后续里程碑，同秒接受批量登记。"""
+    start = min((t for t, _ in stages.get("start", ()) if t >= choice), default=None)
+    if start is None:
+        return set()
+    progress = {"started"}
+    executions = [(t, result) for t, result in stages.get("execute", ()) if t >= start]
+    if not executions:
+        return progress
+    progress.add("executed")
+    first = min(t for t, _ in executions)
+    passed = min((t for t, result in executions + list(stages.get("verify", ()))
+                  if t >= first and result == "success"), default=None)
+    if passed is not None and any(t >= passed and result == "milestone" for t, result in stages.get("deliver", ())):
+        progress.add("delivered")
+    return progress
+
+
+def _direction_turn(counts, owners, scope, trace, suggested, choices, tasks, daily_observations):
+    """同轮可以推荐多个方向，每个方向只认自己的提示和其后选用的同一工作流。"""
+    observed = set()
+    for entry, stamp in suggested.items():
+        counts[entry]["dedicated"] += 1
+        receipt = daily_observations.get((scope, stamp // DAY))
+        if entry in owners and receipt is not None and receipt <= stamp:
+            counts[entry]["observed"] += 1
+            observed.add(entry)
+    selected, started = set(), set()
+    for method, choice in choices.items():
+        entry = studio_catalog.workflow_skill(scope[2], method)
+        if entry in observed and choice >= suggested[entry]:
+            selected.add(entry)
+            if "started" in _selected_progress(tasks[scope, trace, ("workflow", method)], choice):
+                started.add(entry)
+    for entry in selected:
+        counts[entry]["selected"] += 1
+        counts[entry]["started"] += int(entry in started)
+
+
+def _category_turns(tasks, observed_turns):
+    """附表没有独立提示。只在可观测的制作提示后，核对同轮同一条目的选用及后续动作。"""
+    stages_by_category = {"genre": "execute", "role": "deliver", "template": "deliver", "review": "execute"}
+    selected, acted = defaultdict(set), defaultdict(set)
+    for (scope, trace, item), stages in tasks.items():
+        turn, category = (scope, trace), item[0]
+        if category not in stages_by_category or turn not in observed_turns or not stages.get("select"):
+            continue
+        choice = min(stages["select"])[0]
+        if choice < observed_turns[turn]:
+            continue
+        if category == "review" and any(outcome == "not_applicable" for _, outcome in stages.get("required", ())):
+            continue
+        selected[category].add(turn)
+        if any(t >= choice for t, _ in stages.get(stages_by_category[category], ())):
+            acted[category].add(turn)
+    return {category: dict(observed=len(observed_turns), selected=len(selected[category]), started=len(acted[category]))
+            for category in stages_by_category}
+
+
+def _routing(active, uncertain, totals, workflows, tasks, daily_observations, display_catalog):
     """仅比较含制作入口的正式版本。提示、选用均按工作区同版同轮去重，不推断用户意图。"""
     scopes = {s for values in active.values() for s in values if s not in uncertain}
-    entries = {}
+    entries, owners = {}, {}
+    directions = {name: Counter() for kind, name in display_catalog
+                  if kind == "skill" and name.startswith(STUDIO_PREFIX)}
+    projects, observed_turns = defaultdict(set), {}
     for version in {s[2] for s in scopes}:
-        catalog = studio_catalog.items_for(version) or {}
-        entries[version] = {name for kind, name in catalog
-                            if kind == "skill" and name.startswith(STUDIO_PREFIX)}
+        items = studio_catalog.items_for(version) or {}
+        entries[version] = {name for kind, name in items if kind == "skill" and name.startswith(STUDIO_PREFIX)}
+        owners[version] = {studio_catalog.workflow_skill(version, name)
+                           for kind, name in items if kind == "workflow"} - {None}
+        for name in entries[version]:
+            directions.setdefault(name, Counter())
     eligible = {s for s in scopes if entries[s[2]]}
     selected = defaultdict(dict)
     for (scope, trace, item), stages in tasks.items():
         if scope in eligible and item[0] == "workflow" and stages.get("select"):
             selected[scope, trace][item[1]] = min(stages["select"])[0]
 
-    reporting, hints, linked, reads = set(), Counter(), Counter(), Counter()
+    # 每轮只分到一个版本。项目可以跨版本升级或并用，汇总项目数必须另行去重。
+    by_version, by_day = defaultdict(Counter), defaultdict(Counter)
+    installed, observed, reporting = defaultdict(set), defaultdict(set), defaultdict(set)
+    for scope in eligible:
+        installed[scope[2]].add(scope[0])
+        if scope in totals.enabled:
+            observed[scope[2]].add(scope[0])
+    reads = Counter()
     agreement = dict(full=0, partial=0, changed=0, unknown=0)
     for (scope, trace), rows in workflows.items():
         if scope not in eligible:
@@ -317,6 +410,7 @@ def _routing(active, uncertain, enabled, workflows, tasks):
         catalog = studio_catalog.items_for(scope[2])
         # 同轮可能先报告通用入口，再报告多个专项入口。只认当版登记过的目标。
         prompts, suggested, opened = {}, {}, {}
+        matched_skill = False
         for stamp, data in rows:
             op = data["operation"]
             event = (data["stage"], data.get("reason"))
@@ -329,6 +423,7 @@ def _routing(active, uncertain, enabled, workflows, tasks):
                 kind = "other"
             elif (event in (("started", "prompt-matched"), ("check", "prompt-target-matched"))
                     and ("skill", op) in catalog):
+                matched_skill = True
                 kind = ("dedicated" if op in entries[scope[2]] else
                         "general" if op == "nova-project-development" else "other")
                 if kind == "dedicated":
@@ -338,43 +433,104 @@ def _routing(active, uncertain, enabled, workflows, tasks):
             prompts[kind] = min(stamp, prompts.get(kind, stamp))
         if not prompts:
             continue
-        reporting.add(scope[0])
+        version = scope[2]
+        reporting[version].add(scope[0])
+        counts = by_version[version]
         kind = next(k for k in ("dedicated", "general", "other") if k in prompts)
-        hints[kind] += 1
+        # 一轮的选用和开始始终归在首次同类提示日，避免跨日后分子和分母错位。
+        stamp = prompts[kind]
+        daily = by_day[stamp // DAY]
+        counts[kind] += 1
+        counts["skill_hints"] += int(matched_skill)
+        daily[kind] += 1
         # 必须是同一个入口，不能以同轮任一制作读取冒充采纳提示。早于提示的记录也不计。
         if any(op in suggested and at >= suggested[op] for op, at in opened.items()):
-            reads["same"] += 1
+            counts["read_suggested"] += 1
         elif any(at >= prompts[kind] and op not in suggested for op, at in opened.items()):
             reads["other" if suggested else "unprompted"] += 1
         # 缺少提交记录、选用早于提示、或旧工具只给随机编号时，都不能证明同轮关系。
-        choices = selected.get((scope, trace))
-        if choices and min(choices.values()) >= prompts[kind]:
-            linked[kind] += 1
+        choices = selected.get((scope, trace), {})
+        linked = bool(choices) and min(choices.values()) >= prompts[kind]
+        if linked:
+            counts["linked"] += 1
+            counts["with_" + kind] += 1
             if kind == "dedicated":
                 agreement[_agreement(scope[2], suggested, choices)] += 1
+        if kind != "dedicated":
+            continue
+        _direction_turn(directions, owners[version], scope, trace, suggested, choices, tasks, daily_observations)
+        # 先看当日独立观测回执，再看选用。不能因已经选用了才把该轮加入分母。
+        observation = daily_observations.get((scope, stamp // DAY))
+        if observation is None or observation > stamp:
+            counts["missing"] += 1
+            counts["selected_without_observation"] += int(linked)
+            continue
+        counts["observed"] += 1
+        observed_turns[scope, trace] = stamp
+        daily["observed"] += 1
+        if linked:
+            counts["selected"] += 1
+            daily["selected"] += 1
+            # 先逐个核实完整顺序，再按轮次取并集，不能把不同方法的选用、执行和交付拼在一起。
+            progress = set()
+            for method, choice in choices.items():
+                progress.update(_selected_progress(tasks[scope, trace, ("workflow", method)], choice))
+            counts.update(progress)
+            daily.update(progress)
 
-    comparable = sum(linked.values())
-    agreement["full_rate"] = _rate(agreement["full"], linked["dedicated"] - agreement["unknown"])
-    return dict(available=len({s[0] for s in eligible}), observable=len({s[0] for s in eligible if s in enabled}),
-                reporting=len(reporting), dedicated=hints["dedicated"], general=hints["general"],
-                read_suggested=reads["same"], read_other=reads["other"], read_without_hint=reads["unprompted"],
-                read_rate=_rate(reads["same"], hints["dedicated"]),
-                linked=comparable, with_dedicated=linked["dedicated"], with_general=linked["general"],
-                without_hint=linked["other"], unlinked=len(selected) - comparable,
-                prompt_coverage=_rate(linked["dedicated"], comparable), agreement=agreement)
+    def prompts_summary(counts):
+        """按互斥的提示类型还原本版请求总数，供总览和各方向共用。"""
+        submissions = counts["dedicated"] + counts["general"] + counts["other"]
+        return dict(submissions=submissions, dedicated=counts["dedicated"], general=counts["general"],
+                    other=counts["other"], dedicated_rate=_rate(counts["dedicated"], submissions),
+                    read_suggested=counts["read_suggested"], linked=counts["linked"],
+                    with_dedicated=counts["with_dedicated"])
+
+    versions, total = [], Counter()
+    for version in reversed(studio_catalog.SUPPORTED_VERSIONS):
+        if version in installed:
+            total.update(by_version[version])
+            summary = prompts_summary(by_version[version])
+            for name in entries[version]:
+                directions[name]["submissions"] += summary["submissions"]
+                if name in owners[version]:
+                    projects[name].update(observed[version])
+            versions.append(dict(framework=version, available=len(installed[version]),
+                                 reporting=len(reporting[version]), observable=len(observed[version]),
+                                 **summary))
+    comparable = total["linked"]
+    after_hint = {key: total[key] for key in ("observed", "missing", "selected", "selected_without_observation",
+                                              "started", "executed", "delivered")}
+    after_hint["selection_rate"] = _rate(total["selected"], total["observed"])
+    agreement["full_rate"] = _rate(agreement["full"], total["with_dedicated"] - agreement["unknown"])
+    route = dict(available=len(set().union(*installed.values())), observable=len(set().union(*observed.values())),
+                reporting=len(set().union(*reporting.values())), versions=versions, **prompts_summary(total),
+                read_other=reads["other"], read_without_hint=reads["unprompted"],
+                read_rate=_rate(total["read_suggested"], total["dedicated"]), with_general=total["with_general"],
+                without_hint=total["with_other"], unlinked=len(selected) - comparable,
+                prompt_coverage=_rate(total["with_dedicated"], comparable), agreement=agreement, after_hint=after_hint)
+    # 各方向按所在版本计算可比请求和项目。六类的项目数沿用能力清单，避免混用轮次和项目。
+    fields = ("submissions", "dedicated", "observed", "selected", "started")
+    direction_rows = [dict(asset_id=name, observable=len(projects[name]), adopted=len(totals.adoption["direction", name]),
+                           **{key: counts[key] for key in fields}) for name, counts in directions.items()]
+    categories = _category_turns(tasks, observed_turns)
+    categories["skill"] = dict(submissions=route["submissions"], dedicated=total["skill_hints"])
+    categories["workflow"] = dict(submissions=route["submissions"], dedicated=route["dedicated"],
+                                  observed=after_hint["observed"], selected=after_hint["selected"],
+                                  started=after_hint["started"])
+    return route, by_day, by_version, dict(directions=direction_rows, categories=categories)
 
 
-def _evidence(totals, active, uncertain, audit, records):
-    workflows, editor_checks, actions = defaultdict(list), defaultdict(list), {}
+def _evidence(totals, active, uncertain, audit, records, actions, catalog):
+    """只汇总筛选范围内的记录，操作终态按完整配对证据复核。"""
+    workflows, editor_checks = defaultdict(list), defaultdict(list)
     tasks, deliveries = defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(list))
     outcomes, observations = defaultdict(Counter), set()
+    daily_observations = {}
     for scope, event in records:
         pid, workspace, version = scope
         kind, data, stamp = event["kind"], event["data"], event["observed_at"]
         classification = event["classification"]
-        if (classification != "cross-group" and kind == "usage" and data.get("action_operation")
-                and (data.get("source") == "editor" or not version)):
-            actions[scope[:2], data["operation"], data["action_operation"]] = version, data["outcome"]
         if scope in uncertain or studio_catalog.items_for(version) is None:
             continue
         if kind == "usage" and data.get("entry") == "skill" and data["outcome"] == "executed":
@@ -406,6 +562,8 @@ def _evidence(totals, active, uncertain, audit, records):
         elif data["category"] == "check":
             if data["asset_id"] == "studio" and stage == "observation" and outcome == "enabled":
                 observations.add((scope, trace))
+                key = scope, stamp // DAY
+                daily_observations[key] = min(stamp, daily_observations.get(key, stamp))
             if stage == "execute":
                 outcomes[data["asset_id"]][outcome] += 1
             if data["asset_id"] == "delivery-stop":
@@ -416,15 +574,47 @@ def _evidence(totals, active, uncertain, audit, records):
             if asset:
                 tasks[scope, trace, (category, asset)][stage].append((stamp, outcome))
 
-    routing = _routing(active, uncertain, totals.enabled, workflows, tasks)
     unmatched = _actions(totals, workflows, editor_checks, actions, observations)
     reviews, roles, genres = _milestones(totals, tasks)
+    routing, by_day, by_version, comparison = _routing(
+        active, uncertain, totals, workflows, tasks, daily_observations, catalog)
     return dict(reviews=reviews, roles=roles, genres=genres, checks=_checks(outcomes, deliveries),
-                routing=routing), unmatched
+                routing=routing, comparison=comparison), unmatched, by_day, by_version
 
 
-def _coverage(projects, active, uncertain, unapproved, audit, totals):
-    catalog = studio_catalog.items_for(studio_catalog.SUPPORTED_VERSIONS[-1])
+def _overview(totals, active_days, uncertain, by_day, by_version, since, until):
+    """按 UTC 日和正式版本分别去重。项目可跨天、跨版本出现，不能把各行相加当作总数。"""
+    observable, adopted = defaultdict(set), defaultdict(set)
+    versions = set()
+    for scope, days in active_days.items():
+        pid, _, version = scope
+        if scope in uncertain or studio_catalog.items_for(version) is None:
+            continue
+        versions.add(version)
+        if scope not in totals.enabled:
+            continue
+        observable[version].add(pid)
+        used = totals.adopted_days.get(scope, set())
+        if used:
+            adopted[version].add(pid)
+        for day in days.intersection(totals.enabled[scope]):
+            observable[day].add(pid)
+            if day in used:
+                adopted[day].add(pid)
+
+    def sample(key, counts):
+        return dict(submissions=counts["dedicated"] + counts["general"] + counts["other"],
+                    dedicated=counts["dedicated"], observed=counts["observed"], selected=counts["selected"],
+                    started=counts["started"], observable=len(observable[key]), adopted=len(adopted[key]))
+
+    return dict(daily=[dict(date=(date(1970, 1, 1) + timedelta(days=d)).isoformat(), **sample(d, by_day[d]))
+                       for d in range(since // DAY, until // DAY + 1)],
+                versions=[dict(framework=v, **sample(v, by_version[v]))
+                          for v in reversed(studio_catalog.SUPPORTED_VERSIONS) if v in versions])
+
+
+def _coverage(projects, active, uncertain, unapproved, audit, totals, catalog):
+    """用指定目录计算覆盖。旧版未提供的类别没有条目，不能按空集合判为完整覆盖。"""
     by_category = {name: {item for item in catalog if item[0] == name} for name in CATEGORIES}
     coverage = defaultdict(Counter)
     teams, rows = defaultdict(Counter), []
@@ -457,7 +647,7 @@ def _coverage(projects, active, uncertain, unapproved, audit, totals):
             coverage[item][state] += 1
             coverage[item]["observable"] += item in observable
         for category, members in by_category.items():
-            state = ("available" if members <= available else "partial" if members & known else
+            state = ("available" if members and members <= available else "partial" if members & known else
                      "unknown" if pending else "unsupported")
             coverage[category][state] += 1
             coverage[category]["observable"] += bool(members & observable)
@@ -465,7 +655,8 @@ def _coverage(projects, active, uncertain, unapproved, audit, totals):
                  "unsupported" if known <= by_category["skill"] else "partial")
         gaps["unknown_version"] += unknown
         gaps["unverified"] += bool(scopes & uncertain)
-        gaps["unsupported"] += state == "unsupported"
+        # 仅有技能的早期版本能完整覆盖当版目录，仍须在观测缺口中说明缺少其他五类。
+        gaps["unsupported"] += bool(known) and known <= by_category["skill"]
         gaps["partial"] += state == "partial"
         gaps["unapproved"] += bool(scopes & unapproved)
         gaps["unobserved"] += not observable
@@ -496,15 +687,23 @@ def _coverage(projects, active, uncertain, unapproved, audit, totals):
                 categories=categories, items=items, projects=rows, teams=groups, gaps=gaps)
 
 
-def summarize(projects, events, since, until):
-    """输入为完成权限过滤的候选项目与已校验事件，含旧版按 UTC 日累计的 usage.count。"""
+def summarize(projects, events, since, until, *, framework=""):
+    """单版按当版目录核对。全部版本沿用最新目录，版本待核实的记录只列缺口，不授予能力。"""
     index = {p["id"]: {"id": p["id"], "name": p["name"], "team": p["team"]} for p in projects}
-    active, enabled, uncertain, unapproved, audit, records = _window(index, events, since, until)
+    active, active_days, enabled, uncertain, unapproved, audit, records, actions, versions = _window(
+        index, events, since, until, framework)
+    options = [v for v in reversed(studio_catalog.SUPPORTED_VERSIONS) if v in versions]
+    if UNKNOWN_FRAMEWORK in versions:
+        options.append(UNKNOWN_FRAMEWORK)
+    catalog_version = framework if framework in studio_catalog.SUPPORTED_VERSIONS else studio_catalog.SUPPORTED_VERSIONS[-1]
     totals = _Totals(enabled)
-    evidence, unmatched = _evidence(totals, active, uncertain, audit, records)
-    result = _coverage(index, active, uncertain, unapproved, audit, totals)
+    catalog = studio_catalog.items_for(catalog_version)
+    evidence, unmatched, by_day, by_version = _evidence(totals, active, uncertain, audit, records, actions, catalog)
+    overview = _overview(totals, active_days, uncertain, by_day, by_version, since, until)
+    result = _coverage(index, active, uncertain, unapproved, audit, totals, catalog)
     result["gaps"].update(unmatched_actions=unmatched, first_read_at=totals.first_read)
     daily, weekly = totals.trends()
-    return dict(since=since, until=until, **result, **evidence, daily=daily, weekly=weekly,
+    return dict(since=since, until=until, framework=framework, frameworks=options, catalog_framework=catalog_version,
+                **result, **evidence, overview=overview, daily=daily, weekly=weekly,
                 cross_group=[row for key, row in sorted(audit.items()) if key[0] == "cross-group"],
                 unclaimed=[row for key, row in sorted(audit.items()) if key[0] == "unclaimed"])

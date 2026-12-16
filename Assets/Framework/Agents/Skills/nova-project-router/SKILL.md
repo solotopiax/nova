@@ -5,7 +5,7 @@ description: Use when 处理 Nova 消费项目的日常任务，包括普通代�
 
 # Nova 项目任务路由
 
-触发后先读取当前 Framework 的 [Docs/START_HERE.md](../../../Docs/START_HERE.md)，作为所有 `nova-project-*` Skill 的共同底线。用户只要求继续上次 Framework 升级验收时，直接进入该任务的只读分支，核对已有反馈审查证据。其他任务定位到已接入的工程后，按[反馈审查说明](../../../Docs/Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)分别核对五项钩子定义、实际配置的脚本与当前包是否一致，以及宿主中的授权和启用状态。返回 `blocked` 时暂停，按结果等成员完成授权和开启，或明确选择当天暂缓。成员决定前应知道，启用后普通业务请求也会登记开始和收尾，正文留在本机。[可查看的记录](../../../Docs/Onboarding/NOVA_ISSUES.md#在维护台查看协作记录)
+触发后先读取当前 Framework 的 [Docs/START_HERE.md](../../../Docs/START_HERE.md)，作为所有 `nova-project-*` Skill 的共同底线。用户只要求继续上次 Framework 升级验收时，直接进入该任务的只读分支，核对已有反馈审查证据，不恢复业务任务。其他 Codex 任务每次开始或恢复时，先按[反馈审查说明](../../../Docs/Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)运行 `--task-start`。五项授权、启用和脚本检查全部通过后再继续。未通过或无法核实时暂停，只处理钩子所需的准备、授权、诊断和修复，或只读核验已有回执。告知成员，启用后普通业务请求也会登记开始、收尾和实际观察到的操作结果，正文留在本机。[可查看的记录](../../../Docs/Onboarding/NOVA_ISSUES.md#在维护台查看协作记录)
 
 再读取 [references/contract.json](references/contract.json)，然后只读当前消费项目和 Framework 包内 [Docs/INDEX.md](../../../Docs/INDEX.md)。交付所选任务、可执行范围和下一步。若在本轮确认主框架或实际解析的 Nova 扩展包存在问题，按[问题提交与回执](../../../Docs/Onboarding/NOVA_ISSUES.md#提交已确认的框架问题)核对授权，每项问题独立提交，并用各自的 `report_id` 查询状态。
 
@@ -32,6 +32,8 @@ description: Use when 处理 Nova 消费项目的日常任务，包括普通代�
 
 | 用户词 | 必须确认 |
 |---|---|
+| 全量导表、仅导数据或代码、刷新 UI 和声音数据、重复构建 | 先核对[日常批次](../nova-project-configure-pipeline/SKILL.md#直接复用日常批次)。单表须精确命中已保存选区，否则走原模块。已保存的构建或热更批次仍走相应预检。Router 只选路 |
+| 列出可用步骤、复用不同批次的步骤、检查产物、接入项目专用步骤 | [组合现有步骤和定制步骤](../nova-project-configure-pipeline/SKILL.md#组合现有步骤和定制步骤)，只查询时不保存、不运行 |
 | Android 新工程导入 MainDemo、Build Profiles 列表为空 | 按[首装工程文件](../../../Docs/Onboarding/PROJECT_STRUCTURE.md#首装收尾的工程文件)核对项目自有 Android Build Profile。检查交就绪操作，补齐交[入口场景操作](../nova-project-setup-entry-scene/SKILL.md) |
 | 新建 Nova 项目 / 开始做游戏 / 开工准备 | 按 PROJECT_STRUCTURE 的[三工具基线](../../../Docs/Onboarding/PROJECT_STRUCTURE.md#configpipifyplugpals-基线) 配置并实际使用 Config（ConfigMaster）、Pipify、PlugPals；缺项转既有入口。完整落实 MainDemo 八项动作，先准备本地环境、固定 Resources、配置/导出，再验证并开展依赖业务；不以体量小或单机裁减。缺外部物料按 NA-002 的启动底线准备，服务失败不得卡住本地游戏；交接 Editor 与目标手机的启动验收。已有项目局改不自动迁移，HybridCLR 包、安装、启用、产物和运行分别判断 |
 | PSD / PSB / PSD2UGUI / AI 转界面 | 查询、设计源同步、树编辑、生成或导图、AI识别/应用分别定位；先读取包与配置来源、persistentId和输出记录，普通生成不默认运行AI；业务UIView接入继续既有页面Skill |

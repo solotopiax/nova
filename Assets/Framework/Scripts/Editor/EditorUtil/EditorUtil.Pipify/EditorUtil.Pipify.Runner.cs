@@ -83,6 +83,8 @@ namespace NovaFramework.Editor
                     string mode = frozenMaster.CurrentDevelopMode.ToString();
                     string currentStep = "workspace";
                     var buildState = new PipifyBuildState { LatestArtifact = checkpoint?.RestoreArtifact() };
+                    // 仅在本轮内存中共享结果。窗口的上传检查点仍只恢复其专用构建身份。
+                    var values = new Dictionary<string, PipifyStepValues.Value>(StringComparer.Ordinal);
                     s_IsRunning = true;
                     // 不冻结 Domain Reload 也不进入 Asset Editing：
                     // LockReloadAssemblies 期间 SBP BuildCache 看到的 .bytes contentHash 不会随 ImportAsset 同步刷新，
@@ -113,6 +115,7 @@ namespace NovaFramework.Editor
                                 settings,
                                 overrides);
 
+                            var stepValues = new PipifyStepValues(values, i);
                             PipifyContext ctx = new PipifyContext
                             {
                                 BatchName = batch.Name,
@@ -120,6 +123,7 @@ namespace NovaFramework.Editor
                                 TotalSteps = batch.Items.Count,
                                 Reporter = reporter,
                                 CancellationToken = ct,
+                                Values = stepValues,
                                 BuildState = buildState
                             };
 
@@ -186,6 +190,7 @@ namespace NovaFramework.Editor
                             }
                             finally
                             {
+                                stepValues.Close();
                                 if (followingDevelopmentBuild.HasValue)
                                 {
                                     EditorUserBuildSettings.development = previousDevelopmentBuild;

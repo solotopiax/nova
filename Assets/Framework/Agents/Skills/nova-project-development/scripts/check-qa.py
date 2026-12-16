@@ -223,7 +223,7 @@ def review_check(requirement, check, scope_file, results_file):
     return item
 
 
-def evaluate(scope_file, results_file, expected_build=None):
+def evaluate(scope_file, results_file, expected_build=None, *, association=None):
     """根据范围、同版结果与缺项给出本次阻断项的总体结论。"""
     scope_file = Path(scope_file).resolve()
     results_file = Path(results_file).resolve()
@@ -286,6 +286,16 @@ def evaluate(scope_file, results_file, expected_build=None):
         report["status"] = "ready"
     elif not blocking_statuses:
         report["reason"] = "清单里只有建议项，未定义可据以放行的阻断条件"
+    # 只关联任务本来已绑定的、同版且附证的单一方法。关联失败仍保留普通 QA 结论。
+    if association is not None and report["status"] in ("ready", "failed"):
+        turn = scope.get("studioTurn")
+        links = [row.get("studio") for row in scope["requirements"]]
+        if (isinstance(turn, str) and re.fullmatch("[a-f0-9]{32}", turn) and results.get("studioTurn") == turn
+                and all(isinstance(link, dict) and link.get("category") == "workflow"
+                        and isinstance(link.get("id"), str) and link["id"] == links[0]["id"] for link in links)
+                and all(item.get("evidenceAvailable") and item["status"] in ("met", "missed")
+                        for item in report["items"])):
+            association.append((turn, links[0]["id"]))
     return report
 
 
@@ -298,7 +308,8 @@ def main():
     parser.add_argument("--delivery-child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        report = evaluate(args.scope, args.results, args.build)
+        association = []
+        report = evaluate(args.scope, args.results, args.build, association=association)
     except (OSError, ValueError, RuntimeError) as error:
         report = {"status": "invalid", "reason": str(error)}
     print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -307,7 +318,8 @@ def main():
         try:
             helper = Path(__file__).resolve().with_name("studio_observation.py")
             runpy.run_path(str(helper))["observe"](
-                __file__, "check", "qa", "execute", report["status"], inputs=(args.scope, args.results))
+                __file__, "check", "qa", "execute", report["status"], inputs=(args.scope, args.results),
+                qa_link=association[0] if association else None)
         except Exception:
             pass  # 单独复制、未授权或账本暂不可用时仍按原有结果交付。
     return {"ready": 0, "not_assessed": 1, "failed": 1, "invalid": 2}[report["status"]]

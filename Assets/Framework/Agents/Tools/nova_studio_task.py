@@ -147,7 +147,7 @@ def _plan(binding, requirement):
     return []
 
 
-def prepare(root, scope, results=None):
+def prepare(root, scope, results=None, *, latest=None):
     """核对现有任务的整批材料。返回值只保留轮次、目录条目、阶段、结果和幂等调用号。"""
     scope = _material(root, scope)
     plan = qa.read_document(scope)
@@ -203,9 +203,48 @@ def prepare(root, scope, results=None):
         invocation = uuid.uuid5(uuid.UUID(hex=turn), str(attempt)).hex
         rows.extend((category, asset, stage, outcome, invocation) for stage, outcome in events + outcomes)
         attempts[pair] = attempt + int(bool(outcomes))
+        if latest is not None and category in ("workflow", "role", "review"):
+            # 复核即使缺证也覆盖上一次的本地建议。缺证本身不生成执行或交付事件。
+            if category != "review" or binding["applicable"]:
+                latest[pair] = outcomes[-1][1] if outcomes else "pending"
     if not attempts:
         raise ValueError("请在任务清单中明确绑定制作条目")
     return turn, rows
+
+
+def follow_up(latest):
+    """只返回本地接手建议。读取已核对的条目和本版手册，不从候选或反馈状态推断结果。"""
+    if not latest:
+        return []
+    workflows = {}
+    if any(category == "workflow" for category, _ in latest):
+        try:
+            script = SCRIPTS / "find-studio.py"
+            references = SCRIPTS.parent / "references"
+            guide = references / "studio-workflows.md"
+            if script.resolve() == script and guide.resolve() == guide and guide.stat().st_size <= 256 << 10:
+                workflows, _ = _load(script)._read_guide(references, "workflows")
+        except (OSError, ValueError, ImportError, RuntimeError, AttributeError):
+            pass  # 缺少随包手册时仍保留原核对结果。
+    tips = {
+        "workflow": {"pending": "尚无本次有效结果。先核对同版观察和附件，保留待验项。",
+                     "failed": "本项未达标。保留重现步骤与实际结果，修正后复测，暂不交付。",
+                     "success": "本项执行达标。需要交付时先核对约定里程碑与接手人确认。",
+                     "milestone": "本项里程碑已有确认。若仍有后续目标，再核对衔接条件。"},
+        "review": {"pending": "本项尚未取得评审结论。", "uncertain": "先补齐评审依据。",
+                   "returned": "保留退回原因，修正后交回复评。", "passed": "本项通过，其他应评项分别核对。"},
+        "role": {"pending": "核对交付件和接收方同版确认单。", "accepted": "本项交接有据，独立复核另验。"}}
+    advice = []
+    for (category, asset), result in latest.items():
+        row = dict(category=category, id=asset, result=result, advice=tips[category][result])
+        entry = workflows.get(asset) if category == "workflow" else None
+        if entry and len(entry.cells) == 6:
+            if result == "pending":
+                row["acceptance"] = entry.cells[3]
+            else:
+                row["conditions"] = entry.cells[4]
+        advice.append(row)
+    return advice
 
 
 def main():
@@ -218,7 +257,8 @@ def main():
     args = parser.parse_args()
     try:
         root = args.project.resolve()
-        turn, rows = prepare(root, args.scope, args.results)
+        latest = {}
+        turn, rows = prepare(root, args.scope, args.results, latest=latest)
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
         print(f"无法核对制作条目，{error}", file=sys.stderr)
         return 2
@@ -226,12 +266,16 @@ def main():
     if args.record:
         state = "skipped"
         try:
-            if rows and _load(TOOLS / "nova_studio.py").record_many(__file__, rows, trace=turn, root=root):
+            pending = {asset for (category, asset), outcome in latest.items()
+                       if category == "workflow" and outcome == "pending"}
+            if rows and _load(TOOLS / "nova_studio.py").record_many(
+                    __file__, rows, trace=turn, root=root, pending=pending):
                 state = "recorded"
         except Exception:
             # 即使旧包缺模块或本地账本不可用，也只跳过观测，禁止把错误详情带入队列。
             pass
-    print(json.dumps({"status": state, "events": [row[:4] for row in rows]}, ensure_ascii=False))
+    print(json.dumps({"status": state, "events": [row[:4] for row in rows],
+                      "followUp": follow_up(latest)}, ensure_ascii=False))
     return 0
 
 

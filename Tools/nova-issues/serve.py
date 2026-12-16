@@ -5,6 +5,7 @@ import argparse
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from getpass import getpass
+import gzip
 import hashlib
 import hmac
 from http import cookies
@@ -40,8 +41,9 @@ from maintenance import DatabaseMaintenance, DiskCleanupBusy, backup, database_f
 from report_time import beijing_day
 from monitor import LATEST_FRAMEWORK_PACKAGE, REPORTING_DEFECTS, Monitor
 from diagnostic_export import ExportError, write_diagnostics
+from automation_diagnostics import read_automation_diagnostics
 from protocol import (
-    InvalidInput, MAINTAINER_ISSUE_STATES, UUID, enum, int_range, key, label, obj, records, validate_event,
+    InvalidInput, MAINTAINER_ISSUE_STATES, UUID, VERSION, enum, int_range, key, label, obj, records, validate_event,
     validate_operation_batch, validate_play_batch,
 )
 from registries import REGISTRIES, RegistryVersions, package_version
@@ -97,7 +99,7 @@ def runtime_revision(assets=None, descriptions=None, modules=None, notes=None):
     """用服务端源码和实际加载的 Web 内容生成可核对的版本标识。"""
     digest = hashlib.sha256()
     for name in ("serve.py", "operations.py", "monitor.py", "patrol_rules.py", "patrol_report.py", "patrol_versions.py", "version_health.py", "report_time.py", "identity.py", "database.py", "maintenance.py", "capacity_monitor.py", "project_diagnostics.py", "diagnostic_export.py",
-                 "work_calendar.py", "calendar_update.py", "heartbeat_store.py", "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py",
+                 "work_calendar.py", "calendar_update.py", "heartbeat_store.py", "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py", "workflow_improvements.py",
                  "compilation_review.py", "studio.py", "studio_catalog.py", "studio_metrics.py", "studio-catalog.json", "studio-events.json"):
         digest.update(hashlib.sha256((ROOT / name).read_bytes()).digest())
     if assets is None:
@@ -299,7 +301,30 @@ class NovaIssuesServer(HTTPServer):
         self.cleanup_lock = threading.Lock()
         self.db_error_times = {}
         self.db_error_lock = threading.Lock()
+        self.usage_warm_lock = threading.Lock()
+        self.usage_warm_job = None
+        self.usage_warm_after = 0
         super().__init__(address, Handler)
+
+    def prepare_usage_views(self, view, through):
+        """只在维护台有人访问时准备两个默认视图。所有会话共用一个任务，不排队补算过时的页面。"""
+        with self.usage_warm_lock:
+            if time.monotonic() < self.usage_warm_after or (self.usage_warm_job and not self.usage_warm_job.done()):
+                return
+            self.usage_warm_after = time.monotonic() + 10
+            self.usage_warm_job = self.pool.submit(self._warm_usage_views, view, through)
+
+    def _warm_usage_views(self, view, through):
+        """沿用页面查询自身的版本、时间窗和筛选校验。当前栏由前台请求加载，后台不触碰已读进度。"""
+        try:
+            if view != "usage":
+                self.database.list_usage_timeline(30, play_view="grouped", through=through)
+            if view != "analysis":
+                self.database.usage_analysis(14, through=through)
+            if view != "usage":
+                self.database.usage_timeline_options(30, through=through)
+        except Exception as error:
+            service_log(f"后台准备使用统计失败，页面将按需查询，出错位置 {error_location(error)}。", sys.stderr)
 
     def latest_framework_version(self):
         """从包仓库目录取 Nova 框架最新版本，短时缓存供版本滞后诊断使用。"""
@@ -352,6 +377,8 @@ class NovaIssuesServer(HTTPServer):
             self.slots.release()
 
     def server_close(self):
+        with self.usage_warm_lock:
+            self.usage_warm_after = float("inf")
         super().server_close()
         self.monitor.close()
         self.maintenance.close()
@@ -375,8 +402,31 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, status, payload, content_type="application/json; charset=utf-8", headers=()):
         content = payload if isinstance(payload, bytes) else json.dumps(
             payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        # 只压缩维护台的文本资源和大查询。登录、凭据、附件及上报回执沿用原传输方式。
+        if status == 200 and len(content) >= 4096 and not headers:
+            path = urlsplit(self.path).path
+            asset = path in self.server.assets and content_type.startswith("text/")
+            resource = path.removeprefix("/api/maintainer/")
+            query = (resource != path and resource != "api-tokens" and content_type.startswith("application/json")
+                     and (self.command == "GET" or resource in ("issues", "usage", "usage-timeline", "usage-analysis")))
+            if asset or query:
+                headers = (("Vary", "Accept-Encoding"),)
+                if self.accepts_gzip():
+                    content = gzip.compress(content, compresslevel=1)
+                    headers += (("Content-Encoding", "gzip"),)
         self.reply_headers(status, content_type, len(content), headers)
         self.wfile.write(content)
+
+    def accepts_gzip(self):
+        """浏览器明确允许 gzip 时才启用；未声明、禁用或权重无效时返回原文。"""
+        for value in self.headers.get("Accept-Encoding", "").lower().split(","):
+            name, sep, weight = value.strip().partition(";")
+            if name.strip() == "gzip":
+                if not sep:
+                    return True
+                match = re.fullmatch(r"\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*", weight)
+                return bool(match and float(match[1]) > 0)
+        return False
 
     def reply_headers(self, status, content_type, length, headers):
         if self.remote_action:
@@ -1064,13 +1114,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "studio":
             query = parse_qs(url.query)
+            version = query.get("framework", [""])
+            if len(version) != 1:
+                raise InvalidInput("一次只能查看一个 Nova 版本。")
             period = query.get("days", ["30"])[0]
             if len(period) > 3 or not period.isdecimal():
                 raise InvalidInput("时间范围无效。")
             project = key(query["project"][0]) if "project" in query else ""
             team = label(query["team"][0], 100) if "team" in query else ""
             self.reply_found(studio.report(self.server.monitor, int_range(int(period), 1, RECENT_REPORT_DAYS),
-                                           project=project, team=team))
+                                           project=project, team=team, framework=version[0]))
             return
         if method == "GET" and path in ("changes", "page"):
             query = parse_qs(url.query)
@@ -1084,6 +1137,13 @@ class Handler(BaseHTTPRequestHandler):
                                        activity_positions(query, "after"), activity_positions(query, "seen"), known)
             maintenance = self.server.maintenance
             result["patrol_at"] = self.server.monitor.last_patrol
+            # 只有项目页订阅版本变化。心跳巡检单独推进时不重读项目快照或清除未读。
+            previous = query.get("project_patrol_at", [None])[0]
+            if view == "projects" or (view == "changes" and previous is not None
+                                      and previous != str(result["patrol_at"] or 0)):
+                snapshot = self.server.monitor.snapshot(board=True, include_versions=True)
+                result["patrol_at"] = snapshot["generated_at"]
+                result["project_frameworks"] = snapshot["project_frameworks"]
             result["patrol"] = self.server.monitor.metrics
             result["full_patrol_at"] = result["patrol"]["full_at"]
             result["calendar_warning"] = self.server.monitor.calendar_warning
@@ -1091,6 +1151,7 @@ class Handler(BaseHTTPRequestHandler):
             if view in ("issues", "workbench"):
                 result["assignees"] = sorted(self.server.accounts)
             self.reply(200, result)
+            self.server.prepare_usage_views(view, result["activity"]["latest"])
             return
         timeline = path in ("usage-timeline", "usage-timeline-options")
         if ((method == "GET" and (timeline or path in ("overview", "usage", "usage-analysis", "usage-occurrences"))) or
@@ -1230,8 +1291,28 @@ class Handler(BaseHTTPRequestHandler):
                 if len(stamp) != 1 or not re.fullmatch(r"[0-9]{1,12}", stamp[0]):
                     raise InvalidInput("协作记录窗口的截止时间无效。")
                 as_of = int_range(int(stamp[0]), 1, int(time.time()))
-            result = db.workflow_page(key(match[1]), key(trace, UUID) if trace else "", requested_page(query) or (1, 50),
-                                      workspace=key(workspace, UUID) if workspace else "", gap=gap, as_of=as_of)
+            project = key(match[1])
+            if "improvements" in query:
+                # 仅在用户展开时计算整个窗口。范围与协作记录一致，不能拿局部筛选伪装全项目。
+                if query["improvements"] != ["1"] or query.keys() - {"improvements", "as_of"}:
+                    raise InvalidInput("改进分析只支持指定截止时间。")
+                through = as_of or int(time.time())
+                with db.connect() as connection:
+                    connection.execute("BEGIN")
+                    if not connection.execute("SELECT 1 FROM projects WHERE id=? AND screened=0", (project,)).fetchone():
+                        raise HttpError(404, "没有找到对应项目。")
+                    result = read_automation_diagnostics(connection, project, through - RECENT_REPORT_DAYS * 86400,
+                                                         through, {"activity": ()}, project_scope=True)
+                self.reply(200, result["improvements"])
+                return
+            framework = ""
+            if "framework" in query:
+                if not trace or not workspace or len(query["framework"]) != 1:
+                    raise InvalidInput("请在查看单个工作区任务时指定一个版本。")
+                framework = key(query["framework"][0], VERSION)
+            result = db.workflow_page(project, key(trace, UUID) if trace else "", requested_page(query) or (1, 50),
+                                      workspace=key(workspace, UUID) if workspace else "", gap=gap, as_of=as_of,
+                                      framework=framework)
             if result is None:
                 raise HttpError(404, "没有找到对应项目。")
             for item in result.get("gaps", ()):

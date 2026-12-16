@@ -53,14 +53,13 @@ namespace NovaFramework.Editor
             /// <param name="document">可能同时包含项目和框架钩子的配置。</param>
             /// <param name="folder">本机反馈脚本目录，用于还原完整的平台命令。</param>
             /// <param name="owned">按事件和 Unity MCP 条目分别索引的原始处理器。</param>
-            /// <param name="feedbackDigest">已识别的反馈脚本摘要，尚无该类钩子时为空。</param>
-            /// <param name="monitoringDigest">已识别的 Unity MCP 观察脚本摘要，尚无该条目时为空。</param>
+            /// <param name="digests">每个 Nova 事件的受管脚本摘要，兼容旧版五项共用脚本。</param>
             /// <returns>配置结构有效、所有疑似 Nova 的条目都能唯一归属时返回 true。</returns>
             private static bool TryCollectCodexHooks(JObject document, string folder, out Dictionary<string, JObject> owned,
-                out string feedbackDigest, out string monitoringDigest)
+                out Dictionary<string, string> digests)
             {
                 owned = new Dictionary<string, JObject>(StringComparer.Ordinal);
-                feedbackDigest = monitoringDigest = null;
+                digests = new Dictionary<string, string>(StringComparer.Ordinal);
                 if (document["hooks"] == null)
                     return true;
                 if (document["hooks"] is not JObject hooks || !HasValidCodexHookGroups(hooks))
@@ -111,14 +110,7 @@ namespace NovaFramework.Editor
                     if (owned.ContainsKey(key))
                         return false;
                     owned.Add(key, handler);
-                    if (monitor.Success)
-                        monitoringDigest = digest;
-                    else
-                    {
-                        if (feedbackDigest != null && digest != feedbackDigest)
-                            return false;
-                        feedbackDigest = digest;
-                    }
+                    digests.Add(key, digest);
                 }
                 return true;
             }

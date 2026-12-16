@@ -73,9 +73,9 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 
 用项目里的说法直接描述想得到的结果。比如“看看玩家为什么找不到重试”会用[试玩与交互](Skills/nova-project-game-playtest-ux/SKILL.md)分析行为，“把重试按钮往上移”直接走[界面更新](Skills/nova-project-update-ui-view/SKILL.md)。如果接着说“那下版该怎么测”，结合前面的目标和版本继续，无需重复填表。
 
-下表的九个游戏制作入口各自解决一个问题。它们共用[制作手册](Skills/nova-project-development/references/studio-workflows.md)和[查询工具](Skills/nova-project-development/scripts/find-studio.py)，按需使用相关岗位、品类卡、模板与评审。选择方法只决定怎样推进。要求实施时沿用原工程操作和验收要求，单人自查与团队独立复核分别记录。
+下表的九个游戏制作入口各自解决一个问题。它们共用[制作手册](Skills/nova-project-development/references/studio-workflows.md)和[查询工具](Skills/nova-project-development/scripts/find-studio.py)，按需使用相关岗位、品类卡、模板与评审。先对照候选用途和[本轮要交付的结果](../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md#从玩家目标开始)，文件名和候选编号都不能单独决定要做什么。要求实施时沿用原工程操作和验收要求，单人自查与团队独立复核分别记录。
 
-直接读手册或查候选均可离线进行。明确采用某项方法时，可用正式编号加 `--kind workflows --select`。只在已提供本轮匿名编号时附加 `--turn <匿名编号>`。是否记录按[制作观测授权](../Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)决定。名称出现在提示中、实际选用方法和完成交付分别核对。
+直接读手册或查候选均可离线进行。明确采用某项方法时，可用正式编号加 `--kind workflows --with-skill --select` 一次取得所属入口和方法。已读过入口时可省略 `--with-skill`。只在已提供本轮匿名编号时附加 `--turn <匿名编号>`。是否记录按[制作观测授权](../Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)决定。名称出现在提示中、实际选用方法和完成交付分别核对。
 
 按正式原名和类别查工作流，可同时看到「何时接下一步」和需要时才查的资料。先看本次结果是否已满足要求。只有任务还需要继续、证据符合条件且已获授权时，才进入下一项。
 
@@ -99,7 +99,7 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 | `nova-project-setup-entry-scene` | Operation | 配置入口场景、Build Settings、Nova 根和 Content 职责 | Play |
 | `nova-project-configure-runtime` | Operation | 检查、规范化或修改一个 Master 的三维配置及已开放面板，再正式导出 `ConfigRuntimeSO` | 编译；仅保存不代替 Runtime 导出 |
 | `nova-project-edit-settings` | Operation | 解释或修改已有 Scene、Prefab、普通 SO 的字段与 UnityEvent，并核对保存 | 精确字段与文件保存；游戏行为另验收 |
-| `nova-project-configure-pipeline` | Operation | 创建、克隆或配置已保存 Pipify Batch；按明确意图运行步骤，含可选图集预演/生成/恢复 | 配置保存；运行须有实际步骤/产物或外部证据 |
+| `nova-project-configure-pipeline` | Operation | [复用日常导出](Skills/nova-project-configure-pipeline/SKILL.md#直接复用日常批次)、[查找和组合项目步骤](Skills/nova-project-configure-pipeline/SKILL.md#组合现有步骤和定制步骤)、定位已有构建、创建或调整项目批次，含可选图集预演/生成/恢复 | 目录只读，配置只保存，运行须核对步骤、产物及适用的外部证据 |
 | `nova-project-manage-upm-package` | Operation | 计划、确认并验证单个最新版本安装/升级或 direct dependency 卸载 | UPM 精确解析状态 |
 | `nova-project-upgrade-framework` | Operation | 由包外 UPM 宿主升级 direct Nova Framework，并在重载后验证 Skills 与 MCP 恢复 | 编译 + UPM/Skill/MCP 恢复状态 |
 | `nova-project-export-tables` | Operation | 直接导出当前 TableSettings 的全部或指定代码、数据 | 编译 |

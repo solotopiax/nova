@@ -634,10 +634,59 @@ td.mono { font-size: 0.84rem; }
 .usage-details-table td:is(:nth-child(5), :nth-child(6)) { white-space: nowrap; }
 
 /* ---------- 制作体系 ---------- */
+.studio-indicators .studio-indicator { text-align: left; gap: 0.18rem; }
+.studio-indicators .studio-indicator:hover { border-color: var(--line-strong); background: var(--surface-raise); }
+.studio-indicators .studio-indicator[aria-pressed="true"] {
+  border-color: var(--accent-line); background: linear-gradient(120deg, var(--accent-dim), transparent), var(--surface);
+}
+.studio-indicators .studio-indicator span:first-child { font-size: 0.98rem; color: var(--ink); font-weight: 650; }
+.studio-indicators .studio-indicator strong { font-size: clamp(1.55rem, 2.6vw, 2.1rem); line-height: 1.35; }
+.studio-indicator small { font-size: 0.94rem; font-variant-numeric: tabular-nums; }
+.studio-daily .daily-plot { margin: 1.3rem 1rem 2rem 3.5rem; }
+.studio-daily .plot-day .studio-bar {
+  width: min(62%, 2.25rem); min-height: 3px; background: linear-gradient(var(--accent-2), var(--accent));
+}
+.studio-daily .plot-day[aria-pressed] .studio-bar { background: var(--accent); }
+.studio-daily .plot-day .studio-zero { width: min(55%, 1rem); min-height: 2px; background: var(--muted); }
+.studio-daily .daily-readout { margin-bottom: 0.35rem; font-weight: 600; }
+.studio-details > summary { margin-bottom: 0.75rem; font-size: 1.04rem; }
+.studio-details > summary span { font-size: 0.87rem; font-weight: 400; }
+.studio-details[open] > summary span { display: none; }
+@media (max-width: 720px) {
+  .studio-daily .plot-day .minor-tick, .studio-details > summary span { display: none; }
+  .studio-indicators .studio-indicator span:last-child { font-size: 0.78rem; }
+}
 .studio-page .usage-analysis-dimensions { width: fit-content; margin-bottom: 1rem; }
+.studio-comparison-heading { font-size: 0.85rem; }
+.studio-comparison-heading .studio-views { margin: 0; }
+.studio-comparison p.muted { margin: 0.65rem 0 0.85rem; }
+.studio-comparison table { table-layout: fixed; }
+.studio-comparison :is(th, td) { padding-block: 0.64rem; }
+.studio-comparison td:first-child { font-weight: 600; }
+.studio-comparison th[aria-sort], .studio-comparison-cell.highlight strong { color: var(--accent); }
+.studio-comparison button.studio-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+.studio-comparison button.studio-sort:hover { color: var(--accent); }
+.studio-comparison th[aria-sort] .studio-sort::after { content: " ↓"; }
+.studio-comparison-cell { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.24rem 0.5rem; }
+.studio-comparison-cell strong { font-size: 1rem; }
+.studio-comparison-cell small { font-size: 0.81rem; }
+.studio-comparison-cell progress {
+  appearance: none; width: 100%; height: 0.26rem; border: 0; border-radius: 1rem;
+  overflow: hidden; background: #2b394b; accent-color: var(--accent);
+}
+.studio-comparison-cell progress::-webkit-progress-bar { background: #2b394b; }
+.studio-comparison-cell progress::-webkit-progress-value { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+.studio-comparison-cell progress::-moz-progress-bar { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
 .studio-page .toolbar label { min-width: 0; }
 .studio-page .toolbar :is(select, input) { width: 100%; }
 .studio-page :is(td, th) { font-variant-numeric: tabular-nums; vertical-align: middle; }
+.studio-metric {
+  background: none; border: 0; padding: 0; color: inherit; cursor: help; text-align: inherit;
+  text-decoration: underline dotted var(--muted); text-underline-offset: 0.26em;
+}
+.studio-metric:is(:hover, :focus-visible, [aria-describedby]) { color: var(--accent); text-decoration-color: currentColor; }
+.studio-page td .studio-metric { display: none; }
+.studio-page .usage-operation-hint { white-space: normal; text-align: left; font-weight: 400; }
 .studio-page td:first-child { min-width: 7rem; overflow-wrap: anywhere; }
 .studio-page td code { font-size: 0.8rem; }
 .studio-page p.muted { font-size: 0.88rem; }
@@ -838,6 +887,20 @@ tr:has(.identity-actions) td small { display: block; margin-top: 0.18rem; overfl
 .hook-script-result { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.65rem; }
 .hook-evidence p { margin: 0.35rem 0 0; font-size: 0.9rem; }
 .hook-hint { margin-top: 0.4rem; color: #ffd77a; }
+.hook-execution { margin: 0; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.hook-execution summary { padding: 0; list-style-position: inside; }
+.hook-execution summary span { display: inline-block; max-width: 100%; margin-right: 0.6rem; }
+.hook-last-run { color: var(--ink); font-weight: 500; }
+.hook-last-run time { display: inline-block; }
+.hook-execution ul {
+  list-style: none; margin: 0.5rem 0; padding: 0.35rem 0.75rem;
+  max-width: 24rem; background: var(--bg-soft); border-radius: 6px;
+}
+.hook-execution li {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.15rem 0.6rem;
+  padding: 0.25rem 0;
+}
+.hook-execution p { margin: 0.4rem 0; }
 .hook-check-list {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); list-style: none;
   padding: 0; margin: 0.65rem 0; gap: 0.4rem;
@@ -1551,7 +1614,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 /* 项目巡检卡片使用现有告警颜色，按钮文字同时给出状态。 */
 .project-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0.8rem; }
 .project-card {
-  display: grid; align-content: start; gap: 0.6rem; min-width: 0; padding: 1rem; text-align: left;
+  position: relative; display: grid; align-content: start; gap: 0.6rem; min-width: 0; padding: 1rem; text-align: left;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line);
   border-top: 3px solid var(--rail, var(--faint)); border-radius: var(--radius-sm);
   font-size: 0.85rem; overflow-wrap: anywhere;
@@ -1559,7 +1622,15 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .project-card.severity-healthy { --rail: var(--accent); }
 .project-card:hover { background: var(--surface-raise); border-color: var(--rail, var(--line-strong)); }
 .project-card-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; }
-.project-card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.15rem 0.45rem; }
+.project-card-header {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.15rem 0.45rem;
+  background: none; border: 0; padding: 0; text-align: left; overflow-wrap: anywhere;
+}
+/* 项目入口覆盖整张卡，版本入口独立响应点击与键盘焦点。 */
+.project-card-header::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-sm); }
+.project-framework { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.1rem 0.5rem; }
+.project-framework button.link { position: relative; font-family: system-ui, sans-serif; font-size: 0.82rem; }
+.projects-table .project-framework { display: grid; justify-items: start; }
 .project-card-header strong { font-size: 1rem; }
 .project-card-team { grid-column: 1 / -1; }
 .card-conclusion { color: var(--rail, var(--muted)); }
@@ -1589,6 +1660,9 @@ dd { margin: 0; overflow-wrap: anywhere; }
     white-space: normal; border: 0; overflow-wrap: anywhere;
   }
   .data-grid td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.8rem; margin-bottom: 0.1rem; }
+  /* 卡片里的字段按钮替代伪元素，隐藏表头的按钮不可进入键盘焦点。 */
+  .studio-page th :is(.studio-metric, .studio-sort), .studio-page td:has(> .studio-metric)::before { display: none; }
+  .studio-page td .studio-metric { display: block; font-size: 0.8rem; margin-bottom: 0.2rem; }
   .data-grid td time { font-size: 0.85rem; }
   .data-grid :is(.studio-asset, .studio-states) { min-width: 0; }
   .data-grid .studio-rate { white-space: normal; }

@@ -10,7 +10,7 @@ source: 网页支付服务端团队 2026-12-07 至 08 确认及 ThirdPay 客户�
 author: Nova team
 aliases: [网页支付服务端状态机, ThirdPay 实收金额与补单]
 tags: [resource, sdk, iap, thirdpay]
-keywords: [ThirdPay, notify, request.id, local_price, PAID, DELIVERED, query_pending_order, CanDeliver, 对账, is_debug, 沙箱, 渠道路由, 备用渠道, 统一下单, out_trade_no, 密钥轮换, 渠道暂停, country, 上送国家, 跨区取价, 本币逐国定价, RoundType, 取整到百, 不主动关单, 状态跟随渠道, FAILED_OR_EXPIRED, Voucher, 兑换券, 赠币, 礼券竞态, game_order_id幂等]
+keywords: [ThirdPay, notify, request.id, local_price, PAID, DELIVERED, query_pending_order, CanDeliver, 对账, is_debug, 沙箱, 渠道路由, 备用渠道, 统一下单, out_trade_no, 密钥轮换, 渠道暂停, country, 上送国家, 跨区取价, 本币逐国定价, RoundType, 取整到百, 不主动关单, 状态跟随渠道, FAILED_OR_EXPIRED, Voucher, 兑换券, 赠币, 礼券竞态, game_order_id幂等, 人工补单, 审批邮件, 客诉模型, pay_order_id, 商户单号, 渠道交易号, 订单检索]
 related:
   - "[[PAT-167-thirdpay-payment-terminal-and-validation-tracking|PAT-167]]"
   - "[[PAT-171-payment-fulfillment-reconciliation|PAT-171]]"
@@ -95,3 +95,13 @@ related:
 
 1. 网页支付服务端确认：同一 `client_order_id` 命中多笔订单时**多行全部返回、无固定排序**。结合客户端“按 `client_order_id` 取第一条匹配、非支付终态也会删本地待发单”的行为，最坏排列（空单在前、真付在后）下是**欠发货/卡单**而非重复发货、无套利；正常 App/H5 有同渠道预检，触发需绕过预检裸重放，且补单时间窗通常可自愈。仍按理论设计脆弱点、线上零事故归档。根因加固建议为 `create_order` 对 `(client_order_id, 渠道)` 幂等、重放直接返回原单；客户端可做“同 id 多行优先认 Paid/Delivered、非付终态删单前检查是否还有可发货行”兜底。均待排期与代码批准，当前未改。
 2. **Solar 老框架与 Nova 的 H5 三方支付服务端分代际、各部署一套，支付后台配置也两套分开**；排查客诉、修幂等/超时关单等需按两处分别处理，不能假设改一处两边生效。渠道商户号是否为独立主体，要等新服务正式启用时再核（启用前不确定是沿用还是独立）。
+
+
+## 2026-12-15 · 人工补单状态机、客诉触发模型与订单号检索
+
+1. **人工补单＝后台把订单状态推成 `PAID`**：不是 GM 直接发道具/货币，也不通过 GameMail 带附件补发；道具仍等玩家下次上线经 `query_pending_order` / 验单拉回，由客户端按既有“收到 `PAID` 即可发货 + 本地发货账本幂等”语义发放，与渠道异步 notify、客户端实时验单走同一条状态机。
+2. **留痕方式是内部操作留痕/审批邮件**，不是发给玩家的通知邮件；服务端明确不存在“渠道迟到的成功 notify 与人工补单同时到达并互相冲突”的情况（同一订单状态推进与幂等兜底）。
+3. **客诉触发模型（纠正“长期不上线也会来投诉”的错误预设）**：付款后长期不上线或卸载的玩家不知道掉单，不会发起客诉；真实工单是“钱已付、人也回到游戏，但客户端一直没来验单、道具未到账”，由玩家发现后主动找来。需要人工补的正是这类客户端始终不验单的订单。
+4. **订单号对应关系**：发给渠道的 `out_trade_no` 与玩家支付截图中的“商户单号”都是服务端订单号 `pay_order_id`（即验单回包里的 `server_order_id`），不是端上生成的 `client_order_id`；渠道交易号（微信交易号 / 支付宝 trade_no）正常不下发到端上，但可在后台反查我方订单。
+5. **后台检索维度**：服务端订单号、客户端订单号、渠道交易号、游戏 uid 均可检索。必须先经服务端统一下单（生成 `out_trade_no` / 预支付单）才能拉起渠道收银台，因此“我方完全没有订单记录但玩家已扣款”在正常链路不成立；客诉基本都能落到一笔已有订单，差异只在客户端是否完成验单与发货。
+6. 排查话术：先按玩家截图商户单号（`pay_order_id`）或渠道交易号定位订单，再看订单状态与验单/发货记录；确属客户端未验的掉单，走后台推 `PAID` → 玩家上线验单发货的补单流程，不直接补发道具。（网页支付服务端团队 2026-12-15 确认）

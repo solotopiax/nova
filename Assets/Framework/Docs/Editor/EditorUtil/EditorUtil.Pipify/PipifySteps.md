@@ -1,5 +1,32 @@
 # PipifySteps
 
+## 把小步骤组合成项目流程
+
+在 Unity 的 `Nova/Open Pipify` 选中目标批次，用步骤列表的加号按分类添加，设置参数、排序后保存。也可以告诉 Codex “创建一个批次，确认当前是 Android，导出 UI 表 UIs.xlsx 的数据，再检查生成的 JSON 有 UI1 字段”。只要求配置时到保存为止，要求运行时再核对实际产物。
+
+| 想做什么 | 步骤 | 输入和边界 |
+|---|---|---|
+| 全部表只导数据、只导类型 | `export.excel.data`、`export.excel.code` | 复用全量清单中的 10 个数据步骤（含支持语言）或 9 个类型步骤。均不含 Config、Proto。仅导类型时，依赖既有数据的导出器仍要求数据已就绪 |
+| 只跑一条 Luban 输出描述 | `export.table.description.data`、`export.table.description.code` | 同时填 `ProjectId`、`DescriptionId`。按该描述的目标导出，可能产生多个文件 |
+| 只跑一张界面表 | `export.ui.unit.data`、`export.ui.unit.code` | 填 `SourcePath`，使用正式预演和单文件导出，保留共享配置及生成文件归属检查 |
+| 只跑一张声音表 | `export.sound.unit.data`、`export.sound.unit.code` | 按 `SourcePath` 匹配已配置单元，从该单元读取输出路径 |
+| 只跑一张预设或自定义震动表 | `export.vibrate.emphasis.unit.data`、`export.vibrate.emphasis.unit.code`、`export.vibrate.custom.unit.data`、`export.vibrate.custom.unit.code` | 各自在对应源目录查找精确 `SourcePath` |
+| 运行前检查 | `check.platform`、`check.scene`、`check.package` | 分别核对 `Target`、已保存的活动场景 `ScenePath`、已注册包 `PackageName` 与可选精确 `Version`。不会切平台、打开场景或安装包 |
+| 选取文件 | `artifact.asset`、`artifact.player` | 前者按 `AssetPath` 读取项目 Assets 文件，拒绝链接。后者只接本批最近成功打包报告的文件，导出目录不适用。结果名填 `Output` |
+| 检查体积和结构 | `check.file_size`、`check.json` | 用 `Input` 指向上游文件。前者按字节检查 `MinBytes` 和 `MaxBytes`，默认非空且不限上限。后者检查 16 MiB 以内 UTF-8 JSON 的对象或数组，可用 `RequiredField` 检查根对象字段是否存在，不检查业务值 |
+| 检查文件是否改变 | `artifact.sha256`、`check.sha256` | 计算步骤读取 `Input` 并将摘要字符串发布到 `Output`。比对步骤重新读取 `Input`，与 `Expected` 指定的上游摘要比较 |
+
+单元的 `SourcePath` 是组件源目录下已配置的精确相对路径，含扩展名。缺失、重名或范围不支持时停止，不回退整表。单个源也可能更新共享配置或类型，先核对原模块的写入和删除清单。生成代码后仍需验证实际编译。某一步失败会中断后续步骤，已完成的写入不会自动撤销。
+
+### 组合例子
+
+1. 把 `check.platform` 的 `Target` 设为 `Android`，接 `check.scene`，填本项目启动场景路径。
+2. 加 `export.ui.unit.data`，填组件中确实存在的 `UIs.xlsx`。加 `artifact.asset`，填该单元实际的 JSON 输出路径，`Output` 设为 `ui`。
+3. 加 `check.file_size` 和 `check.json`，两步的 `Input` 均填 `ui`。按正式数据结构填写必需字段。
+4. 如需验证后续步骤没有改动这个文件，在它们之前用 `artifact.sha256` 读取 `ui`，输出 `ui-before`。在它们之后用 `check.sha256` 读取 `ui`，`Expected` 填 `ui-before`。
+
+同一个输入可以给多步使用。处理下一张表时改用另一个结果名。接入项目代码见[定制步骤和结果交接](./PipifyContext.md#项目定制步骤)，从不同批次抽取步骤见[配置自动化](./EditorUtil.Pipify.ConfigurationEditing.md#从不同批次提取步骤)。
+
 可选主图集步骤为 `spriteatlas.generate`（默认 `PreviewOnly=true`）与 `spriteatlas.recover`。仅项目主动加入的 Batch 会执行；实际生成应显式放在 Bundle 之前，旧 Batch 和直接 Bundle 入口不变。配置、输出归属、失败与恢复见 [图集生产](../EditorUtil.SpriteAtlasGeneration.md)。
 
 `PipifySteps` 是 Pipify 的内置步骤目录。  

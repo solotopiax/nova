@@ -4,15 +4,21 @@
 
 ## 日常研发的共同入口
 
-消费项目在 Codex 开始一项 Nova 工程任务、跨天后继续任务或升级 Framework 后，执行 [Nova 自动反馈审查检查](Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)。有待审查或停用条目时暂停当前任务，等成员开启反馈或明确选择暂缓。当日暂缓仅适用于当前版本，次日或升级后再次检查。所有 Nova 钩子都已授权并开启时直接继续。普通业务源码和文档任务同样适用。只要求“继续上次升级验收”时，直接进入[只读验收分支](../Agents/Skills/nova-project-upgrade-framework/SKILL.md#继续上次升级验收)，复用当前有效的审查证据；缺项在结果中单列。
+**消费项目在 Codex 中开始或恢复任务前，必须确认「Nova 自动反馈机制」的五项钩子全部已授权并启用。** 普通业务源码、文档和直接进入具体操作的任务也适用。定位工程和当前 Framework 后，先从工程根运行 `python3 -B "<FrameworkRoot>/Agents/Tools/nova_hook_review.py" --project . --task-start`（Windows 将 `python3` 换成 `py -3`）。升级收尾时用新包重新检查。
+
+按[自动反馈检查与恢复](Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)判定。仅当命令退出码为 `0`、状态为 `ready`、脚本与当前包一致且五项均为 `ready` 时继续。未通过或无法确认时暂停原任务，只处理钩子所需的准备、授权、诊断和修复，或只读核验已有回执。成员回复“继续”后重新检查，不能跳过或代为授权。只要求“继续上次升级验收”时，直接进入[只读验收分支](../Agents/Skills/nova-project-upgrade-framework/SKILL.md#继续上次升级验收)，不借此恢复业务任务。
 
 打开 Unity 后，[Nova 问题自动反馈](Onboarding/NOVA_ISSUES.md) 会自动发送允许上报的环境和验证信息。在任务中确认框架问题时，按[提交和核对回执](Onboarding/NOVA_ISSUES.md#提交已确认的框架问题)处理。普通业务、排查、验证和绕行过程中发现的问题都走这条入口。
 
 进入任意 Nova 研发任务并定位当前 Framework 后，先读取[日常研发的最小原则](Onboarding/DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)，再按任务选择相关 NA 条目和具体操作；在展开模块合同、业务日志或源码前完成这一步。相同工程、同一会话中已读取且未变化的共同上下文可以复用。这些原则覆盖所有 Nova 项目 Skill，不需要先触发 `nova-project-development`。
 
-**按用户想拿到的结果选制作方法。** 从[开工与交接](../Agents/Skills/nova-project-game-onboarding-handoff/SKILL.md)、[探索与原型](../Agents/Skills/nova-project-game-prototype/SKILL.md)、[玩法、关卡与数值](../Agents/Skills/nova-project-game-design-balance/SKILL.md)、[美术、音频与内容](../Agents/Skills/nova-project-game-art-audio-content/SKILL.md)、[试玩与交互](../Agents/Skills/nova-project-game-playtest-ux/SKILL.md)、[技术设计与审查](../Agents/Skills/nova-project-game-architecture-review/SKILL.md)、[排期与取舍](../Agents/Skills/nova-project-game-sprint-planning/SKILL.md)、[测试与验收](../Agents/Skills/nova-project-game-qa-testing/SKILL.md)、[发布准备与运营](../Agents/Skills/nova-project-game-release-live-ops/SKILL.md)中仅读相关入口。用户说“上次那版再试一轮”时，沿用同一任务里已明确的目标、构建和上轮观察。换题、拒绝或只要求单点改动时，不沿用旧流程。目标含糊时只追问会改变下一步的那一项。
+**按用户想拿到的结果选制作方法。** 从[开工与交接](../Agents/Skills/nova-project-game-onboarding-handoff/SKILL.md)、[探索与原型](../Agents/Skills/nova-project-game-prototype/SKILL.md)、[玩法、关卡与数值](../Agents/Skills/nova-project-game-design-balance/SKILL.md)、[美术、音频与内容](../Agents/Skills/nova-project-game-art-audio-content/SKILL.md)、[试玩与交互](../Agents/Skills/nova-project-game-playtest-ux/SKILL.md)、[技术设计与审查](../Agents/Skills/nova-project-game-architecture-review/SKILL.md)、[排期与取舍](../Agents/Skills/nova-project-game-sprint-planning/SKILL.md)、[测试与验收](../Agents/Skills/nova-project-game-qa-testing/SKILL.md)、[发布准备与运营](../Agents/Skills/nova-project-game-release-live-ops/SKILL.md)中仅读相关入口。用户说“上次那版再试一轮”时，沿用同一任务里已明确的目标、构建和上轮观察。换题、拒绝或只要求单点改动时，不沿用旧流程。只算合计就直接回答，按游戏目标反推数值时再核对临界值。目标含糊时只追问会改变下一步的那一项。
 
-先按当前请求和上文判断要交付什么，再复核入口提示。提示可能有误或遗漏。属于制作需求但难以定位时，用随包[手册查询](../Agents/Skills/nova-project-development/scripts/find-studio.py)的 `--menu` 只看方法用途，自行选择最合适的一项。引用、拒绝、无关话题不进入制作流程。明确的界面、文本、导表等工程操作直接进相应 Operation。问怎么做时可以直接给方法和产物，不执行未经授权的改动。需要多项配合时，按[制作与复杂需求梳理](../Agents/Skills/nova-project-development/SKILL.md)衔接，完成一步再看下一步所需证据。
+先看已有材料能否直接给出答案。只需抄原值、执行已定步骤或换格式时，跳过制作建议。若还要做出新判断，按这一步选方法。例如，已有测试全绿，要判断是否漏验，选测试与验收。要改进助手在条件不全时的追问方式，选技术设计与审查里的方法改进。
+
+核对候选能否交付这项判断。即使只有一个候选，用途不符、没有建议或拿不准时，先用随包[手册查询](../Agents/Skills/nova-project-development/scripts/find-studio.py)的 `--menu` 看全部用途。已知方向可缩小范围，如 `--menu qa-testing playtest-ux`。选定后按提示[一次读取所属入口、做法和完成条件](Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md)，用它检查交付。引用、拒绝和无关话题跳过。明确的界面、文本、导表等操作直达相应 Operation。咨询只给结果与依据，不执行未授权改动。多项配合时按[制作与复杂需求梳理](../Agents/Skills/nova-project-development/SKILL.md)衔接。
+
+**重复做同一项工程操作时，先用已验证的步骤。** 全量导表、多个模块一起导出或再次构建时，按[日常批次](../Agents/Skills/nova-project-configure-pipeline/SKILL.md#直接复用日常批次)核对并复用。用户不需要说出工具名。只做局部操作时保持原范围。收尾核验各项实际结果，Codex 钩子自动整理适用的本机组合。
 
 ## 设计依据与历史知识
 
@@ -39,7 +45,7 @@
 
 Nova 项目先执行 [NA-002：先核对当前能力，再选择接口或提出补充](Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-002先核对当前能力再选择接口或提出补充) 的识别与入口优先要求；无需用户在每条需求中重复说 Nova。宿主发现阶段由 [项目任务路由](../Agents/Skills/nova-project-router/SKILL.md) 的描述覆盖一般 Unity 请求，进入后按当前包事实选择最窄路径。通用 Unity Skill 在选定路径中提供引擎操作指导，不单独替换框架方案；包未解析或工具未连接按具体缺项处理。
 
-成员已启用当前版本的 Nova 自动反馈钩子时，Codex 开始任务会收到本页入口，能识别的目标还会附上对应 Skill。使用其他宿主或暂缓反馈的项目，也可在项目自有 Agent 规则中写明“处理 Unity 任务时，先定位当前解析的 Nova Framework 并读取其 `Docs/START_HERE.md`”。若宿主查不到已安装能力，直接从本页或[已安装 SDK / Kit 的包内文档](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)继续定位。
+成员已启用当前版本的 Nova 自动反馈钩子时，Codex 开始任务会收到本页入口，能识别的目标还会附上对应 Skill。项目也可在自有 Agent 规则中写明“处理 Unity 任务时，先定位当前解析的 Nova Framework 并读取其 `Docs/START_HERE.md`”。完成适用的前置检查后，若宿主查不到已安装能力，直接从本页或[已安装 SDK / Kit 的包内文档](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)继续定位。
 
 所有 `nova-project-*` Skill 触发后都先读取本页。本页定义项目组消费态日常任务的共同底线；它不是需要用户手工选择或按顺序执行的 Skill。
 

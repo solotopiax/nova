@@ -9,7 +9,7 @@ date: 2026-12-08
 source: 云端服务器团队 2026-12-04 说明与《Taiji v2 收入规则 2.5/3.0 约定》
 author: Nova team
 aliases: [太极收入规则, Taiji v2 统一收入上报]
-keywords: [IAA, IAP, Firebase, AppsFlyer, TGA, S2S, ad_ilrd, pay_success, nova_price, 阈值, 金额精度, 打点流水, 跨链路去重, 运营自配事件, 按日幂等, report_id, 金额上限, 单日容量, S2S 补报, 落库即计入]
+keywords: [IAA, IAP, Firebase, AppsFlyer, TGA, S2S, ad_ilrd, pay_success, nova_price, 阈值, 金额精度, 打点流水, 跨链路去重, 运营自配事件, 按日幂等, report_id, 金额上限, 单日容量, S2S 补报, 落库即计入, 收入金额口径, 验签后订单价, 美元配价, 退款不冲减, 汇率]
 tags: [resource, sdk, analytics, revenue]
 related:
   - "[[RES-007-acquisition-and-analytics-platforms|RES-007]]"
@@ -59,7 +59,7 @@ IAA 计划可按广告类型筛选，包括 `rewarded`（激励视频）、`inte
 
 ## 客户端已有依据与待确认项
 
-1. **收入协议。** Nova 广告包 `com.solotopia.nova.framework.sdk.ad` 已提供 `pb_net_iaa_report.proto`。发送端用 `PbNetIAAReportReq` 构造请求，`iaa.price_usd` 传美元金额，广告示例配置的命令名为 `AdRevenueReport`。IAP 包文档也将 `pay_success` 列为服务端事件。仍需服务端核对线上 IAA 接收协议与包内版本、字段映射是否一致，以及 IAP 收入从哪一步进入太极、使用哪些消息和字段。[按已安装的 SDK 包定位文档](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
+1. **收入协议。** Nova 广告包 `com.solotopia.nova.framework.sdk.ad` 已提供 `pb_net_iaa_report.proto`。发送端用 `PbNetIAAReportReq` 构造请求，`iaa.price_usd` 传美元金额，广告示例配置的命令名为 `AdRevenueReport`。IAP 包文档也将 `pay_success` 列为服务端事件。仍需服务端核对线上 IAA 接收协议与包内版本、字段映射是否一致，以及 IAP 收入从哪一步进入太极、使用哪些消息和字段；其中收入金额取数口径、币种与退款是否冲减已于 2026-12-16 确认（见文末「IAP 收入金额口径」小节），但 IAP 进入太极的具体入口消息/字段、商店回查实收价与三方本币单是否同口径折算仍待核对。[按已安装的 SDK 包定位文档](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
 2. **跨链路关系（2026-12-09 已确认）。** 太极 S2S 与客户端 Track 插件直报是两条独立链路：太极上报的是运营在管理后台自配的事件，客户端广告 ILRD、IAP 通用埋点走插件另一路。不存在同一笔收入双报后由平台按 transaction_id、订单号或 report_id 跨链路去重的机制，也没有「接太极即关客户端收入直报」的约定；取数各看各的，不混算、不相加。广告协议的 `report_id` 只用于本链路请求重试的按日幂等，不承担跨链路对齐。[客户端一次事件的多个接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)
 
 平台侧如何验收事件，见 [[RES-007-acquisition-and-analytics-platforms|归因与分析平台]]。核对扣款、履约和商店确认，见 [[RES-008-store-billing-and-release|商店交易确认与上架验收]]。相关接入入口见 [[MOC-SDK|SDK 第三方接入图谱]]。
@@ -86,3 +86,15 @@ IAA 计划可按广告类型筛选，包括 `rewarded`（激励视频）、`inte
 3. **落库后 S2S 失败不重投，但账不丢。** 收入事实落库后，异步 S2S 投递失败或因平台配置缺失被 `skipped`，都不会重新投递，三平台展示侧会缺这笔事件；但太极自身的规则与自动阈值累计是「落库即计入」，不依赖 S2S 是否成功，自动化判断不受影响、整体数据仍准确。需要三平台账也严丝合缝时，运维可基于库内收入事实人工或脚本补报。
 
 **对账口径：以太极库内收入事实/累计为准，三平台是「尽力一次 + 可人工补」。**
+
+## 2026-12-16 · IAP 收入金额口径：验签后订单价、统一美元、退款不冲减
+
+服务端在框架前后端对接群确认：
+
+1. **金额取验签通过后的订单价格。** 太极收入以商店验签通过后订单上的价格为准；当前 IAP 商品统一按美元配价，`pay_success.nova_price` 与内置指标 `iap_revenue_usd` 均为美元口径，没有非美元币种的实时汇率换算环节。客户端验单上送的 `price` 直接取自商品配表价格字符串、本身不带币种。三方支付按国家逐国配置的本币价属于收款与展示侧（见 [[RES-014-thirdpay-server-order-lifecycle|RES-014]]），不是太极收入的换算层。
+2. **退款/撤销不冲减。** 退款或商店撤销不会回改太极累计收入，也不回滚已触发、已上报的运营规则事件；收入事实落库后只追加、不回改，退款只体现在订单与退款状态侧。未来若要财务净额或退款率，需要另建退款金额口径，不能指望冲减原收入。
+
+**仍未覆盖，不得当作已确认：**
+
+- 「订单价格」具体是验单上送的商品配表价，还是服务端向 Apple/Google 回查的实收金额；统一美元配价下两者通常一致，多币种、改价或优惠场景才会出现差异。
+- H5 三方支付的本币订单是否写入同一个 `pay_success.nova_price` / `iap_revenue_usd`，以及若入统按什么汇率、在哪个时点（下单/验单/入账）折算。

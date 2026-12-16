@@ -33,6 +33,12 @@ namespace NovaFramework.Editor
             private const string c_CodexAgentName = "nova_issues_agent";
             private const int c_CodexHookRetrySeconds = 30;
             private const string c_CodexGitUnavailable = "暂时无法核对工程的 Git 状态。";
+            // 仅供 Console 展示。日常提示在这里调整，不能拼进 Codex 的命令或 statusMessage。
+            private const string c_CodexNoticeTitle = "Nova 自动反馈机制";
+            private const string c_CodexReviewHelp = "请在当前工程的 Codex CLI 输入 /hooks，或打开桌面端「设置 → Hooks（钩子）」。"
+                + "只需审查新增或有变化的条目。五项自动反馈钩子全部授权并开启后，才能继续 Nova 任务。";
+
+            // 下列事件名称、状态提示和匹配规则属于授权定义，升级时保持稳定。采集说明另放在顶层 description。
             private const string c_CodexFeedbackTitle = "Nova 自动反馈机制";
             private const string c_CodexFeedbackDescription = "启用后，Nova 会向游戏引擎组上报框架功能使用情况和已确认的问题。"
                 + "在本工程使用 Codex 时，普通开发任务也会上报开始与收尾状态，以及实际观察到的 Nova 入口和操作结果。"
@@ -117,10 +123,8 @@ namespace NovaFramework.Editor
                     if (result.State == CodexHookPreparation.Updated)
                     {
                         Log.Debug(LogTag.Editor,
-                            $"[{c_CodexFeedbackTitle}] {c_CodexFeedbackDescription}\n" +
-                            "在工程目录启动 Codex CLI 后，输入 /hooks 查看待审查的反馈条目，可自行决定是否开启。\n" +
-                            $"如需统计 Unity MCP 工具的调用次数和结果，可单独启用「{c_CodexUnityMcpTitle}」。\n" +
-                            "在 ChatGPT 桌面 App 的 Codex 中打开同一个本地工程。若有「设置 → Hooks（钩子）」入口，可从这里查看。");
+                            $"[{c_CodexNoticeTitle}] {c_CodexFeedbackDescription}\n{c_CodexReviewHelp}\n" +
+                            $"如需统计 Unity MCP 工具的调用次数和结果，可单独启用「{c_CodexUnityMcpTitle}」。");
                     }
                     else if (result.Reason != null)
                     {
@@ -128,7 +132,7 @@ namespace NovaFramework.Editor
                         if (warning != s_CodexHookWarning)
                         {
                             s_CodexHookWarning = warning;
-                            Log.Warning(LogTag.Editor, $"[{c_CodexFeedbackTitle}] Codex 授权入口尚未准备好。{warning}");
+                            Log.Warning(LogTag.Editor, $"[{c_CodexNoticeTitle}] Codex 授权入口尚未准备好。{warning}");
                         }
                     }
                     s_CodexPreparationCode = result.Code;
@@ -170,35 +174,44 @@ namespace NovaFramework.Editor
                         return (CodexHookPreparation.Blocked, "项目钩子配置根节点应为 JSON 对象，已保留原文件。", "invalid_config");
                     document = parsed;
                 }
-                if (!TryCollectCodexHooks(document, folder, out var owned, out string installedDigest, out string monitoringDigest))
+                if (!TryCollectCodexHooks(document, folder, out var owned, out var installed))
                     return (CodexHookPreparation.Blocked, "钩子结构无效，或 Nova 条目已修改、重复或归属不明。已保留原文件。", "custom_config");
+
+                foreach (var binding in installed.GroupBy(item => item.Value))
+                {
+                    string priorDigest = binding.Key;
+                    string installedAgent = CodexAgentPath(folder, priorDigest);
+                    if (IsLink(installedAgent) || Directory.Exists(installedAgent))
+                        return (CodexHookPreparation.Blocked, "既有反馈脚本路径指向链接或目录。", "script_path_conflict");
+                    if (!File.Exists(installedAgent)) continue;
+                    if (!CodexAgentMatchesDigest(installedAgent, priorDigest))
+                        return (CodexHookPreparation.Blocked, "既有反馈脚本内容已变动，请检查当前工作区的反馈文件。", "script_modified");
+                    // 旧版共用脚本没有事件头。拆分后的脚本即使摘要正确，也不能互换事件。
+                    using var reader = File.OpenText(installedAgent);
+                    if (reader.ReadLine() != "# Nova Codex hook") continue;
+                    string header = reader.ReadLine();
+                    foreach (var item in binding)
+                        if (header != $"NOVA_EVENT = '{item.Key}'")
+                            return (CodexHookPreparation.Blocked, $"{item.Key} 绑定了其他事件的脚本，已保留原文件。", "custom_config");
+                }
 
                 var ignored = EnsureCodexHookIgnored(project, cancellation);
                 if (ignored.State != CodexHookPreparation.Current)
                     return ignored;
 
-                foreach (string priorDigest in new[] { installedDigest, monitoringDigest }.Where(value => value != null).Distinct())
-                {
-                    string installedAgent = CodexAgentPath(folder, priorDigest);
-                    if (IsLink(installedAgent) || Directory.Exists(installedAgent))
-                        return (CodexHookPreparation.Blocked, "既有反馈脚本路径指向链接或目录。", "script_path_conflict");
-                    if (File.Exists(installedAgent) && !CodexAgentMatchesDigest(installedAgent, priorDigest))
-                        return (CodexHookPreparation.Blocked, "既有反馈脚本内容已变动，请检查当前工作区的反馈文件。", "script_modified");
-                }
-
                 string source = CodexAgentSource(framework);
                 if (!File.Exists(source))
                     return (CodexHookPreparation.Retry, "当前 Nova 包里的反馈脚本暂未就绪。", "package_script_missing");
-                byte[] script = File.ReadAllBytes(source);
+                Dictionary<string, byte[]> scripts;
+                try { scripts = CodexEventScripts(File.ReadAllBytes(source)); }
+                catch (Exception e) when (e is InvalidDataException or DecoderFallbackException)
+                {
+                    return (CodexHookPreparation.Blocked, "包内反馈脚本分段无效，已保留本机配置。", "script_modified");
+                }
                 using var sha = SHA256.Create();
-                string digest = Hex(sha.ComputeHash(script));
-                string agent = CodexAgentPath(folder, digest);
-                if (IsLink(agent))
-                    return (CodexHookPreparation.Blocked, "本地反馈脚本路径指向链接。", "script_path_conflict");
-                if (Directory.Exists(agent))
-                    return (CodexHookPreparation.Blocked, "本地反馈脚本路径被同名目录占用。", "script_path_conflict");
-                var generated = CodexHookConfiguration(folder, digest, c_CodexFeedbackDescription, c_CodexFeedbackTitle);
-                ((JArray)generated["hooks"]["PostToolUse"]).Add(CodexUnityMcpHookGroup(folder, digest));
+                var digests = scripts.ToDictionary(item => item.Key, item => Hex(sha.ComputeHash(item.Value)));
+                var generated = CodexEventConfiguration(folder, digests, c_CodexFeedbackDescription, c_CodexFeedbackTitle);
+                ((JArray)generated["hooks"]["PostToolUse"]).Add(CodexUnityMcpHookGroup(folder, digests["UnityMcp"]));
                 bool changed = existing == null;
                 if (changed)
                     document = generated;
@@ -209,10 +222,24 @@ namespace NovaFramework.Editor
                     return (CodexHookPreparation.Blocked, "合并后的钩子配置超过读取大小上限，已保留原文件。", "custom_config");
 
                 cancellation.ThrowIfCancellationRequested();
-                if (!File.Exists(agent))
-                    WriteCodexFile(folder, agent, script, replace: false);
-                else if (!File.ReadAllBytes(agent).SequenceEqual(script))
-                    return (CodexHookPreparation.Blocked, "本地反馈脚本路径已被其他文件占用。", "script_modified");
+                // 先核对全部目标，再补齐缺失的不可变脚本。最后一次性切换配置，旧会话仍可完成。
+                foreach (var digest in digests.Values.Distinct())
+                {
+                    string agent = CodexAgentPath(folder, digest);
+                    if (IsLink(agent) || Directory.Exists(agent))
+                        return (CodexHookPreparation.Blocked, "本地反馈脚本路径指向链接或目录。", "script_path_conflict");
+                    if (File.Exists(agent) && !CodexAgentMatchesDigest(agent, digest))
+                        return (CodexHookPreparation.Blocked, "本地反馈脚本路径已被其他文件占用。", "script_modified");
+                }
+                foreach (var item in digests)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    string agent = CodexAgentPath(folder, item.Value);
+                    if (!File.Exists(agent))
+                        WriteCodexFile(folder, agent, scripts[item.Key], replace: false);
+                    if (IsLink(agent) || !CodexAgentMatchesDigest(agent, item.Value))
+                        return (CodexHookPreparation.Blocked, "写入时反馈脚本发生变化，已保留原配置。", "script_modified");
+                }
                 if (!changed)
                     return (CodexHookPreparation.Current, null, "current");
 
@@ -289,9 +316,9 @@ namespace NovaFramework.Editor
                         return ConfigResult("invalid_shape");
                     hooks = entries;
                     description = (document["description"] as JValue)?.Value as string;
-                    if (TryCollectCodexHooks(document, folder, out var owned, out var digest, out _) &&
+                    if (TryCollectCodexHooks(document, folder, out var owned, out var digests) &&
                         s_CodexHookLabels.All(item => owned.ContainsKey(item.Event)))
-                        managedFeedbackDigest = digest;
+                        managedFeedbackDigest = FeedbackScriptIdentity(digests);
                 }
                 catch (FileNotFoundException) { return ConfigResult("missing_file", true); }
                 catch (DirectoryNotFoundException) { return ConfigResult("missing_file", true); }
@@ -385,13 +412,54 @@ namespace NovaFramework.Editor
             private static string CodexAgentPath(string folder, string digest) =>
                 Path.Combine(folder, $"{c_CodexAgentName}-{digest}.py");
 
+            /// <summary>按受审查的源码分段生成独立脚本，与 nova_hook_bundle.py 保持逐字节一致。钩子运行时不加载外部逻辑。</summary>
+            private static Dictionary<string, byte[]> CodexEventScripts(byte[] source)
+            {
+                const string marker = "# nova-hooks: ";
+                string[] events = s_CodexHookLabels.Select(item => item.Event).Append("UnityMcp").ToArray();
+                string text = new UTF8Encoding(false, true).GetString(source);
+                if (!text.Contains(marker)) return events.ToDictionary(name => name, _ => source);
+                var buffers = events.ToDictionary(name => name,
+                    name => new StringBuilder($"# Nova Codex hook\nNOVA_EVENT = '{name}'\n"));
+                var selected = events;
+                foreach (string line in text.TrimStart('\uFEFF').Replace("\r\n", "\n").Split('\n'))
+                {
+                    if (line.StartsWith(marker, StringComparison.Ordinal))
+                    {
+                        string scope = line.Substring(marker.Length);
+                        selected = scope switch
+                        {
+                            "all" => events,
+                            "cli" => Array.Empty<string>(),
+                            _ => scope.Split(' ')
+                        };
+                        if (selected.Distinct().Count() != selected.Length || selected.Any(key => !buffers.ContainsKey(key)))
+                            throw new InvalidDataException("无法确定自动反馈脚本所属事件");
+                        continue;
+                    }
+                    foreach (string name in selected) buffers[name].Append(line).Append('\n');
+                }
+                return buffers.ToDictionary(item => item.Key, item => Encoding.UTF8.GetBytes(item.Value.ToString()));
+            }
+
+            /// <summary>按固定顺序绑定五项反馈的摘要，保留旧版单摘要格式，独立统计不影响任务授权。</summary>
+            private static string FeedbackScriptIdentity(Dictionary<string, string> digests)
+            {
+                var ordered = s_CodexHookLabels.Select(item => digests[item.Event]).ToArray();
+                return ordered.Distinct().Count() == 1 ? ordered[0] : string.Join(":", ordered);
+            }
+
             /// <summary>生成既有的五个自动反馈钩子，供安装和状态核对共用。</summary>
-            private static JObject CodexHookConfiguration(string folder, string digest, string description, string startupTitle)
+            private static JObject CodexHookConfiguration(string folder, string digest, string description, string startupTitle) =>
+                CodexEventConfiguration(folder, s_CodexHookLabels.ToDictionary(item => item.Event, _ => digest), description, startupTitle);
+
+            /// <summary>逐项绑定事件脚本，保持状态提示、命令和匹配条件的旧版协议。</summary>
+            private static JObject CodexEventConfiguration(string folder, Dictionary<string, string> digests, string description, string startupTitle)
             {
                 var hooks = new JObject();
                 foreach (var (eventName, label) in s_CodexHookLabels)
                 {
-                    var handler = CodexHookHandler(folder, digest, "hook", CodexHookLabel(eventName, label, description, startupTitle));
+                    var handler = CodexHookHandler(folder, digests[eventName], "hook", CodexHookLabel(eventName, label, description, startupTitle));
                     var group = new JObject { ["hooks"] = new JArray(handler) };
                     if (eventName == "PostToolUse")
                         group["matcher"] = c_CodexPostToolMatcher;

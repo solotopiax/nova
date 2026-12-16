@@ -57,6 +57,18 @@ PipifyWindow / CLI
 
 ## 边界
 
+### 从不同流程复用步骤
+
+已保存的配置适合按来源批次、原索引和步骤 ID 复制快照，运行中产生的数据则按本轮名称与类型交接。复制不会跟随来源变化，结果不会跨轮或重载恢复。排查局部导出时同时核对模块、文件或描述、数据与类型、步骤顺序。见[组合与检查](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md#把小步骤组合成项目流程)和[项目定制步骤](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifyContext.md#项目定制步骤)。
+
+### 重复任务为什么要区分步骤和参数
+
+可迁移的是已核验的工作顺序。单文件导出和整个模块导出可能共用一个入口，执行范围却不同。只记入口名会漏掉选区，只记一组步骤又会丢掉先后依赖。先按完整选区和顺序判定是否可以合并，再从当前工作区重新取得参数。涉及签名、构建或远端副作用时，保留已保存整批的定位信息，每次按当前授权逐步核对。
+
+临时组合也要能证明所属配置。只在运行期间关联同一批次实例，结束后解除，避免把本机复用记录变成项目配置。可用两次独立模块导出对照一次组合导出，核验产物相同、缩小范围不会扩大执行、切换工作区不会沿用旧组合。见[日常批次](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.ConfigurationEditing.md#codex-日常批次)、[归属与注册检查](../../../Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.DailyBatches.cs)和 [[PAT-58-pipeline-fail-fast-no-silent-skip|失败即停]]。
+
+### 执行约束
+
 - 按 `BatchItem` 顺序执行
 - 通过 `Registry` 定位 Step
 - 做参数覆盖、进度汇报、失败即停

@@ -42,7 +42,8 @@ auto_generated: true
 - [RES-023-gamerank-dual-response-code 排行榜两套返回码与 solar/nova 协议兼容](../3-Resources/RES-023-gamerank-dual-response-code.md) — 服务端通用模块双兼容 solar/nova；Nova(app_id≥1000) 只取外层 code，error_code=100 是 Tiny(<1000) 兼容字段必须忽略
 - [RES-024-backend-automation-forms-gm-cli-config-pipeline 后台运营与研发自动化的形态分层](../3-Resources/RES-024-backend-automation-forms-gm-cli-config-pipeline.md) — 配置自动化走业务规则/导表、玩家数据现阶段走鉴权 GM 且写不对外、通用 CLI 不提前建；重度配置才上导表-CI/CD-分发-reload 链路
 - [RES-025-fcm-push-token-delivery-boundary FCM 推送 token 生命周期、UID 绑定与跨账号内容边界](../3-Resources/RES-025-fcm-push-token-delivery-boundary.md) — 登录上报一次即可；多设备顶号、同机切号旧绑定残留，当前 payload 无个人信息暂不改造，放账号特定内容前先补解绑
+- [RES-026-conditional-mail-delivery-and-eligibility-trust 条件邮件的上送资格信任边界、投递窗口与无推送语义](../3-Resources/RES-026-conditional-mail-delivery-and-eligibility-trust.md) — 门槛只信客户端上送值不复核、不回溯不补投、过期按投递+保留天数、无主动推送；高价值奖励不得只挂可伪造门槛
 
 
 ---
-_共 25 条，分布于 3 个 category。_
+_共 26 条，分布于 3 个 category。_

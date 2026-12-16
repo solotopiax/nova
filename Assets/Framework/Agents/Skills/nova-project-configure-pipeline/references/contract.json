@@ -10,17 +10,17 @@
     {
       "kind": "agent-action",
       "entry": "nova.project.pipify.inspect-settings",
-      "when": "读取真实Batch和注册Steps的脱敏参数Schema"
+      "when": "只读列举当前注册步骤时用settingsGuid和listSteps=true。查真实Batch或字段时另用batchName或stepId"
     },
     {
       "kind": "agent-action",
       "entry": "nova.project.pipify.configure-batch",
-      "when": "已冻结具名Batch的创建、克隆、目标顺序与真实基础字段编辑时，只保存目标Settings"
+      "when": "已冻结具名Batch的创建、克隆、目标顺序与真实基础字段编辑时，只保存目标Settings。同一Settings可用每项fromBatch和sourceIndex复制已注册非密码步骤"
     },
     {
       "kind": "agent-action",
       "entry": "nova.project.pipify.run-batch",
-      "when": "用户明确要求运行已保存Batch，实际Steps副作用与完整运行范围已获授权时；配置任务默认不运行"
+      "when": "用户要求实际结果且步骤和写集吻合时复用具名批次。省略source只运行已保存Batch，daily只运行本机日常导出。配置任务默认不运行"
     }
   ],
   "inputs": [
@@ -36,13 +36,13 @@
     },
     {
       "name": "batchChangeSet",
-      "required": true,
+      "required": false,
       "constraint": "明确create/clone/edit与目标名称；新项目先只读参考当前MainDemo相关Batch并按项目目标核对职责/顺序/参数及Batch内外前置，说明保留/调整/不采用依据，不照搬环境或授权；按实际Sample声明定位，来源缺失如实报告。完整steps列表按编辑前sourceIndex保留复制排序，名称和索引仅来自目标Settings内实际来源，跨Settings参考不假装clone；edits仅当前Schema真实基础字段和严格JSON token"
     },
     {
       "name": "runRequest",
       "required": false,
-      "constraint": "默认只保存；运行另按真实Steps冻结副作用、平台、凭据、写集和产物证据，不因配置授权自动运行"
+      "constraint": "配置时必须有batchChangeSet。执行时必须有runRequest，包含pipifySettingsGuid和精确batchName。仅内置或已核验本机日常组合另传source=daily。按真实Steps冻结副作用、平台、凭据、写集和产物证据，不因配置授权自动运行"
     },
     {
       "name": "optionalSpriteAtlasProduction",
@@ -59,7 +59,7 @@
   "writeScope": {
     "allow": [
       "confirmed target PipifySettingsSO Batch name/description/ordered Steps and exact editable public parameter fields",
-      "explicitly requested saved Batch execution only within separately confirmed Step write sets",
+      "已授权的已保存批次或日常导出，只允许当前任务核对过的完整步骤和写集。按单次执行合同提交，原回执只供核验。",
       "successful build.package with HybridCLR enabled saves its player identity and build options under Library/Nova/Pipify/PlayerBaselines for the active workspace and exported configuration",
       "optional spriteatlas.generate/recover: only explicitly requested execution of saved Batch, declared owned atlas/meta/manifest output and its settings-GUID recovery transaction; settings source edited only through actual Unity Editor asset channel"
     ],
@@ -84,7 +84,7 @@
       "step removal or complete list replacement",
       "credential field changes",
       "Android DevelopmentBuild AAB signing risk",
-      "explicitly requested Batch execution and its destructive/external/credential steps"
+      "requested operation with exact batch scope, including destructive/external/credential steps"
     ],
     "rule": "已有授权持续有效；展示具体Settings、目标Batch、完整Steps顺序、字段地址与风险，值尤其凭据不回显。确认绑定当前PlanId；输入、资产、Registry或构建环境漂移后重新Plan，重载只Verify不重放。"
   },
@@ -96,6 +96,8 @@
     "not_applicable"
   ],
   "evidence": [
+    "先按实际注册目录及字段合同识别项目步骤。跨批复制核对源批次、原索引、ID与目标顺序，结果交接核对生产者、读取者和同批有效期。",
+    "日常导出复核真实有序步骤和原模块范围，部分文件、指定描述不得扩大。按同一次执行的Verify及实际产物分别验收。收尾索引不能证明产物完成或代替授权。",
     "live Registry StepIds and exact parameter field Schema",
     "confirmed target Settings GUID/path and full target Batch/Steps change set",
     "configure-batch complete file/state verification and no-op preservation",

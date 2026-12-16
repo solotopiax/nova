@@ -4,6 +4,14 @@
 
 当前架构、能力边界与路线图见 [NovaProjectActions-Overall-Design.md](NovaProjectActions-Overall-Design.md)。
 
+## 消费工程的任务授权
+
+`PlanAsync` 和 `ExecuteAsync` 每次分别核对[五项自动反馈钩子](../../../Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)。`RunAsync` 和 `nova_project_action` 也经过这两处检查。检查在后台查询当前 Editor 使用的本机 Codex 配置，调用方须异步等待。无论是否传入统计凭据，未通过时都返回 `blocked`，不创建或消耗计划。完成授权后按原计划有效期、确认和写入范围继续，禁止自动重放结果未知的操作。`describe` 和已有回执的 `VerifyAsync` 仍可使用。
+
+Editor 仅合并同一批尚未发出的检查，要求 Framework 路径和取消令牌都相同。查询发出后不复用上次结果。发现定义缺失或绑定过期时，尝试一次安全准备并重新查询。新增或变化的定义仍须在 Codex 审查。手工改动、重复条目及 Git 跟踪的配置会原样保留。
+
+**Nova 开发仓**在计划与执行前分别检查四项本地开发辅助。未通过时保留已有计划，不准备消费端反馈或写入反馈队列。两种授权结果不能互相替代。消费工程和不带开发工具的公开源码副本无需安装内部辅助。
+
 ## Unity 对象身份
 
 当前 Editor 的运行对象身份使用 `Object.GetEntityId()`；进入自有快照、排序键、集合、弱见证键与反查比较时，通过静态 `EntityId.ToULong` 无损保存为 `ulong`。DTO 中原有 instanceId/nativeId 等字段名仍指本次运行身份，不代表旧 32 位 InstanceID。序列化对象引用读取 `SerializedProperty.objectReferenceEntityIdValue`，选择集读取 `Selection.entityIds`；不调用 getter 加载引用，也不以 GetHashCode 或截断整数替代身份。持久资产的 GUID/localId、GlobalObjectId 与运行 EntityId 继续独立核对。
@@ -365,7 +373,7 @@ nova.project.iap.upload-product-catalog
 
 Gateway 要求 Registry 的全部 Action 与显式 `ExposurePolicy` 集合完全一致；任一遗漏、陈旧 ID、非法 Schema 或 Registry issue 都会使 Action 面整体 fail-closed。`Destructive / ExternalWrite / Credential / Delivery` 不再作为隐藏已注册 Action 的条件，但仍必须准确声明，并继续受一次性确认、资源锁、Receipt、脱敏和 Verify 约束。
 
-`nova.project.pipify.run-batch` 只接受当前活动 `PipifySettings` 的 GUID 与精确 Batch 名称。Plan 冻结设置文件 SHA-256、活动 BuildTarget 和有序 Step/参数；Execute 登记异步任务并在真实运行期重新持有资源锁；Job 状态原子写入 `Library/Nova/Pipify/Jobs/`。domain reload 前未结束的 Job 只会变为 `Interrupted`，不会恢复或重放。其 `success` 仅证明 Runner 顺序完成且无异常，不替代具体 Player、Bundle、CDN、浏览器或设备证据。
+`nova.project.pipify.run-batch` 要求活动 `PipifySettings` 的 GUID 与精确 Batch 名称。省略 `source` 沿用已保存批次，显式 `source="daily"` 只查[Codex 日常批次](../EditorUtil.Pipify/EditorUtil.Pipify.ConfigurationEditing.md#codex-日常批次)。Plan 冻结设置文件 SHA-256、活动 BuildTarget 和有序 Step/参数。日常批次另核对已保存场景身份和 Master 文件摘要。Execute 登记异步任务并在真实运行期重新持有资源锁，Job 状态原子写入 `Library/Nova/Pipify/Jobs/`。domain reload 前未结束的 Job 只会变为 `Interrupted`，不会恢复或重放。其 `success` 仅证明 Runner 顺序完成且无异常，不替代具体 Player、Bundle、CDN、浏览器或设备证据。
 
 这里公开 Step 快照按 `PipifyPassword` 标记脱敏，不能保证未标记的任意自定义参数无秘密；实际 Batch 仍是设置中的引用，不是整个工程、Master、场景及全部未保存内存的深冻结。Core 取消令牌用于登记前检查，不自动取消已登记的后台 Batch；Runner 的步骤、Persist/Dispose 次序和重载失败仍按 [Pipify](../EditorUtil.Pipify/EditorUtil.Pipify.md) 的实际链处理。
 

@@ -96,6 +96,30 @@ class StudioTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare()
 
+    def test_latest_bound_results_choose_conditions_without_granting_next_stage(self):
+        self.observe(self.bind("workflow", "prototype"), studioDecision="milestone")
+        self.observe(self.bind("workflow", "playtest-report"), "missed")
+        self.bind("workflow", "qa-plan")
+        self.bind("review", "QL-STORY-READY", applicable=True)
+        self.bind("review", "QL-TEST-COVERAGE", applicable=False)
+        def tips():
+            latest = {}
+            task.prepare(self.root, self.write("scope.json", self.scope), self.write("results.json", self.results),
+                         latest=latest)
+            advice = task.follow_up(latest)
+            self.assertNotIn("observation.log", str(advice))
+            return {row["id"]: row for row in advice}
+        result = tips()
+        self.assertIn("playtest-report", result["prototype"]["conditions"])
+        self.assertIn("bug-report", result["playtest-report"]["conditions"])
+        self.assertEqual("failed", result["playtest-report"]["result"])
+        self.assertIn("acceptance", result["qa-plan"])
+        self.assertNotIn("conditions", result["qa-plan"])
+        self.assertEqual("pending", result["QL-STORY-READY"]["result"])
+        self.assertNotIn("QL-TEST-COVERAGE", result)
+        self.bind("workflow", "prototype", recheck=True)
+        self.assertEqual("pending", tips()["prototype"]["result"])
+
     def test_accepted_delivery_and_filled_template_need_verified_files(self):
         """职责接收单、实际产出和模板填写信息分别检验，缺件不能交付。"""
         role = self.bind("role", "producer")

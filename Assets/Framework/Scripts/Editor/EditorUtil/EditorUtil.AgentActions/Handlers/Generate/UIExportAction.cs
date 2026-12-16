@@ -387,8 +387,10 @@ namespace NovaFramework.Editor
         private static IEnumerable<string> EnumerateProtectedFiles(Preview preview)
         {
             if (!Directory.Exists(preview.CodeDirectory)) yield break;
-            var allowed = new HashSet<string>(preview.Replacements.Concat(preview.Deletions).Concat(preview.Replacements.Select(path => path + ".meta")), StringComparer.Ordinal);
-            foreach (string path in EnumerateSafeFiles(preview.CodeDirectory)) if (!allowed.Contains(path)) yield return path;
+            var allowed = new HashSet<string>(preview.Replacements.Concat(preview.Deletions).Concat(preview.Replacements.Select(path => path + ".meta"))
+                .Select(NormalizePathIdentity), StringComparer.OrdinalIgnoreCase);
+            foreach (string path in EnumerateSafeFiles(preview.CodeDirectory))
+                if (!allowed.Contains(NormalizePathIdentity(path))) yield return path;
         }
 
         /// <summary>
@@ -541,7 +543,11 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 判定执行期间允许更新的配置与数据输出，其他输入必须保持原 Hash。
         /// </summary>
-        private static bool IsPlannedReplacement(string path, Receipt receipt) => receipt.replacements.Contains(path, StringComparer.Ordinal);
+        private static bool IsPlannedReplacement(string path, Receipt receipt)
+        {
+            string target = NormalizePathIdentity(path);
+            return receipt.replacements.Any(item => string.Equals(NormalizePathIdentity(item), target, StringComparison.OrdinalIgnoreCase));
+        }
 
         /// <summary>
         /// 校验简单 Excel 相对路径，拒绝导航、绝对路径和空片段。
@@ -563,7 +569,26 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 比较无重复的精确文件集合。
         /// </summary>
-        private static bool SamePaths(IEnumerable<string> left, IEnumerable<string> right) => left.OrderBy(value => value, StringComparer.Ordinal).SequenceEqual(right.OrderBy(value => value, StringComparer.Ordinal), StringComparer.Ordinal);
+        internal static bool SamePaths(IEnumerable<string> left, IEnumerable<string> right)
+        {
+            string[] a = left.Select(NormalizePathIdentity).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+            string[] b = right.Select(NormalizePathIdentity).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+            return a.SequenceEqual(b, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// 统一计划路径（正斜杠）、系统枚举与收据路径（Windows 反斜杠）的比较身份：
+        /// 先归一斜杠与相对段，再转项目相对路径；大小写差异交给比较器处理。nova-issues #905。
+        /// </summary>
+        internal static string NormalizePathIdentity(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+            string unified = path.Replace('\\', '/');
+            string full = IOPath.IsPathRooted(unified)
+                ? IOPath.GetFullPath(unified)
+                : IOPath.GetFullPath(IOPath.Combine(GenerateActionCommon.ProjectRoot, unified));
+            return GenerateActionCommon.ToProjectRelative(full).Replace('\\', '/').TrimEnd('/');
+        }
 
         /// <summary>
         /// 产生没有可执行状态的阻断计划。

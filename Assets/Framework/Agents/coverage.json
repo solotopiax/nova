@@ -3675,27 +3675,22 @@
         {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --task-start",
           "kind": "cli",
-          "when": "macOS/Linux 升级、新任务或跨天继续时核对授权、启用和当日暂缓状态，按结果暂停任务并提醒"
+          "when": "macOS/Linux 每次开始或恢复 Codex 任务、升级收尾时核对五项反馈的授权、启用及脚本状态，未通过或无法确认时暂停"
         },
         {
           "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --task-start",
           "kind": "cli",
-          "when": "Windows 升级、新任务或跨天继续时核对授权、启用和当日暂缓状态，按结果暂停任务并提醒"
-        },
-        {
-          "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --defer-reminder <reminderToken>",
-          "kind": "cli",
-          "when": "成员明确选择暂不授权或继续停用后，记录当前版本当天的决定；Windows 使用 py -3 -B"
+          "when": "Windows 每次开始或恢复 Codex 任务、升级收尾时核对五项反馈的授权、启用及脚本状态，未通过或无法确认时暂停"
         },
         {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot>",
           "kind": "cli",
-          "when": "macOS/Linux 定向查询或暂停后只读复查 Codex 的 Nova 反馈钩子状态"
+          "when": "macOS/Linux 只读诊断 Codex 的 Nova 反馈钩子，不用于放行任务"
         },
         {
           "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot>",
           "kind": "cli",
-          "when": "Windows 定向查询或暂停后只读复查 Codex 的 Nova 反馈钩子状态"
+          "when": "Windows 只读诊断 Codex 的 Nova 反馈钩子，不用于放行任务"
         },
         {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_framework_upgrade.py\" --project-root <projectRoot> inspect [--attempt <attempt>] [--target <exactVersion>]",
@@ -5136,6 +5131,7 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.CliReporter.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.ConfigurationEditing.ParameterPolicy.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.ConfigurationEditing.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.DailyBatches.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.Methods.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.Registry.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.Runner.cs",
@@ -5143,6 +5139,7 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.WindowReporter.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.WindowUpload.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Artifact.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Build.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.BundleBuilder.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.CDN.cs",
@@ -5152,6 +5149,7 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.Helpers.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.Localization.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.Network.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.Selection.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.Sound.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.Table.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.UI.cs",
@@ -5258,7 +5256,9 @@
       ],
       "taskScope": "consumer",
       "taskRefs": [
+        "pipeline.steps.inspect",
         "pipeline.configure",
+        "pipeline.run.daily",
         "pipeline.run.saved",
         "build.bundle.asset",
         "build.bundle.raw",
@@ -11307,14 +11307,14 @@
           "when": "Windows 在本机只读核对同一份试玩记录、目标构建和附件引用。"
         },
         {
-          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
           "kind": "cli",
-          "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
+          "when": "macOS/Linux 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。选用工作流时可加 --with-skill 一并读取所属入口。用正式编号加 --local-only 时仅在本地选用工作流，不登记制作观测。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
         },
         {
-          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
           "kind": "cli",
-          "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
+          "when": "Windows 从已安装的游戏制作手册定位条目与行号，按需限制为工作流、岗位、模板、品类或评审。确定方法后用 --kind 和精确编号加 --select。选用工作流时可加 --with-skill 一并读取所属入口。用正式编号加 --local-only 时仅在本地选用工作流，不登记制作观测。提交提示提供本轮匿名编号时，用正式条目名加 --turn 关联。仅在本工作区已授权、有同版本活跃提交记录时关联，观测不可用仍返回手册。"
         },
         {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/check-qa.py\" <scope> <results> [--build <build>]",
@@ -11327,9 +11327,9 @@
           "when": "Windows 只读核对原需求清单、QA 结果、同版观察和逐件交付物，按需比对 SHA-256。输出已达、失败、待评或无效输入，由项目负责人签收。"
         },
         {
-          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu [<group> ...] [--with-basics] [--local-only]",
           "kind": "cli",
-          "when": "macOS/Linux 从手册列出可自然选用的工作流及用途。只读速查，不计为采用。"
+          "when": "macOS/Linux 按入口名速查制作方法用途，省略时显示全部。首次可加 --with-basics 一并读取当前包的共同入口和最小原则。速查始终只读，可保留 --local-only，不登记选用，不替代授权检查。"
         },
         {
           "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
@@ -11337,9 +11337,9 @@
           "when": "macOS/Linux 离线列出固定版原资料路径，可按关键词缩小结果。"
         },
         {
-          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu [<group> ...] [--with-basics] [--local-only]",
           "kind": "cli",
-          "when": "Windows 从手册列出可自然选用的工作流及用途。只读速查，不计为采用。"
+          "when": "Windows 按入口名速查制作方法用途，省略时显示全部。首次可加 --with-basics 一并读取当前包的共同入口和最小原则。速查始终只读，可保留 --local-only，不登记选用，不替代授权检查。"
         },
         {
           "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --sources [<query>]",
@@ -11409,7 +11409,8 @@
         "Assets/Framework/Agents/Skills/nova-project-development/references/studio-genres.md",
         "Assets/Framework/Docs/Onboarding/STUDIO_TASK.md",
         "Assets/Framework/Docs/Onboarding/NOVA_ISSUES.md",
-        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-intents.json"
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-intents.json",
+        "Assets/Framework/Agents/Skills/nova-project-development/references/studio-operations.json"
       ],
       "navigationInputs": [],
       "taskScope": "internal",
@@ -17723,8 +17724,35 @@
       }
     },
     {
+      "id": "pipeline.steps.inspect",
+      "goal": "列出当前工程可用的流水线步骤，例如查看项目自定义步骤、列出 Pipify 步骤",
+      "skill": "nova-project-configure-pipeline",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-configure-pipeline/SKILL.md",
+      "functions": [
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/PipifyInspectSettingsAction.cs#NovaFramework.Editor.PipifyInspectSettingsAction.BuildView(Request)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.Registry.cs#NovaFramework.Editor.EditorUtil.Pipify.Registry.GetAll()"
+      ],
+      "execution": {
+        "mode": "read-only",
+        "adapters": [
+          {
+            "entry": "nova.project.pipify.inspect-settings",
+            "kind": "agent-action",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "用当前 Editor 实时合同核对 listSteps=true 和 settingsGuid。只列注册项，不构造项目参数。查询字段时单独指定 stepId。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
       "id": "pipeline.configure",
-      "goal": "创建、克隆或修改一条具名流水线的顺序和受支持步骤参数",
+      "goal": "创建、克隆或修改一条具名流水线的顺序和受支持步骤参数，提取不同批次的步骤进行组合",
       "skill": "nova-project-configure-pipeline",
       "reference": "Assets/Framework/Agents/Skills/nova-project-configure-pipeline/SKILL.md",
       "functions": [
@@ -17753,7 +17781,7 @@
         ],
         "conditions": [
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
-          "默认只保存；完整 Steps 列表按源序号引用，隐藏/数组/复杂参数和任意 Type.Method 不开放",
+          "默认只保存。完整 Steps 列表可按各自 fromBatch 和原索引复制同一设置内的已注册非密码步骤，隐藏、数组、复杂参数和任意 Type.Method 不开放",
           "configure-batch参数限当前ParameterPolicy和窗口一致的string/bool/int/float/enum字段；完整Step列表可结构编辑，Array/List/custom converter/属性/隐藏字段和任意Type.Method不进入受控参数写入，缺字段入口明确blocked；Batch保存不等于执行。",
           "框架新增图集生成/恢复基础DTO只在已核可信默认类型名单内使用；live Registry/Schema、窗口保存或Job及逐Step产物必须在实际任务取得，不以源码静态清单代替运行证据。"
         ],
@@ -17764,11 +17792,48 @@
       }
     },
     {
-      "id": "pipeline.run.saved",
-      "goal": "执行已保存且副作用已冻结的具名流水线",
+      "id": "pipeline.run.daily",
+      "goal": "复用当前工作区的日常导出步骤，例如全量导表、导出全部 Excel 的数据、导出全部表格代码或导出当前配置和全部 Excel",
       "skill": "nova-project-configure-pipeline",
       "reference": "Assets/Framework/Agents/Skills/nova-project-configure-pipeline/SKILL.md",
       "functions": [
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.DailyBatches.cs#NovaFramework.Editor.EditorUtil.Pipify.DailyBatches.Read(string,string)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.DailyBatches.cs#NovaFramework.Editor.EditorUtil.Pipify.DailyBatches.RunAsync(Batch,PipifySettingsSO)"
+      ],
+      "execution": {
+        "mode": "controlled",
+        "adapters": [
+          {
+            "entry": "nova.project.pipify.inspect-settings",
+            "kind": "agent-action",
+            "relation": "prerequisite"
+          },
+          {
+            "entry": "nova.project.pipify.run-batch",
+            "kind": "agent-action",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "仅用于用户要求实际结果的完整模块导出。直接命中时按实时合同核对 source=daily 和精确名称，需要找组合时检查 dailyBatches。",
+          "同一工作区、相同来源范围、完整有序步骤与本次授权一致。原有任务要求的输出、编译和运行证据仍逐项核验。缺失回执不重放，局部选区不扩大。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": [
+          "artifact"
+        ]
+      }
+    },
+    {
+      "id": "pipeline.run.saved",
+      "goal": "执行已保存且副作用已冻结的具名流水线，按选区导出单张表、检查产物或交接项目步骤结果",
+      "skill": "nova-project-configure-pipeline",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-configure-pipeline/SKILL.md",
+      "functions": [
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Export.Selection.cs#NovaFramework.Editor.PipifySteps.RunUIUnitData(PipifyContext,UnitParams)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/Steps/PipifySteps.Artifact.cs#NovaFramework.Editor.PipifySteps.CheckJson(PipifyContext,JsonCheckParams)",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.AsyncJob.cs#NovaFramework.Editor.EditorUtil.Pipify.GetBatchJob(string)",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.AsyncJob.cs#NovaFramework.Editor.EditorUtil.Pipify.StartBatchJob(Batch,IReadOnlyDictionary<string, string>)",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.AsyncJob.cs#NovaFramework.Editor.EditorUtil.Pipify.StartBatchJob(Batch,IReadOnlyDictionary<string, string>,Action<Action>,Func<Batch, IReadOnlyDictionary<string, string>, UniTask>)",
@@ -18302,6 +18367,11 @@
             "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_framework_upgrade.py\" --project-root <projectRoot> submitted --attempt <attempt> --host-project <hostProjectRoot>",
             "kind": "cli",
             "relation": "verify"
+          },
+          {
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --task-start",
+            "kind": "cli",
+            "relation": "verify"
           }
         ],
         "conditions": [
@@ -18309,7 +18379,8 @@
           "Framework 更新后本域 Action 可能失效，不能用其更新自身；宿主 capability 和重新发现要实测",
           "出现CHANGELOG Important模态提示时等待用户亲自阅读确认；Agent不得自动确认或修改Library/Nova/ImportantUpdates；安装后验与人工阅读状态分别报告，不重放升级。",
           "安装升级后自动补齐并绑定缺失工具；包、插件启用、CLI及本项目连接、Skills分别核验，失败自动重试；外部聊天MCP现场执行只读describe，不能用本地配置推定当前聊天工具已刷新",
-          "新请求冻结同源精确更高版本，只提交一次。原始包外持久回执可复用；Coplay 在新升级的 begin 和 submitted 两步保存项目本地记录。"
+          "新请求通过当前工程五项反馈检查后冻结同源精确更高版本，只提交一次。原始包外持久回执可复用；Coplay 在新升级的 begin 和 submitted 两步保存项目本地记录。",
+          "Codex 升级收尾用新解析包核对五项反馈授权、启用和脚本状态，未通过或无法核实时保留安装结果并暂停，不重放升级。"
         ],
         "gaps": []
       },
@@ -18356,7 +18427,7 @@
         ],
         "conditions": [
           "先核对原项目、冻结精确目标、同一 registry 和已提交的宿主作业。项目或提交不明为 blocked，已提交仍缺验收为 partial；同版不短路。",
-          "读取当前安装包、编译、doctor、已有工具链与适用审查结果；验证当前会话 tools/list 和同工程只读 describe。恢复不触发提交、Resolve、修复、反馈写入或弹窗确认。"
+          "读取当前安装包、编译、doctor、已有工具链与适用审查结果，验证当前会话 tools/list 和同工程只读 describe。恢复不触发提交、Resolve、修复、反馈写入或弹窗确认，不放行后续业务任务。"
         ],
         "gaps": []
       },
@@ -20874,17 +20945,17 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu [<group> ...] [--with-basics] [--local-only]",
             "kind": "cli",
             "relation": "direct"
           },
@@ -20894,7 +20965,7 @@
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" --menu [<group> ...] [--with-basics] [--local-only]",
             "kind": "cli",
             "relation": "direct"
           },
@@ -20939,12 +21010,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -20972,12 +21043,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21005,12 +21076,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21038,12 +21109,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21071,12 +21142,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21104,12 +21175,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21137,12 +21208,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21170,12 +21241,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21203,12 +21274,12 @@
         "mode": "read-only",
         "adapters": [
           {
-            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "python3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           },
           {
-            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--select] [--turn <turn>]",
+            "entry": "py -3 -B \"<resolved Framework package>/Agents/Skills/nova-project-development/scripts/find-studio.py\" <query> [--kind {workflows,roles,templates,genres,reviews}] [--with-skill] [--select] [--local-only] [--turn <turn>]",
             "kind": "cli",
             "relation": "direct"
           }
@@ -21230,7 +21301,7 @@
       "reference": "Assets/Framework/Agents/Skills/nova-project-development/references/studio-checks.md",
       "functions": [
         "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-qa.py#main()",
-        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-qa.py#evaluate(scope_file,results_file,expected_build)",
+        "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-qa.py#evaluate(scope_file,results_file,expected_build,association)",
         "Assets/Framework/Agents/Skills/nova-project-development/scripts/check-delivery-stop.py#hook_group(project)"
       ],
       "execution": {
@@ -21275,7 +21346,8 @@
       "reference": "Assets/Framework/Docs/Onboarding/STUDIO_TASK.md",
       "functions": [
         "Assets/Framework/Agents/Tools/nova_studio.py#configure(root,command)",
-        "Assets/Framework/Agents/Tools/nova_studio_task.py#prepare(root,scope,results)"
+        "Assets/Framework/Agents/Tools/nova_studio_task.py#prepare(root,scope,results,latest)",
+        "Assets/Framework/Agents/Tools/nova_studio_task.py#follow_up(latest)"
       ],
       "execution": {
         "mode": "external-host",

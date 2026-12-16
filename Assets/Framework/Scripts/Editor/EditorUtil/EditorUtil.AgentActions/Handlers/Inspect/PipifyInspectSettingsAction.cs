@@ -18,7 +18,7 @@ using Editing = NovaFramework.Editor.EditorUtil.Pipify.ConfigurationEditing;
 namespace NovaFramework.Editor
 {
     [AgentAction("nova.project.pipify.inspect-settings", "检查 Pipify 配置", "pipify", AgentActionOperationType.Inspect,
-        Description = "只读检查现存 Batch、Steps 与真实基础字段 Schema；凭据仅显示 hasValue，不运行或迁移参数。",
+        Description = "只读检查现存 Batch 或按 stepId 查字段。listSteps=true 单独列举所有已注册步骤，包括项目自定义步骤。不运行或迁移参数。",
         Effects = AgentActionEffect.WorkspaceRead | AgentActionEffect.UnityRead, RequiredEvidence = AgentActionEvidence.Static,
         Idempotency = AgentActionIdempotency.ReadOnly, RequiresEditMode = true,
         Locks = new[] { "unity-editor", "pipify-settings-assets" })]
@@ -31,6 +31,7 @@ namespace NovaFramework.Editor
             [AgentActionRequired] public string settingsGuid;
             public string batchName;
             public string stepId;
+            public bool? listSteps;
         }
 
         private sealed class State { internal Request Request; }
@@ -39,6 +40,8 @@ namespace NovaFramework.Editor
         protected override bool TryValidateRequest(Request request, out string error)
         {
             error = null;
+            if (request?.listSteps == true && (request.stepId != null || request.batchName != null))
+            { error = "列举已注册步骤时请省略 batchName 和 stepId。"; return false; }
             if (request == null || request.settingsGuid == null || request.settingsGuid.Length != 32 || !request.settingsGuid.All(Uri.IsHexDigit) ||
                 request.batchName != null && string.IsNullOrWhiteSpace(request.batchName) || request.stepId != null && string.IsNullOrWhiteSpace(request.stepId))
             { error = "需要有效 settingsGuid；可选 batchName/stepId 不可为空。"; return false; }
@@ -75,10 +78,16 @@ namespace NovaFramework.Editor
             return Task.FromResult(TryValidateRequest(request, out string error) ? ReadResult(request) : AgentActionResult.Create(null, "blocked", error));
         }
 
-        /// <summary>不要求清空草稿即可检查，但准确标记是否存在未保存内容。</summary>
+        /// <summary>标记未保存内容。无筛选时另列活动工作区的日常批次，绝不混入可编辑的资产列表。</summary>
         private static object BuildView(Request request)
         {
             if (!PipifyConfigureBatchAction.TryLoad(request.settingsGuid, false, out PipifySettingsSO settings, out string path, out string error)) throw new InvalidOperationException(error);
+            // 仅枚举当前域中已注册的元数据，不构造项目参数、不加载其它 Batch 的字段值。
+            if (request.listSteps == true)
+                return new { request.settingsGuid, modelSha256 = Editing.ModelHash(),
+                    registeredSteps = EditorUtil.Pipify.Registry.GetAll().OrderBy(info => info.Id, StringComparer.Ordinal)
+                        .Select(info => new { stepId = info.Id, displayName = info.DisplayName, category = info.Category,
+                            hasParameters = info.ParamsType != null, builtIn = info.Method.DeclaringType == typeof(PipifySteps) }).ToArray() };
             Batch[] batches = settings.Batches.Where(batch => batch != null && (request.batchName == null || batch.Name == request.batchName)).ToArray();
             if (request.batchName != null && batches.Length != 1) throw new InvalidOperationException("所选 Batch 缺失或名称重复。");
             PipifyStepInfo schemaInfo = request.stepId == null ? null : EditorUtil.Pipify.Registry.FindById(request.stepId);
@@ -86,7 +95,9 @@ namespace NovaFramework.Editor
             return new { request.settingsGuid, assetPath = path, stateSha256 = Editing.StateHash(settings), modelSha256 = Editing.ModelHash(),
                 unsavedChanges = EditorUtility.IsDirty(settings) || Editing.HasUnsavedDraft(settings),
                 parameterSchema = schemaInfo == null ? null : Editing.InspectStep(schemaInfo),
-                batches = batches.Select(batch => new { batchName = batch.Name, stepCount = batch.Items.Count,
+                dailyBatches = request.batchName == null && request.stepId == null
+                    ? EditorUtil.Pipify.DailyBatches.Inspect(settings) : Array.Empty<object>(),
+                batches = batches.Select(batch => new { batchName = batch.Name, savedBatchIndex = settings.Batches.IndexOf(batch), stepCount = batch.Items.Count,
                     steps = batch.Items.Select((item, index) => Editing.InspectStep(EditorUtil.Pipify.Registry.FindById(item?.StepId), item, index)).ToArray() }).ToArray() };
         }
 

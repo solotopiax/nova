@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "entries": {
+    "nova-project-export-tables": {
+      "label": "数据表导出", "checks": ["表源与导出范围", "正式产物与导出回执"],
+      "phrases": ["导表", "重新导表", "执行导表", "导一下表", "重新导一下表", "重新导出表格", "把数据表导一下", "把表重新导一遍"]
+    },
+    "nova-project-configure-runtime": {
+      "label": "运行时配置", "checks": ["当前平台和渠道", "配置源与导出结果"],
+      "phrases": ["重新导出运行配置", "把运行时配置导一下"]
+    },
+    "nova-project-ui-create-view": {
+      "label": "新建界面", "checks": ["屏幕适配与安全区", "界面注册与实际打开结果"],
+      "phrases": ["做个新界面", "加个弹窗"]
+    },
+    "nova-project-diagnose-startup": {
+      "label": "启动诊断", "checks": ["首次异常", "入口场景与本地启动依赖"],
+      "phrases": ["分析启动失败", "排查启动失败", "启动卡住了", "排查启动卡住", "分析启动报错", "启动黑屏", "排查启动黑屏"]
+    },
+    "nova-project-configure-pipeline": {
+      "label": "流水线批次", "checks": ["步骤顺序与写入范围", "各步骤验证结果"],
+      "phrases": ["执行流水线批次", "跑一下流水线批次"]
+    },
+    "nova-project-update-localization": {
+      "label": "本地化导出", "checks": ["语言范围与正式产物"],
+      "phrases": ["重新导出语言表"]
+    },
+    "nova-project-integrate-network-api": {
+      "label": "网络接口", "checks": ["命令归属与导出结果"],
+      "phrases": ["重新导出网络命令表"]
+    },
+    "nova-project-generate-hybridclr-artifacts": {
+      "label": "热更产物生成", "checks": ["目标平台与产物清单"],
+      "phrases": []
+    }
+  }
+}

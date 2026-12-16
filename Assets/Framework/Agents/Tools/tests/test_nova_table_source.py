@@ -427,6 +427,35 @@ class TableSourceTests(unittest.TestCase):
         with patch.dict(sys.modules, {"openpyxl": None}), self.assertRaisesRegex(table.TableSourceError, "openpyxl"):
             table.inspect_source(self.root, self.source)
 
+    def test_consumer_feedback_rechecked_before_writing_and_verify_stays_available(self):
+        """计划后停用不写源、不消费计划。重新启用后可继续，读回原回执无需新的授权。"""
+        import nova_hook_review as hooks
+        (self.root / "ProjectSettings").mkdir()
+        (self.root / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: 6000.4.2f1")
+        (self.root / "Packages").mkdir()
+        (self.root / "Packages/manifest.json").write_text(json.dumps({"dependencies": {hooks.FRAMEWORK: "0.7.35"}}))
+        ready = dict(status="ready", authorization="ready", scriptStatus="current", disabled=0,
+                     pending=0, unapproved=0, eventStatus=dict.fromkeys(hooks.EVENT_KEYS.values(), "ready"))
+        disabled = dict(ready, status="blocked", authorization="disabled", disabled=1,
+                        eventStatus=dict(ready["eventStatus"], stop="disabled"))
+        with (patch.object(hooks, "observe", side_effect=[ready, disabled, ready]) as probe,
+              contextlib.redirect_stdout(io.StringIO())):
+            args = ["--project-root", str(self.root)]
+            with patch.object(sys, "stdin", io.StringIO(json.dumps(self.request()))):
+                self.assertEqual(table.main(args + ["plan", "--request", "-", "--plan", self.plan_path]), 0)
+            source = (self.root / self.source).read_bytes()
+            plan = (self.root / self.plan_path).read_bytes()
+            execute = args + ["execute", "--plan", self.plan_path, "--confirmation-token",
+                              json.loads(plan)["planId"], "--receipt", self.receipt_path]
+            self.assertEqual(table.main(execute), 2)
+            self.assertEqual((self.root / self.source).read_bytes(), source)
+            self.assertEqual((self.root / self.plan_path).read_bytes(), plan)
+            self.assertFalse((self.root / self.receipt_path).exists())
+            self.assertEqual(table.main(execute), 0)
+            self.assertNotEqual((self.root / self.source).read_bytes(), source)
+            self.assertEqual(table.main(args + ["verify", "--receipt", self.receipt_path]), 0)
+            self.assertEqual(probe.call_count, 3)
+
     def test_cli_outputs_summary_and_excludes_data_values(self):
         """CLI 可读写固定缓存请求、计划与回执，且不回显 before/value。"""
         request_relative = table.STATE + "request.json"

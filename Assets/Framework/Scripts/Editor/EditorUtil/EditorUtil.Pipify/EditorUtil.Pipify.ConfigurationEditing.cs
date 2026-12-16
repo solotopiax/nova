@@ -42,9 +42,9 @@ namespace NovaFramework.Editor
                 [Serializable]
                 public sealed class FieldEdit { [AgentActionRequired] public string fieldName; [AgentActionRequired] public string valueJson; }
 
-                /// <summary>sourceIndex 指向原 Batch 的条目；省略表示用注册 Step 新增条目。</summary>
+                /// <summary>sourceIndex 默认指向原 Batch。fromBatch 指定同一 Settings 里的其它已保存来源，复制快照而非嵌套运行。</summary>
                 [Serializable]
-                public sealed class StepEdit { public int? sourceIndex; [AgentActionRequired] public string stepId; public FieldEdit[] edits; }
+                public sealed class StepEdit { public int? sourceIndex; public string fromBatch; [AgentActionRequired] public string stepId; public FieldEdit[] edits; }
 
                 /// <summary>steps 缺省保留，存在时完整替换目标顺序；空数组明确移除全部条目。</summary>
                 [Serializable]
@@ -212,6 +212,9 @@ namespace NovaFramework.Editor
                         {
                             if (step == null || string.IsNullOrWhiteSpace(step.stepId) || step.sourceIndex < 0 || step.edits?.Length > 128)
                             { error = "每个 Step 需要注册 ID、非负来源索引和有效字段编辑。"; return false; }
+                            if (step.fromBatch != null && (!step.sourceIndex.HasValue || string.IsNullOrWhiteSpace(step.fromBatch) ||
+                                step.fromBatch.Length > 256 || step.fromBatch != step.fromBatch.Trim()))
+                            { error = "跨批次复制需要精确的来源名称和原始步骤索引。"; return false; }
                             var seen = new HashSet<string>(StringComparer.Ordinal);
                             foreach (FieldEdit edit in step.edits ?? Array.Empty<FieldEdit>())
                             {
@@ -270,6 +273,12 @@ namespace NovaFramework.Editor
                         type == typeof(PipifySteps.ConfigExportParams) || type == typeof(PipifySteps.OpenFolderParams) ||
                         type == typeof(PipifySteps.FeishuWebhookParams) || type == typeof(PipifySteps.CdnDeployParams) ||
                         type == typeof(PipifySteps.CdnWhitelistDeployParams) || type == typeof(PipifySteps.CdnPurgeParams) ||
+                        type == typeof(PipifySteps.UnitParams) || type == typeof(PipifySteps.DescriptionParams) ||
+                        type == typeof(PipifySteps.PlatformCheckParams) || type == typeof(PipifySteps.SceneCheckParams) ||
+                        type == typeof(PipifySteps.PackageCheckParams) || type == typeof(PipifySteps.AssetFileParams) ||
+                        type == typeof(PipifySteps.PlayerFileParams) || type == typeof(PipifySteps.FileSizeParams) ||
+                        type == typeof(PipifySteps.JsonCheckParams) || type == typeof(PipifySteps.HashParams) ||
+                        type == typeof(PipifySteps.CompareParams) ||
                         type == typeof(SpriteAtlasGenerationStepArgs) || type == typeof(SpriteAtlasGenerationRecoveryStepArgs);
                 }
 
@@ -303,9 +312,13 @@ namespace NovaFramework.Editor
                                 if (edit.sourceIndex.HasValue)
                                 {
                                     int sourceIndex = edit.sourceIndex.Value;
-                                    if (source == null || sourceIndex >= source.Items.Count || source.Items[sourceIndex]?.StepId != edit.stepId)
+                                    Batch origin = edit.fromBatch == null ? source : FindUnique(settings, edit.fromBatch);
+                                    if (origin == null || sourceIndex >= origin.Items.Count || origin.Items[sourceIndex]?.StepId != edit.stepId)
                                         throw new InvalidOperationException("Step 来源索引或注册 ID 不匹配。");
-                                    item = new BatchItem { StepId = edit.stepId, ParamsJson = source.Items[sourceIndex].ParamsJson };
+                                    if (edit.fromBatch != null && (info == null || info.ParamsType?.GetFields(BindingFlags.Instance | BindingFlags.Public)
+                                        .Any(field => field.IsDefined(typeof(PipifyPasswordAttribute), true)) == true))
+                                        throw new InvalidOperationException("不能跨批次提取缺失步骤或带密码字段的步骤。请在目标批次单独配置。");
+                                    item = new BatchItem { StepId = edit.stepId, ParamsJson = origin.Items[sourceIndex].ParamsJson };
                                 }
                                 else
                                 {

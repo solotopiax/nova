@@ -7,6 +7,7 @@ from itertools import groupby
 from database import latest_action_verification, workflow_traces_sql
 from protocol import INSPECTOR_OPERATIONS
 from report_time import beijing_day
+from workflow_improvements import Improvements, improvement_markdown
 
 
 COUNT_LABELS = {
@@ -21,6 +22,9 @@ REASONS = {
     "alternate-after-entry": "读入口后观察到替代执行", "entry-after-alternate": "替代执行之后才读取入口",
     "action-after-alternate": "替代执行之后才调用 Action", "failed": "收到失败结果",
     "blocked": "操作受到阻塞", "partial": "操作返回部分完成",
+    "verified-alternate": "未查阅入口时观察到已确认的替代执行",
+    "delivery-execution-missing": "收尾声明缺执行依据", "delivery-execution-failed": "收尾声明与执行结果不符",
+    "delivery-verification-missing": "收尾声明缺验证依据",
 }
 UNMATCHED = {
     "prompt-text-unavailable": "观察器没有取得可用于匹配的请求文本",
@@ -91,26 +95,31 @@ def pilot_tasks(activity):
     return sorted(result, key=lambda row: (-row["editor_successes"], row["operation"]))
 
 
-def summarize_action_verification(db, args, executions, codex_checks):
-    """真实请求中明确预期且已执行的操作，按执行编号逐次核对。Editor 复核使用同一操作编号。"""
+def summarize_action_verification(db, args, executions, codex_checks, improvements, source):
+    """按编号逐次复核实际 Action。既有预期操作汇总仍只计提交时明确关联的操作。"""
     if not executions:
         return []
     editor_checks = defaultdict(list)
-    for row in db.execute("""
+    for row in db.execute(f"""
         SELECT workspace, json_extract(payload,'$.framework') AS framework, json_extract(payload,'$.operation') AS operation,
                json_extract(payload,'$.receipt') AS receipt, json_extract(payload,'$.outcome') AS outcome,
                json_extract(payload,'$.reason') AS reason, observed_at, id AS report_id
-        FROM reports WHERE project_id=:project AND kind='workflow' AND observed_at BETWEEN :since AND :through
+        FROM {source} WHERE project_id=:project AND kind='workflow' AND observed_at BETWEEN :since AND :through
           AND json_extract(payload,'$.source')='editor' AND json_extract(payload,'$.stage')='verify'
           AND json_extract(payload,'$.trace')=json_extract(payload,'$.receipt')
+          AND json_extract(payload,'$.reason') IS NOT 'mcp-tool-error'
         """, args):
         if row["outcome"] in VERIFY_OUTCOMES and row["framework"] not in ("", "unknown", None):
             editor_checks[row["workspace"], row["framework"], row["operation"], row["receipt"]].append(row)
     summary = {}
-    for (workspace, version, trace, op, receipt, _), (execute, submitted) in executions.items():
+    for (workspace, version, trace, op, receipt, _), (execute, submitted, expected) in executions.items():
         identity = (workspace, version, op, receipt)
         candidates = editor_checks.get(identity, []) + codex_checks.get((*identity, trace), [])
         state, verified = latest_action_verification(receipt, execute["observed_at"], candidates)
+        if op.startswith("nova.project."):
+            improvements.verification(execute, state)
+        if not expected:
+            continue
         group = summary.setdefault((op, state), {"operation": op, "state": state, "count": 0})
         group["count"] += 1
         observed = verified[0]["observed_at"] if verified else execute["observed_at"]
@@ -124,12 +133,15 @@ def summarize_action_verification(db, args, executions, codex_checks):
     return [summary[key] for key in sorted(summary)]
 
 
-def read_automation_diagnostics(db, project, since, through, usage_analysis):
+def read_automation_diagnostics(db, project, since, through, usage_analysis, *, project_scope=False):
     """沿用维护台的真实开始与最终收尾判定。跨版本、工作区或轮次隔离。"""
     args = {"project": project, "since": since, "through": through}
-    events = db.execute(workflow_traces_sql(by_framework=True) + """
+    source = "project_events" if project_scope else "reports"
+    improvements = Improvements()
+    events = db.execute(workflow_traces_sql(by_framework=True, project_scope=project_scope) + """
         SELECT e.*, r.id AS report_id,json_extract(r.payload,'$.receipt') AS receipt,
-               f.prompt,f.matched,f.terminal
+               f.prompt,f.matched,f.first_prompt_at,
+               CASE WHEN f.terminal_at>=f.first_prompt_at THEN f.terminal END AS terminal
         FROM events e JOIN flags f USING(workspace,framework,trace) JOIN reports r ON r.rowid=e.seq
         ORDER BY e.workspace,e.framework,e.trace,e.observed_at,e.received_at,e.seq
         """, args)
@@ -141,7 +153,7 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
     display_days = set()
     unmatched = Counter()
     unlinked = 0
-    expected_executions = {}
+    action_executions = {}
     codex_checks = defaultdict(list)
 
     for identity, records in groupby(events, lambda e: (e["workspace"], e["framework"], e["trace"])):
@@ -151,12 +163,16 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
             unlinked += 1
             continue
         workspace, version, trace = identity
+        submitted = first["first_prompt_at"]
+        # 仅核对实际提交后的阶段，补报到达顺序不改变发生时间。
+        rows = [event for event in rows if event["observed_at"] >= submitted]
+        first = rows[0]
         seen = {"requests", "matched" if first["matched"] else "unmatched"}
         terminal = first["terminal"]
         seen.add("open" if terminal is None else "interrupted" if terminal == "interrupted" else "finished")
         matched = {}       # Skill -> 本轮该目标的配对标识；旧版仅确认首个匹配入口
         required = defaultdict(set)
-        read = set()
+        read = {}
         executions = defaultdict(set)
         failed = set()
         gaps = set()
@@ -174,7 +190,7 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
             if stage == "check" and op == "nova-task" and reason in UNMATCHED:
                 no_match = reason
             if stage == "entry" and outcome == "observed" and op.startswith("nova-project-") and op != "nova-project-action":
-                read.add(op)
+                read[op] = event
                 seen.add("skill_read")
             if stage == "execute" and reason != "mcp-tool-error" and outcome in (
                     "success", "executed", "partial", "failed", "blocked", "cancelled"):
@@ -198,17 +214,16 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
         if not first["matched"]:
             unmatched[no_match] += 1
         scopes[workspace, version].update(seen)
-        submitted = min(e["observed_at"] for e in rows if e["stage"] == "started" and
-                        e["reason"] in ("prompt-matched", "prompt-unmatched"))
         expected = {op for marker in matched.values() for op in required.get(marker, ())}
+        improvements.observe(rows, matched, required, read, executions, plan_closeout, expected)
         for event in rows:
             op, receipt = event["operation"], event["receipt"]
-            if (op not in expected or event["observed_at"] < submitted or event["reason"] == "mcp-tool-error"):
+            if event["reason"] == "mcp-tool-error" or (op not in expected and not op.startswith("nova.project.")):
                 continue
             if event["stage"] == "execute" and event["outcome"] in VERIFY_OUTCOMES | {"executed"}:
                 # 无编号的回执只计收到的执行记录，不跨记录推断身份。
                 identity = workspace, version, trace, op, receipt, None if receipt else event["report_id"]
-                expected_executions.setdefault(identity, (event, submitted))
+                action_executions.setdefault(identity, (event, submitted, op in expected))
             if receipt and event["stage"] == "verify" and event["outcome"] in VERIFY_OUTCOMES:
                 codex_checks[workspace, version, op, receipt, trace].append(event)
         # 保留附件机器可读区的原始日期契约，正文按真实请求时刻重新划分北京自然日。
@@ -239,9 +254,11 @@ def read_automation_diagnostics(db, project, since, through, usage_analysis):
                 context.update(last_at=event["observed_at"], workspace=workspace, framework=version,
                                trace=trace, report=event["report_id"])
 
+    verified = summarize_action_verification(db, args, action_executions, codex_checks, improvements, source)
     return {"since": since, "through": through, "counts": dict(counts), "unlinked_traces": unlinked,
             "unmatched_reasons": dict(unmatched),
-            "action_verification": summarize_action_verification(db, args, expected_executions, codex_checks),
+            "action_verification": verified,
+            "improvements": improvements.build(db, args, source),
             "request_days": [{"date_utc": day, "counts": dict(n)} for day, n in sorted(daily.items())],
             "request_dates_beijing": sorted(display_days),
             "workspaces": [{"workspace": w, "framework": v, "counts": dict(n)} for (w, v), n in sorted(scopes.items())],
@@ -270,6 +287,8 @@ def automation_markdown(analysis):
         lines.extend(["", "| 未匹配专项入口的原因 | 请求数 |", "|---|---:|"])
         for reason, n in sorted(analysis["unmatched_reasons"].items(), key=lambda item: (-item[1], item[0])):
             lines.append(f"| {UNMATCHED[reason]} | {n} |")
+    if analysis.get("improvements"):
+        lines.extend(improvement_markdown(analysis["improvements"]))
     if analysis["targets"]:
         lines.extend(["", "| 匹配到的专项入口 | 匹配请求 | 同轮读过该入口 | 明确预期 Action 项 | 已有执行结果 | 执行成功 | 明确缺回执 | 计划模式收尾且无执行结果 |",
                       "|---|---:|---:|---:|---:|---:|---:|---:|"])

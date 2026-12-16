@@ -267,9 +267,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--coins-per-yuan", type=int)
     args = parser.parse_args(argv)
     try:
+        from nova_hook_review import project_task_blocker
+        message = project_task_blocker(args.project_root)
+        if message:
+            raise InlineProductsError(message)
         result = prepare(args.project_root, args.source, args.source_hash, args.sheet, args.family, coins_per_yuan=args.coins_per_yuan)
     except InlineProductsError as exc:
         result = {"status": "blocked", "reason": str(exc)}
+    except (ImportError, RuntimeError):
+        result = {"status": "blocked", "reason": "无法核实 Nova 自动反馈授权，请先修复检查入口。"}
     except (OSError, ValueError, TypeError):
         result = {"status": "blocked", "reason": "商品源读取或输入类型无效，请重新核对已有源。"}
     print(json.dumps(result, ensure_ascii=False, allow_nan=False))

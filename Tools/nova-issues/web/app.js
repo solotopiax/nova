@@ -73,8 +73,13 @@ const hookPreparationFacts = {
   ledger_unavailable: "本地反馈记录目录未就绪。请在该工程的 Unity Console 查看目录检查结果。",
 };
 const hookEventLabels = {
-  SessionStart: "会话开始", UserPromptSubmit: "任务开始", PostToolUse: "框架功能使用",
+  SessionStart: "会话开始", UserPromptSubmit: "提交请求", PostToolUse: "工具调用后",
   Stop: "任务收尾", Interrupt: "任务中断", UnityMcp: "Unity MCP 调用",
+};
+// 授权与回调均只含这五项。Unity MCP 的独立调用记录不能代替工具调用后的反馈。
+const feedbackHooks = {
+  session_start: "SessionStart", user_prompt_submit: "UserPromptSubmit", post_tool_use: "PostToolUse",
+  stop: "Stop", interrupt: "Interrupt",
 };
 const hookEventFacts = {
   missing_entry: "缺少条目，请核对项目钩子配置",
@@ -98,13 +103,15 @@ const beijingZone = "Asia/Shanghai";
 const date = new Intl.DateTimeFormat("zh-CN", { timeZone: beijingZone, dateStyle: "medium", timeStyle: "short" });
 const beijingCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: beijingZone, dateStyle: "short" });
 const beijingClock = new Intl.DateTimeFormat("zh-CN", { timeZone: beijingZone, timeStyle: "short", hourCycle: "h23" });
+const beijingSeconds = new Intl.DateTimeFormat("zh-CN", { timeZone: beijingZone, timeStyle: "medium", hourCycle: "h23" });
 const usageNumber = new Intl.NumberFormat("zh-CN");
 const usagePercent = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 const usageDimensions = [["module", "按模块"], ["project_modules", "按项目和模块"], ["editor_operations", "按 Editor 发起的操作"],
   ["codex_operations", "按 Codex 发起的操作"], ["entry", "按操作类型"]];
 const operationDrivers = { editor_operations: "editor", codex_operations: "codex" };
 const usageChart = { dimension: "module", search: "", historyOnly: false };
-const studioDefaults = { days: 30, team: "", project: "", section: "assets", category: "", search: "" };
+const studioDefaults = { days: 30, team: "", project: "", framework: "", metric: "dedicated", expanded: false,
+  comparison: "directions", section: "assets", category: "", search: "" };
 const studioFilters = { ...studioDefaults };
 let session = null;
 let data = null;
@@ -313,6 +320,7 @@ function currentReadProgress(section) {
 /** 带上本机已有的栏目版本与已读位置，首次使用时沿用旧版进度。 */
 function dashboardQuery() {
   const query = new URLSearchParams({ days });
+  if (view === "projects") query.set("project_patrol_at", data?.patrol_at || 0);
   for (const section of unreadSections) {
     if (data?.versions[section]) query.set(`${section}_version`, data.versions[section]);
     const progress = currentReadProgress(section);
@@ -520,7 +528,7 @@ function setSession(value, freshLogin = false) {
   reportScope = null;
   workbenchDetail = "";
   Object.assign(alertFilters, alertDefaults);
-  Object.assign(highAlertFilters, alertDefaults);
+  Object.assign(highAlertFilters, highAlertDefaults);
   byId("sidebar-status").hidden = true;
   paintLists = null;
   paintUnreadList = null;
@@ -1127,7 +1135,7 @@ function teamControl(project, returnToProject = false) {
   return control;
 }
 
-/** 工作区已按采集时间倒序排列。筛选选项和表格读取同一份项目汇总，每列取最近的有效版本。 */
+/** Framework 和筛选共用工作台的巡检结论。旧服务没有巡检汇总时才沿用快照版本。 */
 function projectReports() {
   const reports = new Map(data.projects.map(project => [project.id, {
     ...project, framework: "", unity: "", reporter: "", snapshotAt: 0,
@@ -1161,7 +1169,56 @@ function projectReports() {
     report.framework ||= reportedVersion(item.editor_framework, "");
     report.hasImplementation = true;
   }
+  if (data.project_frameworks) {
+    for (const report of reports.values()) {
+      // 尚未巡检的项目与卡片一起等待，不能用另一时刻的快照抢先给出结论。
+      report.framework = reportedVersion(data.project_frameworks[report.id]?.framework, "");
+    }
+  }
   return [...reports.values()];
+}
+
+const frameworkSources = { snapshot: "项目快照", heartbeat: "心跳", implementation: "实施记录", issue: "问题上报" };
+
+/** 两处共用版本提示。多版本时不把单一版本的「已是最新」显示成整个项目的结论。 */
+function projectFramework(project, lag = "") {
+  const info = data?.project_frameworks?.[project.id];
+  const mixed = new Set(info?.workspaces?.map(row => row.framework)).size > 1;
+  const box = node("span", null, "project-framework");
+  const version = reportedVersion(project.framework);
+  const suffix = lag && !(mixed && project.release_count === 0) ? " · " + lag : "";
+  const label = node("span", (lag ? "Framework " : "") + version + suffix);
+  if (info?.observed_at) label.title = `版本取自${frameworkSources[info.source]} · ${preciseStamp(info.observed_at)}`;
+  box.append(label);
+  if (mixed) {
+    const more = button("存在其他版本", () => openWorkspaceVersions(project.id), "link");
+    more.setAttribute("aria-label", `${project.name} 存在其他版本，查看各工作区的 Framework 版本`);
+    more.setAttribute("aria-haspopup", "dialog");
+    box.append(more);
+  }
+  return box;
+}
+
+/** 只展开当前巡检已确认的工作区版本，不打开项目详情或改变未读进度。 */
+function workspaceVersionDetails(id) {
+  const info = data.project_frameworks?.[id];
+  if (!info?.workspaces?.length) return [node("p", "暂无可核实的工作区版本。", "empty")];
+  const counts = new Map();
+  for (const { framework } of info.workspaces) counts.set(framework, (counts.get(framework) || 0) + 1);
+  const summary = node("p", [...counts].map(([version, count]) => `${version}（${count} 个工作区）`).join("、"));
+  const scope = node("p", "每个工作区只显示近 30 天内最后确认的版本，时间为北京时间。", "muted");
+  const rows = info.workspaces.map(row => {
+    const key = node("code", row.workspace.slice(0, 10));
+    key.title = row.workspace;
+    return [key, node("code", row.framework), frameworkSources[row.source], preciseStamp(row.observed_at)];
+  });
+  return [summary, scope, table(["工作区", "Framework", "来源", "上报时间"], rows)];
+}
+
+/** 恢复浏览器历史时按项目编号重读当前汇总，避免把工作区信息写入历史。 */
+function openWorkspaceVersions(id) {
+  visitDialog({ kind: "workspace-versions", id });
+  openDialog(projectName(id) + " · 工作区版本", workspaceVersionDetails(id), { closeOnBackdrop: true });
 }
 
 /** 项目列表沿用快照里的 Git user.name；旧版没有姓名时明确标出缺失。 */
@@ -1182,7 +1239,7 @@ function projectRows(projects) {
     const screening = button("屏蔽项目", () => toggleProjectScreening(project, true));
     screening.setAttribute("aria-label", `屏蔽项目 ${project.name}`);
     return [
-      name, teamControl(project), project.framework || "待上报", project.unity || "暂无",
+      name, teamControl(project), projectFramework(project), project.unity || "暂无",
       implementationSummary(project.id, project.hasImplementation), projectReporter(project),
       tableTime(project.snapshotAt), download, screening,
     ];
@@ -1303,7 +1360,7 @@ function showAllProjects() {
 
 function showHighAlerts() {
   // 顶部数字按本轮命中计算，包含已处置仍命中的告警，排除仅存在于历史中的告警。
-  Object.assign(highAlertFilters, alertDefaults, { severity: "high", current: "true" });
+  Object.assign(highAlertFilters, highAlertDefaults);
   resetListPage("high-alerts");
   openView("alerts", "high");
 }
@@ -1370,8 +1427,8 @@ function overviewPanel(result, strip) {
     button(`跨组项目 · ${totals.cross_group}`, () => openView("workbench", "cross"), "link"));
   const grid = node("div", null, "project-cards");
   for (const card of cards) {
-    const tile = button(null, () => openProject(card.id), "project-card severity-" + card.health);
-    const top = node("span", null, "project-card-header");
+    const tile = node("article", null, "project-card severity-" + card.health);
+    const top = button(null, () => openProject(card.id), "project-card-header");
     top.append(node("strong", card.name), node("span", card.conclusion, "card-conclusion"),
       node("span", `项目组 · ${card.team || "未分组"}`, "project-card-team muted"));
     const lag = card.release_count == null ? "版差待确认" : card.release_count ? `落后 ${card.release_count} 版` : "已是最新";
@@ -1381,7 +1438,7 @@ function overviewPanel(result, strip) {
     for (const key of ["high", "medium", "low"]) {
       counts.append(node("span", `${severityNames[key]} ${card.alerts[key]}`, "severity-tag " + (card.alerts[key] ? key : "info")));
     }
-    tile.append(top, node("span", `Framework ${reportedVersion(card.framework)} · ${lag}`),
+    tile.append(top, projectFramework(card, lag),
       node("span", "心跳 " + beat, "muted"), counts);
     grid.append(tile);
   }
@@ -1405,9 +1462,10 @@ function workbenchPage() {
 }
 
 const alertGroups = { pending: "待处理", processing: "处理中", ignored: "已忽略", closed: "已闭环" };
-const alertDefaults = { group: "", severity: "", project: "", current: "" };
+const alertDefaults = { group: "pending", severity: "", project: "", current: "" };
+const highAlertDefaults = { ...alertDefaults, group: "", severity: "high", current: "true" };
 const alertFilters = { ...alertDefaults };
-const highAlertFilters = { ...alertDefaults };
+const highAlertFilters = { ...highAlertDefaults };
 
 function alertsPage() {
   // 工作台的快捷筛选和分页只在这次查看期间生效，不覆盖侧栏「告警」中手动选择的条件。
@@ -1429,11 +1487,18 @@ function alertsPage() {
     caption.textContent = "按项目和规则显示最新状态，历史轮次可查时间线。巡检时间 " + stamp(result.generated_at);
     list.paint({ background, local: true });
   };
+  function matchesAlert(alert) {
+    // 已指派或已通知仍需跟进，列表筛选合并状态，详情保留原始分组。
+    const group = alert.group === "ignored" || alert.group === "closed" ? "handled" : "pending";
+    return (!selection.group || selection.group === group) &&
+      (!selection.severity || selection.severity === alert.severity) &&
+      (!selection.project || selection.project === alert.project) &&
+      (!selection.current || selection.current === String(alert.current));
+  }
   function mount() {
     const toolbar = node("div", null, "toolbar alert-toolbar");
     list = paginatedList(fromCard ? "high-alerts" : "alert-center", titles.alerts, 10, (page, size) =>
-      localListPage(result.alerts.filter(a => Object.entries(selection).every(([key, value]) =>
-        !value || String(a[key]) === value)), page, size), rows => {
+      localListPage(result.alerts.filter(matchesAlert), page, size), rows => {
       const items = node("div", null, "alert-list");
       for (const row of rows) items.append(workbenchAlertItem(row));
       if (!rows.length) {
@@ -1450,7 +1515,8 @@ function alertsPage() {
       });
     };
     project = select("project", "项目", data.projects.map(p => [p.id, p.name]));
-    toolbar.append(select("group", "状态", Object.entries(alertGroups)), select("severity", "级别", Object.entries(severityNames)), project,
+    toolbar.append(select("group", "状态", [["pending", "待处理"], ["handled", "已处理"]]),
+      select("severity", "级别", Object.entries(severityNames)), project,
       select("current", "巡检范围", [["true", "本轮命中"]]));
     caption = node("p", null, "muted");
     box.replaceChildren(panel("告警列表", toolbar, caption, list.element));
@@ -1576,6 +1642,7 @@ async function loadWorkbench(box, strip, current) {
   try {
     const result = await request("/api/maintainer/workbench?group=compilation");
     if (!current()) return;
+    data.project_frameworks = result.project_frameworks;
     updatePatrolStatus(result.overview);
     const counts = result.summary || {};
     if (workbenchDetail) {
@@ -1862,7 +1929,7 @@ function diagnosisSummary(report, { expanded = new Set(), filters = new Map() } 
   const when = report.generated_at ? "巡检于 " + preciseStamp(report.generated_at) + "（北京时间）" : "等待首次巡检";
   heading.append(pill(report.conclusion, tone[report.health] || "quiet"),
     node("span", `Framework ${reportedVersion(report.framework)}`, "mono"));
-  const source = { snapshot: "项目快照", heartbeat: "心跳", implementation: "实施记录", issue: "问题上报" }[report.framework_source];
+  const source = frameworkSources[report.framework_source];
   if (source && report.framework_observed_at) {
     heading.append(node("span", `版本取自${source} · ${preciseStamp(report.framework_observed_at)}`, "muted"));
   }
@@ -2302,30 +2369,40 @@ function reportTrend(daily, analysis) {
       "所选日期内没有发现、核销或忽略记录。", "empty"));
     return box;
   }
-  const plot = node("div", null, "daily-plot");
   const ceiling = Math.ceil(max / 3) * 3;
+  const series = daily.map(d => ({
+    date: d.date, label: `${d.date} · 发现 ${d.found} 次，核销 ${d.resolved} 次，忽略 ${d.ignored} 次`,
+    bars: { found: d.found, resolved: d.resolved },
+    selected: analysis.found ? d === analysis.peak : d === daily.at(-1),
+  }));
+  box.append(...dailyPlot(series, ceiling), node("p", analysis.period + " 发现和核销按发生次数统计，可能涉及不同批次的告警。", "muted"));
+  return box;
+}
+
+/** 柱高共用刻度。没有样本的日期留空，允许用鼠标、触屏和键盘查看日期及读数。 */
+function dailyPlot(daily, ceiling, format = String) {
+  const plot = node("div", null, "daily-plot");
   const ticks = node("div", null, "daily-scale");
   ticks.setAttribute("aria-hidden", "true");
-  for (let n = 3; n >= 0; n--) ticks.append(node("span", n * ceiling / 3));
+  for (let n = 3; n >= 0; n--) ticks.append(node("span", format(n * ceiling / 3)));
   plot.append(ticks);
   const caption = node("p", null, "daily-readout");
   let selected;
   const step = Math.ceil(daily.length / 7);
   for (const [index, d] of daily.entries()) {
-    const label = `${d.date} · 发现 ${d.found} 次，核销 ${d.resolved} 次，忽略 ${d.ignored} 次`;
     const show = () => {
       selected?.removeAttribute("aria-pressed");
       selected = day;
       day.setAttribute("aria-pressed", "true");
-      caption.textContent = label;
+      caption.textContent = d.label;
     };
     const day = button(null, show, "plot-day");
-    day.setAttribute("aria-label", label);
+    day.setAttribute("aria-label", d.label);
     day.addEventListener("mouseenter", show);
     day.addEventListener("focus", show);
-    for (const key of ["found", "resolved"]) {
+    for (const [key, value] of Object.entries(d.bars)) {
       const bar = node("i", null, key);
-      bar.style.setProperty("height", 100 * d[key] / ceiling + "%");
+      bar.style.setProperty("height", 100 * value / ceiling + "%");
       day.append(bar);
     }
     const left = daily.length - 1 - index;
@@ -2334,10 +2411,9 @@ function reportTrend(daily, analysis) {
       day.append(node("span", d.date.slice(5).replace("-", "/"), minor ? "minor-tick" : ""));
     }
     plot.append(day);
-    if (analysis.found ? d === analysis.peak : index === daily.length - 1) show();
+    if (d.selected) show();
   }
-  box.append(plot, caption, node("p", analysis.period + " 发现和核销按发生次数统计，可能涉及不同批次的告警。", "muted"));
-  return box;
+  return [plot, caption];
 }
 
 function periodPreview(report, analysis) {
@@ -2486,13 +2562,26 @@ const studioCategories = {
   skill: "项目技能", workflow: "制作工作流", genre: "玩法品类卡",
   role: "角色分工", template: "制作模板", review: "专业评审",
 };
+const studioDirections = {
+  "nova-project-game-prototype": "玩法探索与可玩原型",
+  "nova-project-game-design-balance": "玩法、关卡与数值平衡",
+  "nova-project-game-qa-testing": "测试计划与质量验收",
+  "nova-project-game-playtest-ux": "真人试玩与交互复测",
+  "nova-project-game-architecture-review": "游戏工程方案与审查",
+  "nova-project-game-art-audio-content": "美术、音频与内容制作",
+  "nova-project-game-onboarding-handoff": "开工与项目交接",
+  "nova-project-game-release-live-ops": "版本发布准备与活动运营",
+  "nova-project-game-sprint-planning": "需求拆分、排期与里程碑",
+};
 const studioNoRate = "暂无可比数据";
 
 /** 仅展示有分母的比例，保留原始分子、分母，避免舍入成虚假的零或全通过。 */
+function studioPercent(value) {
+  return value > 0 && value < .001 ? "<0.1%" : value < 1 && value > .999 ? ">99.9%" : usagePercent.format(value);
+}
+
 function studioRate(value, count, total) {
-  if (!Number.isFinite(value) || !total) return studioNoRate;
-  const rate = value > 0 && value < .001 ? "<0.1%" : value < 1 && value > .999 ? ">99.9%" : usagePercent.format(value);
-  return `${rate} · ${count}/${total}`;
+  return Number.isFinite(value) && total ? `${studioPercent(value)} · ${count}/${total}` : studioNoRate;
 }
 
 /** 条目与类别均使用后端去重后的项目数，跨类别不能相加。 */
@@ -2515,11 +2604,18 @@ function studioList(id, title, headers, rows, format) {
   return panel(title, list.element);
 }
 
+/** 同一筛选同时用于看板、条目趋势和历史导航恢复。 */
 function studioPath() {
   const query = new URLSearchParams({ days: studioFilters.days });
   if (studioFilters.team) query.set("team", studioFilters.team);
   if (studioFilters.project) query.set("project", studioFilters.project);
+  if (studioFilters.framework) query.set("framework", studioFilters.framework);
   return `/api/maintainer/studio?${query}`;
+}
+
+/** 版本不明时只显示分组名称，不回显未经核实的上报值。 */
+function studioVersion(value) {
+  return value === "__unknown__" ? "版本待核实" : value || "全部版本";
 }
 
 async function restoreStudioTrend(entry) {
@@ -2554,7 +2650,40 @@ function studioTrend(result, item) {
       studioList("weekly", "每周执行", ["周一", "项目", "启动", "执行", "成功", "复验"], rows(result.weekly, "week"),
         row => [row.week, projectName(row.project_id), row.started, row.executed, row.success, row.verified]));
   }
-  openDialog(`${studioCategories[item.category]} · ${item.asset_id}`, parts, { closeOnBackdrop: true });
+  openDialog(`${studioCategories[item.category]} · ${item.asset_id} · ${studioVersion(result.framework)}`, parts, { closeOnBackdrop: true });
+}
+
+/** 两张表共用计数口径。类别要求覆盖全部条目，单项只核对该条目。 */
+function studioMetricsTable(headers, rows, single = false) {
+  const grid = table(headers, rows);
+  if (!rows.length) return grid;
+  const target = single ? "这一项" : "该类全部条目";
+  const notes = {
+    "类别": "按制作方法的用途分组。同一项目可以使用多类能力，各行的项目数不能相加。",
+    "条目": "当前对照的 Nova 版本中，这类能力一共有多少项。0 表示当版尚未提供这一类。",
+    "编号与趋势": "点击条目编号，按项目查看每日查阅。项目技能和制作工作流还可查看每周执行。",
+    "完整覆盖 / 活跃项目": `分子是所有活跃工作区用过的每个版本都包含${target}的项目数。分母是有心跳、快照或有效使用记录的项目数。例如 0/6 表示 6 个活跃项目都未完整覆盖，仍可能部分可用。`,
+    "部分覆盖": single
+      ? "部分工作区或版本能确认提供这一项，其他工作区或版本缺少这一项或尚未核实。按项目计。"
+      : "能确认至少一项可用，但无法确认所有工作区和版本都提供全部条目。项目升级前的记录也会影响结果。按项目计。",
+    "不支持": "已核实所用版本，均未提供" + (single ? "这一项。" : "这类能力中的任何一项。") + "按项目计。",
+    "待核实": "版本缺少对应的发布目录，或包来源未核实，暂时无法确认是否提供" + (single ? "这一项。" : "这类能力。") + "按项目计。",
+    "查阅": "收到的技能入口或制作资料读取次数。同一项目可多次查阅，查阅本身不计入采用。",
+    "选用": "明确确认使用某项方法的次数。只收到建议或打开资料不计入选用。同一任务重复选同一项只算一次。",
+    "执行": "有执行回执的次数。失败或评审退回也计入。同一轮的同一技能、同一任务的同一条目重复执行只算一次。",
+    "交付": "收到工作流里程碑、品类验证结论、角色成果被接收或模板验证通过等回执的次数。同一任务的同一项只算一次。",
+    "渗透率 · 采用 / 可观测": "有采用证据的项目数 ÷ 具备相应能力且有观测回执的活跃项目数。成功执行技能或工作流、完成评审或确认交付可计入采用。0/1 表示仅 1 个项目可观测，尚无采用证据。",
+  };
+  // 窄屏会改排为卡片，字段名也需要能点开同一份说明。
+  for (const cell of grid.querySelectorAll("th, td")) {
+    const title = cell.dataset.label || cell.textContent;
+    const trigger = button(title, showUsageHint, "studio-metric");
+    trigger.setAttribute("aria-description", notes[title]);
+    if (cell.dataset.label) cell.prepend(trigger);
+    else cell.replaceChildren(trigger);
+  }
+  enableTableHints(grid);
+  return grid;
 }
 
 /** 展示可用、查阅、选用、执行及交付五种证据。查阅次数不会替代采用项目数。 */
@@ -2566,7 +2695,7 @@ function studioAssets(result) {
   search.value = studioFilters.search;
   const searchBox = node("label", "能力条目", "search");
   searchBox.append(search);
-  const headers = ["可用 / 活跃", "部分覆盖", "不支持", "待核实", "查阅", "选用", "执行", "交付", "渗透率 · 采用 / 可观测"];
+  const headers = ["完整覆盖 / 活跃项目", "部分覆盖", "不支持", "待核实", "查阅", "选用", "执行", "交付", "渗透率 · 采用 / 可观测"];
   const measures = row => [
     result.active ? `${row.available}/${result.active}` : "—", row.partial, row.unsupported, row.unknown,
     row.reads, row.selected, row.executed, row.delivered, studioPenetration(row),
@@ -2581,11 +2710,11 @@ function studioAssets(result) {
     const query = studioFilters.search.trim().toLowerCase();
     return localListPage(rows.filter(item => (!studioFilters.category || studioFilters.category === item.category) &&
       `${item.asset_id} ${studioCategories[item.category]}`.toLowerCase().includes(query)), page, size);
-  }, items => table(["编号与趋势", ...headers], items.map(item => {
+  }, items => studioMetricsTable(["编号与趋势", ...headers], items.map(item => {
     const title = node("div", null, "studio-asset");
     title.append(button(item.asset_id, () => studioTrend(result, item), "link"), node("small", studioCategories[item.category], "muted"));
     return [title, ...measures(item)];
-  })));
+  }), true));
   search.addEventListener("input", () => {
     studioFilters.search = search.value;
     list.paint({ reset: true });
@@ -2598,8 +2727,8 @@ function studioAssets(result) {
       .map(row => [studioCategories[row.category], row.started, row.executed, row.success, row.verified])),
     node("p", "技能执行需同轮确定目标和有效动作回执，无法归因到唯一目标的动作另列在观测缺口。", "muted"));
   return [
-    panel("六类能力", node("p", "版本覆盖按项目数统计，查阅、选用、执行和交付按次数统计。渗透率的分母是具备该能力且可观测的活跃项目数。同一项目可使用多类能力，各类项目数不可相加。", "muted"),
-      table(["类别", "条目", ...headers], result.categories.map(row => [studioCategories[row.category], row.total, ...measures(row)])), funnel),
+    panel("六类能力", node("p", `对照 Nova ${result.catalog_framework} 的能力清单。项目在筛选范围内用过的所有版本都包含该类全部条目，才算完整覆盖。悬停或点击表头可查看说明。`, "muted"),
+      studioMetricsTable(["类别", "条目", ...headers], result.categories.map(row => [studioCategories[row.category], row.total, ...measures(row)])), funnel),
     panel("能力条目", toolbar, node("p", "点击编号查看分项目的每日查阅和技能、工作流的每周执行趋势。", "muted"), list.element),
   ];
 }
@@ -2622,7 +2751,7 @@ function studioProjects(result) {
   ];
 }
 
-/** 提示只统计有专门入口的版本。工作流结果沿用所有版本的独立回执，不用提示数推算采用。 */
+/** 提示只统计有专门入口的版本。工作流结果使用筛选范围内的独立回执。 */
 function studioRouting(result) {
   const route = result.routing;
   const workflow = result.categories.find(row => row.category === "workflow");
@@ -2634,13 +2763,18 @@ function studioRouting(result) {
   } else {
     const hints = n => route.reporting ? `${n} 轮` : "缺提交记录";
     const linked = n => route.linked ? `${n} 轮` : studioNoRate;
+    // 旧服务的提示覆盖率以已选用为分母，不能倒推提示后的选用率。
+    const after = route.after_hint;
+    const observed = n => after?.observed ? hints(n) : studioNoRate;
     cards.append(
       panel("提交时的提示", fields([
         ["有专门制作入口", `${route.available} 个项目`],
         ["有提交记录", `${route.reporting} 个项目`],
         ["有制作观测回执", `${route.observable} 个项目`],
+        ...(route.submissions == null ? [] : [["可核实的提交", hints(route.submissions)]]),
         ["提示专门制作入口", hints(route.dedicated)],
         ["仅提示通用研发入口", hints(route.general)],
+        ...(route.other == null ? [] : [["未提示这两类入口", hints(route.other)]]),
       ]), node("p", "同一轮提示多个制作入口只计一次，专门入口优先。提交记录来自基础反馈，选用记录需单独开启制作观测。", "muted")),
       ...(route.read_suggested == null ? [] : [panel("专门制作入口的查阅", fields([
         ["读过建议入口", hints(route.read_suggested)],
@@ -2649,6 +2783,16 @@ function studioRouting(result) {
         ["建议入口查阅率", studioRate(route.read_rate, route.read_suggested, route.dedicated)],
         ["无专门提示也有查阅", hints(route.read_without_hint)],
       ]), node("p", "同轮读过任一建议入口计一次，分母为有专门提示的轮次。缺回执时无法判断是否查阅。查阅、选用、执行分别统计。", "muted"))]),
+      after ? panel("专门提示之后", fields([
+        ["提示时已有当日观测", hints(after.observed)],
+        ["提示时缺当日观测", hints(after.missing)],
+        ...(after.selected_without_observation ? [["其中另有选用回执", hints(after.selected_without_observation)]] : []),
+        ["提示后选用率", studioRate(after.selection_rate, after.selected, after.observed)],
+        ["选用后确认开始", observed(after.started)],
+        ["继续取得执行结果", observed(after.executed)],
+        ["取得里程碑确认", observed(after.delivered)],
+      ]), node("p", "以提示时已有当日观测回执的轮次为分母，统计其后有选用回执的比例，含改选。按 UTC 日核对，同秒计入。后续阶段按同一选用方法逐项核对，每轮只计一次。缺回执不能判定没用，试点需单列。", "muted"))
+        : panel("专门提示之后", node("p", "当前服务尚未提供提示后选用率。", "muted")),
       panel("选用工作流之前", fields([
         ["见到专门提示", linked(route.with_dedicated)],
         ["仅见通用研发提示", linked(route.with_general)],
@@ -2673,7 +2817,7 @@ function studioRouting(result) {
     }
   }
   const count = n => workflow.observable ? `${n} 项` : "缺观测回执";
-  cards.append(panel("工作流结果 · 全部版本", fields([
+  cards.append(panel(`工作流结果 · ${studioVersion(result.framework)}`, fields([
     ["有观测回执", `${workflow.observable} 个项目`],
     ["明确选用", count(workflow.selected)],
     ["确认开始", count(workflow.started)],
@@ -2682,7 +2826,18 @@ function studioRouting(result) {
     ["有复验结果", count(workflow.verified)],
     ["确认里程碑交付", count(workflow.delivered)],
   ]), node("p", "同一任务的同一工作流每阶段只计一次。一次可选多项，复验含未通过。各阶段只看收到的证据，缺记录无法判断是否实际使用。", "muted")));
-  return [cards];
+  if (!route?.versions?.length) return [cards];
+  const versions = panel("按 Framework 版本对照",
+    table(["版本", "有提交 / 可用项目", "有观测项目", "专门提示占比", "仅通用提示", "无这两类提示", "查阅建议入口", "提示后选用 / 关联选用"],
+      route.versions.map(row => {
+        const turns = n => row.submissions ? `${n} 轮` : "缺提交记录";
+        return [row.framework, `${row.reporting} / ${row.available}`, row.observable,
+          row.submissions ? studioRate(row.dedicated_rate, row.dedicated, row.submissions) : "缺提交记录",
+          turns(row.general), turns(row.other), row.dedicated ? turns(row.read_suggested) : "—",
+          !row.observable ? "缺观测回执" : row.linked ? `${row.with_dedicated} / ${row.linked} 轮` : "无关联选用"];
+      })),
+    node("p", "专门提示占比按专门提示轮数除以可核实的全部提交轮数计算。普通工程操作也在分母里，不能据此判断制作需求的命中率。最后一列只比较能关联提交的选用，分子为选用前有专门提示的轮数。一个项目可出现在多版，合计按项目去重。", "muted"));
+  return [cards, versions];
 }
 
 /** 核对脚本只产生系统检查结果，专业评审以应评清单和结论为准。 */
@@ -2746,7 +2901,7 @@ function studioGaps(result) {
     panel("观测缺口", table(["统计范围", "数量", "如何理解"], [
       ["版本待核实", gaps.unknown_version, "缺少可匹配的发布版本。"],
       ["包来源待核实", gaps.unverified, "同版本号的本地包或来源未确认，不能直接套用发布目录。"],
-      ["部分覆盖", gaps.partial, "同一项目使用的版本所含能力不一致。"],
+      ["部分覆盖", gaps.partial, "已确认部分能力可用，尚未在所有活跃工作区和版本上覆盖整个目录。"],
       ["仅支持技能", gaps.unsupported, "旧版本尚未包含其他五类制作资料。"],
       ["反馈入口未授权或停用", gaps.unapproved, "仅反映已明确的反馈钩子状态。"],
       ["缺制作体系观测回执", gaps.unobserved, "可能缺授权、版本支持或有效证据，无法据此判断是否采用。"],
@@ -2757,18 +2912,179 @@ function studioGaps(result) {
   ];
 }
 
-/** 切换报告内容时复用同一份项目统计，只有时间、团队或项目变化才重新读取。 */
-function studioSummary(result) {
-  const totals = node("div", null, "usage-analysis-totals");
-  for (const [title, value] of [
-    ["活跃项目", result.active], ["观测覆盖 · 可观测 / 活跃", studioRate(result.observable / result.active, result.observable, result.active)],
-    ["已观察采用项目", result.observable ? result.adopted : studioNoRate],
-    ["渗透率 · 采用 / 可观测", studioRate(result.penetration, result.adopted, result.observable)],
-  ]) {
-    const tile = node("div", null, "usage-analysis-metric");
-    tile.append(node("span", title), node("strong", value));
-    totals.append(tile);
+const studioIndicators = [
+  { title: "触发率", count: "dedicated", total: "submissions", formula: "专门提示 / 可核实请求", empty: "暂无可核实请求",
+    note: "在有专门制作入口的版本中，多少轮 Codex 请求收到了专门制作提示。请求包含普通研发任务，不能据此判断制作需求的命中率。" },
+  { title: "激活率", count: "selected", total: "observed", formula: "明确选用 / 可观测提示", empty: "暂无可观测提示",
+    note: "提示后同轮明确选用工作流的比例，含改选。只统计提示时已有当日制作观测开启回执的轮次。" },
+  { title: "执行率", count: "started", total: "selected", formula: "确认开始 / 明确选用", empty: "暂无可比的选用",
+    note: "在已激活的轮次里，多少轮确认开始了所选工作流。开始后可能尚未完成，也可能执行失败。" },
+  { title: "项目渗透率", count: "adopted", total: "observable", formula: "实际采用 / 可观测项目", empty: "暂无可观测项目",
+    note: "可观测的活跃项目中，有成功执行、评审或交付等采用证据的项目占比。每个项目只计一次，仅查阅或选用不计入。" },
+];
+
+/** 卡片、趋势和版本对照共用分子和分母。缺少回执时不使用全部提示或活跃项目补分母。 */
+function studioSample(row, { count, total, empty }) {
+  const n = row[count], base = row[total];
+  if (!base || !Number.isFinite(n)) return { rate: null, value: "—", sample: empty };
+  return { rate: n / base, value: studioPercent(n / base), sample: `${n}/${base} ${count === "adopted" ? "个项目" : "轮"}` };
+}
+
+/** 数值和样本数并列。缺少分母或没有独立信号时保留原因，不画零值进度条。 */
+function studioComparisonCell(row, metric, highlighted) {
+  const { value, sample, rate } = studioSample(row, metric);
+  if (rate === null) {
+    let unsupported;
+    if (row.category === "skill" && ["selected", "started"].includes(metric.count)) unsupported = "无独立选用";
+    if (row.category && metric.count === "dedicated" && !("submissions" in row)) unsupported = "无独立提示";
+    const blank = node("span", unsupported || "—", "muted");
+    blank.title = unsupported || sample;
+    blank.setAttribute("aria-label", blank.title);
+    return blank;
   }
+  const cell = node("div", null, "studio-comparison-cell");
+  if (highlighted) cell.classList.add("highlight");
+  const bar = node("progress");
+  bar.value = rate;
+  bar.setAttribute("aria-hidden", "true");
+  cell.append(node("strong", value), node("small", sample, "muted"), bar);
+  return cell;
+}
+
+/** 按同一指标比较各行，缺样本排在真实零值之后。同率优先看样本较多的行。 */
+function studioComparison(result, metric, byCategory, select) {
+  const box = node("div", null, "studio-comparison");
+  const comparison = result.comparison;
+  if (!comparison) return node("p", "当前服务尚未提供能力对比，可查看每日趋势或展开详细分析。", "empty");
+  const rows = byCategory
+    ? result.categories.map(({ category, adopted, observable }) => ({
+        category, name: studioCategories[category], adopted, observable, ...comparison.categories[category],
+      }))
+    : comparison.directions.map(row => ({ ...row, name: studioDirections[row.asset_id] || row.asset_id }));
+  if (!rows.length) return node("p", "所选版本没有专门制作入口，可切换到六类能力查看项目渗透率。", "empty");
+  // 排序用原始比值，避免格式化后的百分比掩盖差异。
+  const score = row => row[metric.total] ? row[metric.count] / row[metric.total] : -1;
+  rows.sort((a, b) => score(b) - score(a) || (b[metric.total] || 0) - (a[metric.total] || 0));
+  const grid = table([byCategory ? "能力类别" : "制作方向", ...studioIndicators.map(m => m.title)],
+    rows.map(row => [row.name, ...studioIndicators.map(m => studioComparisonCell(row, m, m === metric))]));
+  const headers = grid.querySelectorAll("th");
+  studioIndicators.forEach((m, i) => {
+    const header = headers[i + 1];
+    if (m === metric) header.setAttribute("aria-sort", "descending");
+    const sort = button(m.title, () => select(m), "studio-sort");
+    sort.setAttribute("aria-label", `按${m.title}从高到低排列`);
+    header.replaceChildren(sort);
+  });
+  const note = byCategory
+    ? "项目技能的触发率看有多少请求匹配到任一技能，制作工作流看有多少请求收到专门制作提示。其余四类没有独立提示。激活率看可观测制作提示后同轮选用该类的比例。"
+    : "同一轮可触发多个方向。激活看提示后是否选用本方向的工作流，执行看是否开始所选工作流。项目渗透率看有成功执行或里程碑交付的项目占比。";
+  box.append(node("p", note, "muted"), grid);
+  if (byCategory) box.append(node("p", "执行率只跟踪同轮选用的同一条目。工作流看开始，品类卡看实验或试玩，评审看执行，角色和模板看交付确认。项目渗透率沿用能力清单的采用标准。", "muted"));
+  return box;
+}
+
+/** 在每日趋势页签查看所选总指标，不把缺少样本的日期画成零。 */
+function studioDaily(daily, metric) {
+  const box = node("div");
+  box.append(node("h3", `每日${metric.title}`), node("p", metric.note, "muted"));
+  const points = daily.map(row => ({ date: row.date, ...studioSample(row, metric) }));
+  const latest = points.filter(point => point.rate !== null).at(-1);
+  if (!latest) {
+    box.append(node("p", daily.length ? `${studioNoRate}，${metric.empty}。` : "当前服务尚未提供每日趋势。", "empty"));
+    return box;
+  }
+  const series = points.map(point => ({
+    date: point.date, selected: point === latest,
+    label: `${point.date} · ${metric.title} ${point.value} · ${point.sample}`,
+    bars: point.rate === null ? {} : { [point.rate ? "studio-bar" : "studio-zero"]: point.rate },
+  }));
+  const peak = Math.max(...points.map(point => point.rate ?? 0));
+  const ceiling = [.03, .06, .15, .3, .6, 1].find(limit => peak <= limit) ?? 1;
+  box.classList.add("studio-daily");
+  box.append(...dailyPlot(series, ceiling, value => usagePercent.format(value)),
+    node("p", "按 UTC 日统计，短横线表示 0%，空白表示没有可比样本。点击上方指标切换趋势，悬停或点按日期查看样本数。", "muted"));
+  return box;
+}
+
+/** 顶部卡片切换对比表排序或每日趋势，切换分组和刷新数据时沿用当前指标。 */
+function studioOverview(result) {
+  const route = result.routing;
+  const after = route?.after_hint;
+  const row = { submissions: route?.submissions, dedicated: route?.dedicated, observed: after?.observed,
+    selected: after?.selected, started: after?.started, observable: result.observable, adopted: result.adopted };
+  const totals = node("div", null, "usage-analysis-totals studio-indicators");
+  totals.setAttribute("role", "group");
+  totals.setAttribute("aria-label", "选择能力排序或每日趋势指标");
+  const tabs = node("div", null, "usage-analysis-dimensions studio-views");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "选择能力对比或每日趋势");
+  const views = [["directions", "九个制作方向"], ["categories", "六类能力"], ["daily", "每日趋势"]];
+  const body = node("div");
+  const instruction = node("span", null, "muted");
+  const heading = node("div", null, "usage-analysis-controls studio-comparison-heading");
+  heading.append(tabs, instruction);
+  const controls = views.map(([key, title]) => button(title, () => {
+    studioFilters.comparison = key;
+    select(studioIndicators.find(metric => metric.count === studioFilters.metric));
+  }));
+  tabs.append(...controls);
+  const tiles = studioIndicators.map(metric => {
+    const { value, sample } = studioSample(row, metric);
+    const tile = button(null, () => select(metric), "usage-analysis-metric studio-indicator");
+    tile.setAttribute("aria-description", metric.note);
+    tile.append(node("span", metric.title), node("strong", value), node("small", sample), node("span", metric.formula));
+    return tile;
+  });
+  /** 只切换当前响应中的视图，保留按钮焦点，无需再次查询。 */
+  function select(metric) {
+    studioFilters.metric = metric.count;
+    tiles.forEach((tile, i) => tile.setAttribute("aria-pressed", String(studioIndicators[i] === metric)));
+    const key = studioFilters.comparison;
+    controls.forEach((control, i) => control.setAttribute("aria-pressed", String(key === views[i][0])));
+    instruction.textContent = key === "daily" ? "" : `按${metric.title}从高到低排列，点击指标切换。— 表示暂无可比样本。`;
+    body.replaceChildren(key === "daily" ? studioDaily(result.overview?.daily || [], metric)
+      : studioComparison(result, metric, key === "categories", sortByHeader));
+  }
+  /** 表头排序会重建行和表头，键盘焦点留在刚操作的列。 */
+  function sortByHeader(metric) {
+    select(metric);
+    body.querySelector(".studio-comparison").querySelectorAll("button")[studioIndicators.indexOf(metric)]
+      .focus({ preventScroll: true });
+  }
+  totals.append(...tiles);
+  enableTableHints(totals);
+  select(studioIndicators.find(metric => metric.count === studioFilters.metric) || studioIndicators[0]);
+  const context = [result.active
+    ? `${result.active} 个活跃项目中，${route?.reporting ?? "—"} 个有可核实请求，${result.observable ?? "—"} 个有制作观测记录。`
+    : "所选范围内暂无活跃项目。"];
+  if (after?.missing) {
+    context.push(`${route.dedicated} 轮提示中，${after.missing} 轮缺少提示时的观测记录` +
+      (after.selected_without_observation ? `（其中 ${after.selected_without_observation} 轮有选用回执）` : "") +
+      "，未计入激活率和执行率。");
+  } else if (route?.dedicated && !after) {
+    context.push("当前服务尚未提供提示后的选用和开始记录。");
+  }
+  const parts = [totals, node("p", context.join(""), "muted"), panel(null, heading, body)];
+  const versions = result.overview?.versions || [];
+  if (versions.length > 1) {
+    parts.push(panel("Nova 版本对比", table(["版本", ...studioIndicators.map(metric => metric.title)],
+      versions.map(version => [version.framework, ...studioIndicators.map(metric => {
+        const { rate, value, sample } = studioSample(version, metric);
+        return rate === null ? "—" : `${value} · ${sample}`;
+      })])), node("p", "按请求或使用发生时的版本统计。横线表示没有可比样本，升级过的项目可出现在多个版本中。", "muted")));
+  }
+  return parts;
+}
+
+/** 默认收起详细分析，筛选或后台刷新时保留用户展开状态和分区。 */
+function studioSummary(result) {
+  const details = node("details", null, "studio-details");
+  details.open = studioFilters.expanded;
+  details.addEventListener("toggle", () => {
+    if (details.isConnected) studioFilters.expanded = details.open;
+  });
+  const summary = node("summary", "详细分析");
+  details.append(summary);
   const tabs = node("div", null, "usage-analysis-dimensions");
   tabs.setAttribute("role", "group");
   tabs.setAttribute("aria-label", "制作体系统计内容");
@@ -2777,6 +3093,7 @@ function studioSummary(result) {
     ["assets", "能力清单", studioAssets], ["routing", "入口与选用", studioRouting], ["projects", "项目与团队", studioProjects],
     ["delivery", "交付与评审", studioDelivery], ["gaps", "观测缺口", studioGaps],
   ];
+  summary.append(node("span", " · " + sections.map(([, title]) => title).join("、"), "muted"));
   const controls = sections.map(([key, title]) => button(title, () => {
     if (key === studioFilters.section) return;
     pushVisit(view, workbenchDetail);
@@ -2791,12 +3108,11 @@ function studioSummary(result) {
   }
   tabs.append(...controls);
   show();
-  return [totals, node("p", result.active
-    ? "活跃项目有心跳、快照或有效使用记录。查阅和选用不计采用，采用需有效执行或交付证据。入口查阅及角色使用不得用于个人绩效。"
-    : "所选范围内暂无活跃项目。只有登记或配置的项目不计入统计，仍可查阅能力清单。", "muted"), tabs, body];
+  details.append(tabs, body, node("p", "活跃项目有心跳、快照或有效使用记录。入口查阅及角色使用不得用于个人绩效。", "muted"));
+  return [...studioOverview(result), details];
 }
 
-/** 团队筛选联动项目范围。请求序号和页面挂载状态共同阻止较晚返回的旧结果覆盖最新选择。 */
+/** 团队筛选联动项目，版本按当前范围提供。过期请求不得覆盖选项和统计。 */
 function studioPage() {
   const box = node("div", null, "studio-page");
   const toolbar = node("div", null, "toolbar");
@@ -2816,7 +3132,20 @@ function studioPage() {
     studioFilters.project = value;
     paintLists();
   });
-  toolbar.append(period, team, project);
+  const framework = control("Nova 版本", "", [], value => {
+    studioFilters.framework = value;
+    for (const id of listPages.keys()) if (id.startsWith("studio-")) resetListPage(id);
+    paintLists();
+  });
+  /** 切换范围后即使没有对应版本也保留选择，避免静默扩大到全部版本。 */
+  function syncFrameworks(versions) {
+    const selected = studioFilters.framework;
+    const options = [["", "全部版本"], ...versions.map(value => [value, studioVersion(value)])];
+    if (selected && !versions.includes(selected)) options.push([selected, studioVersion(selected) + "（暂无记录）"]);
+    framework.syncOptions(options, selected);
+  }
+  syncFrameworks(studioFilters.framework ? [studioFilters.framework] : []);
+  toolbar.append(period, team, project, framework);
   /** 屏蔽、归属更正或筛选变动后清除失效的项目选项。 */
   function syncProjects() {
     const teams = [...new Set(data.projects.map(teamKey))].sort();
@@ -2835,7 +3164,10 @@ function studioPage() {
     if (!background) result.replaceChildren(node("p", "正在汇总制作体系使用情况…", "empty"));
     try {
       const response = await request(studioPath());
-      if (run === revision && box.isConnected) replaceResults(result, ...studioSummary(response));
+      if (run !== revision || !box.isConnected) return;
+      if ((response.framework || "") !== studioFilters.framework) throw new Error("服务未按所选 Nova 版本返回统计，请刷新后重试。");
+      syncFrameworks(response.frameworks || []);
+      replaceResults(result, ...studioSummary(response));
     } catch (error) {
       if (background && run === revision && box.isConnected) throw error;
       if (run === revision && box.isConnected) result.replaceChildren(node("p", error.message, "error"), button("重试", () => paintLists()));
@@ -3503,6 +3835,7 @@ function timelineReadButton(id) {
   return item;
 }
 
+/** 表格共用一个说明浮层，关闭时一并解除无障碍描述引用。 */
 function closeUsageHint() {
   const hint = document.getElementById("usage-operation-hint");
   if (!hint) return;
@@ -3510,13 +3843,13 @@ function closeUsageHint() {
   hint.remove();
 }
 
-/** 横向滚动和键盘自动滚动后，说明仍紧贴可见的操作名称。 */
+/** 横向滚动和键盘自动滚动后，说明仍紧贴可见的操作名称或统计字段。 */
 function positionUsageHint() {
   const hint = document.getElementById("usage-operation-hint");
   if (!hint) return;
   const bounds = hint.previousElementSibling.getBoundingClientRect();
-  const table = hint.closest(".usage-details-table").getBoundingClientRect();
-  if (bounds.bottom <= 0 || bounds.top >= window.innerHeight ||
+  const table = hint.closest(".scroll, .studio-indicators").getBoundingClientRect();
+  if (!bounds.width || bounds.bottom <= 0 || bounds.top >= window.innerHeight ||
       bounds.right <= Math.max(0, table.left) || bounds.left >= Math.min(window.innerWidth, table.right)) {
     closeUsageHint();
     return;
@@ -3527,8 +3860,9 @@ function positionUsageHint() {
   hint.style.top = `${below ? bounds.bottom : Math.max(0, bounds.top - hint.offsetHeight)}px`;
 }
 
+/** 操作和制作指标复用同一套悬停、点击与键盘提示。 */
 function showUsageHint(event) {
-  const operation = event.target.closest(".usage-operation");
+  const operation = event.target.closest(".usage-operation, .studio-metric, .studio-indicator");
   if (!operation || operation.hasAttribute("aria-describedby")) return;
   closeUsageHint();
   const hint = node("span", operation.getAttribute("aria-description"), "usage-operation-hint");
@@ -3552,6 +3886,14 @@ document.addEventListener("keydown", event => { if (event.key === "Escape") clos
 document.addEventListener("scroll", positionUsageHint, true);
 window.addEventListener("resize", positionUsageHint);
 
+/** 将悬停和键盘事件委托到当前表格，分页或刷新时随表格销毁。 */
+function enableTableHints(grid) {
+  grid.addEventListener("pointerover", showUsageHint);
+  grid.addEventListener("focusin", showUsageHint);
+  grid.addEventListener("pointerout", leaveUsageHint);
+  grid.addEventListener("focusout", leaveUsageHint);
+}
+
 /** 当前筛选下每项操作及结果共用一行，旧版只记场次时单独标明。 */
 function usageRows(items) {
   const headers = ["最近发生时间", "项目", "模块", "操作", "来源", "操作类型", "结果", "最近上报人", "调用次数"];
@@ -3573,10 +3915,7 @@ function usageRows(items) {
       statusPill(outcomeNames[item.outcome] || item.outcome, completedOutcomes.has(item.outcome)), usageReporter(item), count];
   }));
   details.classList.add("usage-details-table");
-  details.addEventListener("pointerover", showUsageHint);
-  details.addEventListener("focusin", showUsageHint);
-  details.addEventListener("pointerout", leaveUsageHint);
-  details.addEventListener("focusout", leaveUsageHint);
+  enableTableHints(details);
   return details;
 }
 
@@ -3703,6 +4042,38 @@ function projectModuleRanking() {
   };
 }
 
+/** 只扣除 Play 上报及其历史，保留同名开发操作和其他排行共用的原始计数。 */
+function withoutPlayReports(item) {
+  return { ...item, count: item.count - (item.play_reports || 0),
+    history: item.history - (item.play_report_history || 0) };
+}
+
+/** 按操作类型或发起方生成开发操作排行。搜索和分页不改变占比的分母。 */
+function usageOperationRanking(dimensions, dimension) {
+  const entries = dimensions.entry.filter(item => item.id !== "play");
+  if (!entries.some(item => usageMatches(analysisFilters.entry, item.id || "legacy"))) {
+    return { items: [], total: 0, note: "当前只筛选了 Editor Play。请切换到「按模块」或「按项目和模块」查看 Play 调用。" };
+  }
+  const all = entries.reduce((sum, item) => sum + item.count, 0);
+  if (dimension === "entry") {
+    return { items: entries, total: all,
+      note: "按开发操作的记录条数计算占比，包含 Skill 调用，不含 Play 期间的模块调用和 Config 读取。" };
+  }
+
+  const driver = operationDrivers[dimension];
+  const sources = dimensions.source.map(withoutPlayReports);
+  const legacy = sources.find(item => item.id === "legacy").count;
+  const unknown = legacy ? ` 另有 ${usageNumber.format(legacy)} 条记录的发起方未确认。` : "";
+  if (!usageMatches(analysisFilters.source, driver)) {
+    return { items: [], total: 0, note: `当前来源筛选未包含 ${usageSources[driver]}。${unknown}` };
+  }
+  const items = dimensions[dimension].map(withoutPlayReports).filter(item => item.count || item.history);
+  const total = sources.find(item => item.id === driver).count;
+  const share = all ? total / all : 0;
+  const note = `${usageSources[driver]} 共 ${usageNumber.format(total)} 条，占开发操作记录的 ${usagePercent.format(share)}。表内占比按该来源计算，均不含 Play 运行记录。`;
+  return { items, total, note: note + unknown };
+}
+
 /** 按页显示使用分析，切换维度、搜索和翻页复用已加载的数据。 */
 function usageAnalysis(updateModuleOptions) {
   const element = node("section", null, "usage-analysis");
@@ -3793,10 +4164,8 @@ function usageAnalysis(updateModuleOptions) {
       note.textContent = "开发次数包含 Skill 调用和手动操作。一次 Play 上报可包含多次调用，旧版只记录场次时显示「—」。";
     } else if (byProject) {
       note.textContent = "开发调用包含 Skill 调用。Play 调用列统计已上报的次数，仅有旧版场次时显示「—」。";
-    } else if (driver) {
-      note.textContent = "";
     } else {
-      note.textContent = "占比按记录条数计算，含 Skill 调用。历史状态涵盖所选项目的全部活动。";
+      note.textContent = "";
     }
     rankings.hidden = !payload || !modules;
     projectModules.element.hidden = !payload || !byProject;
@@ -3807,27 +4176,15 @@ function usageAnalysis(updateModuleOptions) {
       projectModules.show(payload.project_modules, query);
       return;
     }
-    let items = payload.dimensions[dimension];
-    let total = payload.total;
-    if (driver) {
-      const sources = payload.dimensions.source;
-      total = sources.find(item => item.id === driver).count;
-      const legacy = sources.find(item => item.id === "legacy").count;
-      if (usageMatches(analysisFilters.source, driver)) {
-        const share = payload.total ? total / payload.total : 0;
-        note.textContent = `${usageSources[driver]} 共 ${usageNumber.format(total)} 条上报，占当前筛选记录的 ${usagePercent.format(share)}。表内占比按该来源计算。`;
-      } else {
-        items = [];
-        note.textContent = `当前来源筛选未包含 ${usageSources[driver]}。`;
-      }
-      if (legacy) note.textContent += ` 另有 ${usageNumber.format(legacy)} 条记录的发起方未确认。`;
-    }
+    const ranking = modules ? null : usageOperationRanking(payload.dimensions, dimension);
+    if (ranking) note.textContent = ranking.note;
+    const items = ranking ? ranking.items : payload.dimensions.module;
     const field = analysisFilters[category];
     const rows = items.filter(item => !field || usageMatches(field, item.id || "legacy"))
       .map((item) => ({ item, title: usageCategoryLabel(category, item) }))
       .filter(({ item, title }) => !query || `${title} ${item.id} ${item.description || ""}`.toLowerCase().includes(query));
     if (!modules) {
-      chart.show(rows, category, total, (item) => item.count);
+      chart.show(rows, category, ranking.total, (item) => item.count);
       return;
     }
     const developmentRows = usageChart.historyOnly ? rows.filter(({ item }) => unreportedUsageModule(item)) : rows;
@@ -4601,7 +4958,7 @@ function needsUpdate(latest, changed) {
     case "workbench": return patrol || changed.projects || changed.issues;
     case "alerts": case "reports": return patrol || changed.projects;
     case "issues": return changed.issues || changed.projects;
-    case "projects": return changed.projects;
+    case "projects": return patrol || changed.projects;
     case "analysis": return changed.usage || changed.projects;
     // 制作体系上报只推进全局变更编号，不会生成使用记录未读项。
     case "studio": return latest.revision !== data?.revision || changed.usage || changed.projects;
@@ -4647,6 +5004,9 @@ async function refresh(refreshPage = false) {
     else if (update) {
       await paintLists({ background: true, live: true, manual: refreshPage });
       if (run === loadCounter) {
+        if (visit?.overlay?.kind === "workspace-versions" && byId("details").open) {
+          replaceResults(byId("detail-body"), ...workspaceVersionDetails(visit.overlay.id));
+        }
         const label = `最近刷新 ${stamp(data.server_time)}`;
         if (byId("updated").textContent !== label) byId("updated").textContent = label;
       }
@@ -4865,8 +5225,7 @@ function hookStatus(snapshot) {
 function hookReviewStatus(snapshot, reason) {
   const review = snapshot.codex_hook_review;
   const events = snapshot.codex_hook_events;
-  const states = ["session_start", "user_prompt_submit", "post_tool_use", "stop", "interrupt"]
-    .map(key => events?.[key]);
+  const states = Object.keys(feedbackHooks).map(key => events?.[key]);
   let text = reviewLabels[review] || (events || reason ? "授权待确认" : "本次未采集");
   let tone = review === "ready" ? "success" : review && review !== "unknown" ? "warning" : "quiet";
   if (states.every(state => ["ready", "unapproved", "disabled_unapproved"].includes(state))) {
@@ -4889,6 +5248,51 @@ function hookReviewStatus(snapshot, reason) {
   value.title = "统计已授权并启用的任务反馈钩子。Unity MCP 调用单独授权。" + (reason || "");
   value.setAttribute("aria-label", `${text}。${value.title}`);
   return value;
+}
+
+/** 只读本工作区、该版本在快照中留存的回调。旧版采样结果不能推算单项时间。 */
+function hookExecution(snapshot) {
+  const snap = snapshot.data;
+  if (!snap.point_in_time) return pill("本次未采集", "quiet");
+  const callbacks = snap.codex_runtime?.callbacks;
+  const observed = snap.coverage.codex === "observed";
+  if (!callbacks) {
+    if (observed) return pill("采样期间已执行", "success");
+    return pill(snap.coverage.codex === "unverified" ? "采样期间无新记录" : "本次未采集", "quiet");
+  }
+
+  const events = Object.entries(feedbackHooks).map(([key, name]) => [name, callbacks[key]]);
+  const latest = Math.max(...events.map(([, at]) => at || 0));
+  const details = node("details", null, "hook-execution");
+  const summary = node("summary");
+  const hint = snapshot.hook_execution_hint;
+  summary.append(latest ? pill("已执行", "success") : observed ? pill("采样期间已执行", "success")
+    : pill("暂无执行记录", "quiet"));
+  if (latest) {
+    // 仅省略与快照标题相同的北京日期。跨日执行保留完整日期，避免误读为当天。
+    const sameDay = beijingCalendar.format(latest * 1000) === beijingCalendar.format(snapshot.observed_at * 1000);
+    const time = node("time", sameDay ? beijingSeconds.format(latest * 1000) : preciseStamp(latest));
+    time.dateTime = new Date(latest * 1000).toISOString();
+    time.title = preciseStamp(latest);
+    const lastRun = node("span", "最近一次 ", "hook-last-run");
+    lastRun.append(time);
+    summary.append(lastRun);
+  }
+  if (hint) summary.append(pill("待核对", "warning"));
+  summary.append(node("span", "执行详情"));
+  details.append(summary);
+  if (hint) details.append(node("p", hint, "hook-hint"));
+  const list = node("ul");
+  for (const [name, at] of events) {
+    const row = node("li");
+    const event = node("span", hookEventLabels[name]);
+    event.title = name;
+    row.append(event, node("span", at ? preciseStamp(at) : "暂无执行记录", at ? "" : "muted"));
+    list.append(row);
+  }
+  details.append(list, node("p", "仅显示采集时该工作区、该 Nova 版本的记录。时间为北京时间，未触发的钩子也会显示暂无记录。", "muted"));
+  details.open = Boolean(hint);
+  return details;
 }
 
 /** 将脚本版本和每个钩子的配置结果分开。缺少逐项记录时不从总数猜测。 */
@@ -5019,10 +5423,17 @@ const workflowReasons = {
   "prompt-not-observed": "已收到其他回执，缺少原始请求记录",
   "hook-identity-missing": "宿主回调缺少可关联的轮次标识",
   "execution-receipt-missing": "该操作缺少执行回执",
+  "verified-alternate": "已确认使用替代命令完成该操作",
+  "delivery-execution-missing": "收尾声明缺执行依据",
+  "delivery-execution-failed": "收尾声明与执行结果不符",
+  "delivery-verification-missing": "收尾声明缺验证依据",
+  "prompt-target-matched": "提交时匹配的入口",
+  "prompt-target-action": "提交时识别的预期操作",
+  "plan-mode-closeout": "计划模式收尾",
   "business-execution-unverified": "业务接线效果需核实",
   "entry-observed": "已读取操作入口",
-  "execution-observed": "已取得各项操作的执行回执",
-  "not-assessed": "本轮未识别出可核对的操作",
+  "execution-observed": "收尾时观察到操作执行回执",
+  "not-assessed": "收尾未评估预期目标",
   "pending-evidence": "证据待核对",
   confirmed: "已登记问题",
   "alternate-after-entry": "读取入口后执行了其他命令",
@@ -5104,7 +5515,8 @@ function workflowCoverage(project, coverage) {
   details.append(node("summary", "查看阶段统计和缺少请求依据的记录"),
     fields(counts.map(([label, key]) => [label, workflowCount(coverage.counts, key)])),
     node("p", "同一任务可出现在多项统计中。缺少原始请求、仅见旧版开始、有收尾未见开始的记录单独列示。", "muted"));
-  section.append(details, node("h3", "已知工作区的最近快照"));
+  section.append(button("改进分析", () => openWorkflowImprovements(project, coverage.through)),
+    details, node("h3", "已知工作区的最近快照"));
   if (coverage.last_identity_gap_at) section.append(node("p", `最近一次无法关联任务的宿主回调发生在 ${preciseStamp(coverage.last_identity_gap_at)}，已从任务计数中排除。`, "muted"));
   if (coverage.workspaces?.length) {
     section.append(table(["工作区", "实收请求", "采样时间", "采样时的反馈状态"],
@@ -5136,7 +5548,81 @@ function openWorkflowGaps(project, gap, asOf, restorePage = false) {
   list.paint({ reset: !restorePage });
 }
 
-function workflowRows(project, items, gap, asOf) {
+/** 改进项按受影响轮次排序。任务回查固定工作区和版本，操作回查还能看到 Editor 的同次验证。 */
+function improvementRows(project, group, through) {
+  const block = node("details");
+  block.append(node("summary", `${group.label} · ${group.rows.length} 项`), node("p", group.hint, "muted"));
+  const rows = group.rows.map(row => {
+    const links = node("div");
+    for (const [name, trace] of [["任务", row.trace], ["操作", row.receipt]]) {
+      if (!trace) continue;
+      const link = button(`${name} ${trace.slice(0, 8)}`, () => openWorkflow(project,
+        { trace, workspace: row.workspace, framework: row.framework, asOf: through }), "link");
+      link.title = trace;
+      links.append(link, " ");
+    }
+    return [node("code", row.operation), row.requests, preciseStamp(row.last_at), row.framework, links];
+  });
+  block.append(table(["入口或操作", "轮次", "最近样本时间", "样本版本", "回查依据"], rows));
+  return block;
+}
+
+/** 区分提交时的入口推荐和实际工具使用，同一请求出现两个操作时仍只计一轮。 */
+function improvementSummary(project, result) {
+  const c = result.counts;
+  const panelBody = panel("提交时未匹配，后来做了什么？",
+    node("p", `${preciseStamp(result.since)} 至 ${preciseStamp(result.through)}。按工作区、版本和轮次统计，排除已确认跨组的工作区。提交时已匹配 ${c.matched} 轮，未匹配 ${c.unmatched} 轮。另有 ${c.unknown_version} 轮版本不明，未参与归因。`, "muted"));
+  if (c.unmatched > 0) {
+    const metrics = node("dl", null, "workflow-counts");
+    for (const [key, title] of [["action_only", "仅 Nova Action"], ["mcp_only", "仅 Unity MCP"],
+      ["both", "两者都有"], ["other_tool", "仅其他工具"], ["no_execution", "未见执行"]]) {
+      const group = node("div");
+      group.append(node("dt", title), node("dd", workflowCount(c, key)));
+      metrics.append(group);
+    }
+    panelBody.append(metrics, node("p", "按有无 Nova Action 和 Unity MCP 执行回执分类，含失败和受阻。普通业务请求也可能没有专项入口。", "muted"));
+  }
+  if (result.actions?.length) {
+    panelBody.append(node("h3", "提交目标与实际操作"),
+      table(["Action", "明确预期", "有执行回执", "预期且调用", "未匹配后调用", "同次验证通过"],
+        result.actions.map(row => [node("code", row.operation), row.expected, row.observed, row.both, row.unmatched, row.verified])),
+      node("p", "每项按轮去重。匹配其他目标后调用的操作也有执行回执。同次验证通过只证明对应操作。", "muted"));
+  }
+  const ranking = panel("按入口或操作核对", node("p",
+    "每个分类内同一操作每轮计一次。展开后点击任务或操作编号，可查看最近样本。", "muted"));
+  if (!result.groups.length) ranking.append(node("p", "当前窗口缺少可归类的执行或查阅依据。", "empty"));
+  for (const group of result.groups) {
+    const block = improvementRows(project, group, result.through);
+    block.open = group === result.groups[0];
+    ranking.append(block);
+  }
+  const versions = panel("不同版本的请求与授权变化",
+    table(["Framework", "请求", "未匹配", "未匹配后调用 Action", "采样工作区", "升版次数", "可比升版", "转为待授权"],
+      result.versions.map(row => [row.framework, row.requests, row.unmatched, row.later_action, row.sampled,
+        row.upgrades, row.comparable, row.comparable ? row.pending : "—"])),
+    node("p", "按同一工作区相邻快照统计版本升高。可比升版要求脚本均为当前版，五项从就绪变为待授权或仍就绪。无可比样本时不判断，时间相邻也无法证明升版导致了重新授权。", "muted"));
+  return [panelBody, ranking, versions];
+}
+
+/** 按需加载，不增加项目和协作记录首页的查询。旧服务缺少字段时不展示推断的零值。 */
+async function openWorkflowImprovements(project, asOf) {
+  visitDialog({ kind: "workflow-improvements", id: project.id, asOf });
+  const output = node("div");
+  output.append(node("p", "正在核对同轮任务和验证回执…", "muted"));
+  openDialog(`改进分析 · ${project.name}`, [button("返回协作记录", () => openWorkflow(project, { asOf })), output],
+    { closeOnBackdrop: true });
+  const query = new URLSearchParams({ improvements: 1, as_of: asOf });
+  try {
+    const result = await request(`/api/maintainer/projects/${encodeURIComponent(project.id)}/workflow?${query}`);
+    if (!result.counts || !Array.isArray(result.groups) || !Array.isArray(result.versions) || result.through !== asOf)
+      throw new Error("当前服务未提供此窗口的改进分析，请核对服务版本。");
+    output.replaceChildren(...improvementSummary(project, result));
+  } catch (error) {
+    output.replaceChildren(node("p", error.message, "error"), button("重试", () => openWorkflowImprovements(project, asOf)));
+  }
+}
+
+function workflowRows(project, items, gap, asOf, framework) {
   return table(["发生时间", "工作区", "来源", "阶段", "记录", "状态", "编号"], items.map((row) => {
     const item = row.data;
     const outcome = node("span", outcomeNames[item.outcome] || item.outcome);
@@ -5149,7 +5635,7 @@ function workflowRows(project, items, gap, asOf) {
     const identityGap = item.stage === "check" && item.reason === "hook-identity-missing";
     for (const [id, label] of identityGap ? [] : [[item.trace, "任务"], [item.receipt, "操作"]]) {
       if (!id || (label === "操作" && id === item.trace)) continue;
-      const entry = button(`${label} ${id.slice(0, 8)}`, () => openWorkflow(project, { trace: id, workspace: row.workspace, gap, asOf }), "link");
+      const entry = button(`${label} ${id.slice(0, 8)}`, () => openWorkflow(project, { trace: id, workspace: row.workspace, gap, asOf, framework }), "link");
       entry.title = id;
       scope.append(entry, " ");
     }
@@ -5164,21 +5650,25 @@ function workflowRows(project, items, gap, asOf) {
   }));
 }
 
-function openWorkflow(project, { trace = "", workspace = "", gap = "", asOf = null } = {}, restorePage = false) {
-  visitDialog({ kind: "workflow", id: project.id, trace, workspace, gap, asOf });
+function openWorkflow(project, { trace = "", workspace = "", gap = "", asOf = null, framework = "" } = {}, restorePage = false) {
+  visitDialog({ kind: "workflow", id: project.id, trace, workspace, gap, asOf, framework });
   const overview = node("div");
   const list = paginatedList("projectWorkflow", "协作记录", 10, async (page, size) => {
     const query = new URLSearchParams({ trace, page, page_size: size });
     if (workspace) query.set("workspace", workspace);
+    if (framework) query.set("framework", framework);
     if (asOf) query.set("as_of", asOf);
     const result = await request(`/api/maintainer/projects/${encodeURIComponent(project.id)}/workflow?${query}`);
     if (workspace && result.workflow.some((row) => row.workspace !== workspace)) {
       throw new Error("当前服务返回了其他工作区的记录，请核对维护服务版本后再查看本轮明细。");
     }
+    if (framework && result.workflow.some(row => row.data.framework !== framework)) {
+      throw new Error("当前服务返回了其他版本的记录，请核对维护服务版本后再查看本轮明细。");
+    }
     return { items: { ...result, requestedPage: page }, ...result.pagination };
   }, (result) => {
     if (!trace && result.requestedPage === 1) overview.replaceChildren(workflowCoverage(project, result.coverage));
-    return workflowRows(project, result.workflow, gap, asOf);
+    return workflowRows(project, result.workflow, gap, asOf, framework);
   });
   const controls = node("div", null, "toolbar");
   controls.append(button("返回项目", () => {
@@ -5189,8 +5679,9 @@ function openWorkflow(project, { trace = "", workspace = "", gap = "", asOf = nu
     return openProject(project.id);
   }));
   if (gap) controls.append(button(`返回${workflowGaps[gap]}任务`, () => openWorkflowGaps(project, gap, asOf, true)));
+  if (framework) controls.append(button("返回改进分析", () => openWorkflowImprovements(project, asOf)));
   if (trace) controls.append(button("查看全部记录", () => openWorkflow(project)));
-  const intro = trace ? node("p", `仅显示与所选编号关联的阶段记录。${workspace ? `工作区 ${workspace}` : ""}`, "muted") : overview;
+  const intro = trace ? node("p", `仅显示与所选编号关联的阶段记录。${framework ? `Framework ${framework} · ` : ""}${workspace ? `工作区 ${workspace}` : ""}`, "muted") : overview;
   openDialog(`协作记录 · ${project.name}${trace ? ` · ${trace.slice(0, 8)}` : ""}`, [controls, intro, list.element],
     { closeOnBackdrop: true });
   list.paint({ reset: !restorePage });
@@ -5455,9 +5946,6 @@ function snapshotPanel(snapshot) {
   // 旧版工具和采集状态可能取自本地缓存，只展示明确属于本次观察的值。
   const coverage = snap.point_in_time ? snap.coverage : {};
   const tools = snap.point_in_time ? snap.tools : {};
-  const execution = coverage.codex === "observed" ? pill("本次已观测到执行", "success")
-    : pill(coverage.codex === "unverified" ? "本次未观测到执行" : missing, "quiet");
-  execution.title = "只看采集快照期间有没有触发钩子。未观测到执行也可能是这段时间没有相关操作。";
   const mcp = tools["unity-mcp"]?.state;
   const toolNames = new Set([...Object.keys(tools), ...(snapshot.changed_fields || [])
     .filter((key) => key.startsWith("tool:")).map((key) => key.slice(5))]);
@@ -5476,7 +5964,7 @@ function snapshotPanel(snapshot) {
       ["游戏包名", gamePackageNames(snap.application_identifiers), "application-identifiers"],
       ["钩子配置", snap.codex_hooks ? hookStatus(snap) : (snap.codex_hook_evidence?.config ? hookConfigFacts[snap.codex_hook_evidence.config] : missing), "hooks"],
       ["钩子授权", hookReviewStatus(snap, snapshot.diagnosis?.review), "hook-review"],
-      ["钩子执行", execution, "coverage:codex"],
+      ["钩子执行", hookExecution(snapshot), "coverage:codex"],
       ["已启用SDK/Kit", snap.enabled ? enabledModuleList(snap.enabled) : missing, "enabled"],
       ...["agent", "editor"].map((name) => {
         const state = coverage[name];
@@ -5507,6 +5995,13 @@ function projectSnapshotList(id, path, changes) {
     snapshots.forEach((snapshot, index) => {
       const previous = existing.get(snapshot.id);
       const section = previous || snapshotPanel(snapshot);
+      // 迟到的快照可能改变前后对照提示，只更新这一项，保留其他展开状态。
+      const execution = previous?.querySelector(".hook-execution");
+      if (execution && execution.querySelector(".hook-hint")?.textContent !== snapshot.hook_execution_hint) {
+        const refreshed = hookExecution(snapshot);
+        refreshed.open ||= execution.open;
+        execution.replaceWith(refreshed);
+      }
       const newSnapshot = changedSnapshots.has(snapshot.id);
       const changedFields = new Set(newSnapshot ? snapshot.changed_fields : []);
       markProjectChange(section.firstElementChild, newSnapshot || changedFields.size > 0);
@@ -5547,7 +6042,8 @@ function paintProjectChanges(current, result) {
     }
   }
   const changes = [...current.changes.values()];
-  current.hookField.textContent = stamp(result.hook_activity?.[0]?.last_run);
+  current.hookField.textContent = preciseStamp(result.hook_activity?.[0]?.last_run);
+  current.hookField.title = "汇总项目下各工作区的独立运行上报，每个工作区每小时最多一次。逐项执行时间请展开项目快照。";
   markProjectChange(current.basics.querySelector('[data-project-change="hook"]'),
     changes.some((change) => change.kind === "hook_activity"));
   markProjectChange(current.basics.querySelector('[data-project-change="registration"]'),
@@ -5657,7 +6153,7 @@ async function openProject(id, receiptIds, section = 0, initialVersion = "") {
       rankings: projectUsageBoard(result), patrolAt: data.patrol_at,
       diagnosis: diagnosisPanel([result.project], id, distribute, initialVersion), activity: projectActivityPanel(path, environment),
       snapshots, snapshotSection: panel("项目快照", hookChecks, snapshots.element), teamField, hookField,
-      basics: fields([["标识", id, "registration"], ["团队", teamField], ["最近钩子运行", hookField, "hook"]]),
+      basics: fields([["标识", id, "registration"], ["团队", teamField], ["最近钩子独立上报", hookField, "hook"]]),
       evidence: implementationEvidence(result),
     };
     teamField.append(teamControl(result.project, true));
@@ -6008,11 +6504,14 @@ function visitDialog(overlay) {
 /** 只重新读取详情，永远不重放提交、删除、清理或生成凭据。 */
 function restoreDialog(item) {
   switch (item.kind) {
+    case "workspace-versions": return openWorkspaceVersions(item.id);
     case "project": return openProject(item.id, undefined, item.section, visitState.get(visit.step)?.projectVersion);
     case "issue": return openIssue(item.id);
     case "affected": return openIssueProjects(item.id);
     case "identity": return openIdentity(item.section);
     case "alert": return openAlertTimeline({ id: item.id, project_name: projectName(item.project), project: item.project });
+    case "workflow-improvements":
+      return openWorkflowImprovements({ id: item.id, name: projectName(item.id) }, item.asOf);
     case "workflow":
     case "gaps": {
       const project = { id: item.id, name: projectName(item.id) };
@@ -6070,7 +6569,7 @@ function startHistory(user, freshLogin = false) {
   const page = user && !freshLogin ? pageFromAddress() : { view: "workbench", detail: "" };
   view = page.view;
   workbenchDetail = page.detail;
-  if (workbenchDetail === "high") Object.assign(highAlertFilters, { severity: "high", current: "true" });
+  if (workbenchDetail === "high") Object.assign(highAlertFilters, highAlertDefaults);
   const current = window.history.state?.nova;
   const existing = user && !freshLogin && current && current.view === view && current.detail === workbenchDetail;
   const entry = existing ? current : { ...page, step: current?.step ?? 0, chain: Date.now(), depth: 0, overlay: null };

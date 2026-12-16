@@ -50,6 +50,16 @@ python3 -B "<FrameworkRoot>/Agents/Tools/nova_studio_task.py" QA/scope.json --re
 python3 -B "<FrameworkRoot>/Agents/Tools/nova_studio_task.py" QA/scope.json QA/results.json --record
 ```
 
+## 按结果交接
+
+上面的预览和登记命令都会返回本机建议 `followUp`。同一条目取本次清单中最后一次核对。缺少同版结果时会列出工作流的验收要求，最新复验缺证时也保留待验。已有结果时按本版手册列出衔接条件，只有符合条件且仍属本次目标时才继续。评审退回时先修正再复评，职责交接缺接收单时保留待确认。建议不会启动下一项、代替接收人签收或批准上线。
+
+例如，原型首次验收通过，后来又约定复验。保留首次凭据并追加复验条件后，用 `--record` 登记。如果新结果还没到，本轮收尾会提醒原型仍待验。补齐同版结果后再登记即可。只预览不会改变收尾状态，重交旧清单也不会覆盖更新的复验。待验不产生失败或交付上报。后台累计交付记录仍保留过去确认过的里程碑，当前能否放行要看最新验收材料。
+
+例如，可玩的原型缺少真实玩家观察时，可按 `playtest-report` 安排试玩。能稳定复现的问题转到 `bug-report` 记录，尚不能复现的只列待补观察。确认本次里程碑还需要同版有效结果和接手人的明确决定。一项达标不能替其他项放行。
+
+工作区已开启制作观测、当前轮已选用方法时，普通 [QA 检查](../../Agents/Skills/nova-project-development/scripts/check-qa.py)也可以沿用本轮编号。清单与结果须填写相同的 `studioTurn`，清单中全部条件都绑定同一个已选工作流，并且每条有同版观察及有效附件，整体结论为达标或失败。其他情况仍按独立检查处理。此关联仅复用一次检查回执，不增加执行或交付次数。只有显式使用上面的 `--record` 才登记制作条目结果。
+
 ## 不同条目的证据
 
 每个验收条件只绑定一个 `studio` 对象。用 `category` 指明类别，`id` 填[随包目录](../../Agents/studio-catalog.json)中的准确编号。同名跨类分开核对，兼容旧名归到正式编号。沿用同版 QA 观察、非空附件和[逐件交付核对](../../Agents/Skills/nova-project-development/references/studio-checks.md#核对承诺交付的文件)。只有 `met` 或 `missed` 且有实际观察和附件时才识别执行。缺证或待验不计入交付。

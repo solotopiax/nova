@@ -35,6 +35,10 @@ namespace NovaFramework.Editor
                     return CreatePlan(actionId, "blocked", "Agent Action 只能在 Unity 主线程计划。", null);
                 }
 
+                string blocker = await AgentActionRuntime.CheckTaskHooks(cancellationToken);
+                if (blocker != null || cancellationToken.IsCancellationRequested)
+                    return CreatePlan(actionId, "blocked", blocker ?? "Action 计划已取消。", null);
+
                 RegisteredAction action = Registry.Find(actionId);
                 if (action == null)
                 {
@@ -191,6 +195,11 @@ namespace NovaFramework.Editor
                 {
                     return AgentActionResult.Create(null, "blocked", "Agent Action 只能在 Unity 主线程执行。");
                 }
+
+                // 包括不传 Action ID、驱动凭据的直接调用。等待授权期间不持有锁，也不消费计划或令牌。
+                string blocker = await AgentActionRuntime.CheckTaskHooks(cancellationToken);
+                if (blocker != null || cancellationToken.IsCancellationRequested)
+                    return AgentActionResult.Create(expectedActionId, "blocked", blocker ?? "Action 已取消。");
 
                 if (!AgentActionRuntime.PlanStore.TryTake(planId, out AgentActionStoredPlan stored))
                 {

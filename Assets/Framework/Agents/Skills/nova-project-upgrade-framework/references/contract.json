@@ -26,12 +26,7 @@
     {
       "kind": "cli",
       "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --task-start",
-      "when": "仅完整升级路径。重载后核对当前项目 Nova 钩子的授权和启用状态，返回 blocked 时暂停升级收尾；Windows 使用 py -3 -B"
-    },
-    {
-      "kind": "cli",
-      "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --defer-reminder <reminderToken>",
-      "when": "仅完整升级路径。仅在成员明确选择暂不授权或继续停用后记录新版本当天的暂缓决定；Windows 使用 py -3 -B"
+      "when": "仅完整升级路径。Codex 在重载后用新解析包核对五项反馈的授权、启用和脚本状态，未通过或无法确认时暂停收尾。Windows 使用 py -3 -B"
     },
     {
       "kind": "cli",
@@ -56,7 +51,7 @@
     {
       "kind": "cli",
       "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_framework_upgrade.py\" --project-root <projectRoot> begin --target <exactVersion>",
-      "when": "仅发起已确认的新升级，在调用包外宿主前记录当前 direct 锁及来源和唯一精确目标；Windows 用 py -3 -B"
+      "when": "仅发起已确认的新升级，当前工程五项反馈检查通过后，在调用包外宿主前记录当前 direct 锁及来源和唯一精确目标；Windows 用 py -3 -B"
     },
     {
       "kind": "cli",
@@ -123,7 +118,7 @@
       "the confirmed external UPM host change to the single direct com.solotopia.nova.framework manifest entry, retaining the frozen configured registry source",
       "Packages/packages-lock.json and resolved dependency closure updates produced only by Unity Package Manager Resolve after that confirmed change",
       "Library/Nova/ImportantUpdates/<local-user-hash>/State.json automatic upgrade-scope bookkeeping and explicit human acknowledgement; never edited directly by the Agent",
-      "Library/Nova/Issues/hook-review-*/** 临时查询文件及 hook-review.sqlite3 的当日暂缓决定",
+      "系统临时目录中的 nova-hook-review-*/** 查询文件，结束时清理，仅完整升级路径",
       "Framework 安装升级后固定自动流程安装缺失的 Unity CLI、Codex CLI、官方 Unity 插件及本项目 com.unity.pipeline；保留现有可用版本和其他包依赖",
       "默认 Provider 自动准备本机 MCP 服务，保留其他项目有效服务和宿主配置，仅补齐当前项目专用 Codex MCP 绑定",
       "Library/Nova/AgentToolchain/ 下本轮有界安装下载与失败恢复状态；临时脚本完成、失败或取消后清理",
@@ -136,7 +131,7 @@
       "ConfigMaster, ConfigRuntimeSO, business Config fields, SDK/Kit setup, Sample, Scene, Prefab, Bundle or Player changes",
       "automatic replay of Framework upgrade, rollback, dependency substitution, Git commit/push, UPM publish, external deployment or credential output",
       "automatic Important acknowledgement, UI confirmation simulation, reflection or direct edits to local acknowledgement markers",
-      "package.framework.upgrade.resume 禁止写入回执或项目，禁止重新提交/Resolve、工具链准备/修复、投影同步、反馈状态写入/暂缓或代点人工提示"
+      "package.framework.upgrade.resume 禁止写入回执或项目，禁止重新提交/Resolve、工具链准备/修复、投影同步、反馈状态写入或代点人工提示"
     ]
   },
   "locks": [
@@ -149,7 +144,6 @@
     "default-mcp-provider-adapter",
     "domain-reload",
     "managed-skill-projection",
-    "Library/Nova/Issues/hook-review.sqlite3 的 SQLite 写事务",
     "新升级的 Library/Nova/AgentActions/FrameworkUpgrade/receipts.sqlite3 事务"
   ],
   "idempotency": "ensure-state",
@@ -175,12 +169,12 @@
     "用户确认唯一同源目标和 UPM diff；已发起升级需保留归属同一工程、冻结精确目标和 registry 的真实包外提交回执；仅计划属于提交未知。",
     "Resolve 与 domain reload 稳定后的 direct manifest、packages-lock 和 resolved Framework package 精确版本/来源，以及 Unity 编译结果",
     "目标 Framework 的 catalog.json 实际 Skill 数量和 nova_skills.py doctor 对 .agents/skills 的 clean 结果；数量不硬编码",
-    "目标包提供 Nova 自动反馈时，用新解析包核对实际授权和启用状态。返回 blocked 时保留已安装版本并暂停收尾，成员完成开启或明确选择暂缓后恢复",
+    "Codex 完整升级收尾用新解析包运行 --task-start。未通过或无法确认时保留已安装和编译结果，暂停收尾。成员处理后复查通过才恢复，不重放升级",
     "同一项目重连后 MCP tools/list 中 nova_project_action 的可见性，及缺失时未使用它或任意 C# 绕过的事实",
     "未执行 Config、缓存清理、回滚、Git、发布、外部部署或凭据输出的边界说明",
     "升级后的 CHANGELOG Important 按包分组、包内按完整 SemVer 从新到旧展示，需用户亲自阅读确认；Agent 不得自动确认或改写本地标记；安装成功与人工阅读状态分别报告。",
     "自动安装和绑定逐项取得实际证据：官方插件installed/enabled、Unity CLI版本与当前Editor连接、两个MCP包闭包及服务、全部Skills；外部聊天工具列表另行现场核验，缺项或超时保持partial，不把缓存或菜单返回当作完成",
-    "只读续验从已提交作业开始，凭证据分别核验当前实际安装包和编译、doctor、已有工具链结果、同一项目当前会话的 tools/list 及成功 describe、适用的反馈审查；报告人工阅读状态。"
+    "只读续验从已提交作业开始，凭证据分别核验当前实际安装包和编译、doctor、已有工具链结果、同一项目当前会话的 tools/list 及成功 describe、已有的适用反馈审查证据。缺项保持 partial，不放行后续任务。另报人工阅读状态。"
   ],
   "taskProfiles": [
     {

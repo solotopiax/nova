@@ -18,6 +18,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using NovaFramework.Runtime;
 using UnityEditor;
+using Daily = NovaFramework.Editor.EditorUtil.Pipify.DailyBatches;
 using Path = System.IO.Path;
 
 namespace NovaFramework.Editor
@@ -27,7 +28,7 @@ namespace NovaFramework.Editor
         "运行 Pipify Batch",
         "pipify",
         AgentActionOperationType.Build,
-        Description = "按 PipifySettings GUID 与 Batch 名称运行项目已配置的完整流水线，并通过异步任务状态核验结果。",
+        Description = "按活动 PipifySettings GUID 和精确名称运行完整批次。省略 source 只查已保存批次，daily 只查本机日常导出。通过异步任务核验。",
         Effects = AgentActionEffect.WorkspaceRead |
                   AgentActionEffect.WorkspaceWrite |
                   AgentActionEffect.UnityRead |
@@ -50,6 +51,7 @@ namespace NovaFramework.Editor
         {
             [AgentActionRequired] public string pipifySettingsGuid;
             [AgentActionRequired] public string batchName;
+            public string source;
         }
 
         private sealed class State
@@ -58,6 +60,7 @@ namespace NovaFramework.Editor
             public string SettingsPath;
             public string SettingsHash;
             public string ActiveBuildTarget;
+            public PipifySettingsSO Owner;
             public Batch Batch;
             public BatchSnapshot Snapshot;
         }
@@ -71,6 +74,12 @@ namespace NovaFramework.Editor
             public string batchName;
             public string batchDescription;
             public string activeBuildTarget;
+            public string source;
+            public string masterGuid;
+            public int savedBatchIndex;
+            public string masterHash;
+            public string scenePath;
+            public int sceneHandle;
             public StepSnapshot[] steps;
         }
 
@@ -105,6 +114,11 @@ namespace NovaFramework.Editor
                 return false;
             }
 
+            if (request.source != null && request.source != Daily.Source)
+            {
+                error = "source 仅可省略或指定 daily。";
+                return false;
+            }
             error = null;
             return true;
         }
@@ -114,7 +128,7 @@ namespace NovaFramework.Editor
         /// </summary>
         public override Task<AgentActionHandlerPlan> PlanAsync(Request request, AgentActionExecutionContext context)
         {
-            if (!TryCaptureState(request.pipifySettingsGuid, request.batchName, out State state, out string error))
+            if (!TryCaptureState(request.pipifySettingsGuid, request.batchName, request.source, out State state, out string error))
             {
                 return Task.FromResult(new AgentActionHandlerPlan { Status = "blocked", Summary = error });
             }
@@ -148,17 +162,20 @@ namespace NovaFramework.Editor
             }
             context.CancellationToken.ThrowIfCancellationRequested();
 
-            if (!TryCaptureState(frozen.SettingsGuid, frozen.Batch.Name, out State current, out string error) ||
+            if (!TryCaptureState(frozen.SettingsGuid, frozen.Batch.Name, frozen.Snapshot.source, out State current, out string error) ||
                 !SnapshotsEqual(frozen, current))
             {
                 return Task.FromResult(AgentActionResult.Create(null, "blocked", "Pipify Batch 或执行环境已变化，请重新 Plan：" + error));
             }
 
+            // 日常批次不在资产列表中。到下一帧取得 Job 租约后再核对一次，防止登记后切换工作区。
             string jobId = EditorUtil.Pipify.StartBatchJob(
                 current.Batch,
                 null,
                 ScheduleOnNextEditorUpdate,
-                EditorUtil.Pipify.RunBatchForCliAsync,
+                current.Snapshot.source == Daily.Source
+                    ? (_, _) => StartDaily(current)
+                    : EditorUtil.Pipify.RunBatchForCliAsync,
                 AcquireBatchLease);
             var receipt = new Receipt { jobId = jobId, batch = current.Snapshot };
             AgentActionResult result = AgentActionResult.Create(
@@ -232,6 +249,17 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
+        /// 执行前重新生成日常批次，只有当前工作区和全部有效步骤与计划一致时才允许临时关联。
+        /// </summary>
+        private static Cysharp.Threading.Tasks.UniTask StartDaily(State frozen)
+        {
+            if (!TryCaptureState(frozen.SettingsGuid, frozen.Batch.Name, Daily.Source, out var current, out string error) ||
+                !SnapshotsEqual(frozen, current))
+                throw new InvalidOperationException("日常批次或工作区已变化，未启动：" + error);
+            return Daily.RunAsync(current.Batch, current.Owner);
+        }
+
+        /// <summary>
         /// 将任务安排到下一次 Editor update，并在调用前先注销回调，确保后台 MCP 调用也能可靠启动一次。
         /// </summary>
         private static void ScheduleOnNextEditorUpdate(Action callback)
@@ -246,9 +274,9 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 从指定 GUID 精确解析当前活动 PipifySettings 与唯一同名 Batch，并生成不可变快照。
+        /// 从活动工作区及指定来源精确解析唯一批次。日常批次同时冻结当前 Master、场景和有效参数。
         /// </summary>
-        private static bool TryCaptureState(string settingsGuid, string batchName, out State state, out string error)
+        private static bool TryCaptureState(string settingsGuid, string batchName, string source, out State state, out string error)
         {
             state = null;
             error = null;
@@ -273,24 +301,47 @@ namespace NovaFramework.Editor
                 error = "请求的 PipifySettings 不是 Globals 当前活动工作区。";
                 return false;
             }
-            if (!EditorUtil.Config.WorkspaceActive.TryGetPersistedConfigMaster(out _, out _, out _, out string masterError))
+            if (!EditorUtil.Config.WorkspaceActive.TryGetPersistedConfigMaster(out var master, out string masterGuid, out string masterPath, out string masterError))
             {
                 error = masterError;
                 return false;
             }
 
-            Batch[] matches = settings.Batches
-                .Where(item => item != null && string.Equals(item.Name, batchName, StringComparison.Ordinal))
-                .ToArray();
-            if (matches.Length != 1)
+            Batch batch;
+            bool daily = source == Daily.Source;
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if (daily)
             {
-                error = matches.Length == 0
-                    ? $"PipifySettings 中不存在 Batch：{batchName}。"
-                    : $"PipifySettings 中存在多个同名 Batch：{batchName}。";
-                return false;
+                if (EditorUtility.IsDirty(settings) || EditorUtil.Pipify.ConfigurationEditing.HasUnsavedDraft(settings) ||
+                    EditorUtility.IsDirty(master) || EditorUtil.Config.DesignTimeEditing.HasUnsavedDraft(master) ||
+                    !scene.IsValid() || scene.isDirty || string.IsNullOrEmpty(scene.path))
+                {
+                    error = "日常导出需要已保存的活动场景、PipifySettings 和 ConfigMaster，不能自动覆盖草稿。";
+                    return false;
+                }
+                var definition = Daily.Read(settingsGuid, masterGuid).SingleOrDefault(item => item.Name == batchName);
+                if (definition == null)
+                {
+                    error = "当前工作区无此可用日常批次，请重新检查步骤、版本和目标范围。";
+                    return false;
+                }
+                batch = definition.Create(master);
+            }
+            else
+            {
+                Batch[] matches = settings.Batches
+                    .Where(item => item != null && string.Equals(item.Name, batchName, StringComparison.Ordinal))
+                    .ToArray();
+                if (matches.Length != 1)
+                {
+                    error = matches.Length == 0
+                        ? $"PipifySettings 中不存在 Batch：{batchName}。"
+                        : $"PipifySettings 中存在多个同名 Batch：{batchName}。";
+                    return false;
+                }
+                batch = matches[0];
             }
 
-            Batch batch = matches[0];
             var steps = new StepSnapshot[batch.Items.Count];
             for (int index = 0; index < batch.Items.Count; index++)
             {
@@ -312,19 +363,22 @@ namespace NovaFramework.Editor
             }
 
             string settingsHash;
+            string masterHash = null;
             try
             {
                 settingsHash = ComputeFileSha256(Path.GetFullPath(settingsPath));
+                if (daily) masterHash = ComputeFileSha256(Path.GetFullPath(masterPath));
             }
             catch (Exception exception)
             {
-                error = "无法计算 PipifySettings SHA-256：" + exception.Message;
+                error = "无法计算流水线工作区文件 SHA-256：" + exception.Message;
                 return false;
             }
 
             state = new State
             {
                 SettingsGuid = settingsGuid.ToLowerInvariant(),
+                Owner = settings,
                 SettingsPath = settingsPath,
                 SettingsHash = settingsHash,
                 ActiveBuildTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
@@ -337,6 +391,12 @@ namespace NovaFramework.Editor
                     batchName = batch.Name,
                     batchDescription = batch.Description ?? string.Empty,
                     activeBuildTarget = EditorUserBuildSettings.activeBuildTarget.ToString(),
+                    source = source,
+                    masterGuid = masterGuid,
+                    savedBatchIndex = daily ? -1 : settings.Batches.IndexOf(batch),
+                    masterHash = masterHash,
+                    scenePath = daily ? scene.path : null,
+                    sceneHandle = daily ? scene.handle : 0,
                     steps = steps,
                 },
             };

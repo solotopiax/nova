@@ -81,6 +81,30 @@ def review_reason(states, evidence):
     return "".join(facts)
 
 
+def hook_execution_hint(previous, previous_at, current):
+    """只在相邻两次采样中有不同的 Action 申请、持续缺少工具回调时提示复核。"""
+    version = current.get("editor_framework", current.get("framework"))
+    if not version or version == "unknown" or previous.get("editor_framework", previous.get("framework")) != version:
+        return None
+    # 两份快照都要实际检查过回调。独立 Unity MCP 记录的匹配范围更广，不能据此判定漏记。
+    for sample in (previous, current):
+        if (not sample.get("point_in_time") or sample.get("codex_hooks") != "complete"
+                or sample.get("codex_hook_review") != "ready" or sample.get("codex_hook_script") != "current"
+                or "callbacks" not in sample.get("codex_runtime", {})):
+            return None
+    before, after = previous["codex_runtime"], current["codex_runtime"]
+    first = before.get("opportunities", {}).get("action_request", 0)
+    second = after.get("opportunities", {}).get("action_request", 0)
+    # 采样期间尚在执行的命令、同一申请的重复上报或同秒记录均不推断先后。
+    if not (0 < first < previous.get("capture_started_at", 0) <= previous_at
+            < second < current.get("capture_started_at", 0)):
+        return None
+    if any(runtime["callbacks"].get("post_tool_use", 0) >= first for runtime in (before, after)):
+        return None
+    return ("连续两份快照记录了不同的 Nova Action 申请，首次申请后未见新的「工具调用后」反馈。"
+            "请在该工作区完成一次工具调用后，核对下一份快照的执行时间。")
+
+
 def snapshot_reasons(snapshot):
     evidence = snapshot.get("codex_hook_evidence", {})
     result = {}

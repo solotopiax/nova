@@ -584,11 +584,14 @@ class Monitor:
 
     def snapshot(self, *, board=False, center=False, report_project=None, include_versions=False):
         """只读上次成功巡检。即时排除新屏蔽项目，并合并最新人工处置状态。"""
+        list_versions = board and include_versions and not report_project
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             row = db.execute("SELECT payload FROM patrol_snapshot WHERE id=1").fetchone()
             versions = db.execute("SELECT payload FROM patrol_versions WHERE project=?", (report_project,)).fetchone() \
                 if include_versions and report_project else None
+            # 与项目主版本共用读事务，避免巡检刚好更新时混合两轮数据。
+            groups = dict(db.execute("SELECT project,payload FROM patrol_versions")) if list_versions else {}
             # 单项目诊断只取巡检证据，不读取任何处置人和备注。
             states = {} if report_project else {
                 item["alert_id"]: dict(item) for item in db.execute("SELECT * FROM alert_states")}
@@ -612,6 +615,14 @@ class Monitor:
         if versions and report_project in visible:
             result["version_records"] = json.loads(versions[0])
         result["projects"] = [item for item in result["projects"] if item["id"] in visible]
+        if list_versions:
+            result["project_frameworks"] = {
+                item["id"]: dict(framework=item.get("framework"), source=item.get("framework_source"),
+                                 observed_at=item.get("framework_observed_at"),
+                                 workspaces=patrol_versions.current_workspaces(
+                                     json.loads(groups.get(item["id"], "{}")), result["generated_at"]))
+                for item in result["projects"]
+            }
         alerts = [item for item in result["alerts"] if item["project"] in visible]
         summary = dict.fromkeys(("high", "medium", "low", "info"), 0)
         for item in alerts:
@@ -828,7 +839,7 @@ class Monitor:
 
     def workbench(self, *, grouped=False):
         """工作台聚合：待办告警、已忽略、待处理问题与闭环历史，一次拉取。"""
-        result = self.snapshot(board=True)
+        result = self.snapshot(board=True, include_versions=True)
         active, ignored = self._pending_alerts(result["alerts"], int(time.time()))
         issues, pagination = self.database.list_issues(status="open", sort="latest", page=(1, 20), grouped=grouped)
         history = self.alert_history(7)
@@ -844,6 +855,7 @@ class Monitor:
         }
         return {"alerts": active, "ignored": ignored, "issues": issues, "history": history,
                 "overview": patrol_report.overview(result), "projects": result["projects"],
+                "project_frameworks": result["project_frameworks"],
                 "summary": summary, "generated_at": result["generated_at"]}
 
     def alerts_summary(self):

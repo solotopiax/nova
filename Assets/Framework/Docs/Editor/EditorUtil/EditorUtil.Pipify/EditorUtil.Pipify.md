@@ -1,5 +1,9 @@
 # EditorUtil.Pipify
 
+按项目目标[选择小步骤](./PipifySteps.md#把小步骤组合成项目流程)，可从[多个已保存批次复用条目](./EditorUtil.Pipify.ConfigurationEditing.md#从不同批次提取步骤)，也可让[项目定制步骤](./PipifyContext.md#项目定制步骤)通过同一批次的结果接口交接数据。
+
+用 Codex 重复导出配置和数据、复用已保存的本地构建时，先查[日常批次的匹配和执行](EditorUtil.Pipify.ConfigurationEditing.md#codex-日常批次)。自动整理出的导出批次只在对应 Job 执行期间关联其工作区，沿用同一 Runner，不修改项目流水线资产。
+
 ## §1 文件头
 
 | 项 | 值 |

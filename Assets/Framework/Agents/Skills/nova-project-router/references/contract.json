@@ -10,32 +10,27 @@
     {
       "kind": "workspace-inspection",
       "entry": "project package binding + package.json + Docs/START_HERE.md + catalog.json + selected references/contract.json",
-      "when": "一般 Unity 请求也先只读识别是否接入或明确要求 Nova，再从当前框架能力中选择最窄路径；不要求用户点名 Nova"
+      "when": "一般 Unity 请求也先只读识别是否接入或明确要求 Nova，再从当前框架能力中选择最窄路径；不要求用户点名 Nova。重复导出按准确范围选择 pipeline.run.daily 或原模块，历史构建位置只辅助原领域预检。"
     },
     {
       "kind": "cli",
       "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --task-start",
-      "when": "macOS/Linux 新任务或跨天继续任务时分别核对五项钩子定义的完整性、已配置脚本与当前包是否一致，以及宿主授权、启用状态和当日暂缓决定"
+      "when": "macOS/Linux 每次开始或恢复 Codex 任务时实时核对五项定义、当前包脚本和宿主授权与启用状态，全部通过才继续"
     },
     {
       "kind": "cli",
       "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --task-start",
-      "when": "Windows 新任务或跨天继续任务时分别核对五项钩子定义的完整性、已配置脚本与当前包是否一致，以及宿主授权、启用状态和当日暂缓决定"
-    },
-    {
-      "kind": "cli",
-      "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot> --defer-reminder <reminderToken>",
-      "when": "仅在项目成员明确选择暂不授权或继续停用后，使用阻塞检查返回的标记记录当天暂缓；Windows 使用 py -3 -B"
+      "when": "Windows 每次开始或恢复 Codex 任务时实时核对五项定义、当前包脚本和宿主授权与启用状态，全部通过才继续"
     },
     {
       "kind": "cli",
       "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot>",
-      "when": "macOS/Linux 在暂停后只读复查 Codex 的当前状态"
+      "when": "macOS/Linux 只读诊断 Codex 的当前状态，恢复任务须使用 --task-start 重新检查"
     },
     {
       "kind": "cli",
       "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_hook_review.py\" --project <projectRoot>",
-      "when": "Windows 在暂停后只读复查 Codex 的当前状态"
+      "when": "Windows 只读诊断 Codex 的当前状态，恢复任务须使用 --task-start 重新检查"
     },
     {
       "kind": "cli",
@@ -86,8 +81,7 @@
   ],
   "writeScope": {
     "allow": [
-      "Library/Nova/Issues/hook-review-*/** 临时查询文件，结束时清理",
-      "Library/Nova/Issues/hook-review.sqlite3 及其 SQLite 事务文件，记录成员当日对当前版本的明确暂缓决定",
+      "系统临时目录中的 nova-hook-review-*/** 查询文件，结束时清理",
       "Library/Nova/Issues/agent.sqlite3 及其 SQLite 事务文件，用于初始化本地记录库、登记已确认问题和保留回执",
       "经授权提交的脱敏报告由现有发送器发送到 Nova 反馈服务，补传沿用原编号和正文"
     ],
@@ -96,7 +90,6 @@
     ]
   },
   "locks": [
-    "Library/Nova/Issues/hook-review.sqlite3 的 SQLite 写事务",
     "Library/Nova/Issues/agent.sqlite3 的 SQLite 写事务和本地发送器租约"
   ],
   "idempotency": "ensure-state",
@@ -104,7 +97,7 @@
     "requiredFor": [
       "通过 finding 提交脱敏问题并由本地队列发送到现有反馈服务"
     ],
-    "rule": "有待审查或停用条目且当前版本当天未暂缓时，先提示并暂停当前任务。告知启用后会记录本工程实际收到的每轮请求及收尾，包括未匹配入口的请求，任务及命令原文保留在本机。成员完成授权并开启后只读复查，或明确选择暂不授权或继续停用后记录当天决定，再继续。跨天或升级后重新检查。提交问题按当前任务授权和反馈审查状态执行，已有同范围授权继续有效。拿到上报编号后用 status 查回执，待发报告由现有发送器补传。后续业务操作的确认由所选 Skill 执行。"
+    "rule": "消费项目的 Codex 任务必须通过五项自动反馈检查，未通过或无法确认时暂停。告知启用后会记录本工程实际收到的每轮请求及收尾，包括未匹配入口的请求，任务及命令原文保留在本机。只处理钩子所需的准备、授权、诊断和修复，或只读核验已有回执。成员自行授权并开启后重新检查，不代为授权或跳过。提交问题按当前任务授权和反馈审查状态执行，已有同范围授权继续有效。拿到上报编号后用 status 查回执，待发报告由现有发送器补传。后续业务操作的确认由所选 Skill 执行。"
   },
   "minimumEvidence": "static",
   "resultStates": [
@@ -113,7 +106,7 @@
     "not_applicable"
   ],
   "evidence": [
-    "只要求继续上次 Framework 升级验收时，先路由 package.framework.upgrade.resume，仅读取现有审查证据。其他新任务和跨天继续的任务以 --task-start 分别核对五项定义、所用脚本和宿主授权与启用状态；返回 blocked 即等待成员决定。完成开启后只读复查，明确暂缓时用本次标记记录后继续。",
+    "只要求继续上次 Framework 升级验收时，先路由 package.framework.upgrade.resume，仅读取现有审查证据。后续业务任务仍须实时检查。其他 Codex 任务每次开始或恢复时运行 --task-start，退出码为 0、status 和 authorization 均为 ready、scriptStatus 为 current、eventStatus 五项均为 ready 且停用和未授权数均为 0 才可继续。",
     "每项问题单独登记，按各自的 report_id 逐项查询回执。queued 表示已在本地待补传，delivered 表示后台已确认接收，rejected 或 unknown 时核对证据、编号和工程归属。",
     "当前工程是否使用或明确要求 Nova 的依据；已接入时记录准确包身份、版本、实际包根与匹配入口，待解析不误报为未接入；相同工程未变的已核实上下文可复用。",
     "先选择 Nova 能力及执行路径，再使用通用 Unity Skill/CLI/MCP；引擎操作不替换框架业务入口、配置、生命周期和导出链，缺少工具与缺少框架能力分别报告。",

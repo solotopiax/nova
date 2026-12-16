@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -100,6 +101,52 @@ class StudioHTTP(unittest.TestCase):
         self.send(valid, 200)
         self.send(dict(valid, data=dict(valid["data"], trace=new_id())), 409)
 
+    def test_snapshot_scope_preserves_counts_and_tied_version_evidence(self):
+        """同一秒并列的本地包证据仍有效，较新的正式版本替代旧证据后保留全部活动数。"""
+        version = studio_catalog.SUPPORTED_VERSIONS[-1]
+        self.enroll(version)
+        path = "/api/maintainer/studio?project=" + self.project
+
+        def snapshot(age, source):
+            package = dict(id="com.solotopia.nova.framework", version=version, source=source)
+            event = dict(kind="snapshot", version=1, id=new_id(), workspace=self.ws, observed_at=self.now - age,
+                         data=dict(framework=version, packages=[package], tools={}, coverage={}, unity="6000.4.2f1"))
+            self.call("/api/v1/auto-reports", {"name": "内部制作试点", "report": event}, self.headers, 201)
+
+        snapshot(10, "local")
+        snapshot(10, "registry")
+        tied = self.call(path)
+        self.assertEqual(tied["projects"][0]["coverage"], "unknown")
+        snapshot(5, "registry")
+        latest = self.call(path)
+        self.assertEqual(latest["projects"][0]["coverage"], "full")
+        self.assertEqual(latest["unclaimed"][0]["events"], tied["unclaimed"][0]["events"] + 1)
+
+    def test_studio_framework_filter_in_maintainer_and_operations(self):
+        """真实心跳和旧版日汇总支持切换，团队、项目、版本同时生效，屏蔽项目不泄露选项。"""
+        self.enroll()
+        self.read_skill()
+        self.send(self.event())
+        self.enroll("0.7.35")
+        self.db.update_team(self.project, "一组", "")
+        query = "?days=7&team=" + quote("一组") + "&project=" + self.project
+        path = "/api/maintainer/studio" + query
+        result = self.call(path + "&framework=0.7.35")
+        self.assertEqual(result["frameworks"], ["0.7.35", "0.7.30"])
+        self.assertEqual((result["active"], result["observable"], result["adopted"]), (1, 0, 0))
+        self.assertFalse(result["daily"] or result["projects"][0]["delivered"])
+        self.assertEqual(self.call(path + "&framework=")["projects"][0]["reads"], 1)
+        self.assertEqual(self.call(path + "&framework=0.7.24")["active"], 0)
+        for invalid in ("0.7", "0.7.30-local", "0.7.30&framework=0.7.35"):
+            self.call(path + "&framework=" + invalid, code=400)
+        token = self.call("/api/maintainer/api-tokens", {"name": "版本测试", "access": "analysis"}, code=201)
+        reader = {"Authorization": "Bearer " + token["token"]}
+        old = self.call("/api/ops/studio" + query + "&framework=0.7.30", headers=reader)
+        self.assertEqual(old["frameworks"], result["frameworks"])
+        self.assertEqual((old["framework"], old["projects"][0]["reads"], old["adopted"]), ("0.7.30", 1, 1))
+        self.db.set_project_screening(self.project, True, False)
+        self.assertFalse(self.call("/api/maintainer/studio")["frameworks"])
+
     def test_projection_counts_and_access(self):
         self.enroll()
         one = self.read_skill()
@@ -142,6 +189,47 @@ class StudioHTTP(unittest.TestCase):
         self.assertEqual(self.call(path)["active"], 0)
         self.call(path + "?project=" + self.project, code=404)
         self.call("/api/read/projects/" + self.project + "/studio", headers=reader, code=404)
+
+    def test_prompt_follow_up_uses_event_time_over_the_authenticated_routes(self):
+        """选用先送达时不推断观测资格。补到同秒观测后重算，重复里程碑只计一轮。"""
+        version = "0.7.35"
+        self.enroll(version)
+        path = "/api/maintainer/studio?project=" + self.project
+        original = new_id()
+        for trace in (original, new_id()):
+            report = dict(kind="workflow", version=1, id=new_id(), workspace=self.ws, observed_at=self.now,
+                          data=dict(framework=version, source="codex", trace=trace, stage="started",
+                                    operation="nova-project-game-design-balance", outcome="observed",
+                                    reason="prompt-matched"))
+            self.call("/api/v1/auto-reports", {"name": "内部制作试点", "report": report}, self.headers, 201)
+        for stage, outcome in (("deliver", "milestone"), ("start", "confirmed"), ("execute", "success"),
+                               ("select", "confirmed"), ("deliver", "milestone")):
+            event = self.event(asset="balance-check", stage=stage, outcome=outcome)
+            event["data"].update(framework=version, trace=original)
+            self.send(event)
+        before = self.call(path)["routing"]["after_hint"]
+        self.assertEqual((before["missing"], before["selected_without_observation"]), (2, 1))
+        self.assertIsNone(before["selection_rate"])
+        receipt = self.event("check", "studio", "observation", "enabled")
+        receipt["data"]["framework"] = version
+        self.send(receipt)
+        result = self.call(path)
+        route = result["routing"]
+        sample = dict(submissions=2, dedicated=2, observed=2, selected=1, started=1, adopted=1, observable=1)
+        directions = result["comparison"]["directions"]
+        self.assertEqual(len(directions), 9)
+        self.assertEqual([d for d in directions if d["dedicated"]],
+                         [dict(asset_id="nova-project-game-design-balance", **sample)])
+        self.assertEqual(result["comparison"]["categories"]["workflow"]["started"], 1)
+        self.assertEqual(result["overview"]["versions"], [dict(framework=version, **sample)])
+        self.assertEqual([{k: day[k] for k in sample} for day in result["overview"]["daily"] if day["submissions"]],
+                         [sample])
+        self.assertEqual(route["prompt_coverage"], 1)
+        self.assertEqual(route["after_hint"], dict(observed=2, missing=0, selected=1, selected_without_observation=0,
+                         started=1, executed=1, delivered=1, selection_rate=.5))
+        for token in (original, self.ws):
+            self.assertNotIn(token, json.dumps(route))
+            self.assertNotIn(token, json.dumps(result["comparison"]))
 
     def test_assignment_and_correction_reclassify_both_sources(self):
         self.enroll()
@@ -299,6 +387,72 @@ class StudioHTTP(unittest.TestCase):
         self.assertEqual(report["reviews"]["returned"], 1)
         item = next(i for i in report["items"] if i["category"] == "workflow" and i["asset_id"] == "next-step")
         self.assertEqual((item["reads"], item["selected"], item["adopted"]), (1, 1, 0))
+        # 复用实际提示的命令。让写锁挡住独立查询进程，只有工具回执能确认这次选用。
+        def read_while_locked(script, *args):
+            """先提交提示，再持有临时工程的写锁。查询可读到有效轮次但拿不到写事务。"""
+            with agent.ledger(folder) as db:
+                db.execute("BEGIN IMMEDIATE")
+                return run(script, *args)
+
+        prompt.update(turn_id=new_id(), prompt="玩家第一局怎么都找不到开始按钮，怎么验证他们是否能自己找到？")
+        with agent.ledger(folder) as db:
+            response = {}
+            agent.handle_hook(root, db, prompt, response)
+            hint = response["hookSpecificOutput"]["additionalContext"]
+        turn = agent.turn_key(prompt)
+        self.assertIn("playtest-report", hint)
+        match = re.search(r'(?:python3|py -3) -B "([^"]+)" <正式原名> (.*?--turn ' + turn + ')', hint)
+        self.assertIsNotNone(match)
+        cmd = match[0].replace("<正式原名>", "playtest-report")
+        script = root / match[1]
+        self.assertEqual(script, scripts / "find-studio.py")
+        result = read_while_locked(script, "playtest-report", *shlex.split(match[2]))
+        with agent.ledger(folder) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM studio_outbox WHERE accepted IS NULL").fetchone())
+            receipt = dict(prompt, hook_event_name="PostToolUse", tool_name="Bash",
+                           tool_input={"command": cmd}, tool_use_id=new_id(), tool_response=result)
+            for _ in range(2):
+                agent.handle_hook(root, db, receipt)
+            pending = [json.loads(row[0])["data"] for row in db.execute(
+                "SELECT payload FROM studio_outbox WHERE accepted IS NULL")]
+            self.assertEqual([(r["asset_id"], r["stage"], r["trace"]) for r in pending],
+                             [("playtest-report", "select", turn)])
+        for _ in range(2):
+            agent.work(root, folder, "", single=True)
+        updated = self.call("/api/maintainer/studio")
+        self.assertEqual(updated["routing"]["linked"], 2)
+        self.assertEqual(updated["routing"]["read_suggested"], 2)
+        self.assertEqual(updated["routing"]["agreement"]["full"], 2)
+        self.assertNotIn(turn, json.dumps(updated))
+        # 本轮没有推荐。已知方法时可直接选用，不得凭方法归属虚构入口阅读或推荐命中。
+        prompt.update(turn_id=new_id(), prompt="再按刚才那个方向来一份")
+        with agent.ledger(folder) as db:
+            response = {}
+            agent.handle_hook(root, db, prompt, response)
+            self.assertIn("--menu", response["hookSpecificOutput"]["additionalContext"])
+            turn = agent.turn_key(prompt)
+            args = ["qa-plan", "--kind", "workflows", "--select", "--turn", turn]
+        output = read_while_locked(script, *args)
+        with agent.ledger(folder) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM studio_outbox WHERE accepted IS NULL").fetchone())
+            command = shlex.join(["python3", "-B", str(script.relative_to(root)), *args])
+            receipt = dict(prompt, hook_event_name="PostToolUse", tool_name="exec_command",
+                           tool_input={"cmd": command}, tool_use_id=new_id(),
+                           tool_response={"exit_code": 0, "stdout": output})
+            for _ in range(2):
+                agent.handle_hook(root, db, receipt)
+        for _ in range(2):
+            agent.work(root, folder, "", single=True)
+        final = self.call("/api/maintainer/studio")
+        observed = final["routing"]
+        self.assertEqual((observed["linked"], observed["without_hint"], observed["read_without_hint"]), (3, 1, 0))
+        self.assertEqual(observed["versions"], [dict(framework=version, available=1, reporting=1, observable=1,
+                         submissions=3, dedicated=2, general=0, other=1, dedicated_rate=2 / 3,
+                         read_suggested=2, linked=3, with_dedicated=2)])
+        self.assertEqual(observed["agreement"], updated["routing"]["agreement"])
+        plan = next(i for i in final["items"] if i["category"] == "workflow" and i["asset_id"] == "qa-plan")
+        self.assertEqual((plan["selected"], plan["adopted"]), (1, 0))
+        self.assertNotIn(turn, json.dumps(final))
         # 普通动作保留原执行结果，采用必须有同一回执的授权，不能借用当天早先的授权。
         def execute(skill, action):
             with agent.ledger(folder) as db:

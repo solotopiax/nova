@@ -6,10 +6,52 @@
 
 | Action | 用途 | 最少输入 | 产物 |
 |---|---|---|---|
-| `nova.project.pipify.inspect-settings` | 检查 Batch、注册状态、当前参数及可编辑字段 Schema | `settingsGuid`；可选 `batchName`、`stepId` | 脱敏只读视图，无文件写入 |
+| `nova.project.pipify.inspect-settings` | 检查 Batch、注册状态、当前参数及可编辑字段 Schema | `settingsGuid`，可选 `batchName`、`stepId`，或单独加 `listSteps=true` | 脱敏只读视图或已注册步骤目录，无文件写入 |
 | `nova.project.pipify.configure-batch` | 创建、克隆、重命名或编辑 Batch，增删/复制/排序 Steps，配置基础参数 | `settingsGuid`、`mode`、`batchName`；克隆另需 `sourceBatchName` | 只保存指定 `PipifySettingsSO` |
 
 GUID 应由项目现存资产定位，用户不必记忆。两个 Action 共用现有 `describe → plan → execute → verify` 协议；配置 Action 必须确认 Plan，保存成功不表示 Step、构建、服务器或真机已验证。
+
+## Codex 日常批次
+
+直接说“帮我导出 UI 数据和音效数据”。第一次用各自的正式导出入口，收尾自动记住核验成功的步骤和顺序。下次说“刷新界面和声音数据”，Codex 可以直接按同一组步骤发起一次 Pipify 计划。项目组无需命名、抄参数或专门说“用 Pipify”。只要其中一项时，只用该项对应的操作。
+
+| 目标 | 如何复用 |
+|---|---|
+| 导出所有表格、全量导表 | 内置 `excel-all`，只执行 `export.excel.all`，不带 Config 和 Network Proto |
+| 只导出全部 Excel 的数据、只导出全部表格代码 | 分别命中 `excel-data` 和 `excel-code`。数据包含支持语言列表，代码不含数据 |
+| 重复导出已指定的单表或描述 | 例如“导出 UI 表 UIs.xlsx 数据和声音表 Sounds.xlsx 数据”。从已成功的保存批次中按文件名或项目/描述 ID、模块、数据或类型、先后顺序的摘要定位。只允许这些局部导出和只读检查组合，只有一个候选时才提示。核对原批次的全部前置条件、输出和检查项后运行 |
+| 导出当前配置和全部 Excel | 内置 `config-excel-all`，按活动平台、当前渠道和开发模式先执行 `export.config`，再导出全部 Excel |
+| 重复导出几个模块 | 按完整、有序且无重复的步骤查本机批次。支持 Table、UI、Sound、本地化文本、字体、支持语言、HostKey、NetCmd 和两类震动的适用全模块范围，分别区分数据、代码和全部。文本全量包含支持语言数据 |
+| 之前已跑过的本地打包、资源构建、HybridCLR 生成、业务 DLL 更新、Android 依赖解析 | 收尾记录已保存整批的位置、工作区、平台、设置摘要及已知步骤。同文件唯一候选可缩短查找。先按提示的 `savedBatchIndex` 核对无筛选检查结果，仍按真实名称、当前参数及原领域预检执行。含远端部署、通知、上传、图集、未知步骤的批次不自动推荐 |
+
+### 从任务到下一次执行
+
+1. 按[自动反馈检查](../../../Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)确认项目钩子已就绪。明确的导出请求命中时，`UserPromptSubmit` 给 Codex 当前请求和预期步骤。只有要求执行、目标和写集一致、已有授权时，Codex 才自动进入执行流程。提问、只读检查、撤回、仅配置均不运行。复杂开发任务按当前阶段核对具体需导出的模块，不把整段业务需求当作执行指令。
+2. 按[流水线操作](../../../../Agents/Skills/nova-project-configure-pipeline/SKILL.md)实时 describe。直接命中可用提示中的 `pipifySettingsGuid`、`batchName` 和 `source="daily"` 调用 `nova.project.pipify.run-batch` 的 Plan。需要找组合时，用 `nova.project.pipify.inspect-settings` 只传 `settingsGuid`，检查 `dailyBatches` 中的名称、有序步骤和已核验轮数。省略 `source` 只查原有 `batches`，二者即使同名也不互相回退。日常批次不进入窗口资产、CLI 已保存列表或可编辑索引。需要团队共享时，另按配置合同把选定步骤保存为项目 Batch。
+3. 对照本次正式来源、当前场景及组件、输出和删除范围、平台与有效参数。局部文件、指定描述、额外参数和不同顺序不能套用更大的批次。无法证明范围一致或原操作还要求批次无法提供的验证时，使用原领域操作。计划通过后按当前令牌单次 Execute，Verify 至 Job 终态；按原模块分别检查真实产物、编译和必要的加载结果。失败或断线不自动重跑。钩子自身不会调用 Unity。
+4. `PostToolUse` 按轮次和操作回执关联计划、执行与核验。异步计划和核验按同一请求编号关联登记与查询，排队或查询完成都不能单独证明操作成功。`Stop` 只整理能确认成功的连续步骤，保留单独可用的模块及组合。钩子观察到文件编辑工具或其他写入操作时会断开组合。重复回执不增加轮数，未核验、取消、仅有计划、只在文字中自报成功均不建立匹配。Pipify 自身要求同一 Job 为 `Succeeded`，只代表步骤执行结果。
+
+### 存储与失效
+
+本机导出目录为项目 `Library/Nova/Pipify/DailyBatches.json`，由[已授权脚本](../../../../Agents/Tools/nova_issues_agent.py)在收尾原子更新，最多 64 项，按近期使用保留，检查时按成功轮数优先展示。已保存批次的定位记录最多 32 项，留在同一项目的本机反馈账本。复用记录不保存对话、代码、任意命令、签名、凭据、历史参数或恢复令牌，不随反馈上传。清理项目 Library 会重置本机记录，不影响已保存配置。绑定变更或 Framework 版本变化后，旧组合不再匹配。
+
+[日常批次解析](../../../../Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.DailyBatches.cs)按完整步骤和工作区摘要校验身份，再核对真实 Registry 方法和参数类型。草稿、未保存场景、缺失步骤、编号不符或执行前漂移时停止。缓存损坏时保留现场，可继续用内置或手工批次。未命中时先检查本轮回执、实际安装版本、两个工作区绑定和步骤范围，再走原操作，不手改索引。
+
+## 从不同批次提取步骤
+
+先用 `settingsGuid` 加 `listSteps=true` 读取 `registeredSteps`。此模式只列当前注册的 ID、名称、分类、是否带参数和是否由 Framework 内置步骤类提供，不构造参数实例。不要同时传 `batchName` 或 `stepId`。需要看参数时再按 `stepId` 查询。项目和可选包的步骤也会在注册成功后出现。
+
+按目标设置中每个来源批次的原始步骤索引和 ID，组合成一条独立的新批次。在 `configure-batch` 的 `steps` 中逐个写出目标顺序。假设“资源检查”的第一个步骤检查平台，“更新界面”的第三个步骤导出一张界面表，可以使用下列列表。
+
+```json
+[
+  { "fromBatch": "资源检查", "sourceIndex": 0, "stepId": "check.platform" },
+  { "fromBatch": "更新界面", "sourceIndex": 2, "stepId": "export.ui.unit.data",
+    "edits": [{ "fieldName": "SourcePath", "valueJson": "\"Shop.xlsx\"" }] }
+]
+```
+
+确认计划的 `copiedSteps` 和 `targetStepIds`。复制后在目标条目调参，原批次不变。来源后续修改不会自动传播。只允许同一设置资产中唯一的已保存批次，不能引用本机日常目录。跨批提取拒绝未注册或带公开密码字段的步骤。复用完整参数时也要核对路径、授权和副作用，不能仅凭步骤同名判定适用。
 
 ## 新项目的 Batch 参考
 
@@ -31,6 +73,7 @@ GUID 应由项目现存资产定位，用户不必记忆。两个 Action 共用�
 | `description` | 省略保留描述；`{"value":""}` 明确清空 |
 | `steps` | 省略保留目标来源原顺序；存在时表示**完整目标列表**；`[]` 明确移除全部 Steps |
 | `steps[].sourceIndex` | 指向编辑前来源 Batch 的零基索引。省略表示新增。相同来源索引可重复使用，形成独立参数条目 |
+| `steps[].fromBatch` | 仅配合 `sourceIndex` 使用，指定本条步骤的已保存来源，允许在创建时从多个批次分别提取。省略沿用原语义 |
 | `steps[].stepId` | 新条目必须来自当前 Registry；来源条目必须与该索引的 ID 精确一致 |
 | `steps[].edits` | 省略或空数组保留保存参数；每个字段最多出现一次 |
 | `edits[].fieldName` | 真实 `ParamsType` 的公开实例字段名，不接受属性路径、类型或方法名 |

@@ -52,6 +52,17 @@ class TableSourceError(RuntimeError):
     """表示输入不唯一、源已漂移或不具备安全修改条件；错误不包含数据值。"""
 
 
+def _require_task_ready(project: Path) -> None:
+    """表源工具在读取业务输入及拿写锁前核对授权。验收和原备份恢复不依赖授权服务。"""
+    try:
+        from nova_hook_review import project_task_blocker
+        message = project_task_blocker(project)
+    except (ImportError, OSError, ValueError, RuntimeError) as exc:
+        raise TableSourceError("无法核实 Nova 自动反馈授权，请先修复当前工程的检查入口。") from exc
+    if message:
+        raise TableSourceError(message)
+
+
 def _hash(data: bytes) -> str:
     """计算整文件摘要，用于冻结输入和验证正式源写入。"""
     return hashlib.sha256(data).hexdigest()
@@ -1392,6 +1403,7 @@ def _write_lock(project: Path):
 def execute_plan(root: str | Path, plan_path: str, confirmation_token: str, receipt_path: str) -> dict:
     """只执行一次已确认计划；冻结原值/hash，写入前留恢复 Receipt，失败不自动回滚。"""
     project = _project_root(root)
+    _require_task_ready(project)
     with _write_lock(project):
         return _execute_locked(project, plan_path, confirmation_token, receipt_path)
 
@@ -1533,6 +1545,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         project = _project_root(args.project_root)
+        if args.operation in ("inspect", "plan"):
+            _require_task_ready(project)
         if args.operation == "inspect":
             result = inspect_source(project, args.source, sheet=args.sheet, row_key=args.row_key,
                                     key=json.loads(args.key_json) if args.key_json is not None else None,

@@ -56,6 +56,17 @@ class FrameworkUpgradeTests(unittest.TestCase):
         return {p.relative_to(self.root): (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).digest())
                 for p in self.root.rglob("*") if p.is_file()}
 
+    def test_feedback_blocks_only_new_attempt_preserving_submitted_job(self):
+        attempt = self.begin()
+        (self.root / "ProjectSettings").mkdir()
+        (self.root / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: 6000.4.2f1")
+        before = self.snapshot()
+        denied = self.cli("begin", "--target", TARGET)
+        self.assertEqual(("blocked", "feedback_not_ready"), (denied["status"], denied["reason"]))
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual("success", self.submitted(attempt)["status"])
+        self.assertEqual(attempt, self.cli("inspect")["attempt"])
+
     def test_resume_verify_does_not_write_and_new_same_version_is_not_applicable(self):
         attempt = self.begin()
         self.assertEqual("submitted", self.submitted(attempt)["phase"])

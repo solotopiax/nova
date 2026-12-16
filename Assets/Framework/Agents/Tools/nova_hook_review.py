@@ -1,31 +1,34 @@
 #!/usr/bin/env python3
-"""核对项目的 Nova 自动反馈脚本，以及 Codex 对五个反馈钩子的授权状态。"""
+"""按实际工程核对开发仓本地辅助或消费端自动反馈的 Codex 任务授权。"""
 
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
-from datetime import date
+from functools import lru_cache
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 from threading import Timer
 from typing import NamedTuple
 
-from nova_issues_agent import (FRAMEWORK, NO_WINDOW_OPTIONS, WORKDIR, compact, event_id, nova_project,
-                               project_folder, read_json, version)
+from nova_issues_agent import FRAMEWORK, NO_WINDOW_OPTIONS, WORKDIR, compact, nova_project
+
+try:
+    from nova_hook_bundle import hook_scripts
+except (ImportError, SyntaxError):
+    # 安装未完成时仍可报告已采集的定义和宿主状态，不能回落为整脚本通过。
+    hook_scripts = None
 
 
 HOOK_CONFIG = Path(".codex/hooks.json")
-REVIEW_DB = "hook-review.sqlite3"
 EVENTS = {
     "SessionStart": "sessionStart",
     "UserPromptSubmit": "userPromptSubmit",
@@ -34,8 +37,12 @@ EVENTS = {
     "Interrupt": "interrupt",
 }
 EVENT_KEYS = {native: re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower() for event, native in EVENTS.items()}
+EVENT_LABELS = {EVENT_KEYS[native]: event for event, native in EVENTS.items()}
 AGENT_NAME = re.compile(r"nova_issues_agent-[a-f0-9]{64}\.py\Z")
 TIMEOUT_SECONDS = 30
+# 任务入口最多探测两次，合计留在 Editor 子进程的等待时限内。后台快照沿用原来的单次时限。
+TASK_PROBE_SECONDS = 12
+POST_TOOL_MATCHER = r"^(?:Bash|exec_command|apply_patch|Read|Write|Edit|nova_project_action|mcp__.+__(?:nova_project_action|execute_custom_tool))$"
 
 
 class HookProbeError(ValueError):
@@ -77,7 +84,12 @@ def feedback_commands(handler, folder):
     if len(words) != 4 or words[:2] != ["python3", "-B"] or words[3] != "hook":
         return set()
     script = Path(words[2])
-    if not script.is_absolute() or not AGENT_NAME.fullmatch(script.name) or script.parent.resolve() != folder:
+    if (not script.is_absolute() or not AGENT_NAME.fullmatch(script.name)
+            or script.parent != folder or script.parent.resolve() != folder):
+        return set()
+    # 只接受 Editor 原样生成的整条命令。shlex 分词相同并不能证明宿主不会展开路径中的特殊字符。
+    literal = "'" + words[2].replace("'", "'\"'\"'") + "'"
+    if command != f"python3 -B {literal} hook":
         return set()
 
     commands = {command}
@@ -128,7 +140,9 @@ def feedback_entries(root):
                     known_fields = {"type", "command", "commandWindows", "statusMessage", "timeout"}
                     # 第二条命令只可能是精确匹配的 Windows 模板，重复填入 python3 命令不能作为凭据。
                     known_windows = "commandWindows" not in handler or len(commands) == 2
-                    known_handler = handler.keys() <= known_fields and known_windows
+                    # 和 Editor 的分组识别保持一致。未知的分组约束可能使已信任命令不再触发。
+                    group_fields = {"hooks", "matcher"} if event == "PostToolUse" else {"hooks"}
+                    known_handler = handler.keys() <= known_fields and known_windows and group.keys() <= group_fields
                     if os.name == "nt" and not known_windows:
                         commands = set()
                     script = Path(shlex.split(handler["command"])[2])
@@ -147,39 +161,58 @@ def definition_issue(entries):
     return None
 
 
-def script_status(entries):
-    """核对脚本实际字节与当前安装包，仅返回固定状态与阻止核对的原因。"""
+def event_digests(source):
+    """从当前包的源码独立计算五项预期值，不能用文件名或其他事件的授权代替。"""
+    if hook_scripts is None:
+        raise ImportError("missing hook bundle")
+    scripts = hook_scripts(source)
+    return {native: hashlib.sha256(scripts[event]).hexdigest() for event, native in EVENTS.items()}
+
+
+def script_status(entries, *, expected=event_digests, details=None):
+    """逐项核对文件名、绑定脚本与包内实现。旧版整脚本在拆分后须重新准备。"""
     issue = definition_issue(entries)
     if issue:
         return ("missing", None) if issue == "definitions_incomplete" else ("unknown", issue)
     try:
-        package = Path(__file__).with_name("nova_issues_agent.py")
-        current = hashlib.sha256(package.read_bytes()).hexdigest()
-    except OSError:
-        return "unknown", "package_unreadable"
-    try:
-        missing = False
-        outdated = False
+        actual, headers = {}, {}
         for script in {entry.script for entry in entries}:
             if script is None or script.is_symlink():
                 return "unknown", "script_path_conflict"
             try:
                 stat = script.stat()
             except FileNotFoundError:
-                missing = True
                 continue
             if not script.is_file() or stat.st_size > 2 << 20:
                 return "unknown", "script_path_conflict"
-            digest = hashlib.sha256(script.read_bytes()).hexdigest()
+            body = script.read_bytes()
+            digest = hashlib.sha256(body).hexdigest()
             if script.name != f"nova_issues_agent-{digest}.py":
                 return "unknown", "script_digest_mismatch"
-            if digest != current:
-                outdated = True
-        if missing:
-            return "missing", None
-        return ("outdated" if outdated else "current"), None
+            actual[script] = digest
+            if body.startswith(b"# Nova Codex hook\n"):
+                headers[script] = body.split(b"\n", 2)[1]
     except OSError:
         return "unknown", "script_unreadable"
+    if details is not None:
+        for entry in entries:
+            key = EVENT_KEYS[entry.event]
+            if entry.script in headers and headers[entry.script] != f"NOVA_EVENT = '{EVENT_LABELS[key]}'".encode():
+                details[key] = "binding_mismatch"
+    missing = {EVENT_KEYS[e.event]: "missing" for e in entries if e.script not in actual}
+    if missing:
+        if details is not None:
+            details.update(missing)
+        return "missing", None
+    try:
+        current = expected(Path(__file__).with_name("nova_issues_agent.py").read_bytes())
+    except (OSError, ImportError, ValueError, KeyError, TypeError, RuntimeError, SyntaxError):
+        return "unknown", "package_unreadable"
+    outdated = {EVENT_KEYS[e.event]: "outdated" for e in entries if actual[e.script] != current[e.event]}
+    if details is not None:
+        for key, state in outdated.items():
+            details.setdefault(key, state)
+    return ("outdated" if outdated else "current"), None
 
 
 def codex_binary(root):
@@ -202,36 +235,52 @@ def codex_binary(root):
     return None
 
 
-def rpc(process, method, params=None, request_id=None):
-    message = {"method": method}
-    if request_id is not None:
-        message.update(id=request_id, params=params)
-    process.stdin.write((compact(message) + "\n").encode("utf-8"))
-    process.stdin.flush()
-    if request_id is None:
-        return None
+class HookRpc:
+    """每次只连接当前工作区的短生命周期宿主。允许独立诊断并发返回，只接收本次已发出的请求。"""
 
-    limit = 2 << 20
-    while line := process.stdout.readline(limit + 1):
-        if len(line) > limit:
-            break
-        try:
-            response = json.loads(line.decode("utf-8"))
-        except ValueError:
-            break
-        if isinstance(response, dict) and response.get("id") == request_id:
-            if "error" in response:
-                raise HookProbeError("host_rpc_error")
-            result = response.get("result")
-            if isinstance(result, dict):
-                return result
-            break
-    raise HookProbeError("invalid_host_response" if line else "host_pipe_closed")
+    def __init__(self, process):
+        self.process = process
+        self.pending = {}
+
+    def queue(self, method, params=None, request_id=None):
+        """先写入一组请求，读取首条响应时统一发送。"""
+        message = {"method": method}
+        if request_id is not None:
+            message.update(id=request_id, params=params)
+            self.pending[request_id] = None
+        self.process.stdin.write((compact(message) + "\n").encode("utf-8"))
+
+    def receive(self, request_id):
+        """按请求编号提取响应。宿主的通知、无关编号及原始报错均不参与授权。"""
+        self.process.stdin.flush()
+        limit = 2 << 20
+        while self.pending[request_id] is None:
+            line = self.process.stdout.readline(limit + 1)
+            if not line:
+                raise HookProbeError("host_pipe_closed")
+            if len(line) > limit:
+                raise HookProbeError("invalid_host_response")
+            try:
+                response = json.loads(line.decode("utf-8"))
+            except ValueError as error:
+                raise HookProbeError("invalid_host_response") from error
+            if not isinstance(response, dict) or "method" in response:
+                continue
+            key = response.get("id")
+            if type(key) is int and key in self.pending:
+                if self.pending[key] is not None:
+                    raise HookProbeError("invalid_host_response")
+                self.pending[key] = response
+        reply = self.pending.pop(request_id)
+        if "error" in reply:
+            raise HookProbeError("host_rpc_error")
+        if not isinstance(reply.get("result"), dict):
+            raise HookProbeError("invalid_host_response")
+        return reply["result"]
 
 
-def project_layer_state(process, root):
+def project_layer_state(result, root):
     """仅解析本工程配置层的禁用原因。原始配置、路径和宿主说明均不保留。"""
-    result = rpc(process, "config/read", {"cwd": str(root), "includeLayers": True}, 4)
     layers = result.get("layers")
     if not isinstance(layers, list):
         raise HookProbeError("invalid_host_response")
@@ -248,12 +297,15 @@ def project_layer_state(process, root):
     return "host_missing"
 
 
-def native_hooks(root, codex, folder, *, timeout=None):
+def native_hooks(root, codex, folder, *, timeout=None, development=False):
     """读取 Codex 对当前工程的钩子记录；宿主关闭全局钩子时返回 None，超时则终止本次探测。"""
-    # 沿用成员的 Codex 配置，将本次探测的数据库和日志写入临时目录。
+    # 开发仓提交请求时必须在钩子时限内返回。沿用宿主自己的状态库，避免新库回填全部会话。
+    # 消费工程仍隔离探测数据库。两种模式都只查询当前授权，不开启会话或读取历史授权结论。
     command = [codex, "app-server", "--listen", "stdio://", "--disable", "plugins",
-               "-c", "analytics.enabled=false", "-c", "sqlite_home=" + json.dumps(folder, ensure_ascii=False),
+               "-c", "analytics.enabled=false",
                "-c", "log_dir=" + json.dumps(str(Path(folder) / "log"), ensure_ascii=False)]
+    if not development:
+        command.extend(["-c", "sqlite_home=" + json.dumps(folder, ensure_ascii=False)])
     try:
         host = subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, **NO_WINDOW_OPTIONS)
@@ -272,30 +324,46 @@ def native_hooks(root, codex, folder, *, timeout=None):
         deadline = Timer(TIMEOUT_SECONDS if timeout is None else timeout, expire)
         deadline.start()
         try:
-            rpc(process, "initialize", {"clientInfo": {"name": "nova-hook-review", "version": "1"},
-                                        "capabilities": {"experimentalApi": True}}, 1)
-            rpc(process, "initialized")
+            rpc = HookRpc(process)
+            rpc.queue("initialize", {"clientInfo": {"name": "nova-hook-review", "version": "1"},
+                                     "capabilities": {"experimentalApi": True}}, 1)
+            rpc.receive(1)
             phase = "timeout_hooks_list"
-            result = rpc(process, "hooks/list", {"cwds": [str(root)]}, 2)
+            rpc.queue("initialized")
+            rpc.queue("hooks/list", {"cwds": [str(root)]}, 2)
+            result = rpc.receive(2)
+            if timeout_reason:
+                raise HookProbeError(timeout_reason)
             if not isinstance(result.get("data"), list):
                 raise HookProbeError("invalid_host_response")
-            workspace = next((row for row in result["data"] if Path(row["cwd"]).resolve() == root), None)
-            if workspace is None:
-                raise HookProbeError("workspace_missing")
+            workspaces = [row for row in result["data"] if Path(row["cwd"]).resolve() == root]
+            if len(workspaces) != 1:
+                raise HookProbeError("workspace_missing" if not workspaces else "invalid_host_response")
+            workspace = workspaces[0]
             hooks = workspace["hooks"]
             if not isinstance(hooks, list):
                 raise HookProbeError("invalid_host_response")
             config = root / HOOK_CONFIG
             rows = [row for row in hooks if row.get("source") == "project" and Path(row["sourcePath"]).resolve() == config]
-            if set(EVENT_KEYS) <= {row.get("eventName") for row in rows}:
+            expected = set(EVENT_KEYS) - ({"sessionStart"} if development else set())
+            if development and any(Path(error["path"]).resolve() == config for error in workspace.get("errors", [])):
+                return NativeHooks([], "project_config_error")
+            if expected <= {row.get("eventName") for row in rows}:
                 return NativeHooks(rows)
             if any(Path(error["path"]).resolve() == config for error in workspace.get("errors", [])):
                 return NativeHooks(rows, "project_config_error")
+            # 仅在结果不完整时补查。空列表的两个原因可一起查询，无需串行等待总开关和项目信任。
+            phase = "timeout_features" if not hooks else "timeout_project_config"
+            try:
+                if not hooks:
+                    rpc.queue("experimentalFeature/list", {"limit": 500}, 3)
+                rpc.queue("config/read", {"cwd": str(root), "includeLayers": True}, 4)
+            except OSError:
+                return NativeHooks(rows, reason=timeout_reason or "host_pipe_closed")
             feature_error = None
             if not hooks:
-                phase = "timeout_features"
                 try:
-                    features = rpc(process, "experimentalFeature/list", {"limit": 500}, 3)
+                    features = rpc.receive(3)
                     if any(feature.get("name") == "hooks" and feature.get("enabled") is False
                            for feature in features["data"]):
                         return None  # 宿主已确认关闭全局钩子。
@@ -305,7 +373,7 @@ def native_hooks(root, codex, folder, *, timeout=None):
                     feature_error = str(error) if isinstance(error, HookProbeError) else "invalid_host_response"
             phase = "timeout_project_config"
             try:
-                return NativeHooks(rows, project_layer_state(process, root), feature_error)
+                return NativeHooks(rows, project_layer_state(rpc.receive(4), root), feature_error)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
                 # hooks/list 已成功返回，附加查询失败不覆盖已取得的逐项证据。
                 if timeout_reason:
@@ -334,72 +402,133 @@ def review_status(state, pending=0, **details):
     return {"status": state, "pending": pending, **details}
 
 
-def reminder_deferred(folder, scope, *, record):
-    """只保存成员明确暂缓的当天决定，旧版本的首次检查记录继续保留。"""
-    database = folder / REVIEW_DB
-    for suffix in ("", "-journal", "-wal", "-shm"):
-        path = folder / (REVIEW_DB + suffix)
-        if path.is_symlink() or (path.exists() and not path.is_file()):
-            raise OSError("unsafe hook review storage")
+def task_message(result, reason):
+    """只向当前操作人展示固定文案和事件名称。未知、停用、待授权三种处理方式分开说明。"""
+    events = result.get("eventStatus", {})
+    scripts = result.get("scriptEvents", {})
 
-    if not record and not database.is_file():
-        return False
+    def names(state, values=events):
+        return "、".join(label for key, label in EVENT_LABELS.items() if values.get(key) == state)
 
-    with closing(sqlite3.connect(database, isolation_level=None, timeout=0.5)) as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS deferred_reminders (
-            profile TEXT NOT NULL, version TEXT NOT NULL, local_day TEXT NOT NULL,
-            PRIMARY KEY (profile, version, local_day)
-        )""")
-        if record:
-            db.execute("INSERT OR IGNORE INTO deferred_reminders VALUES (?, ?, ?)", scope)
-            return True
-        return db.execute("""SELECT 1 FROM deferred_reminders
-            WHERE profile=? AND version=? AND local_day=?""", scope).fetchone() is not None
+    retry_unity = "请在当前工程打开 Unity，等待编译完成，核对 Console 中的反馈配置和脚本准备结果。"
+    review = "请在 Codex 设置 → Hooks（钩子）或当前工程 CLI 的 /hooks 中处理。"
+    if result.get("scriptStatus") != "current" or reason == "definition_mismatch":
+        problem = {
+            "config_unreadable": "无法读取本工程的 .codex/hooks.json。",
+            "definition_mismatch": "钩子命令或触发条件与当前包不符。",
+            "package_unreadable": "无法核对当前包中的反馈脚本。",
+            "script_path_conflict": "本地反馈脚本路径异常。",
+            "script_digest_mismatch": "本地反馈脚本内容与文件名不符。",
+            "script_unreadable": "无法读取本地反馈脚本。",
+            "definitions_changed": "检查期间钩子定义或脚本发生变化。",
+        }.get(reason, "")
+        for label, group in (("绑定了其他事件的脚本", names("binding_mismatch", scripts)),
+                             ("定义缺失", names("definition_missing")), ("定义重复", names("definition_duplicate")),
+                             ("脚本缺失", names("missing", scripts)), ("脚本需更新", names("outdated", scripts))):
+            if group:
+                problem += f"{group} {label}。"
+        return problem + retry_unity
+    if "global_disabled" in events.values():
+        return "请先打开 Codex 的钩子总开关，再核对本工程的五项授权和启用状态。"
+    if "project_untrusted" in events.values():
+        return "Codex 尚未信任当前工程。请在 Codex 中确认工程可信后重新检查。"
+    if "project_layer_disabled" in events.values():
+        return "Codex 已停用本工程的项目配置。请核对本机 Codex 的工程设置。"
+    if "project_config_error" in events.values():
+        return "Codex 未能解析本工程的 .codex/hooks.json。" + retry_unity
+    attention = "".join(f"{items} {label}。" for state, label in (
+        ("unapproved", "待授权"), ("disabled", "已停用"), ("disabled_unapproved", "待授权且已停用"),
+        ("entry_mismatch", "与本机定义不符"), ("host_missing", "未被 Codex 发现"),
+        ("host_duplicate", "重复"), ("trust_unknown", "授权状态未知")
+    ) if (items := names(state)))
+    if result.get("status") == "blocked":
+        return attention + review
+    cause = {
+        "timeout_initialize": "连接 Codex 超时",
+        "timeout_hooks_list": "读取钩子列表超时",
+        "timeout_features": "查询钩子总开关超时",
+        "timeout_project_config": "查询项目信任状态超时",
+        "probe_timeout": "查询 Codex 超时",
+        "codex_unavailable": "找不到本机 Codex 可执行文件",
+        "codex_launch_failed": "无法启动本机 Codex",
+        "host_pipe_closed": "查询期间 Codex 连接已关闭",
+        "workspace_missing": "Codex 没有返回当前工程",
+        "ambiguous_native_entry": "Codex 返回了重复的钩子",
+        "invalid_host_response": "无法识别 Codex 返回的授权信息",
+        "host_rpc_error": "Codex 未能完成授权查询",
+    }.get(reason, "无法核实全部五项钩子的授权和启用状态")
+    return attention + cause + "。请核对本机 Codex 和当前工程的钩子列表后重新检查。"
 
 
-def task_review(result, folder, *, defer_token=None):
-    """阻塞待审查或停用的任务，只接受本工作区当天、当前版本的暂缓决定。"""
-    if not result["pending"] and not result.get("disabled"):
-        return result
-    metadata = read_json(Path(__file__).resolve().parents[2] / "package.json", 96 << 10)
-    framework_version = version(metadata.get("version"))
-    if metadata.get("name") != FRAMEWORK or framework_version == "unknown":
-        return dict(result, status="blocked", reason="framework_version_unavailable")
-    local_day = date.today().isoformat()
-    configured_home = os.environ.get("CODEX_HOME")
-    codex_home = Path(configured_home) if configured_home else Path.home() / ".codex"
-    profile = event_id(os.path.normcase(str(codex_home.resolve())))
-    scope = (profile, framework_version, local_day)
-    token = event_id(str(folder.resolve()), *scope)
-    reminder = dict(result, status="blocked", reason="feedback_reminder", frameworkVersion=framework_version,
-                    localDay=local_day, reminderToken=token)
-    deferring = defer_token == token
+def development_checkout(root):
+    """只识别检查器自身所属的开发仓，禁止从任意传入的消费工程加载开发脚本。"""
+    return Path(__file__).resolve().parents[1] == root / "Assets/Framework/Agents" and (
+        (root / ".nova").is_dir() or (root / ".agents/skills/nova-workflow-health").is_dir())
+
+
+def development_review(root):
+    """开发仓独立检查四项本地辅助；缺失或无法加载时不降级到消费反馈。"""
+    script = root / ".agents/skills/nova-workflow-health/scripts/dev_hooks.py"
     try:
-        if reminder_deferred(folder, scope, record=deferring):
-            return dict(result, status="ready", reason="feedback_deferred")
-    except (OSError, sqlite3.Error):
-        return dict(reminder, status="ready" if deferring else "blocked", reason="reminder_unavailable")
-    return reminder
+        if script.resolve() == script and script.is_file():
+            return runpy.run_path(str(script))["task_review"](sys.modules[__name__])
+    except (OSError, ValueError, ImportError, SyntaxError, KeyError, TypeError, RuntimeError):
+        pass
+    return {"scope": "development", "status": "blocked", "reason": "dev_checker_unavailable",
+            "message": "Nova 开发任务已暂停。请同步仓库中的开发辅助脚本，再重新检查。"}
 
 
-def review(project, *, task_start=False, defer_token=None):
-    """核对任务开始时的授权和脚本状态；需要成员决定时，按工作区处理提醒或暂缓。"""
+def task_review(root):
+    """每次从当前工程重新取证。只重试查询不确定的情况，绝不复用历史决定。"""
+    if development_checkout(root):
+        return development_review(root)
+    result = observe(root, for_task=True)
+    if (result["status"] == "unknown" and result.get("scriptStatus") == "current"
+            and result.get("reason") not in ("definition_mismatch", "ambiguous_native_entry", "codex_unavailable")
+            and not {"project_untrusted", "project_layer_disabled", "project_config_error"}.intersection(
+                result.get("eventStatus", {}).values())):
+        result = observe(root, for_task=True)
+    if (result["status"] == "ready" and not result.get("reason") and result.get("scriptStatus") == "current"
+            and result.get("authorization") == "ready" and result.get("pending") == 0
+            and result.get("disabled") == result.get("unapproved") == 0
+            and result.get("eventStatus") == dict.fromkeys(EVENT_KEYS.values(), "ready")):
+        return result
+
+    reason = result.get("reason") or result.get("scriptReason")
+    if result.get("scriptStatus") != "current" or reason == "definition_mismatch":
+        reason = reason or "feedback_script_" + result.get("scriptStatus", "unknown")
+    elif result["status"] == "blocked":
+        reason = "feedback_disabled" if result.get("disabled") else "feedback_unapproved"
+    else:
+        reason = reason or "feedback_unverified"
+    return dict(result, status="blocked", reason=reason,
+                message="任务已暂停。「Nova 自动反馈机制」尚未就绪。" + task_message(result, reason))
+
+
+def review(project, *, task_start=False):
+    """区分任务放行和单次状态诊断，保留诊断的 unknown 及具体原因。"""
     root = nova_project(project.resolve())
     if root is None:
         return review_status("not_applicable")
+    if task_start:
+        return task_review(root)
     result = observe(root)
-    # 即使脚本缺失或过期，已核实的停用或待授权状态仍须交给成员处理。
-    if result["status"] == "blocked":
-        if task_start or defer_token is not None:
-            folder = project_folder(root)
-            if folder is None:
-                return dict(result, reason="library_unavailable")
-            return task_review(result, folder, defer_token=defer_token)
-        return result
-    if result["scriptStatus"] != "current":
+    if result["status"] != "blocked" and result["scriptStatus"] != "current":
         reason = result.get("reason") or result.get("scriptReason") or "feedback_script_" + result["scriptStatus"]
         return dict(result, status="unknown", reason=reason)
     return result
+
+
+def project_task_blocker(project):
+    """开发仓和消费工程分别核对任务授权。独立输入和不含开发工具的公开源码副本保持原行为。"""
+    root = nova_project(Path(project).resolve())
+    if root is None:
+        return None
+    if (not development_checkout(root)
+            and (root / "Assets/Framework/Agents").resolve() == Path(__file__).resolve().parents[1]):
+        return None
+    result = task_review(root)
+    return None if result["status"] == "ready" else result["message"]
 
 
 def hook_state(row):
@@ -468,7 +597,11 @@ def matches_entry(row, entry):
     # native_hooks 已按工程配置来源筛选宿主返回的记录。
     command = row.get("command")
     if command is not None:
-        return command in entry.commands
+        # 较早的宿主只回传命令。若同时给出位置或触发条件，不能用另一个同名命令冒充。
+        key = row.get("key", entry.key)
+        return (command in entry.commands and isinstance(key, str)
+                and os.path.normcase(key) == os.path.normcase(entry.key)
+                and row.get("matcher", entry.matcher) == entry.matcher)
     key = row.get("key")
     return (entry.known_handler and isinstance(key, str) and os.path.normcase(key) == os.path.normcase(entry.key)
             and row.get("handlerType") == "command"
@@ -482,7 +615,7 @@ def snapshot_status(hooks, entries):
     return classify_hooks(hooks, entries)["authorization"]
 
 
-def observe(root):
+def observe(root, *, for_task=False):
     """分别采集脚本状态与宿主授权；探测期间配置或脚本状态变化时，标记本次结果无法核实。"""
     unobserved = dict.fromkeys(EVENT_KEYS.values(), "probe_unavailable")
     result = review_status("unknown", authorization="unknown", scriptStatus="unknown", eventStatus=unobserved)
@@ -491,24 +624,37 @@ def observe(root):
     except (OSError, ValueError, RuntimeError):
         return dict(result, reason="config_unreadable", scriptReason="config_unreadable")
     try:
-        state, script_reason = script_status(entries)
+        # 只在本次探测内复用同一源码的拆分计算。查询前后均重读源码、配置和落盘脚本。
+        expected = lru_cache(maxsize=1)(event_digests)
+        script_events = {}
+        state, script_reason = script_status(entries, expected=expected, details=script_events)
         result["scriptStatus"] = state
+        if for_task and script_events:
+            result["scriptEvents"] = script_events
         if script_reason:
             result["scriptReason"] = script_reason
         result["eventStatus"] = event_status(entries)
         issue = definition_issue(entries)
-        if not entries:
+        if not entries or (for_task and issue):
             return dict(result, reason=issue)
+        if for_task and "binding_mismatch" in script_events.values():
+            return dict(result, reason="definition_mismatch", scriptStatus="unknown")
+        # 授权可绑定到被手改过的命令或不再触发的匹配规则。任务检查只接受本包支持的定义。
+        if for_task and not issue and any(
+                not entry.known_handler or entry.matcher != (POST_TOOL_MATCHER if entry.event == "postToolUse" else None)
+                for entry in entries):
+            return dict(result, reason="definition_mismatch")
         codex = codex_binary(root)
         if not codex:
             return dict(result, reason=issue or "codex_unavailable")
         with tempfile.TemporaryDirectory(prefix="nova-hook-review-") as scratch:
-            rows = native_hooks(root, codex, scratch)
+            rows = native_hooks(root, codex, scratch, timeout=TASK_PROBE_SECONDS if for_task else None)
         try:
-            stable = feedback_entries(root) == entries and script_status(entries) == (state, script_reason)
+            stable = feedback_entries(root) == entries and script_status(entries, expected=expected) == (state, script_reason)
         except (OSError, ValueError, RuntimeError):
             stable = False
         if not stable:
+            result.pop("scriptEvents", None)
             return dict(result, scriptStatus="unknown", scriptReason="definitions_changed",
                         reason="definitions_changed", eventStatus=unobserved)
         classified = classify_hooks(rows, entries)
@@ -553,17 +699,17 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--snapshot", action="store_true", help="read the current authorization of all five feedback hooks")
     mode.add_argument("--task-start", action="store_true", help="check for pending or disabled hooks before continuing the task")
-    mode.add_argument("--defer-reminder", metavar="TOKEN", help="record the member's decision to defer today's reminder")
     args = parser.parse_args()
     if args.snapshot:
         print(compact(snapshot_review(args.project)))
-        return
+        return 0
     try:
-        result = review(args.project, task_start=args.task_start, defer_token=args.defer_reminder)
+        result = review(args.project, task_start=args.task_start)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-        result = review_status("unknown", reason="probe_failed")
+        result = review_status("blocked" if args.task_start else "unknown", reason="probe_failed")
     print(compact(result))
+    return 2 if args.task_start and result["status"] != "ready" else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

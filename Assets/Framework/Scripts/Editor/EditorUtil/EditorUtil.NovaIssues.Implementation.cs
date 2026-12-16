@@ -472,11 +472,11 @@ namespace NovaFramework.Editor
                 return data;
             }
 
-            /// <summary>由实际工具入口记录固定结果，返回记录是否已交给本地队列。</summary>
+            /// <summary>由实际工具入口记录固定结果，返回记录是否已交给本地队列。Play 草稿标记只供本地账本使用。</summary>
             internal static bool ObserveImplementation(string stage, string outcome, string platform = null,
                 string channel = null, string mode = null, string step = null, string buildKind = null,
                 bool development = false, string reportId = null, long? observedAt = null, List<long> callTimes = null,
-                UsageOrigin origin = null, PipifySteps.FeishuFailure notificationFailure = null)
+                UsageOrigin origin = null, PipifySteps.FeishuFailure notificationFailure = null, bool playDraft = false)
             {
                 if (Application.isBatchMode && stage is not ("player-build" or "pipify-batch"))
                     return false;
@@ -509,6 +509,7 @@ namespace NovaFramework.Editor
                             data["batch_mode"] = Application.isBatchMode;
                     }
                     var input = new JObject { ["event"] = "implementation", ["implementation"] = data };
+                    if (playDraft) input["play_draft"] = s_PlayDraftOwner;
                     if (reportId != null) input["id"] = reportId;
                     if (observedAt.HasValue) input["observed_at"] = observedAt.Value;
                     Queue(input);

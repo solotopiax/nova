@@ -61,12 +61,13 @@ def _client(script, root, inputs):
 
 
 def observe(script, category=None, asset_id=None, stage=None, outcome=None, *, source=None,
-            inputs=(), root=None, trace=None, invocation=None, decision=None):
+            inputs=(), root=None, trace=None, invocation=None, decision=None, qa_link=None):
     """只传相应条目或检查终态。一次交付的检查和决定共用本次回执，原件路径仅用于本机查表。"""
     client = _client(script, root, inputs)
     if client is None:
         return False
     if source is not None:
         return client.record_source(script, source, root=root)
+    options = {"qa_link": qa_link} if qa_link else {}
     return client.record(script, category, asset_id, stage, outcome,
-                         root=root, trace=trace, invocation=invocation, decision=decision)
+                         root=root, trace=trace, invocation=invocation, decision=decision, **options)

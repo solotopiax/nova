@@ -5,6 +5,7 @@ import importlib.util
 from io import BytesIO
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,35 @@ class StudioTransportTests(unittest.TestCase):
             self.assertEqual(observe(f'd=Library/cache; head -25 "$d/guide.md"; cat {second}; rg --files Docs | head -5',
                                      "guide\n" + b + "notes.md\n"), {other})
             self.assertEqual(observe(f"/bin/zsh -lc 'head -5 guide.md; cat {second}'", "guide\n" + b), {other})
+            # 全新会话会先看目录，或在读完入口后核对项目规则。目录清单和可选规则本身都不计数。
+            listing = f"pwd; ls -la; cat {second}"
+            rules = "; if test -f AGENTS.md; then cat AGENTS.md; fi"
+            self.assertEqual(observe(listing, "dir\n" + b), {other})
+            self.assertEqual(observe("/bin/zsh -c " + shlex.quote(listing + rules), "dir\n" + b + "rules"), {other})
+            self.assertEqual(observe(listing + rules.replace("cat", "printf"), "dir\n" + b), set())
+            self.assertEqual(observe(listing + rules, "dir\n" + b[:4]), set())
+            self.assertEqual(observe("pwd; ls -la" + rules, "dir\n" + b), set())
+            header = "Chunk ID: abc\nWall time: 0.1 seconds\nProcess exited with code 0\nOutput:\n"
+            wrapped = "/bin/zsh -lc " + shlex.quote(f"cat {second}")
+            self.assertEqual(observe(wrapped, header + b), {other})
+            self.assertEqual(observe(wrapped, header.replace("code 0", "code 1") + b), set())
+            self.assertEqual(observe(wrapped, header.replace("Output:", "Still running") + b), set())
+            for command in (wrapped, f"cat {second}"):
+                self.assertEqual(observe(command, {"exit_code": 0, "output": header + b}), {other})
+                failed = {"exit_code": 0, "stdout": header.replace("code 0", "code 1") + b}
+                self.assertEqual(observe(command, failed), set())
+            # 同轮先按标题筛选规则，再直接读制作入口，末尾枚举资料。只计有全文的入口。
+            query = "sed -n '/^## 研发原则/,/^## [^研]/p' \"$F/Docs/guide.md\" | head -18"
+            batch = f"F=Library/cache; {query}; cat {second}; rg --files Docs | grep -Ei 'json$|xlsx$' | head -5"
+            output = "guide\n" + b + "notes.json\n"
+            self.assertEqual(observe(batch, output), {other})
+            self.assertEqual(observe("/bin/zsh -lc " + shlex.quote(batch), {"exit_code": 0, "output": output}), {other})
+            self.assertEqual(observe(batch, "guide\n" + b[:8]), set())
+            self.assertEqual(observe(batch, {"exit_code": 1, "output": output}), set())
+            self.assertEqual(observe(batch.replace("/p'", "/p;w log'"), output), set())
+            self.assertEqual(observe(batch.replace("guide.md", "SKILL.md"), output), set())
+            self.assertEqual(observe(batch.replace("guide.md", "guide.md > tmp"), output), set())
+            self.assertEqual(observe(query.replace("$F/Docs/guide.md", str(second)), b), set())
             self.assertEqual(observe(f"cat {first} && cat {second}", a + b), {SKILL, other})
             self.assertEqual(observe(f"cat {first} && python3 find-studio.py", a + "menu"), {SKILL})
             self.assertEqual(observe(f"cat {first}", a + "menu"), set())
@@ -120,6 +150,151 @@ class StudioTransportTests(unittest.TestCase):
             self.assertNotIn(event["prompt"], hint)
             self.assertEqual(0, db.execute("SELECT COUNT(*) FROM turns").fetchone()[0])
             self.assertEqual(0, db.execute("SELECT COUNT(*) FROM studio_outbox").fetchone()[0])
+
+    def test_resubmission_updates_only_the_live_hint_even_after_delivery(self):
+        """首次请求已送达时不重记目标。拒绝、收尾或包版本不一致时不附带过期的选用命令。"""
+        name = "nova-project-game-qa-testing"
+        shutil.copytree(AGENTS / "Skills" / name, self.skill.parent / name)
+        shutil.copytree(AGENTS / "Skills" / SKILL / "references", self.skill / "references")
+        request = dict(hook_event_name="UserPromptSubmit", session_id="same", turn_id="repeat", cwd=str(self.root))
+        trace = self.agent.turn_key(request)
+        prompt = "改成帮我写一份测试计划"
+        with self.agent.ledger(self.agent.project_folder(self.root)) as db:
+            def submit(text):
+                result = {}
+                self.agent.handle_hook(self.root, db, dict(request, prompt=text), result)
+                return result["hookSpecificOutput"]["additionalContext"]
+            submit("导出运行时配置")
+            start = self.agent.event_id("workflow", trace, "started", "user-prompt-submit")
+            db.execute("UPDATE outbox SET accepted=? WHERE id=?", (self.agent.now(), start))
+            self.assertTrue(db.execute("SELECT 1 FROM report_receipts WHERE id=?", (start,)).fetchone())
+            before = list(db.execute("SELECT id,payload FROM outbox ORDER BY id"))
+            targets = list(db.execute("SELECT * FROM turn_execution_targets"))
+            self.assertTrue(targets)
+            changed = submit(prompt)
+            self.assertIn("qa-plan --kind workflows --local-only --with-skill --select", changed)
+            self.assertIn("--menu --with-basics", changed)
+            # 兼容工具还没更新的工作区，不能教项目组使用当前脚本没有的选项。
+            self.lookup.write_text("# earlier command", encoding="utf-8")
+            old = submit(prompt)
+            self.assertNotIn("--local-only", old)
+            self.assertNotIn("--with-basics", old)
+            self.assertNotIn("nova-project-configure-runtime", changed)
+            self.assertIn("--turn " + trace, changed)
+            opted_out = submit("不用制作体系，直接把这份测试计划导出 PDF")
+            self.assertNotIn("nova-project-game-", opted_out)
+            self.assertNotIn("nova-project-configure-runtime", opted_out)
+            self.assertNotIn("--select", opted_out)
+            for status, version in (("interrupted", self.version), ("observing", "0.0.1")):
+                db.execute("UPDATE turns SET status=?,version=? WHERE id=?", (status, version, trace))
+                late = submit(prompt)
+                self.assertIn("qa-plan", late)
+                self.assertNotIn("--turn", late)
+                self.assertNotIn("--select", late)
+            self.assertEqual(before, list(db.execute("SELECT id,payload FROM outbox ORDER BY id")))
+            self.assertEqual(targets, list(db.execute("SELECT * FROM turn_execution_targets")))
+            self.assertFalse(db.execute("SELECT 1 FROM studio_outbox").fetchone())
+
+    def test_prompt_exclusions_skip_menu_but_followups_keep_it(self):
+        """过滤掉的单一任务不再附加制作菜单，没命中词表的追问仍可按目标选择。"""
+        leaf = "references/studio-intents.json"
+        (self.skill / "references").mkdir()
+        shutil.copyfile(AGENTS / "Skills" / SKILL / leaf, self.skill / leaf)
+        operations = self.agent.STUDIO_OPERATIONS
+        shutil.copyfile(AGENTS / operations, self.package / "Agents" / operations)
+        with self.agent.ledger(self.agent.project_folder(self.root)) as db:
+            for identified in (False, True):
+                for i, (prompt, menu) in enumerate((
+                        ("不要用制作体系，帮我看看首关节奏", False),
+                        ("把“首关节奏”翻成英文", False),
+                        ("导出多语言表", False),
+                        ("给我做个可玩原型。算了，场景已经删掉了。", False),
+                        ("准备一份回归用例。这件事撤回，只查昨天有多少个账号登录，给我一个总数就好。", False),
+                        ("安排真人试玩。试玩撤回，只把会议记录里的“周一”改为“周五”。", False),
+                        ("只返回原始日志。", False),
+                        ("给我画几张背景图。新图不用出了，只把现有的“背景.png”改名为“旧背景.png”。", False),
+                        ("只查昨天有多少个账号登录，另外设计一份回归测试计划。", True),
+                        ("公告已经发过了，帮我做一次活动复盘。", True),
+                        ("把测试报告里的回归用例复制到共享盘", False),
+                        ("统计上周团队已经填报的工时", False),
+                        ("我们每周做三关，十五关要排多久", True),
+                        ("把上次演示用的原型场景重新打开", False),
+                        ("读一下这个文件头里的版本号，只要那个数", False),
+                        ("把第三行文字改为居中，颜色和字号都不动", False),
+                        ("读一下这个文件头里的版本号，帮我规划下一轮测试", True),
+                        ("只要那个数", True),
+                        ("帮我写个测试计划导出 PDF", True),
+                        ("帮我写一组回归用例发给我", True),
+                        ("按刚才的方向再来一份", True),
+                        ("不用改工程，按刚才的方向再来一份", True))):
+                    with self.subTest(identified=identified, prompt=prompt):
+                        event = dict(hook_event_name="UserPromptSubmit", cwd=str(self.root), prompt=prompt)
+                        if identified:
+                            event.update(session_id="trial", turn_id=f"step-{i}")
+                        response = {}
+                        self.agent.handle_hook(self.root, db, event, response)
+                        hint = response["hookSpecificOutput"]["additionalContext"]
+                        self.assertIn("Docs/START_HERE.md", hint)
+                        self.assertEqual(menu, "--menu" in hint)
+                        self.assertEqual(menu, "find-studio.py" in hint)
+                        self.assertEqual(menu and identified, "--select" in hint)
+                        self.assertNotIn(prompt, hint)
+
+    def test_first_lookup_is_a_standalone_read_before_optional_selection(self):
+        """从实际提交回执执行提示命令。速查读全两节，独立选用核对本轮和原件，不替代授权。"""
+        name = "nova-project-game-qa-testing"
+        shutil.copytree(AGENTS / "Skills" / name, self.skill.parent / name)
+        shutil.copytree(AGENTS / "Skills" / SKILL / "references", self.skill / "references")
+        start = self.package / "Docs/START_HERE.md"
+        minimum = self.package / "Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md"
+        minimum.parent.mkdir(parents=True)
+        start.write_text("## 日常研发的共同入口\n独立检查授权\n## 下面的内容\n无关段落\n", encoding="utf-8")
+        minimum.write_text("### 日常研发的最小原则\n当前包的开发要求\n### 后一节\n无关段落\n", encoding="utf-8")
+        event = dict(hook_event_name="UserPromptSubmit", cwd=str(self.root),
+                     session_id="local", turn_id="first", prompt="帮我写一份测试计划")
+
+        def submit(db, request):
+            reply = {}
+            self.agent.handle_hook(self.root, db, request, reply)
+            return reply["hookSpecificOutput"]["additionalContext"]
+
+        def read(command):
+            args = shlex.split(command)
+            self.assertIn(args[:args.index("-B")], [["python3"], ["py", "-3"]])
+            self.assertEqual(args[args.index("-B") + 1], self.lookup.relative_to(self.root).as_posix())
+            return subprocess.run([sys.executable, *args[args.index("-B"):]], cwd=self.root,
+                                  capture_output=True, encoding="utf-8", check=True).stdout
+
+        with self.agent.ledger(self.agent.project_folder(self.root)) as db:
+            hint = submit(db, event)
+            self.assertEqual(hint.count(self.agent.FINDING_TASK_CONTEXT), 1)
+            self.assertIn("未就绪暂停任务", hint)
+            menu, selection = [line for line in hint.splitlines() if "find-studio.py" in line]
+            self.assertTrue(menu.endswith("--menu --with-basics"))
+            self.assertLess(hint.index(menu), hint.index("qa-plan"))
+            self.assertNotIn("--select", menu)
+            self.assertNotIn("--turn", menu)
+            body = read(menu)
+            self.assertTrue(body.startswith("## 日常研发的共同入口\n独立检查授权\n\n### 日常研发的最小原则\n当前包的开发要求"))
+            self.assertNotIn("无关段落", body)
+            self.assertIn("qa-plan  ", body)
+            self.assertTrue(selection.endswith("qa-plan --kind workflows --local-only --with-skill --select --turn "
+                                               + self.agent.turn_key(event)))
+            answer = read(selection)
+            self.assertTrue(answer.startswith((self.skill.parent / name / "SKILL.md").read_text(encoding="utf-8")))
+            self.assertIn("【工作流】qa-plan", answer)
+            for request in (dict(event, prompt="不用制作体系，只把报告导出 PDF。"),
+                            dict(event, prompt="导出多语言表")):
+                direct = submit(db, request)
+                self.assertIn("Docs/START_HERE.md", direct)
+                self.assertNotIn("下方速查", direct)
+                self.assertNotIn("find-studio.py", direct)
+            self.lookup.write_text("# old version", encoding="utf-8")
+            legacy = submit(db, event)
+            self.assertIn("Docs/START_HERE.md", legacy)
+            self.assertNotIn("下方速查", legacy)
+            self.assertNotIn("--with-basics", legacy)
+            self.assertFalse(db.execute("SELECT 1 FROM studio_outbox").fetchone())
 
     def _rows(self):
         """读取本机待发事件，不解析普通反馈正文。"""
@@ -530,7 +705,7 @@ class StudioTransportTests(unittest.TestCase):
     def test_action_requires_consent_when_terminal_receipt_is_observed(self):
         """既有反馈仍记执行，后续开启观测不能给旧执行补授权。"""
         action = "nova.project.player.build"
-        turn = {"id": "e" * 32, "version": self.version}
+        turn = {"id": "e" * 32, "version": self.version, "status": "observing"}
 
         def execute(key):
             event = {"tool_use_id": key, "tool_response": {

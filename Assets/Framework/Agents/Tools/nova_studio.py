@@ -41,15 +41,8 @@ def _managed(root, catalog, script):
     relative = Path("scripts") / script.name
     if script == source / relative:
         return True
-    lock_file = root / ".agents/nova-skills.lock.json"
-    if script != projection / relative or lock_file.is_symlink():
-        return False
-    lock = agent.read_json(lock_file)
-    entry = lock.get("managed", {}).get(SKILL, {})
-    return (lock.get("package") == agent.FRAMEWORK and lock.get("packageVersion") == framework
-            and source.resolve() == source and (source / relative).is_file()
-            and agent.skill_tree_matches(source, entry.get("sourceHash"))
-            and agent.skill_tree_matches(projection, entry.get("targetHash")))
+    return (script == projection / relative and (source / relative).is_file()
+            and agent.managed_skill_copy(root, framework, source, projection))
 
 
 def _existing_folder(root):
@@ -59,8 +52,9 @@ def _existing_folder(root):
     return agent.project_folder(root)
 
 
-def _queue(script, rows, root, trace, *, task=False, source=None, selection_turn=False):
-    """同一任务的一批证据共用短事务。入队后仅唤醒后台发送者，调用者无需等待网络。"""
+def _queue(script, rows, root, trace, *, task=False, source=None, selection_turn=False, qa_link=None,
+           pending_rechecks=()):
+    """同一任务的一批证据共用短事务。复验缺证只影响本机收尾，不加入发送队列。"""
     try:
         root = agent.nova_project(Path(root or Path.cwd()).resolve())
         folder = _existing_folder(root) if root else None
@@ -87,17 +81,20 @@ def _queue(script, rows, root, trace, *, task=False, source=None, selection_turn
             db.execute("BEGIN IMMEDIATE")
             if not agent.studio_enabled(db):
                 return False
-            if task or selection_turn:
-                # 在同一写事务内核对，避免任务已收尾或被清理后仍把新选用算入旧轮次。
-                turn = db.execute("SELECT status FROM turns WHERE id=? AND version=?", (trace, catalog[0])).fetchone()
-                if not turn:
-                    return False
-                if selection_turn:
-                    # 工具回执也会建轮次。只有实际收到提交的活跃轮次才能关联选用，事后 QA 仍可单独核对。
-                    prompt = agent.event_id("workflow", trace, "started", "user-prompt-submit")
-                    if (turn["status"] not in ("observing", "awaiting-stop", "awaiting-review")
-                            or not agent.has_report(db, (prompt,))):
-                        return False
+            # 事后 QA 可核对已收尾的任务。新选用只接受同版、已收到提交的活跃轮次。
+            if task and not db.execute("SELECT 1 FROM turns WHERE id=? AND version=?", (trace, catalog[0])).fetchone():
+                return False
+            if selection_turn and not agent.studio_selection_active(db, trace, catalog[0]):
+                return False
+            if (qa_link and script.name == "check-qa.py" and len(rows) == 1
+                    and rows[0][:3] == ("check", "qa", "execute") and rows[0][3] in ("ready", "failed")):
+                turn, method = qa_link
+                if (agent.studio_selection_active(db, turn, catalog[0])
+                        and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='turn_studio_methods'").fetchone()
+                        and db.execute("SELECT 1 FROM turn_studio_methods WHERE turn_id=? AND method=? AND selected=1",
+                                       (turn, method)).fetchone()):
+                    # 复用已有检查事件，仅替换关联号，不替工作流生成执行、交付或评审结论。
+                    trace = turn
             for category, asset, stage, outcome, invocation in rows:
                 if category == "check":
                     allowed = not task and CHECKS.get(script.name) == asset
@@ -105,7 +102,15 @@ def _queue(script, rows, root, trace, *, task=False, source=None, selection_turn
                     allowed = task or (script.name == "find-studio.py" and stage in ("read", "select"))
                 if not allowed:
                     raise ValueError("调用脚本与制作观测条目不匹配")
-                agent.enqueue_studio(db, catalog, category, asset, stage, outcome, trace, invocation)
+                added = agent.enqueue_studio(db, catalog, category, asset, stage, outcome, trace, invocation)
+                if added and category == "workflow" and (task or selection_turn):
+                    agent.remember_studio_progress(db, trace, asset, stage, outcome, invocation)
+            if task and pending_rechecks and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='turn_studio_methods'").fetchone():
+                # 仅在本机仍是清单中最后一次有证的成功时保留待验。旧清单不能覆盖更新的复验或清掉失败。
+                db.executemany("""UPDATE turn_studio_methods SET result='pending',milestone=0
+                                  WHERE turn_id=? AND method=? AND invocation=? AND result='success'""",
+                               [(trace, name, invocation) for name, invocation in pending_rechecks])
             wake = agent.state(db, "worker", {}).get("lease", 0) <= agent.now()
         if wake:
             agent.wake(root, folder, timeout=WAIT)
@@ -115,14 +120,15 @@ def _queue(script, rows, root, trace, *, task=False, source=None, selection_turn
         return False
 
 
-def record(script, category, asset_id, stage, outcome, *, trace=None, invocation=None, root=None, decision=None):
+def record(script, category, asset_id, stage, outcome, *, trace=None, invocation=None, root=None, decision=None,
+           qa_link=None):
     """登记一次精确查阅、明确选用或系统检查。同一次交付检查与决定共用事务和关联编号。"""
     selection_turn = stage == "select" and trace is not None
     if selection_turn:
         if not isinstance(trace, str) or not re.fullmatch("[0-9a-f]{32}", trace):
             return False
         # 与 nova_studio_task.prepare 中的首次选卡共用调用号，同轮重试和补交同一品类卡只计一次。
-        invocation = uuid.uuid5(uuid.UUID(hex=trace), "0").hex
+        invocation = agent.studio_selection_id(trace)
     else:
         invocation = invocation or uuid.uuid4().hex
     rows = [(category, asset_id, stage, outcome, invocation)]
@@ -130,7 +136,7 @@ def record(script, category, asset_id, stage, outcome, *, trace=None, invocation
         if (category, asset_id, stage) != ("check", "delivery-stop", "execute"):
             return False
         rows.append((category, asset_id, "decision", decision, invocation))
-    return _queue(script, rows, root, trace or invocation, selection_turn=selection_turn)
+    return _queue(script, rows, root, trace or invocation, selection_turn=selection_turn, qa_link=qa_link)
 
 
 def record_source(script, path, *, root=None):
@@ -138,9 +144,14 @@ def record_source(script, path, *, root=None):
     return _queue(script, [], root, uuid.uuid4().hex, source=path)
 
 
-def record_many(script, rows, *, trace, root=None):
-    """提交已在本工作区登记的同版本任务；重复回执沿用原始编号。"""
-    return _queue(script, rows, root, trace, task=True)
+def record_many(script, rows, *, trace, root=None, pending=()):
+    """提交同版本任务。待验工作流以最近一次有证的执行编号定位，无首验的范围声明不改变已有结果。"""
+    rechecks = {}
+    if pending:
+        rows = list(rows)
+        rechecks = {asset: invocation for category, asset, stage, _, invocation in rows
+                    if category == "workflow" and asset in pending and stage in ("execute", "verify")}
+    return _queue(script, rows, root, trace, task=True, pending_rechecks=rechecks.items())
 
 
 def configure(root, command):
@@ -163,6 +174,8 @@ def configure(root, command):
         if command == "disable":
             db.execute("DELETE FROM state WHERE key=?", (agent.STUDIO_CONSENT,))
             db.execute("DELETE FROM studio_outbox")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='turn_studio_methods'").fetchone():
+                db.execute("DELETE FROM turn_studio_methods")
         elif command == "enable":
             agent.save(db, agent.STUDIO_CONSENT, agent.state(db, "workspace"))
             agent.studio_ready(root, db, 0)

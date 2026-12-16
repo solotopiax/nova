@@ -90,7 +90,7 @@
     "read"
   ],
   "writeScope": {
-    "allow": ["Library/Nova/Issues/hook-review-*/** 临时查询文件，结束时清理"],
+    "allow": ["系统临时目录中的 nova-hook-review-*/** 查询文件，结束时清理"],
     "deny": [
       "Packages/manifest.json",
       "Packages/packages-lock.json",
@@ -117,7 +117,7 @@
   "evidence": [
     "Android 新工程记录 NOVA-BUILD-013 匹配的项目资产路径。缺失交给入口场景操作，无法读取时保留待核验。",
     "UPM 解析与版本",
-    "定向检查 Nova 自动反馈授权入口时，分别交付本机准备状态及脚本取得的 Codex 审查状态。处理待审查条目时给出当前宿主审查路径",
+    "定向检查 Nova 自动反馈授权入口时，分别交付本机准备状态及脚本取得的 Codex 审查状态。说明未通过原因和当前宿主审查路径。只读诊断不能放行原任务",
     "项目拓扑和托管范围",
     "已安装 Nova SDK/Kit 的 package id、版本、source、INDEX 路径及 Config/路由/资源/平台前置证据缺口",
     "nova.project.config.inspect-plugin-types 的只读类型发现证据（取得时）",

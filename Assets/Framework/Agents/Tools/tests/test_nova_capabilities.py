@@ -17,6 +17,50 @@ import nova_capabilities as cap
 import test_nova_skills as skill_fixtures
 
 
+class StudioRuleBudgetTests(unittest.TestCase):
+    def test_release_check_uses_the_same_limit_as_the_callback(self):
+        """刚好在边界的合法表能读，超出一个字节时不能继续准备没有候选的包。"""
+        with tempfile.TemporaryDirectory() as temporary:
+            agents = Path(temporary).resolve()
+            reader = cap.nova_issues_agent
+            source = agents / reader.STUDIO_INTENTS
+            source.parent.mkdir(parents=True)
+            group = 'qa-testing'
+            skill = reader.GAME_PREFIX + group
+            entry = agents / 'Skills' / skill / 'SKILL.md'
+            entry.parent.mkdir(parents=True)
+            entry.write_text('`qa-plan`', encoding='utf-8')
+            source.with_name('studio-workflows.md').write_text('| `qa-plan` | 计划 |', encoding='utf-8')
+            operations = agents / reader.STUDIO_OPERATIONS
+            operations.write_text(json.dumps(dict(documentOnly=[['发我']], alsoProduce=[['写一份']])))
+            row = json.dumps({group: {'qa-plan': [['测试计划']]}}).encode()
+            source.write_bytes(row.ljust(reader.STUDIO_INTENT_BYTES))
+            tasks = [dict(skill=skill, execution=dict(mode='read-only'))]
+            self.assertFalse(cap._studio_intent_errors(agents, {skill}, tasks))
+            self.assertEqual(reader.studio_candidates(agents, '测试计划'), [(skill, 'qa-plan')])
+            source.write_bytes(source.read_bytes() + b' ')
+            self.assertIn('字节上限', cap._studio_intent_errors(agents, {skill}, tasks)[0])
+            self.assertFalse(reader.studio_candidates(agents, '测试计划'))
+            source.write_bytes(row)
+            rules = dict(documentOnly=[['发我']], alsoProduce=[['写一份']], existingResult=[['转存', '表格']],
+                         outcomes=[['qa-plan', '签到', '每一步的预期']])
+            sample = json.dumps(rules).encode()
+            operations.write_bytes(sample.ljust(reader.STUDIO_OPERATIONS_BYTES))
+            self.assertFalse(cap._studio_intent_errors(agents, {skill}, tasks))
+            self.assertEqual(reader.studio_candidates(agents, '签到流程给出每一步的预期'), [(skill, 'qa-plan')])
+            operations.write_bytes(operations.read_bytes() + b' ')
+            self.assertFalse(reader.studio_document_operations(agents))
+            self.assertIn('资料操作词表', cap._studio_intent_errors(agents, {skill}, tasks)[0])
+            for name in ('unknown-method', 'hotfix', '../qa-plan'):
+                rules['outcomes'][0][0] = name
+                operations.write_text(json.dumps(rules))
+                self.assertTrue(cap._studio_intent_errors(agents, {skill}, tasks))
+                self.assertFalse(reader.studio_candidates(agents, '签到流程给出每一步的预期'))
+            operations.unlink()
+            self.assertIn('资料操作词表', cap._studio_intent_errors(agents, {skill}, tasks)[0])
+            self.assertEqual(reader.studio_candidates(agents, '测试计划'), [(skill, 'qa-plan')])
+
+
 class CapabilityTests(unittest.TestCase):
     def setUp(self):
         """建立独立开发工程及真实白名单快照，测试后自动删除所有本地缓存。"""

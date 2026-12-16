@@ -46,6 +46,72 @@ def item(result, category, name=None):
 
 
 class StudioMetricsTest(unittest.TestCase):
+    def test_version_filters_activity_catalog_trends_and_audit_before_aggregation(self):
+        """同一工作区升级前后的证据只进对应版本，选项仍可切回其他版本。"""
+        projects = [dict(id=p, name=p, team="一组") for p in ("a", "b")]
+        events = [
+            row("baseline", "snapshot", baseline=True, day=-1, version="0.7.9"),
+            read("old", count=7, version="0.7.24", group="unclaimed"),
+            read("other", project="b", version="0.7.24"),
+            row("local", "snapshot", version="0.7.30", baseline=True, day=-1,
+                packages=[dict(id=FRAMEWORK, version="0.7.30", source="local")]),
+            read("unverified", version="0.7.30"),
+            read("cross", workspace="away", group="cross-group", version="0.7.31"),
+            row("private", "heartbeat", project="b", version="private-version"),
+            row("hidden", "heartbeat", project="hidden", version="0.6.11"),
+            read("new", version="0.7.35", count=2),
+            asset("picked", "workflow", "sprint-plan", "select", "confirmed", version="0.7.35"),
+            asset("success", "workflow", "sprint-plan", "execute", "success", version="0.7.35"),
+            asset("review", "review", "AD-ART-BIBLE", "execute", "passed", version="0.7.35"),
+        ]
+
+        def select(version):
+            """每次查询从同一批原始证据重算。"""
+            return summarize(projects, iter(events), START, START + DAY, framework=version)
+
+        all_versions = select("")
+        current = select("0.7.35")
+        self.assertEqual(all_versions["frameworks"], ["0.7.35", "0.7.31", "0.7.30", "0.7.24", "__unknown__"])
+        self.assertEqual(current["frameworks"], all_versions["frameworks"])
+        self.assertEqual((current["active"], current["observable"], current["adopted"]), (1, 1, 1))
+        self.assertEqual((current["projects"][0]["versions"], current["teams"][0]["reads"]), (["0.7.35"], 2))
+        self.assertEqual((item(current, "skill")["available"], item(current, "skill")["total"]), (1, 44))
+        self.assertEqual([d["reads"] for d in current["daily"]], [2])
+        self.assertEqual([w["executed"] for w in current["weekly"]], [1])
+        self.assertEqual([r["framework"] for r in current["routing"]["versions"]], ["0.7.35"])
+        self.assertEqual([r["framework"] for r in all_versions["overview"]["versions"]], ["0.7.35", "0.7.24"])
+        self.assertEqual(current["overview"]["versions"], all_versions["overview"]["versions"][:1])
+        self.assertEqual(current["overview"]["daily"][0]["adopted"], 1)
+        self.assertEqual(len(current["comparison"]["directions"]), 9)
+        self.assertEqual(current["comparison"], all_versions["comparison"])
+        self.assertEqual(current["reviews"]["executed"], 1)
+        self.assertFalse(current["unclaimed"] or current["cross_group"] or current["gaps"]["unverified"])
+        old = select("0.7.24")
+        self.assertEqual((old["active"], old["observable"], old["adopted"]), (2, 0, 0))
+        self.assertEqual((old["catalog_framework"], len(old["items"])), ("0.7.24", 35))
+        self.assertEqual((old["projects"][0]["coverage"], old["gaps"]["unsupported"]), ("full", 2))
+        self.assertEqual((item(old, "workflow")["available"], item(old, "workflow")["unsupported"]), (0, 2))
+        self.assertEqual(old["unclaimed"][0]["reads"], 7)
+        self.assertFalse(old["weekly"] or old["reviews"]["executed"] or old["routing"]["versions"])
+        self.assertEqual(old["comparison"]["directions"], [])
+        self.assertEqual(select("0.7.30")["gaps"]["unverified"], 1)
+        self.assertEqual(select("0.7.31")["cross_group"][0]["reads"], 1)
+        unknown = select("__unknown__")
+        self.assertEqual((unknown["active"], unknown["gaps"]["unknown_version"]), (1, 1))
+        self.assertNotIn("private-version", json.dumps(unknown))
+
+    def test_version_filter_preserves_conflicting_editor_receipt(self):
+        """筛掉其他版本的活动后，仍不能把发生版本冲突的动作算作成功。"""
+        op = "nova.project.player.build"
+        events = [workflow("start", "started", SKILL, reason="prompt-matched"),
+                  workflow("done", "execute", op, "success", receipt="r"),
+                  row("editor", "usage", version="0.7.31", source="editor", entry="action",
+                      operation=op, action_operation="r", outcome="failed")]
+        result = summarize([dict(id="a", name="项目", team="一组")], events, START, START + DAY, framework=CURRENT)
+        self.assertEqual(result["projects"][0]["versions"], [CURRENT])
+        self.assertEqual(item(result, "skill")["executed"], 0)
+        self.assertEqual(result["gaps"]["unmatched_actions"], 1)
+
     def test_empty_and_registration_only_are_not_activity(self):
         result = report(row("config", "task"), row("old", "snapshot", day=-1, baseline=True),
                         row("late", "heartbeat", day=30), asset("enabled", "check", "studio", "observation", "enabled"),
@@ -135,9 +201,13 @@ class StudioMetricsTest(unittest.TestCase):
                 patch.object(studio_catalog, "SUPPORTED_VERSIONS", (*studio_catalog.SUPPORTED_VERSIONS, version)):
             result = report(*old, *reversed(events), events[3])
             base = report(*(e for e in events if e["project_id"] == "b"))["routing"]
-        self.assertEqual(result["routing"], dict(available=2, observable=1, reporting=2, dedicated=3,
-                         read_suggested=1, read_other=1, read_without_hint=1, read_rate=1 / 3,
-                         general=1, linked=3, with_dedicated=1, with_general=1, without_hint=1, unlinked=3,
+        summary = dict(available=2, observable=1, reporting=2, submissions=6, dedicated=3, general=1,
+                       other=2, dedicated_rate=0.5, read_suggested=1, linked=3, with_dedicated=1)
+        self.assertEqual(result["routing"], dict(**summary, versions=[dict(framework=version, **summary)],
+                         after_hint=dict(observed=0, missing=3, selected=0, selected_without_observation=1,
+                                         started=0, executed=0, delivered=0, selection_rate=None),
+                         read_other=1, read_without_hint=1, read_rate=1 / 3,
+                         with_general=1, without_hint=1, unlinked=3,
                          prompt_coverage=1 / 3,
                          agreement=dict(full=0, partial=0, changed=0, unknown=1, full_rate=None)))
         self.assertEqual((base["dedicated"], base["observable"]), (1, 0))
@@ -146,6 +216,226 @@ class StudioMetricsTest(unittest.TestCase):
         self.assertEqual(item(result, "skill", game)["started"], 0)
         self.assertEqual(result["adopted"], 0)
         self.assertNotIn("trace", json.dumps(result["routing"]))
+
+    def test_hint_selection_requires_prior_daily_evidence_and_a_matching_method_for_each_stage(self):
+        """比较提示后的去向。未上报、后开的观测或其他工作流的成功，不能替代本轮证据。"""
+        game = "nova-project-game-design-balance"
+        version = "0.7.35"
+
+        def hint(trace, **scope):
+            """缺省用有正式入口的版本，每轮只提交一次。"""
+            return workflow("prompt-" + trace, "started", game, version=version, trace=trace,
+                            reason="prompt-matched", **scope)
+
+        def event(trace, stage, outcome="confirmed", name="balance-check", **scope):
+            """同轮可有多个工作流，使用不同回执编号。"""
+            return asset("-".join((trace, name, stage)), "workflow", name, stage, outcome,
+                         trace=trace, version=version, **scope)
+
+        def enabled(identifier, **scope):
+            """使用独立的观测回执，不能用选用动作本身充当观测起点。"""
+            return asset(identifier, "check", "studio", "observation", "enabled", trace=identifier,
+                         version=scope.pop("version", version), **scope)
+
+        late = enabled("late", workspace="late")
+        late["observed_at"] += 1
+        rows = [
+            row("activity", "heartbeat", version=version), enabled("active"),
+            hint("only"), hint("multi"), hint("split"), hint("fail"), hint("late", workspace="late"),
+            row("late-active", "heartbeat", version=version, workspace="late"), late,
+            hint("tomorrow", day=1), hint("outside", workspace="outside"),
+            row("outside-active", "heartbeat", version=version, workspace="outside"),
+            enabled("old", workspace="outside", version="0.7.34"),
+            enabled("foreign", workspace="outside", group="cross-group"),
+            enabled("other-project", workspace="outside", project="b"),
+            event("outside", "select", workspace="outside"),
+            event("multi", "select"), event("multi", "start"), event("multi", "execute", "failed"),
+            event("multi", "verify", "success", day=1), event("multi", "deliver", "milestone", day=1),
+            event("multi", "select", name="qa-plan"), event("multi", "start", name="qa-plan"),
+            event("split", "select"), event("split", "start"), event("split", "execute", "success", name="qa-plan"),
+            event("split", "deliver", "milestone", name="qa-plan"),
+            event("fail", "select"), event("fail", "start"), event("fail", "execute", "failed"),
+            event("fail", "deliver", "milestone"),
+            workflow("generic", "started", "nova-project-development", trace="generic",
+                     version=version, reason="prompt-matched"),
+        ]
+        route = report(*reversed(rows), *rows)["routing"]
+        self.assertEqual((route["dedicated"], route["with_dedicated"]), (7, 4))
+        self.assertEqual(route["after_hint"], dict(observed=4, missing=3, selected=3, selected_without_observation=1,
+                         started=3, executed=2, delivered=1, selection_rate=.75))
+        self.assertEqual(report(*rows[:3])["routing"]["after_hint"]["selection_rate"], 0)
+        self.assertIsNone(report(rows[0], rows[2])["routing"]["after_hint"]["selection_rate"])
+        # 传输乱序可按发生时间恢复，发生顺序倒置或缺步骤则不能补算。
+        for offsets, expected in (((1, 0, 2, 3), (0, 0, 0)), ((0, 2, 1, 3), (1, 0, 0)),
+                                  ((0, 1, 3, 2), (1, 1, 0)), ((0, 1, 2, 3), (1, 1, 1))):
+            stages = [event("only", "select"), event("only", "start"), event("only", "execute", "success"),
+                      event("only", "deliver", "milestone")]
+            for stage, offset in zip(stages, offsets):
+                stage["observed_at"] += offset
+            after = report(*rows[:3], *reversed(stages))["routing"]["after_hint"]
+            self.assertEqual((after["started"], after["executed"], after["delivered"]), expected, offsets)
+        self.assertNotIn("trace", json.dumps(route))
+        self.assertNotIn("workspace", json.dumps(route))
+
+    def test_comparison_matches_each_prompt_and_deduplicates_projects_across_versions(self):
+        """多入口不平分同轮，改选不归给原建议，项目采用与提示独立计数。"""
+        design, qa = "nova-project-game-design-balance", "nova-project-game-qa-testing"
+        events = [
+            asset("enabled", "check", "studio", "observation", "enabled"),
+            workflow("first", "started", design, reason="prompt-matched"),
+            workflow("again", "check", design, reason="prompt-target-matched"),
+            workflow("second", "check", qa, reason="prompt-target-matched"),
+            asset("pick", "workflow", "balance-check", "select", "confirmed"),
+            asset("pick-again", "workflow", "design-review", "select", "confirmed"),
+            asset("begin", "workflow", "balance-check", "start", "confirmed"),
+            asset("done", "workflow", "balance-check", "execute", "success"),
+            asset("unselected", "workflow", "qa-plan", "start", "confirmed"),
+            workflow("changed", "started", qa, reason="prompt-matched", trace="two"),
+            asset("switch", "workflow", "balance-check", "select", "confirmed", trace="two"),
+            workflow("missing", "started", design, reason="prompt-matched", trace="late", day=1),
+            workflow("generic", "started", "nova-project-development", reason="prompt-matched", trace="general"),
+            workflow("none", "started", "nova-task", reason="prompt-unmatched", trace="other"),
+            asset("elsewhere", "workflow", "qa-plan", "select", "confirmed", workspace="else"),
+            asset("another", "workflow", "qa-plan", "start", "confirmed", project="b"),
+            asset("foreign", "workflow", "qa-plan", "execute", "success", group="cross-group"),
+        ]
+        for event in events:
+            event["data"]["framework"] = "0.7.35"
+        events.extend([
+            asset("prior", "workflow", "design-review", "execute", "success", version="0.7.34"),
+            asset("early", "workflow", "qa-plan", "execute", "success", version="0.7.32", project="c"),
+        ])
+        result = report(*reversed(events), *events)["comparison"]
+        directions = {r["asset_id"]: r for r in result["directions"]}
+        self.assertEqual(len(directions), 9)
+        self.assertEqual(directions[design], dict(asset_id=design, submissions=5, dedicated=2, observed=1,
+                                                  selected=1, started=1, observable=2, adopted=1))
+        self.assertEqual(directions[qa], dict(asset_id=qa, submissions=5, dedicated=2, observed=2,
+                                              selected=0, started=0, observable=2, adopted=0))
+        self.assertEqual(directions["nova-project-game-prototype"]["dedicated"], 0)
+        self.assertEqual(result["categories"]["skill"], dict(submissions=5, dedicated=4))
+        self.assertEqual(result["categories"]["workflow"], dict(submissions=5, dedicated=3, observed=2,
+                                                                selected=2, started=1))
+        self.assertNotIn("trace", json.dumps(result))
+        self.assertNotIn("workspace", json.dumps(result))
+
+    def test_comparison_requires_same_item_after_selection_and_observed_hint(self):
+        """无独立提示的类别不补报触发率，执行必须承接同轮、同条目且时间有效的选用。"""
+        events = [
+            asset("watch", "check", "studio", "observation", "enabled"),
+            workflow("hint", "started", "nova-project-game-prototype", reason="prompt-matched"),
+            asset("genre", "genre", "action-adventure", "select", "confirmed"),
+            asset("try", "genre", "action-adventure", "execute", "experiment"),
+            asset("role", "role", "ai-programmer", "select", "confirmed"),
+            asset("wrong", "role", "analytics-engineer", "deliver", "accepted"),
+            asset("template", "template", "adoption-plan", "select", "confirmed"),
+            asset("premature", "template", "adoption-plan", "deliver", "validated"),
+            asset("review", "review", "AD-ART-BIBLE", "select", "confirmed"),
+            asset("required", "review", "AD-ART-BIBLE", "required", "not_applicable"),
+            asset("skip", "review", "AD-ART-BIBLE", "execute", "passed"),
+            asset("other", "role", "ai-programmer", "deliver", "accepted", trace="two"),
+        ]
+        for event in events:
+            event["data"]["framework"] = "0.7.35"
+        events[6]["observed_at"] += 1
+        categories = report(*events)["comparison"]["categories"]
+        self.assertEqual(categories["genre"], dict(observed=1, selected=1, started=1))
+        self.assertEqual(categories["role"], dict(observed=1, selected=1, started=0))
+        self.assertEqual(categories["template"], dict(observed=1, selected=1, started=0))
+        self.assertEqual(categories["review"], dict(observed=1, selected=0, started=0))
+        events[7]["observed_at"] += 1
+        events.extend([asset("right", "role", "ai-programmer", "deliver", "accepted", version="0.7.35"),
+                       asset("second", "role", "ai-programmer", "deliver", "accepted", version="0.7.35")])
+        events[9]["data"]["outcome"] = "applicable"
+        categories = report(*reversed(events))["comparison"]["categories"]
+        for key in ("role", "template", "review"):
+            self.assertEqual(categories[key], dict(observed=1, selected=1, started=1))
+
+    def test_each_direction_uses_its_own_first_hint_and_release_mapping(self):
+        """两个提示间开启观测只能支持第二项。缺少当版归属时不能用相邻版本补分母。"""
+        version = "0.7.35"
+        design, qa = "nova-project-game-design-balance", "nova-project-game-qa-testing"
+        events = [
+            workflow("design", "started", design, reason="prompt-matched", version=version),
+            asset("on", "check", "studio", "observation", "enabled", version=version),
+            workflow("qa", "check", qa, reason="prompt-target-matched", version=version),
+            asset("first", "workflow", "balance-check", "select", "confirmed", version=version),
+            asset("second", "workflow", "qa-plan", "select", "confirmed", version=version),
+            asset("done", "workflow", "qa-plan", "execute", "success", version=version),
+        ]
+        for offset, event in enumerate(events):
+            event["observed_at"] += offset
+        rows = {r["asset_id"]: r for r in report(*reversed(events))["comparison"]["directions"]}
+        self.assertEqual((rows[design]["observed"], rows[design]["selected"]), (0, 0))
+        self.assertEqual((rows[qa]["observed"], rows[qa]["selected"], rows[qa]["started"]), (1, 1, 0))
+        with patch.dict(studio_catalog._WORKFLOW_SKILLS, {version: {}}):
+            unknown = {r["asset_id"]: r for r in report(*events)["comparison"]["directions"]}
+        self.assertEqual(unknown[qa], dict(asset_id=qa, submissions=1, dedicated=1, observed=0, selected=0,
+                                          started=0, observable=0, adopted=0))
+
+    def test_overview_keeps_turns_together_and_deduplicates_projects_per_day_and_version(self):
+        """同轮多个提示及多个工作流只算一次。跨日开始归提示日，项目采用按证据日和版本去重。"""
+        old, new = "0.7.34", "0.7.35"
+        events = [
+            asset("on", "check", "studio", "observation", "enabled", version=old),
+            row("active", "heartbeat", version=old),
+            workflow("first", "started", "nova-project-game-design-balance", version=old, reason="prompt-matched"),
+            workflow("second", "check", "nova-project-game-playtest-ux", version=old, reason="prompt-target-matched"),
+            workflow("normal", "started", "nova-task", version=old, trace="other", reason="prompt-unmatched"),
+            asset("pick", "workflow", "balance-check", "select", "confirmed", version=old),
+            asset("pick2", "workflow", "sprint-plan", "select", "confirmed", version=old),
+            asset("started", "workflow", "balance-check", "start", "confirmed", version=old, day=1),
+            asset("success", "workflow", "balance-check", "execute", "success", version=old, day=1),
+            asset("upgrade", "workflow", "sprint-plan", "execute", "success", version=new, day=1),
+            workflow("no-prior", "started", "nova-project-game-playtest-ux", version=new, reason="prompt-matched", day=1),
+            asset("outside", "workflow", "sprint-plan", "select", "confirmed", version=new, day=1),
+            asset("second-project", "workflow", "sprint-plan", "read", "observed", version=new, day=1, project="b"),
+        ]
+        result = report(*reversed(events), *events)
+        first, second, blank = result["overview"]["daily"][:3]
+        self.assertEqual(len(result["overview"]["daily"]), 30)
+        self.assertEqual((first["submissions"], first["dedicated"], first["observed"], first["selected"],
+                          first["started"], first["observable"], first["adopted"]), (2, 1, 1, 1, 1, 1, 0))
+        self.assertEqual((second["submissions"], second["dedicated"], second["observed"], second["selected"],
+                          second["started"], second["observable"], second["adopted"]), (1, 1, 0, 0, 0, 2, 1))
+        self.assertEqual((blank["submissions"], blank["observable"]), (0, 0))
+        current, prior = result["overview"]["versions"]
+        self.assertEqual((current["framework"], current["observable"], current["adopted"]), (new, 2, 1))
+        self.assertEqual((prior["framework"], prior["observable"], prior["adopted"]), (old, 1, 1))
+        self.assertEqual((result["adopted"], result["observable"]), (1, 2))
+        for group in result["overview"].values():
+            for key in ("submissions", "dedicated", "observed", "selected", "started"):
+                expected = result["routing"] if key in ("submissions", "dedicated") else result["routing"]["after_hint"]
+                self.assertEqual(sum(v[key] for v in group), expected[key])
+
+    def test_routing_versions_separate_zero_from_missing_and_deduplicate_upgrades(self):
+        game = "nova-project-game-playtest-ux"
+        events = [
+            row("old", "heartbeat", version="0.7.32"),
+            row("silent", "heartbeat", version="0.7.33"),
+            row("prior", "heartbeat", version="0.7.34"),
+            workflow("generic", "started", "nova-project-development", version="0.7.34", reason="prompt-matched"),
+            workflow("foreign", "started", game, version="0.7.34", group="cross-group", reason="prompt-matched"),
+            workflow("editor", "started", game, version="0.7.34", source="editor", reason="prompt-matched"),
+            row("now", "heartbeat", version="0.7.35"),
+            workflow("both", "started", "nova-project-development", version="0.7.35", reason="prompt-matched"),
+            workflow("special", "check", game, version="0.7.35", reason="prompt-target-matched"),
+            workflow("open", "entry", game, version="0.7.35"),
+            asset("choice", "workflow", "playtest-report", "select", "confirmed", version="0.7.35"),
+            row("second", "heartbeat", version="0.7.35", workspace="second"),
+            workflow("no", "started", "nova-task", version="0.7.35", workspace="second", reason="prompt-unmatched"),
+            row("unknown", "heartbeat", version="99.9.9"),
+        ]
+        route = report(*reversed(events), events[8])["routing"]
+        self.assertEqual((route["available"], route["reporting"], route["observable"]), (1, 1, 1))
+        self.assertEqual((route["submissions"], route["dedicated_rate"]), (3, 1 / 3))
+        self.assertEqual([v["framework"] for v in route["versions"]], ["0.7.35", "0.7.34", "0.7.33"])
+        latest, prior, silent = route["versions"]
+        self.assertEqual(latest, dict(framework="0.7.35", available=1, reporting=1, observable=1,
+                                      submissions=2, dedicated=1, general=0, other=1, dedicated_rate=0.5,
+                                      read_suggested=1, linked=1, with_dedicated=1))
+        self.assertEqual((prior["dedicated_rate"], prior["general"], prior["linked"]), (0, 1, 0))
+        self.assertEqual((silent["reporting"], silent["submissions"], silent["dedicated_rate"]), (0, 0, None))
 
     def test_workflow_agreement_compares_each_first_choice_to_prior_hints_in_its_own_turn(self):
         """重试或补发不能把之前的改选算成一致。多给的建议不要求全部使用。"""

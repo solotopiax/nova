@@ -9,6 +9,7 @@ import unittest
 
 from studio_catalog import SUPPORTED_VERSIONS
 from studio_metrics import summarize
+from usage_analysis import usage_breakdown
 
 
 DOM = r"""
@@ -25,6 +26,8 @@ class Node {
   get childElementCount() { return this.children.length; }
   get firstChild() { return this.children[0]; }
   get lastElementChild() { return this.children.at(-1); }
+  // 表头排序后核对焦点跟随新列，其他可交互节点可覆盖此方法。
+  focus() { document.activeElement = this; }
   closest() { return null; }
   contains(node) { return [...this.walk()].includes(node); }
   querySelectorAll(tags) { return [...this.walk()].filter(n => tags.split(", ").includes(n.tag)); }
@@ -82,12 +85,51 @@ const click = (page, label) => [...page.walk()].find(n => n.tag === "button" && 
   await slow;
   assert.match(page.textContent, /暂无可比数据/);
   assert.doesNotMatch(page.textContent, /1\/3|0%|100%|NaN|undefined/);
+  const framework = page.children[0].children[3].querySelector("select");
+  assert.equal(framework.textContent, "全部版本");
+  const details = page.querySelector(".studio-details");
+  assert.equal(details.open, false);
+  assert.match(details.firstChild.textContent, /^详细分析.*能力清单/);
+  details.open = true;
+  details.toggle();
+  const refreshVersions = paintLists();
+  pending.at(-1).resolve({...fixture, frameworks:["0.7.35","0.7.30","__unknown__"]});
+  await refreshVersions;
+  assert.equal(page.querySelector(".studio-details").open, true);
+  assert.match(framework.textContent, /全部版本.*0\.7\.35.*0\.7\.30.*版本待核实/);
+  const titles = [...page.walk()].filter(n => n.className === "studio-metric");
+  assert.deepEqual(titles.slice(0,11).map(n => n.textContent),
+    ["类别","条目","完整覆盖 / 活跃项目","部分覆盖","不支持","待核实","查阅","选用","执行","交付","渗透率 · 采用 / 可观测"]);
+  assert(titles.every(n => n["aria-description"]?.length > 12));
+  assert.match(titles[2]["aria-description"], /分子.*全部条目.*分母/);
+  assert.match(titles[10]["aria-description"], /采用证据.*观测回执/);
+  assert.match(titles.find((n,i) => i > 10 && n.textContent === titles[2].textContent)["aria-description"], /这一项/);
+  framework.value = "0.7.35";
+  framework.change();
+  const stale = pending.at(-1);
+  framework.value = "0.7.30";
+  framework.change();
+  assert.equal(pending.at(-1).path, "/api/maintainer/studio?days=30&team=A+%2B+B&project=P1&framework=0.7.30");
+  pending.at(-1).resolve({...empty, framework:"0.7.30", catalog_framework:"0.7.30"});
+  await flush();
+  stale.resolve({...fixture, framework:"0.7.35"});
+  await flush();
+  assert.equal(framework.value, "0.7.30");
+  assert.match(framework.textContent, /0\.7\.30（暂无记录）/);
+  assert.match(page.textContent, /对照 Nova 0\.7\.30/);
   click(page, "入口与选用");
+  assert.match(page.textContent, /工作流结果 · 0\.7\.30/);
+  assert.doesNotMatch(page.textContent, /工作流结果 · 全部版本/);
   assert.match(page.textContent, /未见可核实的专门制作入口版本/);
   assert.match(page.textContent, /缺观测回执/);
   assert.doesNotMatch(page.textContent, /0%|100%|NaN|undefined/);
   click(page, "交付与评审");
   assert.doesNotMatch(page.textContent, /0%|100%|NaN|undefined/);
+  framework.value = "";
+  framework.change();
+  assert.equal(pending.at(-1).path, "/api/maintainer/studio?days=30&team=A+%2B+B&project=P1");
+  pending.at(-1).resolve(empty);
+  await flush();
   const viewBox = new Node("main");
   studioFilters.section = "assets";
   viewBox.append(...studioSummary(fixture));
@@ -123,6 +165,20 @@ const click = (page, label) => [...page.walk()].find(n => n.tag === "button" && 
     read_suggested:2, read_other:1, read_without_hint:1, read_rate:0.5,
     linked:5, with_dedicated:3, with_general:1, without_hint:1, unlinked:2, prompt_coverage:0.6};
   const screen = studioRouting({...fixture, routing})[0];
+  assert.match(screen.textContent, /当前服务尚未提供提示后选用率/);
+  const after = {observed:2, missing:2, selected:1, selected_without_observation:2,
+    started:1, executed:1, delivered:0, selection_rate:.5};
+  const withFollowUp = studioRouting({...fixture, routing:{...routing, after_hint:after}})[0].textContent;
+  assert.match(withFollowUp, /提示时已有当日观测 2 轮/);
+  assert.match(withFollowUp, /其中另有选用回执 2 轮/);
+  assert.match(withFollowUp, /提示后选用率 50% · 1\/2/);
+  assert.match(withFollowUp, /取得里程碑确认 0 轮/);
+  assert.match(withFollowUp, /专门提示覆盖率 60% · 3\/5/);
+  const noObserved = studioRouting({...fixture, routing:{...routing, after_hint:{...after,
+    observed:0, missing:4, selected:0, selected_without_observation:3, started:0, executed:0, selection_rate:null}}})[0];
+  assert.match(noObserved.textContent, /提示后选用率 暂无可比数据/);
+  assert.match(noObserved.textContent, /取得里程碑确认 暂无可比数据/);
+  assert.doesNotMatch(noObserved.textContent, /NaN|undefined|0\/0/);
   assert.match(screen.textContent, /专门提示覆盖率 60% · 3\/5/);
   assert.match(screen.textContent, /建议入口查阅率 50% · 2\/4/);
   assert.match(screen.textContent, /提示后未见查阅 1 轮/);
@@ -131,6 +187,19 @@ const click = (page, label) => [...page.walk()].find(n => n.tag === "button" && 
   assert.match(screen.textContent, /未关联提交的选用 2 个编号/);
   assert.match(screen.textContent, /当前服务尚未提供选用一致性统计/);
   assert.doesNotMatch(screen.textContent, /NaN|undefined/);
+  assert.equal(studioRouting({...fixture, routing}).length, 1);
+  const current = {framework:"0.7.35", available:1, reporting:1, observable:1, submissions:8,
+    dedicated:4, general:2, other:2, dedicated_rate:0.5, read_suggested:2, linked:5, with_dedicated:3};
+  const silent = {framework:"0.7.33", available:1, reporting:0, observable:0, submissions:0,
+    dedicated:0, general:0, other:0, dedicated_rate:null, read_suggested:0, linked:0, with_dedicated:0};
+  const zero = {...silent, framework:"0.7.34", reporting:1, submissions:3, other:3, dedicated_rate:0};
+  const [totals, versions] = studioRouting({...fixture, routing:{...routing, submissions:11, other:5,
+    versions:[current, zero, silent]}});
+  assert.match(totals.textContent, /可核实的提交 11 轮/);
+  assert.match(versions.textContent, /0\.7\.35.*50% · 4\/8.*3 \/ 5 轮/);
+  assert.match(versions.textContent, /0\.7\.34.*0% · 0\/3.*缺观测回执/);
+  assert.match(versions.textContent, /0\.7\.33.*缺提交记录/);
+  assert.doesNotMatch(versions.textContent, /NaN|undefined|0\/0/);
   const agreement = {full:1, partial:1, changed:1, unknown:1, full_rate:1/3};
   const compared = studioRouting({...fixture, routing:{...routing, with_dedicated:4, linked:6,
     prompt_coverage:4/6, agreement}})[0].textContent;
@@ -163,6 +232,115 @@ const click = (page, label) => [...page.walk()].find(n => n.tag === "button" && 
 
 @unittest.skipUnless(shutil.which("node"), "需 Node.js 执行维护台脚本")
 class StudioWebTest(unittest.TestCase):
+    def test_comparison_default_sort_categories_and_refresh(self):
+        """默认按制作方向比较，切换指标、分组与后台刷新均保留当前选择。"""
+        self.run_script(r"""
+const sample = {submissions:100, dedicated:8, observed:4, selected:1, started:0, observable:3, adopted:1};
+const directions = [
+  {...sample, asset_id:"nova-project-game-prototype", dedicated:1, observed:1, started:1},
+  {...sample, asset_id:"nova-project-game-design-balance"},
+  {...sample, asset_id:"nova-project-game-qa-testing", dedicated:0, observed:0, selected:0, adopted:0},
+];
+const result = {active:3, routing:{submissions:100, dedicated:9}, comparison:{directions,
+  categories:{skill:{submissions:100, dedicated:49}, workflow:sample,
+    genre:{observed:4, selected:2, started:1}, template:{observed:4, selected:0, started:0}}},
+  categories:Object.keys(studioCategories).map(category => ({category, observable:3, adopted:0}))};
+const page = new Node("main");
+page.append(...studioOverview(result));
+const tiles = page.querySelector(".studio-indicators").children;
+const tabs = page.querySelector(".studio-views").children;
+const grid = () => page.querySelector(".studio-comparison").querySelector("table");
+assert.equal(tabs[0]["aria-pressed"], "true");
+assert.match(grid().textContent, /玩法、关卡与数值平衡.*8% 8\/100 轮.*25% 1\/4 轮.*0% 0\/1 轮.*33\.3% 1\/3 个项目.*玩法探索与可玩原型/);
+assert.match(grid().textContent, /测试计划与质量验收.*0% 0\/100 轮.*—.*—.*0% 0\/3 个项目/);
+assert.doesNotMatch(page.textContent, /每日触发率|NaN|undefined/);
+grid().querySelectorAll("button")[1].click();
+assert.equal(document.activeElement, grid().querySelectorAll("button")[1]);
+assert.equal(tiles[1]["aria-pressed"], "true");
+tiles[2].click();
+assert.equal(grid().querySelectorAll("th")[3]["aria-sort"], "descending");
+assert.match(grid().textContent, /玩法探索与可玩原型.*100% 1\/1 轮.*玩法、关卡与数值平衡.*测试计划与质量验收/);
+tabs[1].click();
+assert.equal(tabs[1]["aria-pressed"], "true");
+assert.equal(grid().lastElementChild.children.length, 6);
+assert.match(grid().textContent, /玩法品类卡.*无独立提示.*50% 2\/4 轮.*50% 1\/2 轮/);
+assert.match(grid().textContent, /项目技能.*49% 49\/100 轮.*无独立选用/);
+assert.match(grid().textContent, /制作模板.*无独立提示.*0% 0\/4 轮.*—/);
+page.replaceChildren(...studioOverview(result));
+assert.equal(page.querySelector(".studio-views").children[1]["aria-pressed"], "true");
+assert.equal(grid().querySelectorAll("th")[3]["aria-sort"], "descending");
+page.querySelector(".studio-views").children[0].click();
+page.replaceChildren(...studioOverview({...result, comparison:{directions:[]}}));
+assert.match(page.textContent, /所选版本没有专门制作入口/);
+process.stdout.write("ok");
+""")
+
+    def test_overview_turns_missing_evidence_and_version_comparison(self):
+        """首页以同轮的提示、明确选用和确认开始为准。缺少观测时不套用全部提示数。"""
+        self.run_script(r"""
+const sample = {submissions:139, dedicated:9, observed:4, selected:2, started:1, adopted:0, observable:1};
+const result = {active:5, observable:1, adopted:0, routing:{reporting:3, submissions:139, dedicated:9,
+  after_hint:{observed:4, missing:5, selected:2, started:1, executed:0, selected_without_observation:1}},
+  overview:{daily:[{...sample, date:"2026-12-15"}, {date:"2026-12-16", submissions:0}],
+    versions:[{framework:"0.7.35", ...sample}, {framework:"0.7.34", submissions:0}]}};
+const page = new Node("main");
+page.append(...studioOverview(result));
+const tiles = page.querySelector(".studio-indicators").children;
+assert.deepEqual(tiles.map(t => t.children[1].textContent), ["6.5%", "50%", "50%", "0%"]);
+assert.deepEqual(tiles.map(t => t.children[2].textContent), ["9/139 轮", "2/4 轮", "1/2 轮", "0/1 个项目"]);
+assert(tiles.every(t => t["aria-description"].length > 12));
+assert.match(page.textContent, /5 轮缺少提示时的观测记录.*1 轮有选用回执/);
+assert.match(page.textContent, /Nova 版本对比.*0\.7\.35.*6\.5%.*0\.7\.34.*—/);
+assert.match(page.textContent, /当前服务尚未提供能力对比/);
+page.querySelector(".studio-views").children[2].click();
+assert.match(page.textContent, /每日触发率.*2026-12-15 · 触发率 6\.5%/);
+tiles[1].click();
+assert.equal(tiles[1]["aria-pressed"], "true");
+assert.equal(tiles[0]["aria-pressed"], "false");
+assert.match(page.textContent, /每日激活率.*激活率 50% · 2\/4 轮/);
+const points = [...page.walk()].filter(n => n.className === "plot-day");
+points[1].focus();
+assert.match(page.textContent, /2026-12-16 · 激活率 — · 暂无可观测提示/);
+const old = new Node("main");
+old.append(...studioOverview({...result, routing:{submissions:139, dedicated:9, with_dedicated:1}, overview:null}));
+assert.match(old.textContent, /6\.5%.*暂无可观测提示.*服务尚未提供/);
+assert.doesNotMatch(old.textContent, /11\.1%|100%|NaN|undefined|版本对比/);
+process.stdout.write("ok");
+""")
+
+    def test_studio_metric_tooltip(self):
+        """验证指针和键盘提示共用定位逻辑，移出后解除描述引用，右边缘不超出视口。"""
+        self.run_script(r"""
+const grid = studioMetricsTable(["渗透率 · 采用 / 可观测"], [["0% · 0/1"]]);
+const trigger = grid.querySelector("button");
+let hint = null;
+document.getElementById = id => id === "usage-operation-hint" ? hint : nodes[id];
+document.documentElement = { clientWidth: 800 };
+window.innerHeight = 500;
+window.innerWidth = 800;
+grid.getBoundingClientRect = () => ({left:0, right:800});
+trigger.getBoundingClientRect = () => ({left:650, right:780, top:430, bottom:460, width:130});
+trigger.closest = selector => selector.includes(".studio-metric") ? trigger : null;
+trigger.hasAttribute = key => key in trigger;
+trigger.getAttribute = key => trigger[key];
+trigger.after = node => {
+  hint = node;
+  Object.assign(hint, {previousElementSibling:trigger, offsetWidth:320, offsetHeight:80,
+    closest: () => grid, remove: () => { hint = null; }});
+};
+for (const [enter, leave] of [["pointerover","pointerout"],["focusin","focusout"]]) {
+  grid[enter]({target:trigger});
+  assert.equal(hint.role, "tooltip");
+  assert.equal(hint.id, trigger["aria-describedby"]);
+  assert.match(hint.textContent, /采用证据.*0\/1/);
+  assert.deepEqual([hint.style.left, hint.style.top], ["472px", "350px"]);
+  grid[leave]({type:leave, relatedTarget:null});
+  assert.equal(hint, null);
+  assert.equal(trigger["aria-describedby"], undefined);
+}
+process.stdout.write("ok");
+""")
+
     def test_issue_project_progress_and_workspace_evidence(self):
         """跟进提示不改变两个处理选项，项目跳转前保护草稿，重复项目名仍能区分。"""
         self.run_script(r"""
@@ -485,24 +663,56 @@ process.stdout.write("ok");
   click(strip, "可见项目");
   assert.equal(view, "projects");
   assert(!unreadOnly.has("projects") && !filters.projectActivity && !workbenchDetail);
-  Object.assign(alertFilters, {group:"ignored", project:"c"});
+  Object.assign(alertFilters, {group:"handled", project:"c"});
   listPages.set("alert-center", {page:3, size:10});
   click(strip, "高危告警");
   assert.equal(view, "alerts");
   data = {projects};
   const alert = {project:"a", severity:"high", current:true, observed_at:100};
   request = async () => ({generated_at:100, alerts:[
-    {...alert,state:"resolved",title:"本轮已核销"}, {...alert,state:"ignored",title:"本轮已忽略"},
+    {...alert,state:"resolved",group:"closed",title:"本轮已核销"}, {...alert,state:"ignored",group:"ignored",title:"本轮已忽略"},
     {...alert,current:false,title:"历史高危"}, {...alert,severity:"low",title:"低级别"}]});
   const list = alertsPage();
   await paintLists();
   await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(list.querySelector(".alert-toolbar").querySelector("select").value, "");
   assert.match(list.textContent, /本轮已核销.*本轮已忽略/);
   assert.doesNotMatch(list.textContent, /历史高危|低级别/);
   nav.click({target: {closest: () => entries.find(n => n.dataset.view === "alerts")}});
   assert.equal(workbenchDetail, "");
-  assert.deepEqual(alertFilters, {...alertDefaults, group:"ignored", project:"c"});
+  assert.deepEqual(alertFilters, {...alertDefaults, group:"handled", project:"c"});
   assert.equal(listPages.get("alert-center").page, 3);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_alert_status_filter(self):
+        """告警默认只列待办，切换筛选后保留每条记录的处置状态。"""
+        self.run_script(r"""
+(async () => {
+  data = {projects:[{id:"a", name:"项目甲"}]};
+  const alerts = [["open","pending"], ["assigned","processing"], ["notified","processing"],
+    ["ignored","ignored"], ["resolved","closed"]].map(([state, group]) => ({
+      id:state, title:state, state, group, project:"a", project_name:"项目甲", severity:"low", current:true
+    }));
+  request = async () => ({generated_at:100, alerts});
+  const page = alertsPage();
+  await paintLists();
+  const status = page.querySelector(".alert-toolbar").querySelector("select");
+  const rows = () => page.querySelectorAll("article").map(row => row.dataset.liveKey);
+  assert.deepEqual(status.children.map(option => option.textContent), ["全部", "待处理", "已处理"]);
+  assert.equal(status.value, "pending");
+  assert.deepEqual(rows(), ["alert-open", "alert-assigned", "alert-notified"]);
+  const choose = async value => {
+    status.value = value;
+    status.change();
+    await new Promise(resolve => setTimeout(resolve, 5));
+  };
+  await choose("handled");
+  assert.deepEqual(rows(), ["alert-ignored", "alert-resolved"]);
+  assert.match(page.textContent, /已忽略至.*已闭环/);
+  await choose("");
+  assert.equal(rows().length, 5);
   process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
@@ -629,6 +839,73 @@ process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
 
+    def test_usage_rankings_exclude_play_reports_but_keep_module_calls(self):
+        """用真实汇总结果切换排行，核对发起方、历史、搜索、批次条数和模块调用次数。"""
+        rows = []
+        for source, entry, operation, count, calls in [
+            ("editor", "play", "editor-module", 100, 5000),
+            ("editor", "play", "config-load", 3, 3),
+            ("legacy", "play", "config-load", 4, 4),
+            ("editor", "editor-tool", "config-export", 2, None),
+            ("editor", "editor-tool", "plugpals-query", 1, None),
+            ("editor", "editor-tool", "bundle-build", 0, None),
+            ("codex", "unity-cli", "unity.editor.playmode.start", 2, None),
+            ("legacy", "", "old.operation", 1, None),
+        ]:
+            module = "sound" if operation == "editor-module" else "config"
+            rows.append(dict(project_id="p", module=module, operation=operation, source=source, entry=entry,
+                             count=count, history=count or 1, play_calls=calls, matched_play_calls=calls,
+                             development_calls=count if entry and entry != "play" else 0, problems=0, last_used=1,
+                             success_calls=count, failed_calls=0, blocked_calls=0))
+        fixture = usage_breakdown(rows, {}, {}, [], [])
+        self.run_script(f"\nconst fixture={json.dumps(fixture)};\n" + r"""
+(async () => {
+  document.createDocumentFragment = () => node("fragment");
+  data = { projects: [{id:"p", name:"项目"}], activity: {latest:1} };
+  request = async () => fixture;
+  const {element, paint} = usageAnalysis(() => {});
+  const flush = () => new Promise(resolve => setTimeout(resolve, 5));
+  const select = async label => {
+    element.querySelectorAll("button").find(b => b.textContent === label).click();
+    await flush();
+  };
+  const note = element.querySelector(".usage-analysis-note");
+  const chart = [...element.walk()].find(n => n["aria-label"] === "使用次数与占比");
+  await paint();
+  await select("按 Editor 发起的操作");
+  assert.match(note.textContent, /Editor 共 3 条.*50%.*另有 1 条/);
+  assert.doesNotMatch(chart.textContent, /Play 模块调用|Editor 读取 Config/);
+  assert.match(chart.textContent, /Config 导出.*66\.7%.*33\.3%.*有历史记录/);
+  const search = element.querySelector("input");
+  search.value = "Config";
+  search.input();
+  await flush();
+  assert.match(chart.textContent, /66\.7%/);
+  assert.doesNotMatch(chart.textContent, /读取 Config|PlugPals/);
+  await select("按 Codex 发起的操作");
+  assert.match(note.textContent, /Codex 共 2 条.*33\.3%/);
+  assert.match(chart.textContent, /unity\.editor\.playmode\.start.*100%/);
+  await select("按操作类型");
+  assert.doesNotMatch(chart.textContent, /Editor Play/);
+  assert.match(chart.textContent, /Editor 工具.*50%.*Unity CLI.*33\.3%.*未标注.*16\.7%/);
+  await select("按模块");
+  assert.match(element.querySelector(".usage-module-rankings").textContent, /5,000.*99\.9%/);
+  await select("按项目和模块");
+  assert.match(element.querySelector(".usage-project-modules").textContent, /100.*5,000/);
+  assert.match(element.querySelector(".usage-analysis-totals").textContent, /记录数.*113/);
+  analysisFilters.source.values.add("editor");
+  await select("按 Editor 发起的操作");
+  assert.match(note.textContent, /未包含 Editor.*另有 1 条/);
+  assert.equal(chart.querySelectorAll("li").length, 0);
+  analysisFilters.source.values.clear();
+  analysisFilters.entry = {all:false, values:new Set(["play"])};
+  await select("按操作类型");
+  assert.match(note.textContent, /按模块/);
+  assert.equal(chart.querySelectorAll("li").length, 0);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
     def test_usage_reads_visible_rows_across_scroll_refresh_history_and_hidden_tabs(self):
         """实际露出的行即时扣减。隐藏页、过期节点和没看到的新回执不扣减。"""
         self.run_script(r"""
@@ -749,6 +1026,15 @@ process.stdout.write("ok");
   await studio;
   assert.equal(paints.length, 3);
   assert.equal(window.scrollY, 368);
+  view = "projects";
+  const heartbeat = refresh();
+  const requestVersions = requests.shift();
+  assert.match(requestVersions.url, /changes\?.*project_patrol_at=104/);
+  requestVersions.resolve({...make(105), project_frameworks:{p:{framework:"0.7.35"}}});
+  await heartbeat;
+  assert.equal(paints.length, 4);
+  assert.equal(requests.length, 0);
+  assert.equal(data.project_frameworks.p.framework, "0.7.35");
   process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
@@ -798,7 +1084,42 @@ process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
 
-    def test_project_list_uses_snapshot_framework_and_does_not_borrow_a_reporter(self):
+    def test_workspace_versions_on_card_and_project_row(self):
+        """两处共用版本、明细入口和北京时间，列表的上报人和快照时间仍只读快照。"""
+        self.run_script(r"""
+const project = {id:"p", name:"测试项目"};
+const workspaces = [
+  {workspace:"9deb87e0abc", framework:"0.7.35", source:"heartbeat", observed_at:3600},
+  {workspace:"ab42e0d5abc", framework:"0.7.23", source:"snapshot", observed_at:60},
+];
+const info = {...workspaces[0], workspaces};
+data = {projects:[project], workspaces:[], activity:{latest:10}, project_frameworks:{p:info},
+        snapshot_states:[{project_id:"p", observed_at:60, editor_framework:"0.7.23", git_user_name:"甲"}]};
+const [row] = projectReports();
+assert.deepEqual([row.framework, row.reporter, row.snapshotAt], ["0.7.35", "甲", 60]);
+const card = {...project, framework:"0.7.35", release_count:0, alerts:{high:0, medium:0, low:0}};
+const summary = {versions:{"0.7.35":1}, failures:{}};
+const board = overviewPanel({overview:{cards:[card], summary, generated_at:3601}}, node("div"));
+for (const view of [board, projectRows([row])]) {
+  const version = view.querySelector(".project-framework");
+  assert.match(version.textContent, /0\.7\.35.*存在其他版本/);
+  assert.doesNotMatch(version.textContent, /已是最新/);
+  version.querySelector("button").click();
+  assert.match(byId("detail-title").textContent, /测试项目.*工作区版本/);
+  const detail = byId("detail-body").textContent;
+  assert.match(detail, /0\.7\.35（1 个工作区）、0\.7\.23（1 个工作区）/);
+  assert.match(detail, /9deb87e0.*0\.7\.35.*心跳.*09:00:00/);
+  assert.match(detail, /ab42e0d5.*0\.7\.23.*项目快照.*08:01:00/);
+}
+info.workspaces[1].framework = "0.7.35";
+assert.doesNotMatch(projectRows([row]).textContent, /存在其他版本/);
+assert.match(projectFramework(card, "已是最新").textContent, /已是最新/);
+data.project_frameworks = {};
+assert.equal(projectReports()[0].framework, "");
+process.stdout.write("ok");
+""")
+
+    def test_legacy_project_list_uses_snapshot_framework_and_does_not_borrow_a_reporter(self):
         self.run_script(r"""
 const latest = {project_id:"p", observed_at:20, framework:"0.7.31", editor_framework:"unknown"};
 const older = {project_id:"p", observed_at:10, framework:"0.7.26", editor_framework:"0.7.26", git_user_name:"旧署名"};
@@ -1016,7 +1337,7 @@ const snapshotView = snapshotPanel({workspace:"abc12345", observed_at:100, data:
 const label = snapshotView.querySelectorAll("dt").find(term => term.dataset.projectChange === "hook-review");
 assert.equal(label.textContent, "钩子授权");
 assert.match(snapshotView.textContent, /配置齐全（6\/6） 钩子授权 未授权（0\/5）/);
-assert.match(snapshotView.textContent, /未授权（0\/5） 钩子执行 本次未观测到执行 已启用SDK\/Kit 无/);
+assert.match(snapshotView.textContent, /未授权（0\/5） 钩子执行 采样期间无新记录 已启用SDK\/Kit 无/);
 assert.doesNotMatch(snapshotView.querySelectorAll("dt").map(n => n.textContent).join(), /Codex 钩子执行|钩子核对依据|任务反馈脚本/);
 const evidence = snapshotView.querySelectorAll("details").find(n => n.className === "hook-evidence");
 assert.equal(evidence.open, false);
@@ -1054,6 +1375,40 @@ for (const state of ["disabled", "trust_unknown", "project_untrusted", "probe_un
 }
 assert.equal(hookReviewStatus({codex_hook_review:"unapproved"}).textContent, "有待授权项");
 assert.equal(hookReviewStatus({}).textContent, "本次未采集");
+process.stdout.write("ok");
+""")
+
+    def test_snapshot_hook_execution_uses_its_own_five_callbacks(self):
+        """采样前一秒的工具回调保留到秒；授权、机会、队列和后来的独立上报不补写历史。"""
+        self.run_script(r"""
+const last = Date.parse("2026-12-16T19:11:18+08:00") / 1000;
+const snap = {point_in_time:true, capture_started_at:last+1, tools:{}, packages:[],
+  coverage:{codex:"unverified"}, codex_hooks:"complete", codex_hook_review:"ready"};
+const runtime = {callbacks:{post_tool_use:last, user_prompt_submit:last-75, stop:last-86400},
+  opportunities:{unity_mcp_receipt:last+3}, queue:{last_hook_ack_at:last+5}};
+const record = {workspace:"01234567", observed_at:last+25, data:{...snap, codex_runtime:runtime}};
+const execution = snapshotPanel(record).querySelector(".hook-execution");
+assert.equal(execution.open, false);
+assert.equal(execution.firstChild.querySelector(".pill").className, "pill success");
+assert.match(execution.firstChild.textContent, /已执行 最近一次\s+19:11:18 执行详情/);
+assert.equal(execution.firstChild.querySelector("time").dateTime, "2026-12-16T11:11:18.000Z");
+const priorDay = hookExecution({...record, observed_at:last+86400});
+assert.equal(priorDay.querySelector("time").textContent, preciseStamp(last));
+assert.deepEqual(execution.querySelectorAll("li").map(row => row.textContent), [
+  "会话开始 暂无执行记录", "提交请求 " + preciseStamp(last-75), "工具调用后 " + preciseStamp(last),
+  "任务收尾 " + preciseStamp(last-86400), "任务中断 暂无执行记录",
+]);
+assert.doesNotMatch(execution.textContent, /Unity MCP|19:11:2|未观测到|待核对/);
+const empty = {...snap, codex_runtime:{...runtime, callbacks:{}}};
+const idle = hookExecution({data:empty});
+assert.match(idle.firstChild.textContent, /^暂无执行记录/);
+assert.equal(idle.firstChild.querySelector(".pill").className, "pill quiet");
+const check = hookExecution({data:empty, hook_execution_hint:"请复查工具反馈"});
+assert.ok(check.open);
+assert.match(check.textContent, /待核对.*请复查工具反馈/);
+assert.equal(hookExecution({data:{...snap, coverage:{}, codex_runtime:{queue:runtime.queue}}}).textContent, "本次未采集");
+assert.equal(hookExecution({data:{...snap, coverage:{codex:"observed"}}}).textContent, "采样期间已执行");
+assert.equal(hookExecution({data:{...record.data, point_in_time:false}}).textContent, "本次未采集");
 process.stdout.write("ok");
 """)
 

@@ -93,6 +93,8 @@ namespace NovaFramework.Editor
                         receipt.targetBatchIndex, receipt.targetStepIds, receipt.requestedFieldAddresses,
                         completeStepsReplacement = request.steps != null,
                         sourceBatchName = request.sourceBatchName,
+                        copiedSteps = request.steps?.Select((step, index) => new { index, step.fromBatch, step.sourceIndex, step.stepId })
+                            .Where(step => step.fromBatch != null).ToArray(),
                         androidDevelopmentAabSigningRisk = preview.AndroidSigningRisk,
                         warning = preview.AndroidSigningRisk ? "首次进入 Android DevelopmentBuild + AAB 组合，实际构建时需核对上传签名。" : null }),
                     State = new State { Receipt = receipt, Change = preview.FrozenChange, Defaults = new Dictionary<int, string>(preview.NewDefaults) },

@@ -1,6 +1,6 @@
 ---
 name: nova-project-configure-pipeline
-description: 在 Nova 项目组要用自然语言创建、克隆、调整已保存的 Pipify Batch，增删排序步骤或设置真实参数，并希望复用日常流水线时使用。
+description: 用户说全量导表、全部表只导数据或类型、重复导出指定表、再次运行本地批次时，查找并复用 Pipify。也用于列举项目自定义步骤、提取不同批次的步骤、编排检查和产物交接，以及创建、克隆、调整 Batch 和真实参数。
 ---
 
 # Nova 配置日常流水线
@@ -17,7 +17,21 @@ description: 在 Nova 项目组要用自然语言创建、克隆、调整已保�
 
 Android / iOS / WebGL 完整打包 Batch 必须落实[三平台构建与 HybridCLR 基线](../../../Docs/Onboarding/PROJECT_STRUCTURE.md#三平台构建与-hybridclr-基线)，不能按小游戏或离线产品省掉 Network 导出、HybridCLR 配置/生成、DLL 部署和资源构建；已有前置及特殊平台限制按该基线核实。保存 Batch 不代表已启用 HybridCLR、配置齐全或生成成功，纯配置任务仍不自动运行三平台。
 
-本 Skill 维护具名 Batch，默认只配置和保存。用户要求实际运行时复用已有 `nova.project.pipify.run-batch`；构建、通知、外部部署等副作用按实际 Batch 逐项判断，配置授权不能代替运行授权。
+单纯配置默认只保存。用户要实际产物时，先按下节复用对应操作。构建、通知、外部部署等副作用按实际 Batch 逐项判断，配置授权不能代替运行授权。
+
+## 直接复用日常批次
+
+- 全部表只要数据用 `excel-data`，只要类型用 `excel-code`。局部文件或指定描述只能复用选区、顺序、检查项完全吻合的已保存批次，找不到时用原模块操作。不要用整表替代单元。
+
+- 用户只要结果，无需指定 Pipify 名称。命中[日常批次](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.ConfigurationEditing.md#codex-日常批次)后，用本轮提示的请求直接 describe 和 plan。没有提示但要重复组合多个模块时，只传 `settingsGuid` 检查已保存的 `batches` 和本机 `dailyBatches`。全量导表只选 `excel-all`。明确要当前配置和全量表时才选 `config-excel-all`。
+- 核对本次原模块的源、选区、数据或代码、输出及删除范围、顺序、场景和有效参数。只有与完整需求一致才运行，保留当前任务原有前置和验收。已保存构建批次的历史位置只用于定位，按对应领域合同复核所有 Step 和平台。局部文件、描述或参数不符时直接走原操作。执行结果未知时只 Verify。
+- 每个正式操作都使用同一轮的完整回执完成 Verify。收尾由钩子自动提炼可复用步骤，按实际结果报告批次和产物。无需另写复盘、手改缓存、重新执行或为复用创建项目资产。未观察到收尾结果时不要宣称已入库。
+
+## 组合现有步骤和定制步骤
+
+1. 用户要求列出可用步骤或跨系统组合时，先用 `nova.project.pipify.inspect-settings` 传 `settingsGuid` 和 `listSteps=true`。只询问目录到此结束。配置时再按 `stepId` 读字段，按 `batchName` 读需要提取的原条目。
+2. 先找[已有小步骤](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md#把小步骤组合成项目流程)。可按同一 Settings 内各自的 `fromBatch`、`sourceIndex` 和 `stepId` 复制快照。把条件检查放到依赖它的写入之前。核对 `Input`、`Output`、`Expected` 的名字、类型、顺序与唯一性，禁止依赖上一次执行的内存值。
+3. 需要项目专有逻辑时，先查已注册项目步骤。缺失且本轮允许开发时，按[项目定制步骤](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifyContext.md#项目定制步骤)在项目自有 Editor 程序集接入，编译后重新查目录。新增源码与配置不是同一种授权。不能把任意脚本、类名或命令作为参数执行。
 
 ## 从需求得到可审阅配置
 
@@ -35,7 +49,7 @@ Android / iOS / WebGL 完整打包 Batch 必须落实[三平台构建与 HybridC
 |---|---|---|
 | 只读检查与参数 Schema | `nova.project.pipify.inspect-settings` | `settingsGuid`，可选 `batchName`、`stepId` |
 | 配置并只保存目标 Batch | `nova.project.pipify.configure-batch` | `settingsGuid`、`mode`、`batchName`，以及实际变更 |
-| 用户明确要求运行已保存 Batch | `nova.project.pipify.run-batch` | **`pipifySettingsGuid`**、`batchName` |
+| 运行已获授权的准确批次 | `nova.project.pipify.run-batch` | **`pipifySettingsGuid`**、`batchName`，仅日常批次加 `source="daily"` |
 
 三个入口各自先 `describe`，按当前 Schema `plan`。配置 Plan 展示目标资产、完整步骤顺序、字段地址、删除条目与风险，密码不回显。已有授权持续有效；仍按协议用当前 `plan_id` 作为确认 token，`execute` 同时绑定 `action_id`。输入或资产漂移后重新 Plan，断线/重载只用 `recovery_token` Verify，不能重放 Execute。
 

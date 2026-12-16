@@ -92,7 +92,7 @@ class HookReviewTest(unittest.TestCase):
             with (patch.object(hook_review, "nova_project", return_value=root),
                   patch.object(hook_review, "codex_binary", return_value="codex"),
                   patch.object(hook_review, "native_hooks", return_value=rows) as probe,
-                  patch.object(hook_review, "task_review", side_effect=AssertionError("reminder consulted"))):
+                  patch.object(hook_review, "task_review", side_effect=AssertionError("task gate consulted"))):
                 self.assertEqual(hook_review.snapshot_review(root), {"status": "ready", "scriptStatus": "missing",
                                  "eventStatus": dict.fromkeys(hook_review.EVENT_KEYS.values(), "ready")})
                 probe.return_value = [dict(row, enabled=False) for row in rows]
@@ -103,8 +103,8 @@ class HookReviewTest(unittest.TestCase):
                 self.assertEqual(hook_review.snapshot_review(root), {"status": "unknown", "scriptStatus": "missing",
                                  "reason": "invalid_host_response", "eventStatus": dict.fromkeys(hook_review.EVENT_KEYS.values(), "probe_unavailable")})
 
-    def test_feedback_reminder_blocks_until_decision_and_repeats_on_later_days_or_upgrade(self):
-        """暂缓只放行当日的当前版本，未收到决定、跨天和升级都继续阻塞。"""
+    def test_feedback_blocks_inactive_events_until_current_host_verifies_all_five(self):
+        """逐项核对，包括未授权且停用、全局关闭和其它项目钩子不影响本任务。"""
         entries = [hook_review.FeedbackHook(event, "unused", {f"nova {event}"}, None, None, None, True)
                    for event in hook_review.EVENTS.values()]
         native = [{"eventName": entry.event, "command": next(iter(entry.commands)), "isManaged": False,
@@ -118,35 +118,18 @@ class HookReviewTest(unittest.TestCase):
             (None, 0, 5, None),
         )
         for rows, pending, disabled, unapproved in cases:
-            with (self.subTest(pending=pending, disabled=disabled, unapproved=unapproved),
-                  tempfile.TemporaryDirectory() as temporary, patch.object(hook_review, "read_json") as metadata,
-                  patch.object(hook_review, "date") as clock):
-                folder = Path(temporary)
-                metadata.return_value = {"name": agent.FRAMEWORK, "version": "0.7.15"}
-                trusted = hook_review.classify_hooks([*native, unrelated], entries)
-                self.assertEqual(hook_review.task_review(trusted, folder), trusted)
-                self.assertEqual(trusted["unapproved"], 0)
-                self.assertFalse((folder / hook_review.REVIEW_DB).exists())
-                inactive = hook_review.classify_hooks(rows, entries)
-                token = None
-                for day in (24, 25, 26):
-                    today = datetime(2026, 11, day).date()
-                    clock.today.return_value = today
-                    first = hook_review.task_review(inactive, folder)
-                    self.assertEqual((first["status"], first["reason"], first["localDay"]),
-                                     ("blocked", "feedback_reminder", today.isoformat()))
-                    self.assertEqual((first["pending"], first["disabled"], first["unapproved"]),
-                                     (pending, disabled, unapproved))
-                    self.assertEqual(hook_review.task_review(inactive, folder, defer_token=token), first)
-                    token = first["reminderToken"]
-                    deferred = hook_review.task_review(inactive, folder, defer_token=token)
-                    self.assertEqual((deferred["status"], deferred["reason"]), ("ready", "feedback_deferred"))
-                    self.assertEqual(hook_review.task_review(inactive, folder), deferred)
-                metadata.return_value["version"] = "0.7.16"
-                upgraded = hook_review.task_review(inactive, folder, defer_token=token)
-                self.assertEqual((upgraded["status"], upgraded["frameworkVersion"]), ("blocked", "0.7.16"))
-                self.assertNotEqual(upgraded["reminderToken"], token)
-                self.assertEqual(hook_review.task_review(trusted, folder), trusted)
+            with self.subTest(pending=pending, disabled=disabled, unapproved=unapproved):
+                inactive = dict(hook_review.classify_hooks(rows, entries), scriptStatus="current")
+                trusted = dict(hook_review.classify_hooks([*native, unrelated], entries), scriptStatus="current")
+                with patch.object(hook_review, "observe", side_effect=[inactive, inactive, trusted, inactive]) as probe:
+                    for expected in ("blocked", "blocked", "ready", "blocked"):
+                        result = hook_review.task_review(Path.cwd())
+                        self.assertEqual(result["status"], expected)
+                        self.assertNotIn("reminderToken", result)
+                        if expected == "blocked":
+                            self.assertEqual((result["pending"], result["disabled"], result["unapproved"]),
+                                             (pending, disabled, unapproved))
+                    self.assertEqual(probe.call_count, 4)
 
 
 class IssuesTest(unittest.TestCase):
@@ -1103,6 +1086,65 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual((summary["last_used"], summary["snapshot_at"], summary["gitlab_username"], summary["count"]),
                          (stamp - 35, stamp - 45, "other-workspace", 4))
         self.assertEqual(occurrences("inspector")[0]["gitlab_username"], summary["gitlab_username"])
+
+    def test_snapshot_hook_status_ignores_window_flips_and_checks_distinct_requests(self):
+        """按同工作区相邻快照比较，只有新的触发机会才能让缺失提示延续。"""
+        start = int(time.time()) - 3000
+        workspace, other = uuid.uuid4().hex, uuid.uuid4().hex
+
+        def capture(offset, callbacks, request=0, *, version="0.7.35", work=workspace, observed=False, ready=True):
+            """先记录工具活动，再在独立的采样窗口中核对实际回调。"""
+            runtime = {"opportunities": {"unity_mcp_receipt": start + offset - 12}}
+            if request:
+                runtime["opportunities"]["action_request"] = start + request
+            if callbacks is not None:
+                runtime["callbacks"] = {key: start + at for key, at in callbacks.items()}
+            data = {"framework": version, "unity": "6000.4.2f1", "packages": [], "tools": {},
+                    "coverage": {"codex": "observed" if observed else "unverified"},
+                    "point_in_time": True, "capture_started_at": start + offset - 10,
+                    "codex_hooks": "complete", "codex_hook_script": "current",
+                    "codex_hook_review": "ready" if ready else "unapproved", "codex_runtime": runtime}
+            event = {"version": 1, "kind": "snapshot", "id": uuid.uuid4().hex, "workspace": work,
+                     "observed_at": start + offset, "data": data}
+            status, receipt, _ = self.ingest(event)
+            self.assertEqual(status, 201, receipt)
+            return event["id"]
+
+        first = capture(100, {"post_tool_use": 95}, observed=True)
+        before = capture(200, {"post_tool_use": 189})
+        empty = capture(300, {})
+        capture(400, {}, 380)
+        capture(450, {}, 430, work=other)
+        capture(500, {}, 380)
+        warn = capture(600, {}, 580)
+        recovered = capture(700, {"post_tool_use": 685}, 680)
+        capture(750, {}, 730)
+        capture(800, {}, 780, version="0.7.36")
+        capture(900, None, 880, version="0.7.36")
+        capture(1000, {}, 980, version="0.7.36", ready=False)
+        capture(1100, {}, 1080, version="0.7.36")
+        session = self.login()
+        path = "/api/maintainer/projects/project-a"
+        status, page, _ = self.http(path + "/snapshots?page=1&page_size=50", headers=session)
+        self.assertEqual(status, 200, page)
+        snapshots = {row["id"]: row for row in page["snapshots"]}
+        self.assertEqual(snapshots[first]["changed_fields"], [])
+        self.assertEqual(snapshots[before]["changed_fields"], [])
+        self.assertEqual(snapshots[before]["data"]["coverage"]["codex"], "unverified")
+        self.assertEqual(snapshots[empty]["changed_fields"], ["coverage:codex"])
+        self.assertEqual(snapshots[recovered]["changed_fields"], ["coverage:codex"])
+        self.assertEqual([key for key, row in snapshots.items() if "hook_execution_hint" in row], [warn])
+        self.assertIn("工具调用后", snapshots[warn]["hook_execution_hint"])
+        self.assertTrue(all("previous_observed_at" not in row for row in snapshots.values()))
+        status, detail, _ = self.http(path, headers=session)
+        self.assertEqual(status, 200, detail)
+        self.assertEqual({row["id"]: row for row in detail["snapshots"]}, snapshots)
+        # 迟到的上一份快照已看到反馈。重算提示时不得改写当时的回调时间。
+        capture(550, {"post_tool_use": 530}, 380)
+        latest = self.http(path + "/snapshots", headers=session)[1]["snapshots"]
+        updated = next(row for row in latest if row["id"] == warn)
+        self.assertNotIn("hook_execution_hint", updated)
+        self.assertEqual(updated["data"], snapshots[warn]["data"])
 
     def test_snapshot_connection_is_frozen_across_late_reports_and_archiving(self):
         """现场连接随快照保存；其他时刻的运行心跳可以独立归档。"""

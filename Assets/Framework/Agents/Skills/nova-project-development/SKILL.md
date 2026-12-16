@@ -27,11 +27,15 @@ description: 在 Nova 项目设计玩法、关卡或数值，组织内容制作�
 | “我一人怎么做”“另一名成员怎么接手” | 从[岗位与交付](references/studio-roles.md)确定谁决策、谁制作、谁复核；把同一版本的入口、复现和待办填入[交接记录](references/task-templates.md#交接或恢复)。 |
 | “QA 说测完了，这一版能放行吗” | 用[需求验收与放行](references/studio-checks.md#需求验收与放行)对照原需求和同版结果。列明已观察到的失败、漏测的阻断项和可后续处理的建议。项目负责人决定放行。 |
 
-用户描述了场景但没说方法名时，先按要交付的结果选择。候选可能有误或遗漏。难以定位才运行 `python3 -B find-studio.py --menu`，按入口看方法用途，不必读完整手册。只在不同理解会影响交付时问一个关键问题。
+用户描述了场景但没说方法名时，先按要交付的结果选择。候选可能有误或遗漏。知道方向但不确定方法时，用 `python3 -B find-studio.py --menu qa-testing playtest-ux` 对照功能测试和真人试玩。可换成任一入口的短名或完整技能名。方向未定才用 `--menu` 看全部用途。只在不同理解会影响交付时问一个关键问题。
+
+首次查阅可用 `python3 -B find-studio.py --menu qa-testing playtest-ux --with-basics` 同时取得当前包的两段共同说明与所选方向的用途。省略分组名可以对照全部自然入口。已读过且未变化时只查需要的部分。速查始终只读，可以保留提示中的 `--local-only`，不登记选用，也不替代共同入口中的授权检查。
 
 用原名、短词或一句需求定位材料时，可使用随包的[游戏制作手册查询](scripts/find-studio.py)。例如在脚本所在目录运行 `python3 -B find-studio.py sprint-plan` 或 `python3 -B find-studio.py 数值平衡 --kind workflows`。Windows 将 `python3` 换成 `py -3`。同名条目可按岗位、工作流、模板、品类或专业评审区分。结果给出相应手册和行号，项目组也可直接使用上表。
 
-项目已确定本次要用的方法时，指定类别和精确原名，另外加 `--select`。例如 `python3 -B find-studio.py sprint-plan --kind workflows --select` 选用工作流，`python3 -B find-studio.py QL-STORY-READY --kind reviews --select` 选用评审。若提交提示已给出本轮匿名编号，使用正式原名并加 `--turn <本轮编号>`，不要猜测编号或串用其他轮次。选用只确认本次选择，不修改项目资料，也不表示已执行或通过。查找候选时省略 `--select`。
+项目已确定本次要用的方法时，指定类别和精确原名，另外加 `--select`。例如 `python3 -B find-studio.py sprint-plan --kind workflows --with-skill --select` 一次取得排期入口全文、做法和完成条件，已读过入口时可省略 `--with-skill`。用 `python3 -B find-studio.py QL-STORY-READY --kind reviews --select` 选用评审。若提交提示已给出本轮匿名编号，使用正式原名并加 `--turn <本轮编号>`，不要猜测编号或串用其他轮次。选用只确认本次选择，不修改项目资料，也不表示已执行或通过。查找候选时省略 `--select`。
+
+提示给出唯一方法时，先核对用途。只求给定数值的合计就直接回答，需要按游戏目标推算参数时再用 `balance-check` 验证临界值。选用工作流时可加 `--local-only`，仅接受正式编号，命令只读本地手册。提示已带此选项时保留它，不为查阅而开启观测。
 
 要查看原版的完整字段或对照判断条件，可在同一目录运行 `python3 -B find-studio.py --sources accessibility` 搜索随包原文，再用 `python3 -B find-studio.py --source .claude/docs/templates/accessibility-requirements.md` 打印整份原表。两步都可离线使用。原文中的模型、路径和命令属于原作者的项目，Nova 项目的执行方式按本项目规则决定。
 
@@ -42,7 +46,9 @@ description: 在 Nova 项目设计玩法、关卡或数值，组织内容制作�
 ## 选用与接续
 
 - 对照「何时接下一步」，用已有证据判断继续还是停止。当前交付已满足用户目标就停。只在授权范围内处理必要的下一项，避免在方法之间循环。按需参考中的 `类别:原名` 可用 `<原名> --kind <类别>` 单独查阅，不批量选用。
+- 选用后按「执行步骤」处理本轮目标，用「交付与验收」核对实际结果。只需方案就说明初态、步骤和预期，不预设测试服、管理员权限或调时条件。已有任务记录时可复用[本机核对建议](../../../Docs/Onboarding/STUDIO_TASK.md#按结果交接)，未验项如实保留，不能代替接手人确认。
 - 先识别想得到的结果，再看[工作流](references/studio-workflows.md)中对应的用途、做法和完成条件。没提示、同名或有多个候选时按上下文判断，允许改选或跳过。用户只是在引用用法、明确拒绝或已有具体工程操作时不展开制作流程。
+- 只有一个建议也要核对它能否回答用户的问题。例如“报告上勾选了吗”直接查表，“这些记录能证明需求达成吗”要核对证据。需要专业判断但候选用途不符时，用 `--menu` 比对全部用途后再选。
 - `dev-story`、`story-done`、`hotfix`、`day-one-patch`、`launch-checklist` 仅在明确点名时选用。出现相似词不代表同意实施、关闭、补丁或发布。普通上线咨询先核对版本、平台、证据与风险。
 - 只需试玩提纲就给可执行的观察任务。已有玩家笔记时，分开记录看到的行为和待证实的原因，决定是否要改。已经授权修改时沿对应工程操作继续，用原目标和新版本实测，带上版本、结果和待办再交接。单人自查不充当独立复核。
 

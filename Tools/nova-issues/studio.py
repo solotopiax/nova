@@ -7,7 +7,7 @@ import time
 import compact_usage
 import studio_catalog
 import studio_metrics
-from protocol import STUDIO_EVENTS
+from protocol import InvalidInput, STUDIO_EVENTS
 
 
 # 不进通用原始报告、协作明细和诊断附件。长周期只留项目汇总及原有的上报去重凭据。
@@ -75,21 +75,36 @@ def _facts(db, beats, project, since, until):
             GROUP BY workspace,framework""", params):
         yield row["workspace"], "heartbeat", "beat-" + str(row["id"]), row["stamp"], {"framework": row["framework"]}, row["n"]
 
-    # 窗口前最近一次快照仅用于核实本地包等来源，绝不据此激活已停止使用的项目。
+    # 每份快照仍计入活跃与归属统计。只有同工作区、同版本最后一秒的快照参与来源和授权判定。
+    # 保留该秒的全部并列证据。窗口前的最近一份仍只作基线，不激活项目。
+    for row in db.execute("""WITH snapshots AS (
+            SELECT rowid AS report_order,workspace,id,observed_at,json_extract(payload,'$.framework') AS framework,
+                   RANK() OVER (PARTITION BY workspace,json_extract(payload,'$.framework')
+                                ORDER BY observed_at DESC) AS position
+            FROM reports INDEXED BY reports_snapshot_framework
+            WHERE project_id=:project AND kind='snapshot' AND observed_at BETWEEN :since AND :until
+        )
+        SELECT s.workspace,s.id,s.observed_at,s.framework,r.payload FROM snapshots s
+        LEFT JOIN reports r ON r.rowid=CASE WHEN s.position=1 THEN s.report_order END
+        UNION ALL
+        SELECT workspace,id,observed_at,NULL,payload FROM reports WHERE rowid IN (
+            SELECT (SELECT rowid FROM reports WHERE project_id=:project AND workspace=w.workspace
+                    AND kind='snapshot' AND observed_at<:since
+                    ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 1)
+            FROM workspace_facts w WHERE project_id=:project)""", params):
+        if row["payload"]:
+            data = json.loads(row["payload"])
+            data = {k: data[k] for k in ("framework", "editor_framework", "packages", "codex_hook_review") if k in data}
+        else:
+            data = {"framework": row["framework"]}
+        yield row["workspace"], "snapshot", row["id"], row["observed_at"], data, 1
+
     for row in db.execute("""SELECT workspace,kind,id,observed_at,payload FROM reports
-            WHERE project_id=:project AND kind IN ('workflow','heartbeat','snapshot','usage')
-              AND observed_at BETWEEN :since AND :until
-            UNION ALL
-            SELECT workspace,kind,id,observed_at,payload FROM reports WHERE rowid IN (
-              SELECT (SELECT rowid FROM reports WHERE project_id=:project AND workspace=w.workspace
-                      AND kind='snapshot' AND observed_at<:since
-                      ORDER BY observed_at DESC,received_at DESC,rowid DESC LIMIT 1)
-              FROM workspace_facts w WHERE project_id=:project)""", params):
+            WHERE project_id=:project AND kind IN ('workflow','heartbeat','usage')
+              AND observed_at BETWEEN :since AND :until""", params):
         data = json.loads(row["payload"])
         kind = row["kind"]
-        if kind == "snapshot":
-            data = {k: data[k] for k in ("framework", "editor_framework", "packages", "codex_hook_review") if k in data}
-        elif kind == "heartbeat":
+        if kind == "heartbeat":
             data = {"framework": data["framework"]}
         elif kind == "usage" and data.get("operation") == "editor.preload.sdk":
             continue
@@ -135,8 +150,10 @@ def _events(db, beats, projects, since, until):
                    "baseline": stamp < since}
 
 
-def report(monitor, days, *, project="", team="", external=False):
-    """主库快照先限定项目可见范围，监控库仅查对应项目的真实心跳。"""
+def report(monitor, days, *, project="", team="", framework="", external=False):
+    """先限定可见项目，再按上报版本汇总。未选版本时保留原有跨版统计。"""
+    if framework and framework != studio_metrics.UNKNOWN_FRAMEWORK and framework not in studio_catalog.SUPPORTED_VERSIONS:
+        raise InvalidInput("请选择制作体系列表中的 Nova 版本。")
     until = int(time.time())
     since = compact_usage.window_start(until, days)
     with monitor.database.connect() as db, closing(monitor.connect()) as beats:
@@ -147,7 +164,8 @@ def report(monitor, days, *, project="", team="", external=False):
             ORDER BY name,id""", {"project": project, "team": team})))
         if project and not projects:
             return None
-        result = studio_metrics.summarize(projects, _events(db, beats, projects, since, until), since, until)
+        result = studio_metrics.summarize(projects, _events(db, beats, projects, since, until), since, until,
+                                          framework=framework)
     if not external:
         return result
     # 对外按白名单重建响应。即使维护台以后新增内部字段，也不会下发工作区、团队或跨组信息。

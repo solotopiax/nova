@@ -1,0 +1,15 @@
+{
+  "entries": "本轮已识别的入口",
+  "guide": "分组速查",
+  "groups": {
+    "prototype": "玩法试做、样板量产成本",
+    "design-balance": "规则关卡与战斗、数值推算",
+    "art-audio-content": "美术声音与对白、内容和多语言",
+    "playtest-ux": "真人试玩反馈、交互与手感",
+    "qa-testing": "功能验证与缺陷、测试工具",
+    "architecture-review": "技术取舍与审查、助手方法改进",
+    "sprint-planning": "拆分任务、工期与优先级",
+    "onboarding-handoff": "开工交接与阶段、环境与设置",
+    "release-live-ops": "上线准备与公告、运营活动"
+  }
+}

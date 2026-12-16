@@ -70,11 +70,28 @@ namespace NovaFramework.Editor
         /// <param name="ctx">Runner 下发的运行时上下文。</param>
         /// <returns>全部原子导出完成后的 UniTask。</returns>
         [PipifyStep("export.excel.all", "批量导出所有 Excel", "导出资源/全部")]
-        internal static async UniTask RunExportAllExcel(PipifyContext ctx)
+        internal static UniTask RunExportAllExcel(PipifyContext ctx) => RunExcelScope(ctx, null);
+
+        /// <summary>只刷新全部表格数据和支持语言列表，不生成类型。</summary>
+        [PipifyStep("export.excel.data", "全部 Excel 仅导数据", "导出资源/全部")]
+        internal static UniTask RunExcelData(PipifyContext ctx) => RunExcelScope(ctx, false);
+
+        /// <summary>只刷新全部表格的类型代码，依赖正式数据的类型仍由对应导出器检查。</summary>
+        [PipifyStep("export.excel.code", "全部 Excel 仅导类型", "导出资源/全部")]
+        internal static UniTask RunExcelCode(PipifyContext ctx) => RunExcelScope(ctx, true);
+
+        /// <summary>显式分类，后续加入其它种类的步骤时不能悄悄扩大数据或代码导出的范围。</summary>
+        internal static bool InExcelScope(string id, bool code) => code
+            ? id.EndsWith(".code", StringComparison.Ordinal)
+            : id.EndsWith(".data", StringComparison.Ordinal) || id == "export.localization.supportedlangs";
+
+        /// <summary>复用原来的固定顺序；空范围表示执行原全量流程。</summary>
+        private static async UniTask RunExcelScope(PipifyContext ctx, bool? code)
         {
             if (ctx == null) throw new ArgumentNullException(nameof(ctx));
             for (int i = 0; i < AllExcelExportSteps.Length; i++)
             {
+                if (code.HasValue && !InExcelScope(AllExcelExportSteps[i].Id, code.Value)) continue;
                 ctx.CancellationToken.ThrowIfCancellationRequested();
                 await AllExcelExportSteps[i].Run(ctx);
             }
