@@ -422,4 +422,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # 宿主按 UTF-8 读取管道并核对完整中文正文。只配置独立命令，避免改变导入方的输出。
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     sys.exit(main())

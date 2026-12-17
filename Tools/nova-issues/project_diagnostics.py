@@ -127,10 +127,11 @@ def snapshot_checks(group, row):
     at = row["observed_at"]
     details = json.loads(row["details"] or "{}")
     events = json.loads(row["host_events"] or "{}")
-    reasons = snapshot_reasons({"codex_hook_review": row["review"], "codex_hook_script": row["script"],
+    reasons = snapshot_reasons({"git_user_name_error": row["git_error"],
+                                "codex_hook_review": row["review"], "codex_hook_script": row["script"],
                                 "codex_hook_evidence": details, "codex_hook_events": events})
     remember(group, "reporter", "observed" if row["has_git_name"] else "limited",
-             "已上报工程的 Git 名称。" if row["has_git_name"] else "本次快照未上报工程的 Git 名称。", at)
+             "已上报工程的 Git 名称。" if row["has_git_name"] else reasons.get("reporter", "本次快照未上报工程的 Git 名称") + "。", at)
     counts = json.loads(row["counts"] or "{}")
     install = row["install"]
     summary = {"complete": "定义齐全", "incomplete": "定义未齐全", "pending": "尚未追加"}.get(install, "未取得追加状态")
@@ -544,6 +545,7 @@ def read_project_diagnostics(db, project_id, through, *, usage_activity=None):
                CASE WHEN original_at IS NULL THEN json_extract(payload,'$.coverage.codex')
                     ELSE json_extract(payload,'$.codex') END AS codex,
                json_extract(payload,'$.git_user_name') IS NOT NULL AS has_git_name,
+               json_extract(payload,'$.git_user_name_error') AS git_error,
                json_extract(payload,'$.codex_hook_events') AS host_events,json_extract(payload,'$.codex_runtime') AS runtime,
                json_extract(payload,'$.tools."unity-mcp".state') AS bridge,
                (SELECT w.received_at FROM reports w

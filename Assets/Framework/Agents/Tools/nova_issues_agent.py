@@ -38,6 +38,7 @@ HOOK_ACTIVITY_INTERVAL = 3600
 COMPACT_REPORTS_KEY = "compact_reports"
 SNAPSHOT_REFERENCE_KEY = "snapshot_reference"
 SNAPSHOT_ACTIVITY_KEY = "snapshot_activity_v1"
+GIT_NAME_ERROR_KEY = "snapshot_git_name_error"
 # 每轮最多 8 次写请求。不同类型各自组批，旧服务仍可按原编号逐条接收。
 SEND_LIMIT = 8
 PLAY_BATCH_LIMIT = 20
@@ -423,7 +424,10 @@ def git_user_name(root):
     git = git_executable()
     if not git:
         return ""
-    result = run_readonly([git, "--no-optional-locks", "config", "--get", "user.name"], root)
+    command = [git, "--no-optional-locks", "config", "--get", "user.name"]
+    result = run_readonly(command, root, timeout=3)
+    if result is None or (result.returncode and (result.returncode != 1 or result.stderr.strip())):
+        result = run_readonly(command, root, timeout=3)
     if result is None or result.returncode:
         return ""
     try:
@@ -937,6 +941,8 @@ def environment_signature(project, data, separate_activity):
             fields.extend((field, data[field]))
     if "git_user_name" in data:
         fields.extend(("git_user_name", data["git_user_name"]))
+    if "git_user_name_error" in data:
+        fields.extend(("git_user_name_error", data["git_user_name_error"]))
     if "gitlab_username" in data:
         fields.extend(("gitlab_username", data["gitlab_username"]))
     if "gitlab_identity" in data:
@@ -968,6 +974,7 @@ def probe_matches_previous(project, data, previous_editor, previous, separate_ac
         return False
     comparison = data.copy()
     if "git_user_name" not in data and previous_editor.get("git_user_name"):
+        comparison.pop("git_user_name_error", None)
         comparison["git_user_name"] = previous_editor["git_user_name"]
     cli = data["tools"].get("unity-cli", {})
     old_cli = previous_editor.get("tools", {}).get("unity-cli", {})
@@ -4645,9 +4652,12 @@ def editor_snapshot(root, db, payload, *, host_sample=None):
             if version(item.get("version")) != "unknown":
                 tool["version"] = item["version"]
             result["tools"][name] = tool
-    name = safe_git_user_name(payload.get("git_user_name", local.get("git_user_name")))
+    error = payload.get("git_user_name_error") if direct else None
+    name = safe_git_user_name(payload.get("git_user_name", "" if error else local.get("git_user_name")))
     if name:
         result["git_user_name"] = name
+    elif error in ("budget", "timeout", "process_error", "git_error", "not_configured", "filtered") and state(db, GIT_NAME_ERROR_KEY) is True:
+        result["git_user_name_error"] = error
     # 延迟到达的旧 Editor 事件沿用该次已经采过的 GitLab 字段。
     username = payload.get("gitlab_username")
     if isinstance(username, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,255}", username):
@@ -5164,6 +5174,7 @@ REPORT_CAPABILITIES = {
     "has_pipify_failure_reason": "pipify_failure_reason",
     "has_project_details": "project_snapshot_details",
     "has_git_user_name": "git_user_name_reporting",
+    "has_git_name_error": GIT_NAME_ERROR_KEY,
     "has_gitlab_identity": "snapshot_gitlab_identity",
     "has_gitlab_username": "gitlab_username_reporting",
     "has_operating_system": "snapshot_operating_system",
@@ -5272,6 +5283,7 @@ def work(root, folder, worker_id, *, single=False):
                         json_type(payload,'$.data.codex_runtime.pending_prompts') IS NOT NULL) AS has_prompt_delivery,
                        json_type(payload,'$.data.failure_reason') IS NOT NULL AS has_pipify_failure_reason,
                        json_type(payload,'$.data.git_user_name') IS NOT NULL AS has_git_user_name,
+                       json_type(payload,'$.data.git_user_name_error') IS NOT NULL AS has_git_name_error,
                        json_type(payload,'$.data.gitlab_username') IS NOT NULL AS has_gitlab_username,
                        json_type(payload,'$.data.gitlab_identity') IS NOT NULL AS has_gitlab_identity,
                        json_type(payload,'$.data.operating_system') IS NOT NULL AS has_operating_system,
@@ -5325,6 +5337,9 @@ def work(root, folder, worker_id, *, single=False):
                 activity = snapshot_reference and health.get("snapshot_activity_v1") is True
                 if (state(db, SNAPSHOT_ACTIVITY_KEY) is True) != activity:
                     save(db, SNAPSHOT_ACTIVITY_KEY, activity)
+                git_name_error = health.get(GIT_NAME_ERROR_KEY) is True
+                if (state(db, GIT_NAME_ERROR_KEY) is True) != git_name_error:
+                    save(db, GIT_NAME_ERROR_KEY, git_name_error)
         delivered = False
         used = 0
 
@@ -5491,7 +5506,7 @@ def main():
                 if started - previous.get("checked_at", 0) >= ENVIRONMENT_CHECK_INTERVAL:
                     host_sample = {"capture_started_at": started}
                     before = snapshot_hook_counter(db)
-                    if "git_user_name" not in payload:
+                    if "git_user_name" not in payload and "git_user_name_error" not in payload:
                         host_sample["git_user_name"] = git_user_name(root)
                     if payload.get("point_in_time") is not True or not {
                             "codex_hook_review", "codex_hook_script", "codex_hook_events"} <= payload.keys():

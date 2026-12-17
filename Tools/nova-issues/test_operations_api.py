@@ -49,7 +49,13 @@ class OperationsTest(unittest.TestCase):
             self.assertEqual(self.http(self.tokens, {"name": "错误", **body}, self.f.session)[0], 400)
         self.assertEqual(self.http(self.tokens, {"name": "错误", "access": "manage"},
                                    self.f.session | {"X-Nova-CSRF": ""})[0], 403)
-        self.assertEqual(list(self.call("catalog")["routes"]), ["GET"])
+        routes = self.call("catalog")["routes"]
+        self.assertEqual(list(routes), ["GET"])
+        self.assertIn("多选", routes["GET"]["studio"])
+        self.call("identity/team", {"name": "新团队"}, headers=self.writer, status=404)
+        changes = dict(id=1, team="", previous_team="", role="", previous_role="",
+                       previous_reporter="Alice", alias="别名", previous_alias="")
+        self.call("identity/member", changes, headers=self.writer, status=400)
         self.assertEqual(set(self.call("catalog", headers=self.writer)["routes"]), {"GET", "POST", "DELETE"})
         self.call("projects", {}, status=403)
         self.call("projects/project-a", method="DELETE", status=403)

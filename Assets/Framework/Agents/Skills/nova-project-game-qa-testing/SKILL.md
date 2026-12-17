@@ -1,6 +1,6 @@
 ---
 name: nova-project-game-qa-testing
-description: 游戏功能切换状态后应该看到什么、如何确认修好。列最小操作和预期用 qa-plan，判断旧功能要复测哪些用 regression-suite，整理单个故障的复现与证据用 bug-report，核实现有结果用 test-evidence-review。也用于冒烟、长稳、性能、缺陷排序、测试设施和联合验收。真人体验走试玩。
+description: 本次改动怎么验用 qa-plan，挑出今后每版必测的路径用 regression-suite。同一测试时过时败或受运行顺序影响用 test-flakiness，判断现有证据能否验收用 test-evidence-review。整理故障复现用 bug-report。也用于冒烟、长稳、性能、缺陷排序、测试设施和联合验收。真人体验走试玩。
 ---
 
 # 测试计划与质量验收

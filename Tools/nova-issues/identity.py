@@ -18,7 +18,7 @@ TABLES = (
         id INTEGER PRIMARY KEY, reporter TEXT NOT NULL UNIQUE, team_id INTEGER REFERENCES teams(id),
         role TEXT CHECK(role IN ('程序','策划','美术')), first_seen INTEGER, last_seen INTEGER,
         source TEXT NOT NULL DEFAULT 'unclaimed', basis_project TEXT, confidence REAL,
-        updated_by TEXT, updated_at INTEGER)""",
+        updated_by TEXT, updated_at INTEGER, alias TEXT NOT NULL DEFAULT '')""",
     """CREATE TABLE IF NOT EXISTS workspace_facts (
         project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, workspace TEXT NOT NULL,
         machine_name TEXT, project_path TEXT, os TEXT, os_at INTEGER, last_seen INTEGER, last_heartbeat INTEGER,
@@ -47,6 +47,14 @@ TABLES = (
         PRIMARY KEY(project_id,module))""",
 )
 
+# 清空历史后仍可管理人工填写的别名。仅关联已屏蔽项目的成员继续隐藏。
+VISIBLE_MEMBERS = """CREATE VIEW IF NOT EXISTS visible_members AS SELECT m.* FROM members m
+    WHERE EXISTS (SELECT 1 FROM workspace_members s JOIN projects p ON p.id=s.project_id
+                  WHERE s.member_id=m.id AND p.screened=0)
+       OR EXISTS (SELECT 1 FROM workspace_identity w WHERE w.manual_member_id=m.id)
+       OR ((m.source='manual' OR m.alias!='') AND NOT EXISTS (SELECT 1 FROM workspace_members s WHERE s.member_id=m.id)
+           AND NOT EXISTS (SELECT 1 FROM workspace_facts w WHERE w.manual_member_id=m.id))"""
+
 # 查询时只排除双方团队均已知且不同的记录。未迁移或尚未出现的工作区仍计入原统计。
 VIEWS = (
     """CREATE VIEW IF NOT EXISTS workspace_identity AS
@@ -57,12 +65,7 @@ VIEWS = (
        FROM workspace_facts w JOIN projects p ON p.id=w.project_id AND p.screened=0
        LEFT JOIN members m ON w.binding_paused=0 AND m.id=COALESCE(w.manual_member_id,w.member_id)
        LEFT JOIN teams t ON t.id=m.team_id""",
-    """CREATE VIEW IF NOT EXISTS visible_members AS SELECT m.* FROM members m
-        WHERE EXISTS (SELECT 1 FROM workspace_members s JOIN projects p ON p.id=s.project_id
-                      WHERE s.member_id=m.id AND p.screened=0)
-           OR EXISTS (SELECT 1 FROM workspace_identity w WHERE w.manual_member_id=m.id)
-           OR (m.source='manual' AND NOT EXISTS (SELECT 1 FROM workspace_members s WHERE s.member_id=m.id)
-               AND NOT EXISTS (SELECT 1 FROM workspace_facts w WHERE w.manual_member_id=m.id))""",
+    VISIBLE_MEMBERS,
     """CREATE VIEW IF NOT EXISTS cross_workspaces AS
        SELECT project_id,workspace FROM workspace_identity WHERE classification='cross-group'""",
     # 老归档单独登记了关联 Action；这里只从普通累计值扣除能证明确属跨组的新增归档。
@@ -95,6 +98,14 @@ def team_id(db, name):
         return None
     db.execute("INSERT OR IGNORE INTO teams(name) VALUES(?)", (name,))
     return db.execute("SELECT id FROM teams WHERE name=?", (name,)).fetchone()[0]
+
+
+def create_team(db, name, conflict):
+    """单独建组，不修改任何项目或成员的归属。并发重名由唯一约束裁定。"""
+    created = db.execute("INSERT INTO teams(name) VALUES(?) ON CONFLICT(name) DO NOTHING", (name,))
+    if not created.rowcount:
+        raise conflict("团队名称已存在，请使用已有团队或换一个名称。")
+    return {"id": created.lastrowid, "name": name}
 
 
 def infer(db, member=None):
@@ -241,9 +252,18 @@ def sync_heartbeats(database, monitor):
             return
 
 
-def assign_member(db, member, team, role, previous_team, previous_role, actor, conflict, *, previous_reporter=None):
-    """保留人工清空，按原团队及角色做并发检查。"""
-    row = db.execute("""SELECT COALESCE(t.name,''),COALESCE(m.role,''),m.reporter FROM visible_members m
+def migrate_aliases(db):
+    """主库版本 21 只补别名和可见性规则，保留旧署名、工作区绑定及推导结果。"""
+    if "alias" not in {row[1] for row in db.execute("PRAGMA table_info(members)")}:
+        db.execute("ALTER TABLE members ADD COLUMN alias TEXT NOT NULL DEFAULT ''")
+    db.execute("DROP VIEW IF EXISTS visible_members")
+    db.execute(VISIBLE_MEMBERS)
+
+
+def assign_member(db, member, team, role, previous_team, previous_role, actor, conflict, *,
+                  previous_reporter=None, alias=None, previous_alias=None):
+    """核对原署名和编辑前的值。只改别名时保留自动推导，旧客户端不覆盖别名。"""
+    row = db.execute("""SELECT COALESCE(t.name,''),COALESCE(m.role,''),m.reporter,m.alias,m.source FROM visible_members m
                         LEFT JOIN teams t ON t.id=m.team_id WHERE m.id=?""", (member,)).fetchone()
     if row is None:
         return None
@@ -251,11 +271,19 @@ def assign_member(db, member, team, role, previous_team, previous_role, actor, c
         raise conflict("该成员已被删除，请刷新后重新核对。")
     if row[:2] not in ((previous_team, previous_role), (team, role)):
         raise conflict("成员归属已变化，请刷新后重试。")
+    if alias is not None:
+        if row["alias"] not in (previous_alias, alias):
+            raise conflict("成员别名已变化，请刷新后重新核对。")
+        db.execute("UPDATE members SET alias=? WHERE id=?", (alias, member))
+        if (team, role) == (previous_team, previous_role):
+            db.execute("UPDATE dashboard_clock SET revision=revision+1,projects=projects+1 WHERE id=1")
+            return {"id": member, "team": team, "role": role, "source": row["source"], "alias": alias}
     db.execute("""UPDATE members SET team_id=?,role=?,source='manual',confidence=NULL,basis_project=NULL,
                   updated_by=?,updated_at=? WHERE id=?""",
                (team_id(db, team), role or None, actor, int(time.time()), member))
     invalidate(db)
-    return {"id": member, "team": team, "role": role, "source": "manual"}
+    return {"id": member, "team": team, "role": role, "source": "manual",
+            "alias": row["alias"] if alias is None else alias}
 
 
 def assign_workspace(db, project, workspace, reporter, previous, actor, conflict, *, previous_paused=False):
@@ -364,10 +392,13 @@ def management(db, *, include_cross=True):
             if reporter:
                 affected[reporter].append((w["project_id"], w["workspace"], w["manual_reporter"]))
         w["delete_revision"] = revision(w)
+    # 别名只给维护台展示，不改只读报告、上报署名和跨组判定。
+    aliases = dict(db.execute("SELECT id,alias FROM members WHERE alias!=''"))
     for m in result["members"]:
+        m["alias"] = aliases.get(m["id"], "")
         links = sorted(affected[m["reporter"]])
         m["workspace_count"] = len(links)
-        m["delete_revision"] = revision(m["id"], m["reporter"], m["team_id"], m["role"], m["source"], links)
+        m["delete_revision"] = revision(m["id"], m["reporter"], m["alias"], m["team_id"], m["role"], m["source"], links)
     for team in result["teams"]:
         team["delete_revision"] = revision(team)
     if include_cross:
@@ -471,9 +502,9 @@ def project_activity(db, project, now):
             SELECT workspace,SUM(development) AS development,SUM(plays) AS plays,MAX(used) AS last_used
             FROM activity GROUP BY workspace
         )
-        SELECT w.workspace,w.reporter,w.member_team,w.classification,w.last_seen,
+        SELECT w.workspace,w.reporter,m.alias,w.member_team,w.classification,w.last_seen,
                COALESCE(t.development,0) AS development_calls,COALESCE(t.plays,0) AS play_calls,t.last_used
-        FROM workspace_identity w LEFT JOIN totals t USING(workspace)
+        FROM workspace_identity w LEFT JOIN totals t USING(workspace) LEFT JOIN members m ON m.id=w.resolved_id
         WHERE w.project_id=:project AND (w.last_seen>=:since OR t.workspace IS NOT NULL)
         ORDER BY t.last_used DESC,w.last_seen DESC,w.workspace""",
         {"project": project, "now": now, "since": now - 30 * 86400, "day": window_start(now, 30)})]

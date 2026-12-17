@@ -1,6 +1,6 @@
 ---
 name: nova-project-game-art-audio-content
-description: 游戏里要画什么、画成什么样、让人听到什么、角色怎么说话。统一画风用 art-bible，拆给美术的交付规格用 asset-spec，声音用 team-audio，剧情和对白用 team-narrative。也用于资源预算、内容缺口和多语言验收。单句翻译、现成音效接入和文件导出直接处理。
+description: 查资源占用、重复打包、引用或闲置用 asset-audit。核对承诺内容有多少在游戏里实际可见、可玩用 content-audit。统一画风用 art-bible，拆美术规格用 asset-spec，设计声音用 team-audio，剧情对白用 team-narrative。也用于多语言验收。单句翻译、接入现成音效或导出文件直接处理。
 ---
 
 # 美术、音频与内容制作

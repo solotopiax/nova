@@ -425,6 +425,11 @@ CREATE TABLE IF NOT EXISTS issue_sequence (
     singleton INTEGER PRIMARY KEY CHECK (singleton=1), last_id INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO issue_sequence SELECT 1, COALESCE(MAX(id),0) FROM issues;
+-- 只为启用通知后新建的问题排队。待确认的发送保留编号，问题删除时一并清理。
+CREATE TABLE IF NOT EXISTS dawei_notifications (
+    issue_id INTEGER PRIMARY KEY REFERENCES issues(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL UNIQUE, attempts INTEGER NOT NULL DEFAULT 0, next_at INTEGER DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS reports (
     project_id TEXT NOT NULL REFERENCES projects(id), id TEXT NOT NULL, workspace TEXT NOT NULL,
     kind TEXT NOT NULL, digest TEXT NOT NULL, payload TEXT NOT NULL, observed_at INTEGER NOT NULL,
@@ -981,16 +986,17 @@ class Database:
         self._connections = Condition()
         self._active_connections = 0
         self._resetting = False
+        self.issue_notifier = None
         self.path = Path(path)
         self.dashboard_instance = secrets.token_hex(8)
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self.connect() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in range(21):
+            if version not in range(22):
                 raise ValueError("数据库版本不受支持。")
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA + compact_usage.SCHEMA + studio.SCHEMA)
-            if version < 20:
+            if version < 21:
                 db.execute("BEGIN IMMEDIATE")
                 version = db.execute("PRAGMA user_version").fetchone()[0]
                 if version < 2:
@@ -1105,6 +1111,9 @@ class Database:
                     UPDATE projects SET last_seen=activity.latest FROM activity
                     WHERE projects.id=activity.project_id AND projects.last_seen IS NOT activity.latest""")
                 db.execute("PRAGMA user_version=20")
+            if version < 21:
+                identity.migrate_aliases(db)
+                db.execute("PRAGMA user_version=21")
 
     @staticmethod
     def init_dashboard_clock(db):
@@ -1339,11 +1348,11 @@ class Database:
                 rows = live.execute(f"SELECT {cols} FROM {table}")
             compact.executemany(f"INSERT INTO {table}({cols}) VALUES ({placeholders})", rows)
         # 清理历史时保留人工名册与绑定，不恢复历史样本、推导或旧心跳。
-        compact.executemany("""INSERT INTO members(id,reporter,team_id,role,source,updated_by,updated_at)
-                               VALUES(?,?,?,?,?,?,?)""", live.execute("""
-            SELECT id,reporter,CASE WHEN source='manual' THEN team_id END,role,
+        compact.executemany("""INSERT INTO members(id,reporter,alias,team_id,role,source,updated_by,updated_at)
+                               VALUES(?,?,?,?,?,?,?,?)""", live.execute("""
+            SELECT id,reporter,alias,CASE WHEN source='manual' THEN team_id END,role,
                    CASE WHEN source='manual' THEN source ELSE 'unclaimed' END,updated_by,updated_at FROM members
-            WHERE source='manual' OR id IN (SELECT manual_member_id FROM workspace_facts)"""))
+            WHERE source='manual' OR alias!='' OR id IN (SELECT manual_member_id FROM workspace_facts)"""))
         compact.executemany("""INSERT INTO workspace_facts(project_id,workspace,manual_member_id,binding_paused,updated_by,updated_at)
                                VALUES(?,?,?,?,?,?)""", live.execute("""
             SELECT project_id,workspace,manual_member_id,binding_paused,updated_by,updated_at FROM workspace_facts w
@@ -1749,7 +1758,7 @@ class Database:
             if visible_project:
                 db.execute("UPDATE dashboard_clock SET revision=revision+1,usage=usage+1,history_edits=history_edits+1 WHERE id=1")
             return True, None, stamp
-        issue_id = self.attach_issue(db, event) if event["kind"] == "issue" else None
+        issue_id = self.attach_issue(db, event, notifier=self.issue_notifier) if event["kind"] == "issue" else None
         data = event["data"]
         if event["kind"] == "heartbeat" and event["observed_at"] > stamp:
             # 只标记新版尚未确认身份的未来样本。旧版时钟超前时已记过身份，不可重复累计。
@@ -1891,7 +1900,7 @@ class Database:
                    (project_id, snapshot_id, fact_id, report_id))
 
     @staticmethod
-    def attach_issue(db, event):
+    def attach_issue(db, event, *, notifier=None):
         """按稳定归属累计全部发生，另记所属包达到修复版本的最近时间。"""
         item = event["data"]
         timestamp = event["observed_at"]
@@ -1909,6 +1918,8 @@ class Database:
                 """INSERT INTO issues (id, fingerprint, code, area, title, priority, first_seen, last_seen, package_id)
                    VALUES ((SELECT last_id FROM issue_sequence), ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (fingerprint, item["code"], item["area"], item["title"], item.get("priority", "P2"), timestamp, timestamp, package_id))
+            if notifier is not None:
+                notifier.enqueue(db, result.lastrowid)
             return result.lastrowid
         # 合并进来的其他问题不能替目标问题指定所属包。
         owner = row["package_id"] or (package_id if row["duplicate_of"] is None else None)
@@ -2871,7 +2882,7 @@ class Database:
             return {
                 "framework": snapshot.get("editor_framework", snapshot.get("framework")),
                 "unity": snapshot.get("unity"),
-                "reporter": snapshot.get("git_user_name"),
+                "reporter": (snapshot.get("git_user_name"), snapshot.get("git_user_name_error")),
                 "coordinate": tuple(snapshot.get(key) for key in ("platform", "channel", "mode")),
                 "system": snapshot.get("operating_system"),
                 "application-identifiers": snapshot.get("application_identifiers"),

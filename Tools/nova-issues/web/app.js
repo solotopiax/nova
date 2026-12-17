@@ -95,7 +95,6 @@ const sortOptions = [["latest", "最新时间"], ["count", "触发次数"]];
 const pageSizes = [10, 50, 100, 200];
 const listPages = new Map();
 const unreadSections = ["projects", "issues", "usage"];
-const unreadUnits = { projects: "个项目", issues: "个问题", usage: "组调用" };
 const unreadOnly = new Set();
 const legacyReadStoragePrefix = "nova-issues.read.v1:";
 const readStoragePrefix = "nova-issues.read.v2:";
@@ -110,7 +109,7 @@ const usageDimensions = [["module", "按模块"], ["project_modules", "按项目
   ["codex_operations", "按 Codex 发起的操作"], ["entry", "按操作类型"]];
 const operationDrivers = { editor_operations: "editor", codex_operations: "codex" };
 const usageChart = { dimension: "module", search: "", historyOnly: false };
-const studioDefaults = { days: 30, team: "", project: "", framework: "", metric: "dedicated", expanded: false,
+const studioDefaults = { days: 30, team: "", projects: null, frameworks: null, metric: "dedicated", expanded: false,
   comparison: "directions", section: "assets", category: "", search: "" };
 const studioFilters = { ...studioDefaults };
 let session = null;
@@ -337,7 +336,7 @@ function dashboardQuery() {
   return query;
 }
 
-/** 更新侧栏的未读条目数，按需同步已展示的条目红点和次数增量。 */
+/** 侧栏仅显示未读问题数，各列表仍独立维护阅读进度和条目红点。 */
 function updateUnread({ sidebarOnly = false } = {}) {
   const activity = data?.activity;
   for (const section of unreadSections) {
@@ -365,18 +364,16 @@ function updateUnread({ sidebarOnly = false } = {}) {
       }
     }
     unreadRows[section] = rows;
-    if (section === "usage") {
-      unreadUsageIds = new Set([...rows.values()].flat());
-    }
+    if (section === "usage") unreadUsageIds = new Set([...rows.values()].flat());
+    if (section !== "issues") continue;
     const count = rows.size;
-    const item = byId("nav").querySelector(`[data-view="${section}"]`);
+    const item = byId("nav").querySelector('[data-view="issues"]');
     const badge = item?.querySelector(".nav-unread");
     if (!item || !badge) continue;
     badge.textContent = count || "";
     badge.hidden = count === 0;
     if (count) {
-      const suffix = section === "usage" ? "未读" : "有未读上报";
-      const label = `${count} ${unreadUnits[section]}${suffix}`;
+      const label = `${count} 个问题有未读上报`;
       item.title = label;
       item.setAttribute("aria-label", `${titles[section]}，${label}`);
     } else {
@@ -384,7 +381,6 @@ function updateUnread({ sidebarOnly = false } = {}) {
       item.removeAttribute("aria-label");
     }
   }
-  updateReportBadge();
   const markAll = byId("mark-all-read");
   if (markAll) markAll.disabled = !unreadRows[view]?.size;
   for (const item of document.querySelectorAll("button[data-usage-receipt]")) updateTimelineReadButton(item);
@@ -1338,6 +1334,58 @@ function heartbeatAgeText(age) {
   return `${Math.floor(age / 86400)} 天前`;
 }
 
+/** 心跳只看服务端按工作时间给出的结论，项目的其他告警不影响心形图标。 */
+function projectHeartbeat(card) {
+  const status = card.health === "unknown" ? "pending" : !card.heartbeat_at ? "missing" : card.heartbeat_status;
+  const [tone, message] = {
+    normal: ["normal", "心跳正常"],
+    warning: ["abnormal", "心跳异常 · 已达预警时长"],
+    inactive: ["abnormal", "心跳异常 · 近期无活动"],
+    "channel-failure": ["abnormal", "心跳异常 · 其他操作仍在上报"],
+    missing: ["abnormal", "心跳异常 · 从未收到心跳"],
+    pending: ["pending", "心跳待巡检"],
+  }[status] || ["pending", "心跳状态待确认"];
+  const icon = node("span", null, "project-heartbeat " + tone);
+  const time = card.heartbeat_at ? `\n${stamp(card.heartbeat_at)} · ${heartbeatAgeText(card.heartbeat_age)}` : "";
+  icon.setAttribute("role", "img");
+  icon.setAttribute("aria-label", message + time);
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const heart = document.createElementNS(ns, "path");
+  heart.setAttribute("fill-rule", "evenodd");
+  heart.setAttribute("d", "M12 22C10 20.5 1 14 1 8.2C1 2.1 8.3.1 12 5C15.7.1 23 2.1 23 8.2C23 14 14 20.5 12 22Z M14 5.5L7.5 13H11L10 18.5L16.5 10.5H13Z");
+  svg.append(heart);
+  icon.append(svg);
+  return icon;
+}
+
+/** 总览与版本健康共用工作区计数，保留真实的零覆盖和分母。 */
+function versionCoverageBar(current, total) {
+  const bar = node("progress");
+  bar.max = total;
+  bar.value = current;
+  bar.setAttribute("aria-label", "版本覆盖率");
+  bar.setAttribute("aria-valuetext", `近 30 天，${total} 个工作区中有 ${current} 个使用此版本`);
+  return bar;
+}
+
+/** 用「存在其他版本」同一批已去重的工作区，对照卡片显示的版本统计。 */
+function projectVersionCoverage(card) {
+  const rows = data?.project_frameworks?.[card.id]?.workspaces;
+  const box = node("div", null, "project-coverage muted");
+  box.append(node("span", "版本覆盖率"));
+  if (!reportedVersion(card.framework, "") || !rows?.length) {
+    box.append(node("span", null, "coverage-empty"), node("span", "暂无数据"));
+    return box;
+  }
+  const current = rows.filter(row => row.framework === card.framework).length;
+  box.append(versionCoverageBar(current, rows.length), node("span", `${current}/${rows.length}`),
+    node("strong", `${Math.round(current / rows.length * 100)}%`));
+  return box;
+}
+
 function failureCodeName(code) {
   return failureCodeNames[code] || (code?.startsWith("http-") ? `服务端拒绝（${code.slice(5)}）` : code);
 }
@@ -1430,16 +1478,13 @@ function overviewPanel(result, strip) {
     const tile = node("article", null, "project-card severity-" + card.health);
     const top = button(null, () => openProject(card.id), "project-card-header");
     top.append(node("strong", card.name), node("span", card.conclusion, "card-conclusion"),
-      node("span", `项目组 · ${card.team || "未分组"}`, "project-card-team muted"));
+      node("span", `项目组 · ${card.team || "未分组"}`, "project-card-team muted"), projectHeartbeat(card));
     const lag = card.release_count == null ? "版差待确认" : card.release_count ? `落后 ${card.release_count} 版` : "已是最新";
-    const beat = card.health === "unknown" ? "待巡检" : card.heartbeat_at
-      ? `${stamp(card.heartbeat_at)} · ${heartbeatAgeText(card.heartbeat_age)}` : "暂无心跳";
     const counts = node("span", null, "project-card-counts");
     for (const key of ["high", "medium", "low"]) {
       counts.append(node("span", `${severityNames[key]} ${card.alerts[key]}`, "severity-tag " + (card.alerts[key] ? key : "info")));
     }
-    tile.append(top, projectFramework(card, lag),
-      node("span", "心跳 " + beat, "muted"), counts);
+    tile.append(top, projectFramework(card, lag), projectVersionCoverage(card), counts);
     grid.append(tile);
   }
   if (!cards.length) grid.append(node("p", "暂无可见项目。", "empty"));
@@ -1878,7 +1923,8 @@ function diagnosisPath(id) {
   return `/api/maintainer/projects/${encodeURIComponent(id)}/diagnosis/internal`;
 }
 
-function diagnosisMembers(check, filters) {
+/** 历史署名只供核对，项目内的修改入口按工作区重读当前归属。 */
+function diagnosisMembers(check, filters, editable = false) {
   const box = node("div", null, "diagnosis-members");
   const rows = node("div");
   const names = { local: "同组", unclaimed: "待认领", "cross-group": "跨组" };
@@ -1892,6 +1938,7 @@ function diagnosisMembers(check, filters) {
       const who = node("div");
       const name = item.reporter || item.member;
       who.append(node("strong", name || "未识别"));
+      if (editable) who.append(" ", workspaceShortcut(item.workspace, "reporter", "改归属"));
       const relation = item.reporter ? (item.member && item.member !== item.reporter ? "上报署名 · 归属 " + item.member : "上报署名")
         : item.member ? "工作区归属" : "无署名";
       who.append(node("small", relation + " · " + names[item.classification]));
@@ -2011,13 +2058,7 @@ function versionHealthSummary(report, scope, inProject) {
   metric("已知缺陷", info.issues ? `${info.issues.length} 项` : "待核实",
     info.advisory ? "另有发行包提示，需核实" : "本项目该版本的框架问题");
   const coverage = metric("版本覆盖率", total ? percent + "%" : "暂无数据", `近 30 天 · ${current}/${total} 个工作区`);
-  if (total) {
-    const bar = node("progress");
-    bar.max = total;
-    bar.value = current;
-    bar.setAttribute("aria-label", "版本覆盖率");
-    coverage.append(bar);
-  }
+  if (total) coverage.append(versionCoverageBar(current, total));
   const body = node("div", null, "version-info");
   if (info.advisory) body.append(node("p", "发行包提示 · " + info.advisory, "version-notice"));
   if (info.issues?.length) {
@@ -2091,7 +2132,7 @@ function openVersionAnalysis(project, version) {
 }
 
 /** 工作区检查沿用同一次巡检的版本和筛选，不把个人状态当作版本风险。 */
-function workspaceCheck(report, code, scope) {
+function workspaceCheck(report, code, scope, editable = false) {
   const check = report.checks.find(item => item.code === code);
   if (!check?.details?.length) return null;
   const period = code === "cold-modules" ? ` · 近 ${report.settings.cold_module_days} 天` : "";
@@ -2099,7 +2140,7 @@ function workspaceCheck(report, code, scope) {
   box.className = "workspace-check";
   box.firstChild.append(node("span", check.summary, "muted"));
   const show = () => {
-    if (box.open && !box.querySelector(".diagnosis-members")) box.append(diagnosisMembers(check, scope.filters));
+    if (box.open && !box.querySelector(".diagnosis-members")) box.append(diagnosisMembers(check, scope.filters, editable));
   };
   box.addEventListener("toggle", show);
   show();
@@ -2218,8 +2259,17 @@ function diagnosisPanel(projects, selected = "", distribute, initialVersion = ""
   return box;
 }
 
+/** 纯制作入口的查阅不代表模块接入。只筛项目详情，使用记录和制作体系仍保留原始统计。 */
+function projectModuleEvidence(result) {
+  return (result.project_module_evidence || []).filter(({ module }) => {
+    // 没有对应框架模块的 Skill 上报时会省略 nova-project- 前缀。
+    const skill = module.startsWith("nova-project-") ? module : "nova-project-" + module;
+    return skill !== "nova-project-development" && !Object.hasOwn(studioDirections, skill);
+  });
+}
+
 function projectUsageBoard(result) {
-  const modules = result.project_module_evidence || [];
+  const modules = projectModuleEvidence(result);
   const ranking = (key, label) => {
     const rows = modules.filter(row => row[key] > 0).sort((a, b) => b[key] - a[key] || b.last_use - a.last_use);
     return panel(label, table(["模块", "次数", "最近调用"], rows.map(m => [m.module, usageNumber.format(m[key]), tableTime(m.last_use)])));
@@ -2229,6 +2279,89 @@ function projectUsageBoard(result) {
   return grid;
 }
 
+/** 根据所点字段聚焦别名、团队或工作区绑定，按完整编号区分同名成员的不同工作区。 */
+function workspaceShortcut(workspace, field, label) {
+  const edit = button(label, () => openWorkspaceEditor(workspace, field), "link");
+  const target = { alias: "成员别名和角色", team: "成员所属团队", reporter: "工作区绑定" }[field];
+  edit.setAttribute("aria-label", `修改${target} · ${workspace}`);
+  edit.setAttribute("aria-haspopup", "dialog");
+  edit.dataset.liveKey = `${workspace}-${field}`;
+  return edit;
+}
+
+/** 只在点修改时读取名册。独立小窗保留项目详情的滚动位置、已选版本和折叠状态。 */
+async function openWorkspaceEditor(workspace, field) {
+  const project = projectLive;
+  if (!project) return;
+  const editor = node("dialog", null, "workspace-editor");
+  editor.setAttribute("aria-label", "修改成员与工作区");
+  const head = node("div", null, "dialog-head");
+  const close = () => editor.close();
+  head.append(node("h2", "修改成员与工作区"), button("关闭", close));
+  const body = node("div", "正在读取当前归属…", "workspace-editor-body");
+  editor.append(head, body);
+  byId("detail-body").append(editor);
+  editor.addEventListener("close", () => editor.remove(), { once: true });
+  editor.showModal();
+  const done = () => {
+    close();
+    if (projectLive !== project) return;
+    void project.activity.refreshActivity().catch(error => {
+      if (projectLive !== project) return;
+      project.patrolAt = undefined;
+      project.activity.prepend(node("p", "名册已更新，工作区刷新失败。" + error.message, "error"));
+    });
+  };
+  const retry = () => {
+    close();
+    if (projectLive === project) void openWorkspaceEditor(workspace, field);
+  };
+  try {
+    const info = await request("/api/maintainer/identity");
+    if (!editor.open || !editor.isConnected || projectLive !== project) return;
+    const w = info.workspaces.find(item => item.project_id === project.id && item.workspace === workspace);
+    if (!w) {
+      body.replaceChildren(node("p", "当前名册中已无此工作区。", "muted"), button("刷新工作区", done));
+      return;
+    }
+    const member = info.members.find(m => m.id === w.resolved_id);
+    const team = member && info.teams.find(t => t.id === member.team_id);
+    const cross = info.cross_group.find(row => row.project_id === project.id &&
+      row.member_id === member?.id && row.workspaces.includes(workspace));
+    const caption = node("p", `${w.project} · ${memberLabel(member)} · ${member?.team || "未分组"}`, "muted");
+    const binding = identityForm(info, null, w, close, done);
+    const profile = member && identityForm(info, member, null, close, done);
+    const tabs = node("div", null, "toolbar");
+    if (profile) {
+      const person = button("成员资料", () => select(true));
+      const link = button("工作区绑定", () => select(false));
+      /** 切换只控制显示，保留两个表单中各自的输入。 */
+      function select(showMember) {
+        profile.hidden = !showMember;
+        binding.hidden = showMember;
+        person.setAttribute("aria-pressed", String(showMember));
+        link.setAttribute("aria-pressed", String(!showMember));
+        person.className = showMember ? "primary" : "secondary";
+        link.className = showMember ? "secondary" : "primary";
+      }
+      tabs.append(person, link);
+      select(field !== "reporter");
+    }
+    const removals = node("details", null, "workspace-removals");
+    removals.append(node("summary", "删除与解除关联"));
+    const actions = node("div", null, "actions");
+    for (const [kind, row] of [["workspace", w], ["member", member], ["team", team], ["cross-group", cross]]) {
+      if (row) actions.append(identityActions(kind, row, done, retry));
+    }
+    removals.append(actions);
+    body.replaceChildren(caption, ...(profile ? [tabs, profile] : []), binding, removals);
+    body.querySelector(`input[name="${member ? field : "reporter"}"]`)?.focus();
+  } catch (failure) {
+    body.replaceChildren(node("p", failure.message, "error"), button("重试", retry));
+  }
+}
+
+/** 近 30 天的项目内和跨组工作区都能直接修改归属，未识别成员先绑定。 */
 function projectActivityPanel(path, environment = node("div")) {
   const box = node("div", "正在读取工作区和告警…");
   const calls = value => Number.isFinite(value) ? usageNumber.format(value) : "—";
@@ -2237,7 +2370,15 @@ function projectActivityPanel(path, environment = node("div")) {
     const result = table(["成员", "工作区", "团队", "归属", "开发", "Play", "最近调用", "最近出现"], rows.map(w => {
       const ws = node("code", w.workspace.slice(0, 10));
       ws.title = w.workspace;
-      return [w.reporter || node("span", "未识别", "muted"), ws, w.member_team || "—",
+      const workspace = node("div", null, "project-team");
+      workspace.append(ws);
+      if (w.reporter) workspace.append(workspaceShortcut(w.workspace, "reporter", "改绑"));
+      const member = node("div", null, "project-team");
+      member.append(node("span", memberLabel(w)), workspaceShortcut(w.workspace, w.reporter ? "alias" : "reporter", w.reporter ? "修改" : "绑定"));
+      const team = node("div", null, "project-team");
+      team.append(node("span", w.member_team || "未分组"));
+      if (w.reporter) team.append(workspaceShortcut(w.workspace, "team", w.member_team ? "修改" : "设置"));
+      return [member, workspace, team,
         pill(...(badges[w.classification] || ["未知", "quiet"])),
         calls(w.development_calls), calls(w.play_calls), tableTime(w.last_used), tableTime(w.last_seen)];
     }));
@@ -2606,10 +2747,13 @@ function studioList(id, title, headers, rows, format) {
 
 /** 同一筛选同时用于看板、条目趋势和历史导航恢复。 */
 function studioPath() {
+  if (studioFilters.projects?.length === 0 || studioFilters.frameworks?.length === 0) {
+    throw new Error("请至少选择一个项目和一个 Nova 版本。");
+  }
   const query = new URLSearchParams({ days: studioFilters.days });
   if (studioFilters.team) query.set("team", studioFilters.team);
-  if (studioFilters.project) query.set("project", studioFilters.project);
-  if (studioFilters.framework) query.set("framework", studioFilters.framework);
+  for (const id of studioFilters.projects || []) query.append("project", id);
+  for (const version of studioFilters.frameworks || []) query.append("framework", version);
   return `/api/maintainer/studio?${query}`;
 }
 
@@ -2618,12 +2762,25 @@ function studioVersion(value) {
   return value === "__unknown__" ? "版本待核实" : value || "全部版本";
 }
 
+/** 多选时列出实际版本，避免误读成全部版本。 */
+function studioVersionScope(result) {
+  return result.selected_frameworks?.map(studioVersion).join("、") || studioVersion(result.framework);
+}
+
+/** 按历史筛选恢复条目趋势或项目贡献，找不到原有样本时不扩大查询。 */
 async function restoreStudioTrend(entry) {
-  const loading = node("p", "正在读取趋势…", "muted");
+  const loading = node("p", entry.metric ? "正在读取项目贡献…" : "正在读取趋势…", "muted");
   openDialog(entry.id, [loading], { closeOnBackdrop: true });
   try {
     const result = await request(studioPath());
     if (!loading.isConnected || !byId("details").open) return;
+    if (entry.metric) {
+      const row = studioComparisonRows(result, entry.byCategory).find(r => (r.category || r.asset_id) === entry.id);
+      const metric = studioIndicators.find(m => m.count === entry.metric);
+      if (row?.projects && metric && row[metric.total]) studioContributions(result, row, metric);
+      else loading.textContent = "当前范围内已没有可比样本。";
+      return;
+    }
     const item = result.items.find(row => row.category === entry.category && row.asset_id === entry.id);
     if (item) studioTrend(result, item);
     else loading.textContent = "当前范围内已没有这项记录。";
@@ -2650,7 +2807,7 @@ function studioTrend(result, item) {
       studioList("weekly", "每周执行", ["周一", "项目", "启动", "执行", "成功", "复验"], rows(result.weekly, "week"),
         row => [row.week, projectName(row.project_id), row.started, row.executed, row.success, row.verified]));
   }
-  openDialog(`${studioCategories[item.category]} · ${item.asset_id} · ${studioVersion(result.framework)}`, parts, { closeOnBackdrop: true });
+  openDialog(`${studioCategories[item.category]} · ${item.asset_id} · ${studioVersionScope(result)}`, parts, { closeOnBackdrop: true });
 }
 
 /** 两张表共用计数口径。类别要求覆盖全部条目，单项只核对该条目。 */
@@ -2817,7 +2974,7 @@ function studioRouting(result) {
     }
   }
   const count = n => workflow.observable ? `${n} 项` : "缺观测回执";
-  cards.append(panel(`工作流结果 · ${studioVersion(result.framework)}`, fields([
+  cards.append(panel(`工作流结果 · ${studioVersionScope(result)}`, fields([
     ["有观测回执", `${workflow.observable} 个项目`],
     ["明确选用", count(workflow.selected)],
     ["确认开始", count(workflow.started)],
@@ -2930,8 +3087,41 @@ function studioSample(row, { count, total, empty }) {
   return { rate: n / base, value: studioPercent(n / base), sample: `${n}/${base} ${count === "adopted" ? "个项目" : "轮"}` };
 }
 
+/** 同名项目在筛选项和贡献明细中都显示标识，便于对照。 */
+function studioProjectNames(projects) {
+  const counts = new Map();
+  for (const { name } of projects) counts.set(name, (counts.get(name) || 0) + 1);
+  return new Map(projects.map(({ id, name }) => [id, counts.get(name) > 1 ? `${name}（${id}）` : name]));
+}
+
+/** 只展开该格实际分母内的项目。项目内比例与占全部分子的份额分列，零贡献也保留。 */
+function studioContributions(result, row, metric) {
+  visitDialog({ kind: "studio", byCategory: !!row.category, id: row.category || row.asset_id, metric: metric.count });
+  const { count, total } = metric;
+  const projects = row.projects.filter(p => p[total] > 0).sort((a, b) =>
+    b[count] - a[count] || b[total] - a[total] || a.name.localeCompare(b.name, "zh-CN"));
+  const { value, sample } = studioSample(row, metric);
+  const names = studioProjectNames(row.projects);
+  const team = studioFilters.team === "__unclaimed__" ? "未设置团队" : studioFilters.team || "全部团队";
+  const scope = studioFilters.projects ? `已选 ${studioFilters.projects.length} 个项目` : "全部项目";
+  const context = node("p", `近 ${studioFilters.days} 天 · ${team} · ${scope} · Nova ${studioVersionScope(result)}`, "muted");
+  const heading = node("h3", `${value} · ${sample}`);
+  const adopted = count === "adopted";
+  const description = node("p", adopted ? "每个可观测项目只计一次。已采用项目计入分子。" :
+    "按贡献轮数排序。项目内比例 = 贡献轮数 ÷ 本项目样本轮数。贡献占比 = 贡献轮数 ÷ 所选范围的总贡献轮数。", "muted");
+  const headers = adopted ? ["项目", "团队", "采用情况", "贡献占比"] :
+    ["项目", "团队", "贡献轮数", "样本轮数", "项目内比例", "贡献占比"];
+  const rows = projects.map(p => {
+    const share = row[count] ? studioPercent(p[count] / row[count]) : "—";
+    return [names.get(p.id), p.team || "未设置团队", ...(adopted ? [p.adopted ? "已采用" : "未采用"] :
+      [p[count], p[total], studioSample(p, metric).value]), share];
+  });
+  openDialog(`${row.name} · ${metric.title} · 项目贡献`, [context, heading, description, table(headers, rows)],
+    { closeOnBackdrop: true });
+}
+
 /** 数值和样本数并列。缺少分母或没有独立信号时保留原因，不画零值进度条。 */
-function studioComparisonCell(row, metric, highlighted) {
+function studioComparisonCell(result, row, metric, highlighted) {
   const { value, sample, rate } = studioSample(row, metric);
   if (rate === null) {
     let unsupported;
@@ -2942,7 +3132,15 @@ function studioComparisonCell(row, metric, highlighted) {
     blank.setAttribute("aria-label", blank.title);
     return blank;
   }
-  const cell = node("div", null, "studio-comparison-cell");
+  const available = row.projects?.length;
+  const cell = available
+    ? button(null, () => studioContributions(result, row, metric), "studio-comparison-cell")
+    : node("div", null, "studio-comparison-cell");
+  if (available) {
+    cell.setAttribute("aria-label", `${row.name} · ${metric.title} ${value}，${sample}，查看项目贡献`);
+    cell.setAttribute("aria-haspopup", "dialog");
+    cell.title = "查看项目贡献";
+  }
   if (highlighted) cell.classList.add("highlight");
   const bar = node("progress");
   bar.value = rate;
@@ -2951,22 +3149,28 @@ function studioComparisonCell(row, metric, highlighted) {
   return cell;
 }
 
-/** 按同一指标比较各行，缺样本排在真实零值之后。同率优先看样本较多的行。 */
-function studioComparison(result, metric, byCategory, select) {
-  const box = node("div", null, "studio-comparison");
+/** 对比表和历史恢复共用同一行的类别、方向及渗透率。 */
+function studioComparisonRows(result, byCategory) {
   const comparison = result.comparison;
-  if (!comparison) return node("p", "当前服务尚未提供能力对比，可查看每日趋势或展开详细分析。", "empty");
-  const rows = byCategory
+  if (!comparison) return [];
+  return byCategory
     ? result.categories.map(({ category, adopted, observable }) => ({
         category, name: studioCategories[category], adopted, observable, ...comparison.categories[category],
       }))
     : comparison.directions.map(row => ({ ...row, name: studioDirections[row.asset_id] || row.asset_id }));
+}
+
+/** 按同一指标比较各行，缺样本排在真实零值之后。同率优先看样本较多的行。 */
+function studioComparison(result, metric, byCategory, select) {
+  const box = node("div", null, "studio-comparison");
+  if (!result.comparison) return node("p", "当前服务尚未提供能力对比，可查看每日趋势或展开详细分析。", "empty");
+  const rows = studioComparisonRows(result, byCategory);
   if (!rows.length) return node("p", "所选版本没有专门制作入口，可切换到六类能力查看项目渗透率。", "empty");
   // 排序用原始比值，避免格式化后的百分比掩盖差异。
   const score = row => row[metric.total] ? row[metric.count] / row[metric.total] : -1;
   rows.sort((a, b) => score(b) - score(a) || (b[metric.total] || 0) - (a[metric.total] || 0));
   const grid = table([byCategory ? "能力类别" : "制作方向", ...studioIndicators.map(m => m.title)],
-    rows.map(row => [row.name, ...studioIndicators.map(m => studioComparisonCell(row, m, m === metric))]));
+    rows.map(row => [row.name, ...studioIndicators.map(m => studioComparisonCell(result, row, m, m === metric))]));
   const headers = grid.querySelectorAll("th");
   studioIndicators.forEach((m, i) => {
     const header = headers[i + 1];
@@ -3041,7 +3245,7 @@ function studioOverview(result) {
     tiles.forEach((tile, i) => tile.setAttribute("aria-pressed", String(studioIndicators[i] === metric)));
     const key = studioFilters.comparison;
     controls.forEach((control, i) => control.setAttribute("aria-pressed", String(key === views[i][0])));
-    instruction.textContent = key === "daily" ? "" : `按${metric.title}从高到低排列，点击指标切换。— 表示暂无可比样本。`;
+    instruction.textContent = key === "daily" ? "" : `按${metric.title}从高到低排列。点击表头排序，点击数值查看项目贡献。— 表示暂无可比样本。`;
     body.replaceChildren(key === "daily" ? studioDaily(result.overview?.daily || [], metric)
       : studioComparison(result, metric, key === "categories", sortByHeader));
   }
@@ -3112,6 +3316,27 @@ function studioSummary(result) {
   return [...studioOverview(result), details];
 }
 
+/** 全部用 null 表示，清空用空数组表示。部分选择固定为勾选值，切换范围后不自动扩选。 */
+function studioPicker(title, key, optionLabel) {
+  const selection = { all: studioFilters[key] === null, values: new Set(studioFilters[key]) };
+  let options = [];
+  const picker = multiSelectFilter(title, selection, optionLabel, () => {
+    studioFilters[key] = selection.all && !selection.values.size ? null : options.filter(v => usageMatches(selection, v));
+    for (const id of listPages.keys()) if (id.startsWith("studio-")) resetListPage(id);
+    paintLists();
+  }, key === "projects" ? "全部项目" : "全部版本");
+  return {
+    field: picker.field,
+    update(values) {
+      selection.all = studioFilters[key] === null;
+      selection.values = new Set(studioFilters[key]);
+      options = [...new Set([...values, ...selection.values])];
+      picker.setOptions(options);
+      picker.sync();
+    },
+  };
+}
+
 /** 团队筛选联动项目，版本按当前范围提供。过期请求不得覆盖选项和统计。 */
 function studioPage() {
   const box = node("div", null, "studio-page");
@@ -3124,36 +3349,32 @@ function studioPage() {
   });
   const team = control("团队", "", [], value => {
     studioFilters.team = value;
-    studioFilters.project = "";
+    studioFilters.projects = null;
     syncProjects();
     paintLists();
   });
-  const project = control("项目", "", [], value => {
-    studioFilters.project = value;
-    paintLists();
-  });
-  const framework = control("Nova 版本", "", [], value => {
-    studioFilters.framework = value;
-    for (const id of listPages.keys()) if (id.startsWith("studio-")) resetListPage(id);
-    paintLists();
-  });
+  let names = new Map();
+  const project = studioPicker("项目", "projects", id => names.get(id) || id);
+  const available = new Set();
+  const framework = studioPicker("Nova 版本", "frameworks", version =>
+    studioVersion(version) + (available.has(version) ? "" : "（暂无记录）"));
   /** 切换范围后即使没有对应版本也保留选择，避免静默扩大到全部版本。 */
   function syncFrameworks(versions) {
-    const selected = studioFilters.framework;
-    const options = [["", "全部版本"], ...versions.map(value => [value, studioVersion(value)])];
-    if (selected && !versions.includes(selected)) options.push([selected, studioVersion(selected) + "（暂无记录）"]);
-    framework.syncOptions(options, selected);
+    available.clear();
+    for (const value of versions) available.add(value);
+    framework.update(versions);
   }
-  syncFrameworks(studioFilters.framework ? [studioFilters.framework] : []);
-  toolbar.append(period, team, project, framework);
+  syncFrameworks(studioFilters.frameworks || []);
+  toolbar.append(period, team, project.field, framework.field);
   /** 屏蔽、归属更正或筛选变动后清除失效的项目选项。 */
   function syncProjects() {
     const teams = [...new Set(data.projects.map(teamKey))].sort();
     if (!teams.includes(studioFilters.team)) studioFilters.team = "";
     team.syncOptions([["", "全部团队"], ...teams.map(key => [key, key === "__unclaimed__" ? "未设置团队" : key])], studioFilters.team);
     const projects = data.projects.filter(p => !studioFilters.team || studioFilters.team === teamKey(p));
-    if (!projects.some(p => p.id === studioFilters.project)) studioFilters.project = "";
-    project.syncOptions([["", "全部项目"], ...projects.map(p => [p.id, p.name])], studioFilters.project);
+    names = studioProjectNames(projects);
+    if (studioFilters.projects) studioFilters.projects = studioFilters.projects.filter(id => names.has(id));
+    project.update(names.keys());
   }
   syncProjects();
   box.append(toolbar, result);
@@ -3161,11 +3382,18 @@ function studioPage() {
   paintLists = async ({ background = false } = {}) => {
     const run = ++revision;
     if (background) syncProjects();
+    if (studioFilters.projects?.length === 0 || studioFilters.frameworks?.length === 0) {
+      result.replaceChildren(node("p", "请至少选择一个项目和一个 Nova 版本。", "empty"));
+      return;
+    }
     if (!background) result.replaceChildren(node("p", "正在汇总制作体系使用情况…", "empty"));
     try {
       const response = await request(studioPath());
       if (run !== revision || !box.isConnected) return;
-      if ((response.framework || "") !== studioFilters.framework) throw new Error("服务未按所选 Nova 版本返回统计，请刷新后重试。");
+      const selected = response.selected_frameworks || (response.framework ? [response.framework] : []);
+      if (JSON.stringify(selected) !== JSON.stringify(studioFilters.frameworks || [])) {
+        throw new Error("服务未按所选 Nova 版本返回统计，请刷新后重试。");
+      }
       syncFrameworks(response.frameworks || []);
       replaceResults(result, ...studioSummary(response));
     } catch (error) {
@@ -3177,6 +3405,94 @@ function studioPage() {
 }
 
 /* ================= 设置：凭据、磁盘与项目维护 ================= */
+
+/** 确认删除前指出实际作用范围，项目级操作始终带项目标识。 */
+function identityRemoval(kind, row) {
+  if (kind === "member") return ["删除成员", row.reporter,
+    `确定删除成员「${row.reporter}」吗？\n\n移除该成员的别名、角色、分组和署名关联，重新判断 ${row.workspace_count} 个工作区的归属。保留工作区和历史上报。收到新的同名上报后会重新登记。`];
+  if (kind === "workspace") return ["删除工作区", row.project + " " + row.workspace,
+    `确定从「${row.project}」删除工作区吗？\n项目标识 ${row.project_id}\n工作区 ${row.workspace}\n\n删除名册记录、绑定和署名样本，保留历史上报和上报凭据。收到新上报后会重新登记。`];
+  if (kind === "team") return ["删除团队", row.name,
+    `确定删除团队「${row.name}」吗？\n\n${row.projects.length} 个项目和 ${row.members.length} 名成员将解除分组，保留项目、成员和历史上报。`];
+  if (kind === "project") return ["删除项目", `${row.name}（${row.id}）`, projectDeletionMessage(row.name, row.id)];
+  return ["删除关联", `${row.reporter} → ${row.project}`,
+    `确定解除「${row.reporter}」对「${row.project}」的跨组关联吗？\n项目标识 ${row.project_id}\n\n${row.workspaces.length} 个工作区将转为待认领，暂停自动绑定。成员、工作区和上报都保留。相关使用记录将重新计入项目统计。`];
+}
+
+/** 同一份名册确认文案和版本校验用于设置页及项目内的快捷编辑。 */
+function identityActions(kind, row, onDeleted, onRetry, edit) {
+  const [title, target, message] = identityRemoval(kind, row);
+  const box = node("div", null, "identity-actions");
+  const error = node("p", "", "error");
+  error.hidden = true;
+  error.setAttribute("role", "alert");
+  const retry = button("刷新名册", onRetry, "link");
+  retry.hidden = true;
+  const remove = button(title, async () => {
+    if (remove.disabled || !window.confirm(message)) return;
+    const buttons = (box.closest("dialog") || byId("detail-body")).querySelectorAll("button");
+    for (const item of buttons) item.disabled = true;
+    let deleted = false;
+    try {
+      if (kind === "project") {
+        await request(`/api/maintainer/projects/${encodeURIComponent(row.id)}?revision=${row.delete_revision}`, undefined, "DELETE");
+      } else {
+        const key = kind === "workspace" ? { project_id: row.project_id, workspace: row.workspace }
+          : kind === "cross-group" ? { project_id: row.project_id, member_id: row.member_id } : { id: row.id };
+        await request("/api/maintainer/identity/" + kind, { ...key, revision: row.delete_revision }, "DELETE");
+      }
+      deleted = true;
+      void refresh(true);
+      if (box.isConnected && byId("details").open) await onDeleted(box);
+    } catch (failure) {
+      showError(error, (deleted ? "删除成功，名册刷新失败。 " : "") + failure.message);
+      retry.hidden = false;
+    } finally {
+      for (const item of buttons) item.disabled = false;
+      remove.disabled = deleted;
+    }
+  }, "danger");
+  remove.setAttribute("aria-label", `${title} ${target}`);
+  if (edit) box.append(edit);
+  box.append(remove, error, retry);
+  return box;
+}
+
+/** 成员有别名时只显示别名，工作区绑定仍用原署名。 */
+function memberLabel(member) {
+  if (!member?.reporter) return "未识别";
+  return member.alias || member.reporter;
+}
+
+/** 建组后回到团队名册，无需先给项目或成员分组。 */
+function newTeam() {
+  const form = node("form", null, "form-grid");
+  const [field, input] = textField("团队名称", "name");
+  input.required = true;
+  const error = node("p", "", "error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const save = node("button", "创建", "primary");
+  const back = () => openIdentity("teams");
+  const actions = node("div", null, "actions");
+  actions.append(save, button("取消", back));
+  form.append(field, error, actions);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    if (!input.value.trim()) return showError(error, "请填写团队名称。");
+    save.disabled = true;
+    try {
+      await request("/api/maintainer/identity/team", { name: input.value.trim() });
+      if (form.isConnected && byId("details").open) void back();
+    } catch (failure) {
+      showError(error, failure.message);
+      save.disabled = false;
+    }
+  });
+  openDialog("新建团队", [form]);
+  input.focus();
+}
 
 /** 名册和历史归类均按需读取，轮询工作台时不扫描使用明细。 */
 async function openIdentity(section = "unclaimed") {
@@ -3200,70 +3516,41 @@ async function openIdentity(section = "unclaimed") {
       return label;
     }
 
-    function controls(kind, row, title, target, message, edit) {
-      const box = node("div", null, "identity-actions");
-      const error = node("p", "", "error");
-      error.hidden = true;
-      error.setAttribute("role", "alert");
-      const retry = button("刷新名册", () => openIdentity(section), "link");
-      retry.hidden = true;
-      const remove = button(title, async () => {
-        if (remove.disabled || !window.confirm(message)) return;
-        const buttons = byId("detail-body").querySelectorAll("button");
-        for (const item of buttons) item.disabled = true;
-        let deleted = false;
-        try {
-          if (kind === "project") {
-            await request(`/api/maintainer/projects/${encodeURIComponent(row.id)}?revision=${row.delete_revision}`, undefined, "DELETE");
-          } else {
-            const key = kind === "workspace" ? { project_id: row.project_id, workspace: row.workspace }
-              : kind === "cross-group" ? { project_id: row.project_id, member_id: row.member_id } : { id: row.id };
-            await request(path + "/" + kind, { ...key, revision: row.delete_revision }, "DELETE");
-          }
-          deleted = true;
-          void refresh(true);
-          const latest = await request(path);
-          if (!box.isConnected || !byId("details").open) return;
-          info = latest;
-          keepReading(byId("detail-body"), () => show(section));
-        } catch (failure) {
-          showError(error, (deleted ? "删除成功，名册刷新失败。 " : "") + failure.message);
-          retry.hidden = false;
-        } finally {
-          for (const item of buttons) item.disabled = false;
-          remove.disabled = deleted;
-        }
-      }, "danger");
-      remove.setAttribute("aria-label", `${title} ${target}`);
-      if (edit) box.append(edit);
-      box.append(remove, error, retry);
-      return box;
+    /** 删除后保留所选页签和滚动位置，慢请求不得覆盖后打开的内容。 */
+    function controls(kind, row, edit) {
+      return identityActions(kind, row, async box => {
+        const latest = await request(path);
+        if (!box.isConnected || !byId("details").open) return;
+        info = latest;
+        keepReading(byId("detail-body"), () => show(section));
+      }, () => openIdentity(section), edit);
     }
 
+    /** 成员名称按别名展示，修改和删除仍按成员编号定位。 */
     function memberTable(rows) {
       return table(["上报人", "团队", "角色", "归属依据", "最近出现", "操作"], rows.map(m => {
         const project = info.projects.find(p => p.id === m.basis_project);
         const source = m.source === "manual" ? `人工 · ${m.updated_by}`
           : project ? `推导 · ${project.name} 占 ${Math.round(m.confidence * 100)}%` : "待确认";
-        return [m.reporter, m.team || "未分组", m.role, source, tableTime(m.last_seen),
-          controls("member", m, "删除成员", m.reporter,
-            `确定删除成员「${m.reporter}」吗？\n\n移除该成员的角色、分组和署名关联，重新判断 ${m.workspace_count} 个工作区的归属。保留工作区和历史上报。收到新的同名上报后会重新登记。`,
-            button("分配", () => editIdentity(info, m, null, section), "link"))];
+        return [memberLabel(m), m.team || "未分组", m.role, source, tableTime(m.last_seen),
+          controls("member", m,
+            button("修改", () => editIdentity(info, m, null, section), "link"))];
       }));
     }
 
+    /** 待认领与工作区页签共用简表，署名样本保留在工作区编号的提示中。 */
     function workspaceTable(rows) {
-      return table(["目标项目", "工作区", "上报人", "依据", "上报条数", "最近出现", "操作"], rows.map(w => {
+      const members = new Map(info.members.map(m => [m.id, m]));
+      return table(["目标项目", "工作区", "上报人", "上报条数", "最近出现", "操作"], rows.map(w => {
         const id = node("span", w.workspace.slice(0, 10), "mono");
         id.title = [w.workspace, w.os, ...w.evidence.map(e => `${e.reporter} · ${e.source} × ${e.samples}`)].filter(Boolean).join(" / ");
-        const reason = w.reasons.join("、") || (w.classification === "local" ? "同组" : "跨组");
-        return [projectLabel(w.project, w.project_id), id, w.reporter, (w.manual_reporter ? "人工 · " : "") + reason, w.events,
-          tableTime(w.last_seen), controls("workspace", w, "删除工作区", w.project + " " + w.workspace,
-            `确定从「${w.project}」删除工作区吗？\n项目标识 ${w.project_id}\n工作区 ${w.workspace}\n\n删除名册记录、绑定和署名样本，保留历史上报和上报凭据。收到新上报后会重新登记。`,
+        return [projectLabel(w.project, w.project_id), id, memberLabel(members.get(w.resolved_id) || w), w.events,
+          tableTime(w.last_seen), controls("workspace", w,
             button("绑定", () => editIdentity(info, null, w, section), "link"))];
       }));
     }
 
+    /** 保留当前名册页签，切换时只使用本次读取的成员和关联关系。 */
     function show(key) {
       if (key !== section) visitDialog({ kind: "identity", section: key });
       section = key;
@@ -3274,17 +3561,18 @@ async function openIdentity(section = "unclaimed") {
       });
       const content = [actions, node("p", "跨组使用单独统计，待认领记录计入目标项目。调整归属后，历史统计也会更新。", "muted")];
       if (key === "teams") {
-        content.push(node("h3", "团队名册"), table(["团队", "项目", "成员", "操作"], info.teams.map(t => [t.name,
+        const heading = node("div", null, "team-heading");
+        heading.append(node("h3", "团队名册"), button("新建团队", newTeam, "primary"));
+        content.push(heading, table(["团队", "项目", "成员", "操作"], info.teams.map(t => [t.name,
           info.projects.filter(p => p.team_id === t.id).map(p => p.name).join("、") || "—",
-          info.members.filter(m => m.team_id === t.id).map(m => m.reporter).join("、") || "—",
-          controls("team", t, "删除团队", t.name,
-            `确定删除团队「${t.name}」吗？\n\n${t.projects.length} 个项目和 ${t.members.length} 名成员将解除分组，保留项目、成员和历史上报。`)])));
+          info.members.filter(m => m.team_id === t.id).map(memberLabel).join("、") || "—",
+          controls("team", t)])));
       }
       if (key === "unclaimed" || key === "teams") {
         const projects = key === "teams" ? info.projects : pending.projects;
         content.push(node("h3", "项目归属"), table(["项目", "团队", "操作"], projects.map(p => [
           projectLabel(p.name, p.id), teamControl(p, () => openIdentity(section)),
-          controls("project", p, "删除项目", `${p.name}（${p.id}）`, projectDeletionMessage(p.name, p.id))])));
+          controls("project", p)])));
       }
       if (key === "unclaimed" || key === "members") {
         content.push(node("h3", "成员归属"), memberTable(key === "members" ? info.members : pending.members));
@@ -3296,12 +3584,11 @@ async function openIdentity(section = "unclaimed") {
         content.push(node("p", "同一次 Action 合并为一条使用记录，开发与 Play 分开计数。删除关联后，相关工作区转入待认领。", "muted"),
           table(["上报人 / 团队", "目标项目 / 团队", "工作区", "使用条数", "开发", "Play", "最近使用", "最近出现", "操作"],
             info.cross_group.map(row => {
-              const reporter = node("div", row.reporter);
+              const reporter = node("div", memberLabel(info.members.find(m => m.id === row.member_id) || row));
               reporter.append(node("small", row.member_team, "muted"));
               return [reporter, projectLabel(row.project, row.project_id, row.project_team),
               row.workspaces.length, row.count, row.development_calls, row.play_calls, tableTime(row.last_used), tableTime(row.last_seen),
-              controls("cross-group", row, "删除关联", `${row.reporter} → ${row.project}`,
-                `确定解除「${row.reporter}」对「${row.project}」的跨组关联吗？\n项目标识 ${row.project_id}\n\n${row.workspaces.length} 个工作区将转为待认领，暂停自动绑定。成员、工作区和上报都保留。相关使用记录将重新计入项目统计。`)];
+              controls("cross-group", row)];
             })));
       }
       openDialog("团队与成员", content);
@@ -3312,49 +3599,73 @@ async function openIdentity(section = "unclaimed") {
   }
 }
 
-/** 维护成员或工作区，提交时带上编辑前的值，避免覆盖其他维护者的修改。 */
+/** 从名册编辑后返回原页签。 */
 function editIdentity(info, member, workspace, section) {
+  const back = () => openIdentity(section);
+  openDialog(member ? `成员 · ${memberLabel(member)}` : `工作区 · ${workspace.project}`,
+    [identityForm(info, member, workspace, back, back)]);
+}
+
+/** 名册和项目详情共用编辑前的值，别名不参与绑定，空绑定恢复自动判断。 */
+function identityForm(info, member, workspace, back, saved) {
   const form = node("form", null, "form-grid");
   const error = node("p", "", "error");
-  const save = node("button", "保存并重新归类", "primary");
-  const back = () => openIdentity(section);
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const save = node("button", "保存", "primary");
   let payload;
   if (member) {
+    const [aliasField, alias] = textField("成员别名，留空显示原署名", "alias", member.alias || "");
+    alias.placeholder = member.reporter;
     const [box, team] = textField("团队名称，留空保持待认领", "team", member.team);
     const choices = node("datalist");
     choices.id = "known-teams";
     for (const t of info.teams) choices.append(new Option(t.name, t.name));
     team.setAttribute("list", choices.id);
     const role = control("角色", member.role || "", [["", "未指定"], ...["程序", "策划", "美术"].map(name => [name, name])]);
-    form.append(box, choices, role, node("p", "保存后以人工归属为准，自动推导不会再覆盖该团队。", "muted"));
-    payload = () => ({ id: member.id, previous_reporter: member.reporter, team: team.value, role: role.querySelector("select").value,
-      previous_team: member.team, previous_role: member.role || "" });
+    form.append(aliasField, box, choices, role, node("p",
+      "单独改别名只影响显示。其余情况下，保存会固定该成员在所有项目中的团队归属。", "muted"));
+    payload = () => {
+      const changes = { id: member.id, previous_reporter: member.reporter, team: team.value.trim(),
+        role: role.querySelector("select").value, previous_team: member.team, previous_role: member.role || "" };
+      if (alias.value.trim() !== (member.alias || "")) {
+        changes.alias = alias.value.trim();
+        changes.previous_alias = member.alias || "";
+      }
+      return changes;
+    };
   } else {
     const [binding, reporter] = textField("绑定上报人，留空恢复自动判断", "reporter", workspace.manual_reporter || "", 262);
     const members = node("datalist");
     members.id = "known-members";
-    for (const m of info.members) members.append(new Option(m.team || "未分组", m.reporter));
+    for (const m of info.members) members.append(new Option([m.alias, m.team || "未分组"].filter(Boolean).join(" · "), m.reporter));
     reporter.setAttribute("list", members.id);
     form.append(node("p", workspace.workspace, "mono"), binding, members,
       node("p", workspace.binding_paused ? "已解除跨组关联，自动绑定已暂停。填写上报人重新绑定，或留空保存以恢复自动判断。"
-        : "绑定会影响该工作区全部历史。多人共用且无法确认时请保持自动判断。", "muted"));
+        : "选择已有成员或填写新署名即可绑定。绑定会影响该工作区全部历史。", "muted"));
     payload = () => ({ project_id: workspace.project_id, workspace: workspace.workspace,
       reporter: reporter.value, previous_reporter: workspace.manual_reporter || "", previous_paused: !!workspace.binding_paused });
   }
-  form.append(error, save, button("返回", back));
+  const actions = node("div", null, "actions");
+  actions.append(save, button("取消", back));
+  form.append(error, actions);
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    save.disabled = true;
+    if (save.disabled) return;
+    const changes = payload();
+    const buttons = (form.closest("dialog") || form).querySelectorAll("button");
+    for (const item of buttons) item.disabled = true;
     try {
-      await request("/api/maintainer/identity/" + (member ? "member" : "workspace"), payload());
-      if (form.isConnected && byId("details").open) void back();
+      await request("/api/maintainer/identity/" + (member ? "member" : "workspace"), changes);
+      if (form.isConnected && byId("details").open) void saved();
       void refresh(true);
     } catch (failure) {
       showError(error, failure.message);
-      save.disabled = false;
+    } finally {
+      for (const item of buttons) item.disabled = false;
     }
   });
-  openDialog(member ? `成员 · ${member.reporter}` : `工作区 · ${workspace.project}`, [form]);
+  return form;
 }
 
 const remoteScopes = { analysis: "远程分析（只读）", manage: "远程维护（读写）" };
@@ -4323,7 +4634,7 @@ function timelineLabel(key, value) {
 }
 
 /** 点击选项立即筛选，面板保持打开，便于继续勾选同一维度的其他值。 */
-function multiSelectFilter(title, selection, optionLabel, onChange) {
+function multiSelectFilter(title, selection, optionLabel, onChange, allLabel = "全部") {
   let choices = [];
   const field = node("div", null, "timeline-field");
   const caption = node("span", title);
@@ -4357,7 +4668,7 @@ function multiSelectFilter(title, selection, optionLabel, onChange) {
     const names = choices.filter(value => usageMatches(selection, value)).map(optionLabel);
     master.checked = choices.length ? names.length === choices.length : selection.all;
     master.indeterminate = names.length > 0 && !master.checked;
-    current.textContent = master.checked ? "全部" : names.length > 1 ? `${names[0]} 等 ${names.length} 项` : names[0] || "未选择";
+    current.textContent = master.checked && selection.all ? allLabel : names.length > 1 ? `${names[0]} 等 ${names.length} 项` : names[0] || "未选择";
     summary.setAttribute("aria-label", `${title}，${current.textContent}`);
     summary.title = master.indeterminate ? names.join("、") : current.textContent;
     picker.classList.toggle("has-selection", !master.checked);
@@ -4580,29 +4891,12 @@ function usagePage() {
   return [controls.element, records];
 }
 
-/** 收起子项时仍能看到使用记录的未读组数，展开动作不更改已读进度。 */
-function updateReportBadge() {
-  const count = byId("report-links").hidden ? unreadRows.usage?.size || 0 : 0;
-  const badge = byId("report-unread");
-  badge.hidden = !count;
-  badge.textContent = count || "";
-  const item = byId("nav-reports");
-  if (count) {
-    item.title = `使用记录有 ${count} 组调用未读`;
-    item.setAttribute("aria-label", `报告，${item.title}`);
-  } else {
-    item.removeAttribute("title");
-    item.removeAttribute("aria-label");
-  }
-}
-
 function setReportsExpanded(expanded) {
   const toggle = byId("report-toggle");
   byId("report-links").hidden = !expanded;
   toggle.setAttribute("aria-expanded", String(expanded));
   toggle.title = expanded ? "收起报告子项" : "展开报告子项";
   toggle.setAttribute("aria-label", toggle.title);
-  updateReportBadge();
 }
 
 function pageHeading() {
@@ -4642,11 +4936,11 @@ function updateCapacityBadge(count) {
   const item = byId("nav-settings");
   const badge = item.querySelector(".nav-unread");
   const calendar = data?.calendar_warning;
-  const total = (count || 0) + Number(!!calendar);
-  badge.hidden = !total;
-  badge.textContent = total || "";
-  if (total) {
-    item.title = [count && `${count} 条磁盘或备份告警`, calendar].filter(Boolean).join(" · ");
+  const hasAlert = Boolean(count || calendar);
+  badge.hidden = !hasAlert;
+  badge.textContent = hasAlert ? "!" : "";
+  if (hasAlert) {
+    item.title = [count && "有磁盘或备份告警", calendar].filter(Boolean).join(" · ");
     item.setAttribute("aria-label", `设置，${item.title}`);
   } else {
     item.removeAttribute("title");
@@ -5712,7 +6006,9 @@ function enabledModuleList(types = []) {
   for (const type of new Set(types)) {
     const className = type.split(".").filter(Boolean).at(-1);
     const name = enabledModuleNames.get(type) || className.replace(/(?:PluginConfig|KitConfig|Config)$/, "") || className;
-    list.append(node("li", name));
+    const tag = node("li", name, "pill");
+    tag.title = name;
+    list.append(tag);
   }
   return list;
 }
@@ -5887,7 +6183,7 @@ function implementationPanel(result, changes) {
     !snapshotWorkspaceFacts.some((fact) => fact.workspace === row.workspace))];
   const outcomes = result.implementation_outcomes || [];
   const issue = result.upgrade_issues?.[0];
-  const usage = new Map((result.project_module_evidence || []).map((row) => [row.module, row]));
+  const usage = new Map(projectModuleEvidence(result).map((row) => [row.module, row]));
   const unityCli = latestUnityCliStatus(result.snapshots);
   const unityMcp = latestUnityMcpStatus(result);
   const hasWorkspaceReport = allWorkspaceFacts.length > 0;
@@ -5920,7 +6216,7 @@ function implementationPanel(result, changes) {
 /** 提取会影响工程实施面板的上报，工具状态变化时同样刷新。 */
 function implementationEvidence(result) {
   return JSON.stringify([result.implementation, result.snapshot_states, result.configured_tools, result.implementation_outcomes,
-    result.project_module_evidence, Boolean(result.snapshots?.length), result.tracks_verification, result.archived_play_at,
+    projectModuleEvidence(result), Boolean(result.snapshots?.length), result.tracks_verification, result.archived_play_at,
     result.upgrade_issues, latestUnityCliStatus(result.snapshots), latestUnityMcpStatus(result)]);
 }
 
@@ -5931,6 +6227,12 @@ function snapshotPanel(snapshot) {
   const nova = reportedVersion(snap.editor_framework, reportedVersion(snap.framework, missing));
   const unity = reportedVersion(snap.unity, missing);
   const reporter = usageReporter(snap, snapshot.observed_at);
+  const workspace = snapshot.workspace.slice(0, 10);
+  if (!snap.git_user_name && snapshot.diagnosis?.reporter) {
+    reporter.textContent = snapshot.diagnosis.reporter;
+    reporter.title = "本次快照未取得 Git 名称。可在对应工程目录运行 git config --get user.name 核对当前配置。";
+  }
+  const byline = snap.git_user_name ? reporter.textContent : `${reporter.textContent} · 工作区 ${workspace}`;
   const configEvidence = hookEvidence(snapshot);
   const section = node("details");
   const packageSection = node("section", null, "snapshot-packages");
@@ -5950,14 +6252,14 @@ function snapshotPanel(snapshot) {
   const toolNames = new Set([...Object.keys(tools), ...(snapshot.changed_fields || [])
     .filter((key) => key.startsWith("tool:")).map((key) => key.slice(5))]);
   const when = snap.point_in_time ? "采集于" : "旧版记录于";
-  const heading = node("summary", `Unity ${unity} · Nova ${nova} · ${reporter.textContent} · ${when} ${stamp(snapshot.observed_at)}`);
+  const heading = node("summary", `Unity ${unity} · Nova ${nova} · ${byline} · ${when} ${stamp(snapshot.observed_at)}`);
   heading.title = snap.capture_started_at
     ? `北京时间 · 采样开始 ${preciseStamp(snap.capture_started_at)} · 完成 ${preciseStamp(snapshot.observed_at)}`
     : `北京时间 · ${when} ${preciseStamp(snapshot.observed_at)}`;
   section.append(heading);
   if (!snap.point_in_time) section.append(node("p", "以下为旧版客户端当时提交的内容，无法逐项核实采样时间。", "muted"));
   section.append(fields([["Framework版本", nova, "framework"], ["Unity", unity, "unity"], ["上报人", reporter, "reporter"],
-      ["本地工作区", snapshot.workspace.slice(0, 8)],
+      ["本地工作区", workspace],
       ["上报坐标", [snap.platform, snap.channel, snap.mode].some(Boolean)
         ? [snap.platform, snap.channel, snap.mode].map(value => value || "—").join(" · ") : missing, "coordinate"],
       ["操作系统", operatingSystemNames[snap.operating_system] || missing, "system"],
@@ -6143,7 +6445,7 @@ async function openProject(id, receiptIds, section = 0, initialVersion = "") {
       cross.textContent = active ? report.framework + " · " + group.summary : "";
       cross.hidden = !active;
       const render = (region, codes) => replaceResults(region, ...(report.version_health
-        ? codes.map(code => workspaceCheck(report, code, scope)).filter(Boolean) : []));
+        ? codes.map(code => workspaceCheck(report, code, scope, region === environment)).filter(Boolean) : []));
       render(environment, ["stream-broken", "send-failures"]);
       render(hookChecks, ["hook-trust"]);
     };
@@ -6539,6 +6841,7 @@ async function followVisit(next) {
   visit = next;
   const saved = visitState.get(next.step);
   const dialog = byId("details");
+  dialog.querySelector(".workspace-editor")?.close();
   if (samePage && dialog.open && next.overlay?.kind === "project" && projectLive?.id === next.overlay.id) {
     projectLive.locate(next.overlay.section);
     if (saved) dialog.scrollTop = saved.dialogScroll;

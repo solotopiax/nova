@@ -269,7 +269,7 @@ class DiagnosticExportTest(unittest.TestCase):
 
     def test_snapshot_reasons_match_detail_and_download_without_disclosing_names(self):
         snapshot = {"unity": "6000.4", "point_in_time": True, "packages": [], "coverage": {}, "tools": {}}
-        self.report("snapshot", snapshot | {"codex_hook_review": "unknown", "codex_hook_evidence": {"review": "not_discovered"},
+        self.report("snapshot", snapshot | {"git_user_name_error": "timeout", "codex_hook_review": "unknown", "codex_hook_evidence": {"review": "not_discovered"},
                     "codex_hook_events": dict.fromkeys(HOST_EVENTS, "project_untrusted"), "codex_hook_script": "current"})
         older_workspace = self.workspace
         self.workspace = uuid.uuid4().hex
@@ -282,6 +282,7 @@ class DiagnosticExportTest(unittest.TestCase):
         _, page, _ = self.service.http(self.route.replace("/diagnostics.md", "/snapshots"), headers=self.session)
         details = {s["workspace"]: s["diagnosis"] for s in page["snapshots"]}
         self.assertNotIn("reporter", details[self.workspace])
+        self.assertEqual(details[older_workspace]["reporter"], "Git 名称查询超时")
         self.assertIn("未信任该工程", details[older_workspace]["review"])
         self.assertNotIn("未返回足够", details[older_workspace]["review"])
         self.assertIn("退出码 23", details[new["workspace"]]["review"])
@@ -289,6 +290,7 @@ class DiagnosticExportTest(unittest.TestCase):
         body, sections, _ = self.download()
         self.assertNotIn("verified.private.account", body)
         self.assertNotIn("Private Git Name", body)
+        self.assertIn("Git 名称查询超时", body)
         self.assertIn("本次快照未上报工程的 Git 名称", body)
         self.assertEqual([r["workspace"] for r in sections["reports"] if r["data"].get("git_user_name_reported")],
                          [self.workspace])

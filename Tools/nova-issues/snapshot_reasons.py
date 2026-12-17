@@ -1,5 +1,14 @@
 """按同一份现场证据解释环境快照，供维护台与 Markdown 诊断共用。"""
 
+GIT_NAME_ERRORS = {
+    "budget": "快照采集剩余时间不足，未能查询 Git 名称",
+    "timeout": "Git 名称查询超时",
+    "process_error": "未能启动 Git 或读取进程结果",
+    "git_error": "Git 查询执行失败",
+    "not_configured": "Git 名称未配置或为空",
+    "filtered": "Git 名称未通过格式或隐私检查",
+}
+
 REVIEW_CAUSES = {
     "definitions_incomplete": "工程的五个反馈事件定义有缺项", "definitions_ambiguous": "同一反馈事件匹配到多条项目定义",
     "ambiguous_native_entry": "Codex 返回多条匹配同一事件的记录", "not_discovered": "Codex 宿主未返回足够的条目，无法核对全部反馈事件",
@@ -108,6 +117,8 @@ def hook_execution_hint(previous, previous_at, current):
 def snapshot_reasons(snapshot):
     evidence = snapshot.get("codex_hook_evidence", {})
     result = {}
+    if snapshot.get("git_user_name_error") in GIT_NAME_ERRORS:
+        result["reporter"] = GIT_NAME_ERRORS[snapshot["git_user_name_error"]]
     review = snapshot.get("codex_hook_review")
     review_detail = review_reason(snapshot.get("codex_hook_events", {}), evidence)
     if review_detail:

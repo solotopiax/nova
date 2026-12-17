@@ -137,7 +137,7 @@ class StudioHTTP(unittest.TestCase):
         self.assertFalse(result["daily"] or result["projects"][0]["delivered"])
         self.assertEqual(self.call(path + "&framework=")["projects"][0]["reads"], 1)
         self.assertEqual(self.call(path + "&framework=0.7.24")["active"], 0)
-        for invalid in ("0.7", "0.7.30-local", "0.7.30&framework=0.7.35"):
+        for invalid in ("0.7", "0.7.30-local", "0.7.30&framework=0.7.999"):
             self.call(path + "&framework=" + invalid, code=400)
         token = self.call("/api/maintainer/api-tokens", {"name": "版本测试", "access": "analysis"}, code=201)
         reader = {"Authorization": "Bearer " + token["token"]}
@@ -146,6 +146,49 @@ class StudioHTTP(unittest.TestCase):
         self.assertEqual((old["framework"], old["projects"][0]["reads"], old["adopted"]), ("0.7.30", 1, 1))
         self.db.set_project_screening(self.project, True, False)
         self.assertFalse(self.call("/api/maintainer/studio")["frameworks"])
+
+    def test_multiple_projects_and_frameworks_intersect_visible_teams_and_limit_evidence(self):
+        """多值按并集去重，不读取屏蔽或未选项目；同名参数允许旧单值请求继续使用。"""
+        self.enroll("0.7.35")
+        self.send(self.event())
+        self.db.update_team(self.project, "一组", "")
+        design = "nova-project-game-design-balance"
+        for pid, version in ((self.project, "0.7.35"), ("project-a", "0.7.34"), ("project-b", "0.7.33")):
+            event = dict(kind="workflow", version=1, id=new_id(), workspace=self.ws if pid == self.project else new_id(),
+                         observed_at=self.now, data=dict(framework=version, source="codex", trace=new_id(),
+                         stage="started", operation=design, outcome="observed", reason="prompt-matched"))
+            if pid == self.project:
+                self.call("/api/v1/auto-reports", {"name": "内部制作试点", "report": event}, self.headers, 201)
+            else:
+                token = self.db.register(pid, "项目乙", "QA") if pid == "project-b" else self.service.project_token
+                code, body, _ = self.service.ingest(event, pid, token)
+                self.assertEqual(code, 201, body)
+                snapshot = dict(kind="snapshot", version=1, id=new_id(), workspace=event["workspace"],
+                                observed_at=self.now, data=dict(framework=version, unity="6000.4.2f1",
+                                packages=[], tools={}, coverage={}))
+                code, body, _ = self.service.ingest(snapshot, pid, token)
+                self.assertEqual(code, 201, body)
+        path = "/api/maintainer/studio?project=" + self.project + "&project=project-a&project=project-a"
+        selected = path + "&framework=0.7.35&framework=0.7.34&framework=0.7.35"
+        with patch.object(studio, "_facts", wraps=studio._facts) as reads:
+            report = self.call(selected)
+        self.assertCountEqual([call.args[2] for call in reads.call_args_list], [self.project, "project-a"])
+        self.assertEqual(report["frameworks"], ["0.7.35", "0.7.34", "0.7.30"])
+        self.assertEqual(report["selected_frameworks"], ["0.7.35", "0.7.34"])
+        self.assertEqual(report["framework"], "")
+        rows = next(r for r in report["comparison"]["directions"] if r["asset_id"] == design)
+        self.assertEqual(rows["dedicated"], 2)
+        self.assertEqual({p["id"]: p["dedicated"] for p in rows["projects"]}, {self.project: 1, "project-a": 1})
+        self.assertEqual(self.call(path)["selected_frameworks"], [])
+        self.assertEqual(self.call(path + "&framework=0.7.34&framework=0.7.34")["framework"], "0.7.34")
+        self.assertEqual(self.call(selected + "&team=QA")["frameworks"], ["0.7.34"])
+        self.assertEqual(self.call(selected + "&team=" + quote("一组"))["active"], 1)
+        self.call(path + "&project=bad/id", code=400)
+        self.assertIsNone(studio.report(self.monitor, 30, external=True, project=self.project, projects=["project-a"]))
+        self.db.set_project_screening(self.project, True, False)
+        self.assertEqual(self.call(selected)["frameworks"], ["0.7.34"])
+        self.db.set_project_screening("project-a", True, False)
+        self.call(selected, code=404)
 
     def test_projection_counts_and_access(self):
         self.enroll()
@@ -218,8 +261,10 @@ class StudioHTTP(unittest.TestCase):
         sample = dict(submissions=2, dedicated=2, observed=2, selected=1, started=1, adopted=1, observable=1)
         directions = result["comparison"]["directions"]
         self.assertEqual(len(directions), 9)
+        contribution = dict(id=self.project, name="内部制作试点", team="", **sample)
         self.assertEqual([d for d in directions if d["dedicated"]],
-                         [dict(asset_id="nova-project-game-design-balance", **sample)])
+                         [dict(asset_id="nova-project-game-design-balance", projects=[contribution], **sample)])
+        self.assertEqual(result["comparison"]["categories"]["workflow"]["projects"], [contribution])
         self.assertEqual(result["comparison"]["categories"]["workflow"]["started"], 1)
         self.assertEqual(result["overview"]["versions"], [dict(framework=version, **sample)])
         self.assertEqual([{k: day[k] for k in sample} for day in result["overview"]["daily"] if day["submissions"]],

@@ -3558,7 +3558,43 @@ class IssuesTest(unittest.TestCase):
               patch.object(agent, "run_readonly", return_value=subprocess.CompletedProcess(
                   [], 0, "项目 Bob\r\n".encode("utf-8"), b"")) as run):
             self.assertEqual(agent.git_user_name(root), "项目 Bob")
-            run.assert_called_once_with([str(executable), "--no-optional-locks", "config", "--get", "user.name"], root)
+            run.assert_called_once_with([str(executable), "--no-optional-locks", "config", "--get", "user.name"], root, timeout=3)
+            run.side_effect = [None, run.return_value]
+            self.assertEqual(agent.git_user_name(root), "项目 Bob")
+            self.assertEqual(run.call_count, 3)
+
+    def test_snapshot_git_error_survives_shared_queue_without_filling_old_name(self):
+        root, folder = self.fixture_project()
+        snapshot = {"event": "snapshot", "packages": [], "tools": {}, "point_in_time": True,
+                    "git_user_name_error": "timeout", "observed_at": int(time.time()) - 1800}
+        health = self.http("/health")[1]
+        self.assertTrue(health.pop("snapshot_git_name_error"))
+        with agent.ledger(folder) as db:
+            agent.editor_event(root, db, snapshot)
+            self.assertNotIn("git_user_name_error", agent.state(db, "editor"))
+            agent.save(db, "snapshot_git_name_error", True)
+            snapshot["observed_at"] += 600
+            agent.editor_event(root, db, snapshot, host_sample={"git_user_name": "后来的名字"})
+            queued = db.execute("SELECT payload FROM outbox ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+            data = json.loads(queued)["data"]
+            self.assertNotIn("git_user_name", data)
+            self.assertEqual(data["git_user_name_error"], "timeout")
+        with patch.object(agent, "REPORT_SERVER", self.url), patch.object(agent, "automatic_report_health", return_value=health):
+            agent.work(root, folder, "", single=True)
+        with agent.ledger(folder) as db:
+            self.assertEqual(db.execute("SELECT payload FROM outbox WHERE error='server-upgrade-required'").fetchone()[0], queued)
+            db.execute("UPDATE outbox SET ready_at=0")
+        with patch.object(agent, "REPORT_SERVER", self.url):
+            agent.work(root, folder, "", single=True)
+        project = self.database.overview(14)["workspaces"][0]["project_id"]
+        latest, old = self.database.project_detail(project)["snapshots"]
+        self.assertEqual(latest["diagnosis"]["reporter"], "Git 名称查询超时")
+        self.assertIn("reporter", latest["changed_fields"])
+        self.assertNotIn("reporter", old["diagnosis"])
+        for extra in ({"git_user_name": "Alice"}, {"git_user_name_error": "private text"},
+                      {"git_user_name_error": []}, {"point_in_time": False}):
+            event = json.loads(queued) | {"id": uuid.uuid4().hex, "data": data | extra}
+            self.assertEqual(self.ingest(event)[0], 400)
 
     def test_identity_reason_changes_and_late_retries_keep_original_evidence(self):
         root, folder = self.fixture_project()

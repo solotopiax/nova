@@ -59,7 +59,7 @@ IAA 计划可按广告类型筛选，包括 `rewarded`（激励视频）、`inte
 
 ## 客户端已有依据与待确认项
 
-1. **收入协议。** Nova 广告包 `com.solotopia.nova.framework.sdk.ad` 已提供 `pb_net_iaa_report.proto`。发送端用 `PbNetIAAReportReq` 构造请求，`iaa.price_usd` 传美元金额，广告示例配置的命令名为 `AdRevenueReport`。IAP 包文档也将 `pay_success` 列为服务端事件。仍需服务端核对线上 IAA 接收协议与包内版本、字段映射是否一致，以及 IAP 收入从哪一步进入太极、使用哪些消息和字段；其中收入金额取数口径、币种与退款是否冲减已于 2026-12-16 确认（见文末「IAP 收入金额口径」小节），但 IAP 进入太极的具体入口消息/字段、商店回查实收价与三方本币单是否同口径折算仍待核对。[按已安装的 SDK 包定位文档](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
+1. **收入协议。** Nova 广告包 `com.solotopia.nova.framework.sdk.ad` 已提供 `pb_net_iaa_report.proto`。发送端用 `PbNetIAAReportReq` 构造请求，`iaa.price_usd` 传美元金额，广告示例配置的命令名为 `AdRevenueReport`。IAP 包文档也将 `pay_success` 列为服务端事件。仍需服务端核对线上 IAA 接收协议与包内版本、字段映射是否一致，以及 IAP 收入从哪一步进入太极、使用哪些消息和字段；其中收入金额取数口径、币种与退款是否冲减已于 2026-12-16 确认（见文末「IAP 收入金额口径」小节），但 IAP 进入太极的具体入口消息/字段、商店回查实收价仍待核对；三方 H5 订单已确认不进太极 IAP 收入（见文末 2026-12-16 下午补充）。[按已安装的 SDK 包定位文档](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
 2. **跨链路关系（2026-12-09 已确认）。** 太极 S2S 与客户端 Track 插件直报是两条独立链路：太极上报的是运营在管理后台自配的事件，客户端广告 ILRD、IAP 通用埋点走插件另一路。不存在同一笔收入双报后由平台按 transaction_id、订单号或 report_id 跨链路去重的机制，也没有「接太极即关客户端收入直报」的约定；取数各看各的，不混算、不相加。广告协议的 `report_id` 只用于本链路请求重试的按日幂等，不承担跨链路对齐。[客户端一次事件的多个接收方](../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)
 
 平台侧如何验收事件，见 [[RES-007-acquisition-and-analytics-platforms|归因与分析平台]]。核对扣款、履约和商店确认，见 [[RES-008-store-billing-and-release|商店交易确认与上架验收]]。相关接入入口见 [[MOC-SDK|SDK 第三方接入图谱]]。
@@ -97,4 +97,4 @@ IAA 计划可按广告类型筛选，包括 `rewarded`（激励视频）、`inte
 **仍未覆盖，不得当作已确认：**
 
 - 「订单价格」具体是验单上送的商品配表价，还是服务端向 Apple/Google 回查的实收金额；统一美元配价下两者通常一致，多币种、改价或优惠场景才会出现差异。
-- H5 三方支付的本币订单是否写入同一个 `pay_success.nova_price` / `iap_revenue_usd`，以及若入统按什么汇率、在哪个时点（下单/验单/入账）折算。
+- ~~H5 三方支付订单是否入统及折算~~ **2026-12-16 下午已确认：太极 IAP 收入只统计 Google / Apple 原生商店订单，三方 H5 本币单不进入 `iap_revenue_usd` / `pay_success.nova_price` 的 IAP 累计，因此当前不存在本币原值当美元或单独折汇问题。** 三方收款/财务口径归支付订单服务（见 [[RES-014-thirdpay-server-order-lifecycle|RES-014]]）；若未来把 H5 收入纳入太极，属于新增数据源，需另定事件、币种、汇率源与折算时点，以及退款金额口径。

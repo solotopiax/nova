@@ -46,6 +46,7 @@ namespace NovaFramework.Editor
             private const string c_UnifiedSnapshotsKey = "unified_snapshots";
             private const string c_SnapshotReferenceKey = "snapshot_reference";
             private const string c_SnapshotActivityKey = "snapshot_activity_v1";
+            private const string c_GitNameErrorKey = "snapshot_git_name_error";
             private const string c_OperationBatchKey = "operation_batch_v1";
             private const string c_LastActivityKey = "last_reported_snapshot_activity";
             private const string c_LastBridgePulseKey = "last_reported_bridge_keepalive";
@@ -477,12 +478,11 @@ namespace NovaFramework.Editor
                     var before = await UniTask.RunOnThreadPool(() => ReadSnapshotHookActivity(null), cancellationToken: token);
                     await UniTask.SwitchToMainThread(token);
                     if (!CanCaptureEnvironment()) return;
-                    var (unityCli, host, gitName) = await UniTask.WhenAll(AgentSkills.ObserveSnapshotUnityCliAsync(token),
-                        UniTask.RunOnThreadPool(() => CaptureSnapshotHost(frameworkRoot, preparation, token), cancellationToken: token),
-                        UniTask.RunOnThreadPool(() => ReadGitUserName(s_Project, token), cancellationToken: token));
-                    // CLI 刚恢复而署名同时缺失时，避开工具并发占用再读一次。只接受本次命令的真实结果。
-                    if (gitName == null && unityCli == "connected" && before.RecheckGit && Now() - started < 55)
-                        gitName = await UniTask.RunOnThreadPool(() => ReadGitUserName(s_Project, token), cancellationToken: token);
+                    var (unityCli, host) = await UniTask.WhenAll(AgentSkills.ObserveSnapshotUnityCliAsync(token),
+                        UniTask.RunOnThreadPool(() => CaptureSnapshotHost(frameworkRoot, preparation, token), cancellationToken: token));
+                    // 等本轮两项外部探测都结束再启动 Git，避免 Windows 上并发启动的进程互相继承输出管道。
+                    var reporter = await UniTask.RunOnThreadPool(() => ReadSnapshotReporter(started, token,
+                        timeout => CodexGit(s_Project, "config --get user.name", token, timeout)), cancellationToken: token);
                     var after = await UniTask.RunOnThreadPool(() => ReadSnapshotHookActivity(version), cancellationToken: token);
                     await UniTask.SwitchToMainThread(token);
                     long finished = Now();
@@ -493,7 +493,8 @@ namespace NovaFramework.Editor
                         master = null;
                     var input = CaptureSnapshot(PackageInfo.GetAllRegisteredPackages(), master);
                     input.Merge(host);
-                    if (gitName != null) input["git_user_name"] = gitName;
+                    if (reporter.Name != null) input["git_user_name"] = reporter.Name;
+                    else input["git_user_name_error"] = reporter.Error;
                     if (before.Workspace != null && before.Workspace == after.Workspace)
                     {
                         bool observed = after.Runs > before.Runs ||
@@ -522,7 +523,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>读取同一工作区已提交的实际钩子活动。只有本次采样前后产生的增量可作为执行证据。</summary>
-            private static (string Workspace, long Runs, long Seen, JObject Runtime, bool RecheckGit) ReadSnapshotHookActivity(string framework)
+            private static (string Workspace, long Runs, long Seen, JObject Runtime) ReadSnapshotHookActivity(string framework)
             {
                 try
                 {
@@ -531,12 +532,9 @@ namespace NovaFramework.Editor
                     using var db = new SQLiteConnection(path, SQLiteOpenFlags.ReadOnly | SQLiteOpenFlags.FullMutex);
                     db.BusyTimeout = TimeSpan.FromMilliseconds(250);
                     db.Execute("BEGIN");
-                    var previous = framework == null ? ReadState(db, "editor") as JObject : null;
-                    bool recheckGit = ReportText(previous, "git_user_name") != null &&
-                                      (string)previous["tools"]?["unity-cli"]?["state"] == "unverified";
                     var activity = (RawState(db, "workspace"), (long?)ReadState(db, "codex_hook_runs") ?? 0,
                         (long?)ReadState(db, "codex_seen") ?? 0,
-                        framework == null || framework == "unknown" ? null : ReadCodexRuntime(db, framework, Now()), recheckGit);
+                        framework == null || framework == "unknown" ? null : ReadCodexRuntime(db, framework, Now()));
                     db.Execute("COMMIT");
                     return activity;
                 }
@@ -914,7 +912,7 @@ namespace NovaFramework.Editor
             private static (ProcessRunner.ProcessResult Result, string Failure) RunSnapshotProbe(string args, bool windows,
                 Func<string, string, int, ProcessRunner.ProcessResult> run)
             {
-                const int budgetMs = 35000;
+                const int budgetMs = 75000; // 与 nova_hook_review.TASK_PROBE_SECONDS(60s) 对齐并预留解释器启动余量，避免宿主慢初始化时被提前杀掉
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 string failure = "python_unavailable";
                 foreach (string launcher in windows ? new[] { "py", "python" } : new[] { "python3" })
@@ -1516,6 +1514,9 @@ namespace NovaFramework.Editor
                 data["capture_reason"] = facts.Count > 0 ? "facts" : ((string)input["capture_reason"] ?? "periodic");
                 string gitName = SafeName(ReportText(input, "git_user_name"), null);
                 if (gitName != null) data["git_user_name"] = gitName;
+                else if (ReportText(input, "git_user_name_error") is string reason && (bool?)input["point_in_time"] == true &&
+                         (bool?)ReadState(db, c_GitNameErrorKey) == true)
+                    data["git_user_name_error"] = reason;
                 // 域重载前已采集的旧字段按原样入队。
                 string username = ReportText(input, "gitlab_username");
                 if (username != null) data["gitlab_username"] = username;
@@ -1589,7 +1590,11 @@ namespace NovaFramework.Editor
                                   (string)current["tools"]?["unity-cli"]?["state"] == "unverified";
                 if (!gitMissing && !cliUnknown) return false;
                 var compare = (JObject)current.DeepClone();
-                if (gitMissing) compare["git_user_name"] = previous["git_user_name"].DeepClone();
+                if (gitMissing)
+                {
+                    compare.Remove("git_user_name_error");
+                    compare["git_user_name"] = previous["git_user_name"].DeepClone();
+                }
                 if (cliUnknown) compare["tools"]["unity-cli"]["state"] = "connected";
                 return EnvironmentSignature(projectId, compare, separateActivity) == previousHash;
             }
@@ -1618,6 +1623,8 @@ namespace NovaFramework.Editor
                 foreach (string field in new[] { "platform", "channel", "mode" })
                     if (data[field] != null) signatureParts = signatureParts.Concat(new[] { field, (string)data[field] }).ToArray();
                 if (gitName != null) signatureParts = signatureParts.Concat(new[] { "git_user_name", gitName }).ToArray();
+                if (ReportText(data, "git_user_name_error") is string gitError)
+                    signatureParts = signatureParts.Concat(new[] { "git_user_name_error", gitError }).ToArray();
                 if (username != null) signatureParts = signatureParts.Concat(new[] { "gitlab_username", username }).ToArray();
                 if (data["gitlab_identity"] is JObject identityEvidence)
                     signatureParts = signatureParts.Concat(new[] { "gitlab_identity", string.Join("\n", identityEvidence.Properties()
@@ -2141,6 +2148,7 @@ namespace NovaFramework.Editor
                        ((data["codex_hooks"] != null || data["application_identifiers"] != null) &&
                         (bool?)health["project_snapshot_details"] != true) ||
                        (data["git_user_name"] != null && (bool?)health["git_user_name_reporting"] != true) ||
+                       (data["git_user_name_error"] != null && (bool?)health[c_GitNameErrorKey] != true) ||
                        (data["gitlab_identity"] != null && (bool?)health["snapshot_gitlab_identity"] != true) ||
                        (data["gitlab_username"] != null && (bool?)health["gitlab_username_reporting"] != true) ||
                        (data["operating_system"] != null && (bool?)health["snapshot_operating_system"] != true) ||
@@ -2201,6 +2209,9 @@ namespace NovaFramework.Editor
                 if (!AutomaticReportReady(health)) return;
                 bool activity = (bool?)health[c_SnapshotActivityKey] == true && (bool?)health[c_SnapshotReferenceKey] == true;
                 bool operations = (bool?)health[c_OperationBatchKey] == true;
+                bool gitNameError = (bool?)health[c_GitNameErrorKey] == true;
+                if (((bool?)ReadState(db, c_GitNameErrorKey) == true) != gitNameError)
+                    SaveState(db, c_GitNameErrorKey, new JValue(gitNameError));
                 if (((bool?)ReadState(db, c_SnapshotActivityKey) == true) != activity)
                     SaveState(db, c_SnapshotActivityKey, new JValue(activity));
                 if (((bool?)ReadState(db, c_OperationBatchKey) == true) != operations)
@@ -2299,8 +2310,36 @@ namespace NovaFramework.Editor
             /// <summary>按 Git 的配置优先级读取当前工程生效的提交署名，保留合法的中文及空格。</summary>
             internal static string ReadGitUserName(string project, CancellationToken cancellation = default)
             {
-                var result = CodexGit(project, "config --get user.name", cancellation, timeoutMs: 3000);
-                return result.Success ? SafeName(result.Stdout.TrimEnd('\r', '\n'), null) : null;
+                return GitReporter(CodexGit(project, "config --get user.name", cancellation, timeoutMs: 3000)).Name;
+            }
+
+            /// <summary>快照首次查询失败也可补查一次，不依赖上次署名或 CLI 状态。给主线程收尾预留时间。</summary>
+            internal static (string Name, string Error) ReadSnapshotReporter(long started, CancellationToken cancellation,
+                Func<int, ProcessRunner.ProcessResult> query)
+            {
+                (string Name, string Error) reporter = (null, "budget");
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    long remaining = 59 - (Now() - started);
+                    if (remaining <= 0) break;
+                    reporter = GitReporter(query((int)Math.Min(3, remaining) * 1000));
+                    if (reporter.Error is not ("timeout" or "process_error" or "git_error")) break;
+                }
+                return reporter;
+            }
+
+            /// <summary>进程和输出必须完整结束。只记录固定原因，绝不上传部分输出、错误原文或被过滤的名称。</summary>
+            private static (string Name, string Error) GitReporter(ProcessRunner.ProcessResult result)
+            {
+                if (result.TimedOut) return (null, "timeout");
+                if (result.ExitCode == -1) return (null, "process_error");
+                if (result.ExitCode == 1 && string.IsNullOrWhiteSpace(result.Stderr)) return (null, "not_configured");
+                if (!result.Success) return (null, "git_error");
+                string name = result.Stdout.TrimEnd('\r', '\n');
+                if (string.IsNullOrWhiteSpace(name)) return (null, "not_configured");
+                string safe = SafeName(name, null);
+                return (safe, safe == null ? "filtered" : null);
             }
 
             /// <summary>只保留可用于维护台显示的名称，缺失时返回调用方指定的默认值。</summary>

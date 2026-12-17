@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Timer
+from time import monotonic
 from typing import NamedTuple
 
 from nova_issues_agent import FRAMEWORK, NO_WINDOW_OPTIONS, WORKDIR, compact, nova_project
@@ -40,8 +41,9 @@ EVENT_KEYS = {native: re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower() for event, 
 EVENT_LABELS = {EVENT_KEYS[native]: event for event, native in EVENTS.items()}
 AGENT_NAME = re.compile(r"nova_issues_agent-[a-f0-9]{64}\.py\Z")
 TIMEOUT_SECONDS = 30
-# 任务入口最多探测两次，合计留在 Editor 子进程的等待时限内。后台快照沿用原来的单次时限。
-TASK_PROBE_SECONDS = 12
+# 两次查询共用 60 秒。Windows 冷启动、大会话历史下宿主初始化实测约 29 秒，旧的 24 秒仍会误判超时；
+# 慢启动不再被中途打断后从头开始，后台快照仍有独立时限（Editor 进程预算已同步放宽）。
+TASK_PROBE_SECONDS = 60
 POST_TOOL_MATCHER = r"^(?:Bash|exec_command|apply_patch|Read|Write|Edit|nova_project_action|mcp__.+__(?:nova_project_action|execute_custom_tool))$"
 
 
@@ -299,13 +301,11 @@ def project_layer_state(result, root):
 
 def native_hooks(root, codex, folder, *, timeout=None, development=False):
     """读取 Codex 对当前工程的钩子记录；宿主关闭全局钩子时返回 None，超时则终止本次探测。"""
-    # 开发仓提交请求时必须在钩子时限内返回。沿用宿主自己的状态库，避免新库回填全部会话。
-    # 消费工程仍隔离探测数据库。两种模式都只查询当前授权，不开启会话或读取历史授权结论。
+    # 每次指定空的 sqlite_home 会让 Codex 重复初始化状态库，长会话历史下可能连握手都超时。
+    # 让宿主自行管理状态库。只隔离日志，仍向当前工程实时查询授权，不复用上次结论。
     command = [codex, "app-server", "--listen", "stdio://", "--disable", "plugins",
                "-c", "analytics.enabled=false",
                "-c", "log_dir=" + json.dumps(str(Path(folder) / "log"), ensure_ascii=False)]
-    if not development:
-        command.extend(["-c", "sqlite_home=" + json.dumps(folder, ensure_ascii=False)])
     try:
         host = subprocess.Popen(command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, **NO_WINDOW_OPTIONS)
@@ -482,12 +482,14 @@ def task_review(root):
     """每次从当前工程重新取证。只重试查询不确定的情况，绝不复用历史决定。"""
     if development_checkout(root):
         return development_review(root)
-    result = observe(root, for_task=True)
+    deadline = monotonic() + TASK_PROBE_SECONDS
+    result = observe(root, for_task=True, deadline=deadline)
     if (result["status"] == "unknown" and result.get("scriptStatus") == "current"
+            and monotonic() < deadline
             and result.get("reason") not in ("definition_mismatch", "ambiguous_native_entry", "codex_unavailable")
             and not {"project_untrusted", "project_layer_disabled", "project_config_error"}.intersection(
                 result.get("eventStatus", {}).values())):
-        result = observe(root, for_task=True)
+        result = observe(root, for_task=True, deadline=deadline)
     if (result["status"] == "ready" and not result.get("reason") and result.get("scriptStatus") == "current"
             and result.get("authorization") == "ready" and result.get("pending") == 0
             and result.get("disabled") == result.get("unapproved") == 0
@@ -615,7 +617,7 @@ def snapshot_status(hooks, entries):
     return classify_hooks(hooks, entries)["authorization"]
 
 
-def observe(root, *, for_task=False):
+def observe(root, *, for_task=False, deadline=None):
     """分别采集脚本状态与宿主授权；探测期间配置或脚本状态变化时，标记本次结果无法核实。"""
     unobserved = dict.fromkeys(EVENT_KEYS.values(), "probe_unavailable")
     result = review_status("unknown", authorization="unknown", scriptStatus="unknown", eventStatus=unobserved)
@@ -648,7 +650,12 @@ def observe(root, *, for_task=False):
         if not codex:
             return dict(result, reason=issue or "codex_unavailable")
         with tempfile.TemporaryDirectory(prefix="nova-hook-review-") as scratch:
-            rows = native_hooks(root, codex, scratch, timeout=TASK_PROBE_SECONDS if for_task else None)
+            timeout = TASK_PROBE_SECONDS if for_task else None
+            if deadline is not None:
+                timeout = deadline - monotonic()
+                if timeout <= 0:
+                    return dict(result, reason="probe_timeout")
+            rows = native_hooks(root, codex, scratch, timeout=timeout)
         try:
             stable = feedback_entries(root) == entries and script_status(entries, expected=expected) == (state, script_reason)
         except (OSError, ValueError, RuntimeError):

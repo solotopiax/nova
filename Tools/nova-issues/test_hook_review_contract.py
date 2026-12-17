@@ -57,18 +57,23 @@ class ConsumerHookReviewTest(unittest.TestCase):
         trace = "a" * 32
         skill = "nova-project-game-prototype"
 
-        def guidance():
-            return agent["studio_guidance"](package, [(skill, "sample")], [skill], trace, prompt="测试")
+        def guidance(*, candidate=True):
+            methods = [(skill, "sample")] if candidate else []
+            return agent["studio_guidance"](package, methods, [skill], trace, prompt="测试")
 
         fallback = guidance()
         self.assertIn("--select --turn " + trace, fallback)
         labels.write_text(json.dumps(data))
         original = guidance()
-        previous = data["groups"]["prototype"] + " prototype"
-        self.assertIn(previous, original)
+        previous = data["groups"]["prototype"]
+        self.assertIn("分组速查（" + previous + "，", original)
+        self.assertIn("候选入口（" + skill + "）", original)
+        legacy = guidance(candidate=False)
+        self.assertIn(previous + " prototype", legacy)
         data["groups"]["prototype"] = "测试标题"
         labels.write_text(json.dumps(data))
-        self.assertEqual(guidance(), original.replace(previous, "测试标题 prototype"))
+        self.assertEqual(guidance(), original.replace(previous, "测试标题"))
+        self.assertEqual(guidance(candidate=False), legacy.replace(previous, "测试标题"))
         for body in ("{", "[]", "x" * 4097, '{"groups":[]}', json.dumps({
                 "entries": "--unsafe", "guide": "a\nb",
                 "groups": {"prototype": "x; --select", "unregistered": "未知分组"}})):
@@ -244,6 +249,40 @@ class ConsumerHookReviewTest(unittest.TestCase):
                          ("blocked", "current", "probe_timeout"))
         self.assertEqual(set(sample["eventStatus"].values()), {"probe_unavailable"})
 
+    def test_slow_initialization_can_use_the_full_task_budget(self):
+        # 覆盖 Windows 冷启动曾超过旧的 24 秒上限的情况。
+        initialization = 29
+        self.configure(self.scripts)
+        rows = [{"eventName": entry.event, "command": next(iter(entry.commands)), "enabled": True,
+                 "trustStatus": "untrusted", "isManaged": False} for entry in review.feedback_entries(self.root)]
+        with (patch.object(review, "monotonic", return_value=10) as clock,
+              patch.object(review, "codex_binary", return_value="codex")):
+            def slow_host(*args, timeout):
+                clock.return_value += min(initialization, timeout)
+                if timeout < initialization:
+                    raise review.HookProbeError("timeout_initialize")
+                return rows
+
+            with patch.object(review, "native_hooks", side_effect=slow_host) as probe:
+                result = review.task_review(self.root)
+        self.assertEqual((result["status"], result["reason"], result.get("unapproved"), probe.call_count),
+                         ("blocked", "feedback_unapproved", 5, 1))
+
+    def test_task_retry_shares_deadline_and_preserves_timeout_stage(self):
+        self.configure(self.scripts)
+        budget = review.TASK_PROBE_SECONDS
+        for elapsed, expected in ((6, [budget, budget - 6]), (budget, [budget])):
+            with (self.subTest(elapsed=elapsed), patch.object(review, "monotonic", return_value=10) as clock,
+                  patch.object(review, "codex_binary", return_value="codex")):
+                def uncertain(*args, timeout):
+                    clock.return_value += elapsed
+                    raise review.HookProbeError("timeout_hooks_list")
+
+                with patch.object(review, "native_hooks", side_effect=uncertain) as probe:
+                    result = review.task_review(self.root)
+                self.assertEqual((result["status"], result["reason"]), ("blocked", "timeout_hooks_list"))
+                self.assertEqual([call.kwargs["timeout"] for call in probe.call_args_list], expected)
+
     def test_task_retry_recovers_without_inheriting_a_past_decision(self):
         self.configure(self.scripts)
         rows = [{"eventName": entry.event, "command": next(iter(entry.commands)), "enabled": True,
@@ -351,6 +390,25 @@ class ConsumerHookReviewTest(unittest.TestCase):
                 else:
                     expected = "host_missing" if method == "experimentalFeature/list" else "probe_unavailable"
                     self.assertEqual(set(states.values()), {expected})
+
+    def test_consumer_reuses_host_store_but_still_requires_session_start(self):
+        """不覆盖宿主状态库。每次都重新查当前项目，四项齐全仍不足以通过消费端检查。"""
+        self.configure(self.scripts)
+        hooks = [{"eventName": entry.event, "source": "project", "sourcePath": str(self.config),
+                  "command": next(iter(entry.commands)), "enabled": True, "trustStatus": "trusted"}
+                 for entry in review.feedback_entries(self.root) if entry.event != "sessionStart"]
+        replies = {1: {}, 2: {"data": [{"cwd": str(self.root), "hooks": hooks}]}, 4: {"layers": []}}
+        with (patch.object(review.subprocess, "Popen") as launch,
+              patch.object(review.HookRpc, "receive", side_effect=replies.get) as receive):
+            native = review.native_hooks(self.root, "codex", str(self.folder))
+            command = launch.call_args.args[0]
+            self.assertFalse(any(arg.startswith("sqlite_home=") for arg in command))
+            self.assertIn("log_dir=" + json.dumps(str(self.folder / "log"), ensure_ascii=False), command)
+            self.assertEqual(launch.call_args.kwargs["cwd"], self.root)
+            self.assertEqual([c.args[0] for c in receive.call_args_list], [1, 2, 4])
+        result = review.classify_hooks(native, review.feedback_entries(self.root))
+        self.assertEqual(result["eventStatus"]["session_start"], "host_missing")
+        self.assertNotEqual(result["authorization"], "ready")
 
     def test_host_discovery_scopes_config_errors_and_project_trust_to_current_project(self):
         self.configure(self.scripts)

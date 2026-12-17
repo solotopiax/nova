@@ -150,27 +150,32 @@ def _events(db, beats, projects, since, until):
                    "baseline": stamp < since}
 
 
-def report(monitor, days, *, project="", team="", framework="", external=False):
-    """先限定可见项目，再按上报版本汇总。未选版本时保留原有跨版统计。"""
-    if framework and framework != studio_metrics.UNKNOWN_FRAMEWORK and framework not in studio_catalog.SUPPORTED_VERSIONS:
+def report(monitor, days, *, project="", projects=(), team="", framework="", frameworks=(), external=False):
+    """先取可见项目与团队筛选的交集，外部凭据始终只能查看指定的单个项目。"""
+    if external and (not project or projects):
+        return None
+    selected = set(projects)
+    if project:
+        selected.add(project)
+    if any(v != studio_metrics.UNKNOWN_FRAMEWORK and v not in studio_catalog.SUPPORTED_VERSIONS
+           for v in (*frameworks, framework) if v):
         raise InvalidInput("请选择制作体系列表中的 Nova 版本。")
     until = int(time.time())
     since = compact_usage.window_start(until, days)
     with monitor.database.connect() as db, closing(monitor.connect()) as beats:
         db.execute("BEGIN")
         beats.execute("BEGIN")
-        projects = list(map(dict, db.execute("""SELECT id,name,team FROM projects WHERE screened=0
-            AND (:project='' OR id=:project) AND (:team='' OR team=:team OR (:team='__unclaimed__' AND team=''))
-            ORDER BY name,id""", {"project": project, "team": team})))
-        if project and not projects:
+        visible = list(map(dict, db.execute("""SELECT id,name,team FROM projects WHERE screened=0
+            AND (:ids IS NULL OR id IN (SELECT value FROM json_each(:ids)))
+            AND (:team='' OR team=:team OR (:team='__unclaimed__' AND team=''))
+            ORDER BY name,id""", {"ids": json.dumps(sorted(selected)) if selected else None, "team": team})))
+        if selected and not visible:
             return None
-        result = studio_metrics.summarize(projects, _events(db, beats, projects, since, until), since, until,
-                                          framework=framework)
+        result = studio_metrics.summarize(visible, _events(db, beats, visible, since, until), since, until,
+                                          framework=framework, frameworks=frameworks)
     if not external:
         return result
     # 对外按白名单重建响应。即使维护台以后新增内部字段，也不会下发工作区、团队或跨组信息。
-    if not project or len(projects) != 1:
-        return None
     tip = ("请结合任务交付记录核对实际使用情况。入口查阅次数不代表采用。"
            if result["observable"] else "当前缺少可比的制作结果。可在项目内核实版本与观测授权。")
     fields = ("category", "reads", "selected", "executed", "delivered")

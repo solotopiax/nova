@@ -4,6 +4,8 @@ from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
+import os
+import re
 import runpy
 import shlex
 import shutil
@@ -25,6 +27,7 @@ def run_lookup(script, *arguments, text=True, cwd=None):
         cwd=cwd or script.parent.parent,
         capture_output=True,
         text=text,
+        encoding="utf-8" if text and script.name == LOOKUP.name else None,
         check=False,
     )
 
@@ -103,6 +106,26 @@ class StudioLookupTests(unittest.TestCase):
                         with self.assertRaises(SystemExit) as error:
                             main()
                         self.assertEqual(error.exception.code, 2)
+
+    def test_discovery_descriptions_distinguish_related_workflows_in_their_own_group(self):
+        """宿主首次发现入口时就能分清容易混淆的目标，简介只推荐该组可自然选用的方法。"""
+        agents = LOOKUP.parents[3]
+        groups = json.loads((LOOKUP.parents[1] / "references/studio-intents.json").read_bytes())
+        required = {
+            "art-audio-content": {"asset-audit", "content-audit"},
+            "design-balance": {"balance-check"},
+            "qa-testing": {"qa-plan", "regression-suite", "test-evidence-review", "test-flakiness"},
+            "sprint-planning": {"estimate", "sprint-plan"},
+        }
+        workflows = {name for group in groups.values() for name in group}
+        for group, entries in groups.items():
+            with self.subTest(group=group):
+                skill = agents / "Skills" / ("nova-project-game-" + group) / "SKILL.md"
+                header = skill.read_text(encoding="utf-8").split("---", 2)[1]
+                description = next(line for line in header.splitlines() if line.startswith("description:"))
+                names = set(re.findall(r"[A-Za-z][A-Za-z0-9-]*", description)) & workflows
+                self.assertTrue(required.get(group, set()) <= names)
+                self.assertFalse(names - {name for name, cues in entries.items() if cues})
 
     def test_workflow_lookup_options_match_every_entry_and_task(self):
         """普通选用和本地选用共用脚本，所有入口和任务都应给出脚本支持的同一组参数。"""
@@ -390,6 +413,26 @@ class StudioLookupTests(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 methods = tools["studio_candidates"](agents, prompt)
                 self.assertEqual(methods[0][1] if methods else None, first)
+
+    def test_spoken_work_requests_need_a_goal_beyond_the_subject(self):
+        """已有工时再分工、整理表格、查隐患等任务按实际交付内容区分。"""
+        agents = LOOKUP.parents[3]
+        tools = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for prompt, expected in (
+                ("过场那组帧图占了半个包，引用窗口里全是空白。帮我分清哪些能扔，哪些是剧情播到那儿才临时找的。", "asset-audit"),
+                ("把回放方案的比较表按第一列排序，别重新做技术判断。", None),
+                ("程序每天下午能给我三个小时，美术周三才到。周五验收前做完六个换皮关有戏吗，给个有把握的区间。", "estimate"),
+                ("六个换皮关的工时都有了，程序每天下午在，美术周三才到。按这周每个人每天能做的事拆开，留出验收时间。", "sprint-plan"),
+                ("每日奖励的自动用例，自己跑一百回没事，跟在切账号后面十回能红三回，替我找出是谁把状态留到了下一条。", "test-flakiness"),
+                ("更新修了重复扣体力，还把挑战次数从两次提到三次。帮我写一版给玩家看的更新说明，别出现内部编号。", "patch-notes"),
+                ("战斗结算开始允许跳过动画了。请挑出以后发每个包都得再跑的几条，写上各自应该看到什么。", "regression-suite"),
+                ("看一下结算模块 RewardPanel.cs，查查哪里可能多发奖励，按风险从高到低给意见，不用动代码。", "code-review"),
+                ("部门代码里查查审批风险", None),
+                ("看看用例单跑怎么把血条变红", None),
+                ("这些图片里角色能丢哪些东西？", None)):
+            with self.subTest(prompt=prompt):
+                methods = tools["studio_candidates"](agents, prompt)
+                self.assertEqual(methods[0][1] if methods else None, expected)
 
     def test_suggestions_respect_intent_boundaries_and_explicit_workflows(self):
         """直接用独立回调脚本验证只读候选、拒绝、多目标、被引用的指令和跨句背景。"""
@@ -893,6 +936,27 @@ class StudioLookupTests(unittest.TestCase):
                 ("改成每天只送一次，牵连到哪些系统和界面，要跟着改哪些用例？", "propagate-design-change")):
             self.assertEqual([k for _, k in api["studio_candidates"](agents, text)][:1], [name])
 
+    def test_installed_rules_fit_the_reader_after_crlf_conversion(self):
+        """Windows 检出转换换行后，不能因超出字节上限导致整份规则被忽略。"""
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            installed = Path(directory).resolve()
+            skill = Path("Skills/nova-project-game-art-audio-content/SKILL.md")
+            (installed / skill).parent.mkdir(parents=True)
+            shutil.copyfile(agents / skill, installed / skill)
+            for relative, limit in ((api["STUDIO_INTENTS"], api["STUDIO_INTENT_BYTES"]),
+                                    (api["STUDIO_OPERATIONS"], api["STUDIO_OPERATIONS_BYTES"])):
+                path = installed / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                text = (agents / relative).read_text(encoding="utf-8")
+                path.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+                self.assertLessEqual(path.stat().st_size, limit, path.name)
+                self.assertEqual(api["read_json"](path, limit), json.loads(text))
+            self.assertTrue(api["studio_document_operations"](installed))
+            methods = api["studio_candidates"](installed, "过场的帧图，看引用分清哪些能扔。")
+            self.assertEqual(methods[0][1] if methods else None, "asset-audit")
+
     def test_document_operations_are_literal_optional_and_read_from_the_same_package(self):
         """普通操作随包变动即可生效。不运行表达式，旧包、异常数据或重定向不替换默认判断。"""
         tools = runpy.run_path(str(LOOKUP.parents[3] / "Tools/nova_issues_agent.py"))
@@ -1223,6 +1287,33 @@ class SelectionTurnTests(unittest.TestCase):
             self.assertEqual([r["operation"] for r in rows if r["stage"] == "entry"], [second])
             self.assertFalse(any(r["stage"] == "execute" for r in rows))
         self.assertEqual([(r["asset_id"], r["stage"]) for r in self.rows()], [("qa-plan", "select")])
+
+    def test_windows_pipe_encoding_preserves_menu_and_local_entry_evidence(self):
+        """模拟两种管道编码，按宿主读取 UTF-8 回显并核对本轮入口。"""
+        skill = "nova-project-game-design-balance"
+        shutil.copytree(LOOKUP.parents[2] / skill, self.lookup.parents[2] / skill)
+        args = ["balance-check", "--kind", "workflows", "--local-only", "--with-skill", "--select", "--turn", self.turn]
+        script = str(self.lookup.relative_to(self.root)).replace("/", "\\")
+        command = f'py -3 -B "{script}" ' + " ".join(args)
+        for encoding in ("cp936", "cp1252"):
+            with self.subTest(encoding=encoding), patch.dict(os.environ, PYTHONIOENCODING=encoding):
+                menu = run_lookup(LOOKUP, "--menu", "design-balance", "--with-basics", text=False)
+                self.assertEqual(menu.returncode, 0, menu.stderr)
+                self.assertIn("制作方法速查", menu.stdout.decode("utf-8"))
+                guide = run_lookup(self.lookup, *args, cwd=self.root, text=False)
+                self.assertEqual(guide.returncode, 0, guide.stderr)
+                output = guide.stdout.decode("utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+                event = dict(tool_name="exec_command", tool_use_id="local-" + encoding, cwd=str(self.root),
+                             tool_input={"cmd": command}, tool_response={"exit_code": 0, "output": output})
+                with self.agent.ledger(self.folder) as db:
+                    paths, method = self.agent.observed_studio_guide(
+                        self.root, db, event, command, self.version, self.turn)
+                    self.assertEqual(paths, [str(self.lookup.parents[2] / skill / "SKILL.md")])
+                    self.assertIsNone(method)
+                    event["tool_response"]["output"] = output[:len(output) // 2]
+                    self.assertEqual(self.agent.observed_studio_guide(
+                        self.root, db, event, command, self.version, self.turn), ([], None))
+        self.assertEqual(self.rows(), [])
 
     def test_local_only_proves_entry_but_never_sends_selection_even_when_enabled(self):
         """选择本地模式后，即使已授权，查询命令与回执也都不能登记方法选用。"""

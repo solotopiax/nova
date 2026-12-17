@@ -170,3 +170,7 @@ descrip
 MAX 渠道订阅 `MaxSdkCallbacks.Rewarded.OnAdReceivedRewardEvent`。当前展示匹配时，`OnRVReceivedReward` 记录收到奖励回调，关闭该激励视频时再把本次结果带入 `AdResult.RewardGranted`。业务按本次展示幂等发奖。曝光收入（ILRD）只用于计收入；重复或迟到的收入回调不改变奖励资格。可在 MAX 包内的 `MaxAdPlugin.Callbacks.cs` 和 `MaxAdPlugin.RV.cs` 核对订阅与关闭结果。
 
 广告接入团队确认，截至 2026-12-07，所述单机休闲项目采用客户端奖励回调，未接 MAX 的服务端奖励回调；团队当时未报告实际刷奖案例。这一实践的范围是虚拟软通货奖励。报价与版位选择见 [[RES-015-max-mediation-and-ad-unit-delivery|MAX 分档及配置下发]]。
+
+## 2026-12-16 · 展示量与收入统计以 ILRD 为权威口径
+
+广告数据口径确认：数据与运营侧的广告展示量、收入以 ILRD（MAX 变现收益回调 / MAX 后台；历史 Solar 笔记记作 `max_ilrd`）为权威来源；客户端 show result 埋点主要用于实时调试与漏斗分析，不进入结算与收入统计口径。展示、收益（ILRD）、激励奖励是三条相互独立的回调，ILRD 只用于收入统计，不能用来推导发奖资格（见上节奖励回调边界）。各 ADN 收益/展示回调差异与过滤规则本次未展开，等接入具体网络或对账出现差异时带具体 ADN、字段与 case 再确认。

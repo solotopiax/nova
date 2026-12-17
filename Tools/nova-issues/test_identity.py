@@ -88,6 +88,73 @@ class IdentityTest(unittest.TestCase):
         self.assertEqual(status, expected, result)
         return result
 
+    def test_create_team_without_members_or_projects(self):
+        """建组无需先改归属，空白、重复和未授权请求都不新增。"""
+        path = "/api/maintainer/identity/team"
+        for headers, expected in [(self.reader, 401), (self.session | {"X-Nova-CSRF": ""}, 403)]:
+            self.assertEqual(self.http.http(path, {"name": "新组"}, headers)[0], expected)
+        self.post("identity/team", {"name": "   "}, 400)
+        self.post("identity/team", {"name": "x" * 101}, 400)
+        team = self.post("identity/team", {"name": "  新组  "}, 201)
+        self.post("identity/team", {"name": "新组"}, 409)
+        row, = [t for t in self.roster()["teams"] if t["name"] == "新组"]
+        self.assertEqual((row["id"], row["members"], row["projects"]), (team["id"], [], []))
+        self.snapshot(self.a, self.one, "Alice")
+        self.assign("Alice", "新组")
+        self.assertEqual(self.roster()["members"][0]["team_id"], team["id"])
+
+    def test_member_alias_preserves_identity_inference_and_old_clients(self):
+        """别名只影响展示。旧请求、同名别名、并发修改与清空均按原成员区分。"""
+        self.snapshot(self.a, self.one, "Alice")
+        self.usage(self.a, self.one)
+        before, = self.roster()["members"]
+        change = dict(id=before["id"], previous_reporter="Alice", previous_role="", role="", previous_team="QA",
+                      team="QA", previous_alias="", alias="  小明  ")
+        self.post("identity/member", change | {"previous_reporter": "Bob"}, 409)
+        self.post("identity/member", change | {"alias": "x" * 101}, 400)
+        self.post("identity/member", {k:v for k,v in change.items() if k != "previous_alias"}, 400)
+        self.post("identity/member", change)
+        self.post("identity/member", change | {"alias": "另一人", "team": "L组"}, 409)
+        self.remove("member", before, 409)
+        member, = self.roster()["members"]
+        self.assertEqual((member["alias"], member["reporter"], member["team"], member["source"]),
+                         ("小明", "Alice", "QA", "inferred"))
+        self.assertNotIn("alias", self.read("members")[0])
+        self.monitor.patrol()
+        row, = self.http.http("/api/maintainer/projects/project-a/activity", headers=self.session)[1]["workspaces"]
+        self.assertEqual((row["alias"], row["reporter"], row["development_calls"]), ("小明", "Alice", 1))
+        self.snapshot(self.b, self.two, "Alice")
+        self.assertEqual(self.roster()["members"][0]["source"], "unclaimed")
+        self.assign("Alice", "L组", "程序")
+        self.assertEqual(self.roster()["members"][0]["alias"], "小明")
+        self.snapshot(self.a, self.three, "Bob")
+        bob = next(m for m in self.roster()["members"] if m["reporter"] == "Bob")
+        self.post("identity/member", change | {"id": bob["id"], "previous_reporter": "Bob", "role": "美术"})
+        self.assertEqual([m["alias"] for m in self.roster()["members"]], ["小明", "小明"])
+        self.post("identity/member", change | {"previous_alias": "小明", "alias": "", "team": "L组",
+                  "previous_team": "L组", "previous_role": "程序", "role": "程序"})
+        self.assertEqual([(m["reporter"], m["alias"]) for m in self.roster()["members"]], [("Alice", ""), ("Bob", "小明")])
+
+    def test_version20_alias_migration_restart_and_history_reset(self):
+        """升级只补空别名；只写过别名的成员在清理历史后仍保留人工信息。"""
+        self.snapshot(self.a, self.one, "Alice")
+        with self.db.connect() as db:
+            db.execute("DROP VIEW visible_members")
+            db.execute("ALTER TABLE members DROP COLUMN alias")
+            db.execute(identity.VISIBLE_MEMBERS.replace("(m.source='manual' OR m.alias!='')", "m.source='manual'"))
+            db.execute("PRAGMA user_version=20")
+        upgraded = database.Database(self.db.path)
+        row, = self.roster()["members"]
+        self.assertEqual((row["alias"], row["reporter"], row["team"]), ("", "Alice", "QA"))
+        self.post("identity/member", dict(id=row["id"], team="QA", previous_team="QA", role="", previous_role="",
+                                         previous_reporter="Alice", alias="小明", previous_alias=""))
+        upgraded.reset_history()
+        with database.Database(self.db.path).connect() as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 21)
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+            row, = identity.management(db)["members"]
+            self.assertEqual((row["alias"], row["source"], row["team"]), ("小明", "unclaimed", ""))
+
     def test_team_delete_detaches_only_confirmed_links_and_preserves_roles_and_reports(self):
         self.snapshot(self.a, self.one, "Alice")
         self.assign("Alice", "QA", "程序")
@@ -230,7 +297,7 @@ class IdentityTest(unittest.TestCase):
             db.execute("PRAGMA user_version=19")
         for _ in range(2):
             with database.Database(self.db.path).connect() as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 20)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 21)
                 workspace, = identity.directory(db)["workspaces"]
                 self.assertEqual((workspace["binding_paused"], workspace["manual_reporter"],
                                   workspace["evidence"][0]["samples"]), (0, "访客", 1))
@@ -258,7 +325,7 @@ class IdentityTest(unittest.TestCase):
             old = database.Database(path)
             self.assertTrue(old.authorize_project("old", "keep"))
             with old.connect() as db:
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 20)
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 21)
                 self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM teams").fetchone()[0], 1)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM project_module_history").fetchone()[0], 1)

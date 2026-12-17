@@ -6,7 +6,7 @@ import re
 import time
 
 import studio_catalog
-from snapshot_reasons import REVIEW_CAUSES, SCRIPT_CAUSES
+from snapshot_reasons import GIT_NAME_ERRORS, REVIEW_CAUSES, SCRIPT_CAUSES
 
 
 class InvalidInput(ValueError):
@@ -201,7 +201,7 @@ def validate_snapshot(data):
     """接收环境快照；schema=2 时同一份记录还携带工程实施终态与自上次快照以来的事实。"""
     obj(data, ("framework", "unity", "packages", "tools", "coverage"),
         ("platform", "channel", "mode", "enabled", "coordinate_source", "application_identifiers", "codex_hooks",
-         "git_user_name", "gitlab_username", "operating_system", "editor_framework", "codex_hook_counts",
+         "git_user_name", "git_user_name_error", "gitlab_username", "operating_system", "editor_framework", "codex_hook_counts",
          "point_in_time", "codex_hook_review", "codex_hook_script", "capture_started_at", "codex_hook_evidence",
          "codex_hook_events", "codex_runtime", "gitlab_identity",
          "schema", "capture_reason", "implementation", "facts"))
@@ -289,6 +289,10 @@ def validate_snapshot(data):
         validate_codex_runtime(data["codex_runtime"])
     if "operating_system" in data:
         enum(data["operating_system"], ("macos", "windows", "linux"))
+    if "git_user_name_error" in data:
+        if not captured or "git_user_name" in data:
+            raise InvalidInput("仅未取得 Git 名称的现场快照可附带查询失败原因。")
+        enum(data["git_user_name_error"], tuple(GIT_NAME_ERRORS))
     if "git_user_name" in data:
         label(data["git_user_name"], 100)
         if re.search(r"[\x00-\x1f\x7f-\x9f]", data["git_user_name"]):

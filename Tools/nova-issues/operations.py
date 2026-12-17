@@ -36,7 +36,7 @@ READ = {
     "overview": "总览",
     "period-report": "周期报告，支持 days",
     "work-calendar": "工作日历，支持 year",
-    "studio": "制作体系，支持 days、project、team、framework（单个 Nova 版本，__unknown__ 表示版本待核实）",
+    "studio": "制作体系，支持 days、team，重复传 project 或 framework 可多选项目或 Nova 版本，__unknown__ 表示版本待核实",
     "usage": "使用统计",
     "usage-analysis": "使用分析",
     "usage-occurrences": "调用明细",

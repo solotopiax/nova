@@ -125,6 +125,7 @@ class OperationBatchHTTP(unittest.TestCase):
                 self.assertEqual((status, single["issue_id"]), (200, receipt["issue_id"]))
 
     def test_authentication_reference_and_conflict_roll_back_entire_batch(self):
+        self.app.database.issue_notifier = self.app.server.issue_notifier
         stale = self.preparation("table-ready", environment_snapshot_id=uuid4().hex)
         self.assertEqual(self.post(operations=[self.preparation(), stale], shared=[])[0], 412)
         for table in ("automatic_workspaces", "usage_rollups", "usage_rollup_receipts"):
@@ -139,6 +140,7 @@ class OperationBatchHTTP(unittest.TestCase):
         second["data"]["summary"] = "同号不同内容"
         self.assertEqual(self.post(**batch)[0], 409)
         self.assertEqual(self.rows("SELECT COUNT(*) FROM issues"), [(2,)])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM dawei_notifications"), [(2,)])
         self.assertEqual(self.rows("SELECT COUNT(*) FROM reports"), [(2,)])
 
     def test_reject_mixed_operation_types_invalid_indexes_or_unrelated_context(self):

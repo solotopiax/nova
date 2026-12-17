@@ -46,6 +46,70 @@ def item(result, category, name=None):
 
 
 class StudioMetricsTest(unittest.TestCase):
+    def checked_comparison(self, result):
+        """核对每行明细之和，包括沿用能力清单的项目数，再返回原有汇总供独立断言。"""
+        comparison = result["comparison"]
+        categories = {r["category"]: r for r in result["categories"]}
+
+        def checked(row, category=None):
+            """同一项目只列一次，无独立提示或选用的指标不能在明细里伪造零值。"""
+            counts = {k: v for k, v in row.items() if k != "projects"}
+            expected = {k: v for k, v in counts.items() if k != "asset_id"}
+            if category:
+                expected.update({key: categories[category][key] for key in ("adopted", "observable")})
+            projects = row["projects"]
+            self.assertEqual(len(projects), len({p["id"] for p in projects}))
+            for project in projects:
+                self.assertEqual(set(project), {"id", "name", "team"} | set(expected))
+                self.assertIn((project["adopted"], project["observable"]), ((0, 0), (0, 1), (1, 1)))
+            for key, total in expected.items():
+                self.assertEqual(sum(p[key] for p in projects), total, (category, key))
+            return counts
+
+        return dict(directions=[checked(r) for r in comparison["directions"]],
+                    categories={k: checked(r, k) for k, r in comparison["categories"].items()})
+
+    def test_multi_version_project_breakdown_keeps_zero_contributions_and_filter_scope(self):
+        """同名项目、同轮编号、跨版本工作区及旧版活动只按自己的可比口径归属。"""
+        design = "nova-project-game-design-balance"
+        registry = [dict(id=p, name="同名", team=p) for p in "abcd"]
+        events = []
+        for pid in "ab":
+            for version in ("0.7.34", "0.7.35"):
+                params = dict(project=pid, version=version, group="local" if pid == "a" else "unclaimed")
+                events.extend([
+                    asset("watch" + version, "check", "studio", "observation", "enabled", **params),
+                    workflow("hint" + version, "started", design if pid == "a" else "nova-project-development",
+                             reason="prompt-matched", **params),
+                    row("active" + version, "heartbeat", **params),
+                ])
+                if pid == "a":
+                    for stage, outcome in (("select", "confirmed"), ("start", "confirmed"), ("execute", "success")):
+                        events.append(asset(stage + version, "workflow", "balance-check", stage, outcome, **params))
+        events.extend([row("old", "heartbeat", version="0.7.24", project="c"),
+                       row("unknown", "heartbeat", version="private", project="d"),
+                       row("cross", "heartbeat", group="cross-group", version="0.7.35", project="c"),
+                       workflow("cross-hint", "started", design, reason="prompt-matched", group="cross-group",
+                                version="0.7.35", project="c")])
+        versions = ["0.7.35", "0.7.34", "0.7.35"]
+        result = summarize(registry, [*events, *reversed(events)], START, START + DAY, frameworks=versions)
+        self.checked_comparison(result)
+        self.assertEqual(result["framework"], "")
+        self.assertEqual(result["selected_frameworks"], versions[:2])
+        self.assertEqual(result["frameworks"], ["0.7.35", "0.7.34", "0.7.24", "__unknown__"])
+        self.assertEqual(result["active"], 2)
+        rows = result["comparison"]["directions"]
+        sample = next(row for row in rows if row["asset_id"] == design)
+        self.assertEqual(sample["projects"], [
+            dict(registry[0], submissions=2, dedicated=2, observed=2, selected=2, started=2, observable=1, adopted=1),
+            dict(registry[1], submissions=2, dedicated=0, observed=0, selected=0, started=0, observable=1, adopted=0),
+        ])
+        self.assertEqual(result["comparison"]["categories"]["workflow"]["projects"], sample["projects"])
+        mixed = summarize(registry, events, START, START + DAY, frameworks=["__unknown__", "0.7.24"])
+        self.assertEqual([p["id"] for p in mixed["projects"]], ["c", "d"])
+        self.assertEqual(mixed["gaps"]["unknown_version"], 1)
+        self.assertTrue(all(not r["projects"] for r in mixed["comparison"]["directions"]))
+
     def test_version_filters_activity_catalog_trends_and_audit_before_aggregation(self):
         """同一工作区升级前后的证据只进对应版本，选项仍可切回其他版本。"""
         projects = [dict(id=p, name=p, team="一组") for p in ("a", "b")]
@@ -305,7 +369,7 @@ class StudioMetricsTest(unittest.TestCase):
             asset("prior", "workflow", "design-review", "execute", "success", version="0.7.34"),
             asset("early", "workflow", "qa-plan", "execute", "success", version="0.7.32", project="c"),
         ])
-        result = report(*reversed(events), *events)["comparison"]
+        result = self.checked_comparison(report(*reversed(events), *events))
         directions = {r["asset_id"]: r for r in result["directions"]}
         self.assertEqual(len(directions), 9)
         self.assertEqual(directions[design], dict(asset_id=design, submissions=5, dedicated=2, observed=1,
@@ -338,7 +402,7 @@ class StudioMetricsTest(unittest.TestCase):
         for event in events:
             event["data"]["framework"] = "0.7.35"
         events[6]["observed_at"] += 1
-        categories = report(*events)["comparison"]["categories"]
+        categories = self.checked_comparison(report(*events))["categories"]
         self.assertEqual(categories["genre"], dict(observed=1, selected=1, started=1))
         self.assertEqual(categories["role"], dict(observed=1, selected=1, started=0))
         self.assertEqual(categories["template"], dict(observed=1, selected=1, started=0))
@@ -347,7 +411,7 @@ class StudioMetricsTest(unittest.TestCase):
         events.extend([asset("right", "role", "ai-programmer", "deliver", "accepted", version="0.7.35"),
                        asset("second", "role", "ai-programmer", "deliver", "accepted", version="0.7.35")])
         events[9]["data"]["outcome"] = "applicable"
-        categories = report(*reversed(events))["comparison"]["categories"]
+        categories = self.checked_comparison(report(*reversed(events)))["categories"]
         for key in ("role", "template", "review"):
             self.assertEqual(categories[key], dict(observed=1, selected=1, started=1))
 
@@ -369,7 +433,7 @@ class StudioMetricsTest(unittest.TestCase):
         self.assertEqual((rows[design]["observed"], rows[design]["selected"]), (0, 0))
         self.assertEqual((rows[qa]["observed"], rows[qa]["selected"], rows[qa]["started"]), (1, 1, 0))
         with patch.dict(studio_catalog._WORKFLOW_SKILLS, {version: {}}):
-            unknown = {r["asset_id"]: r for r in report(*events)["comparison"]["directions"]}
+            unknown = {r["asset_id"]: r for r in self.checked_comparison(report(*events))["directions"]}
         self.assertEqual(unknown[qa], dict(asset_id=qa, submissions=1, dedicated=1, observed=0, selected=0,
                                           started=0, observable=0, adopted=0))
 

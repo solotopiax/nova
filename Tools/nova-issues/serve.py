@@ -38,6 +38,7 @@ from database import (
     Conflict, Database, EnrollmentLimit, SnapshotReferenceError,
 )
 from maintenance import DatabaseMaintenance, DiskCleanupBusy, backup, database_file_status, error_code, error_location, service_log
+from issue_notifications import IssueNotifier, retry_unconfirmed
 from report_time import beijing_day
 from monitor import LATEST_FRAMEWORK_PACKAGE, REPORTING_DEFECTS, Monitor
 from diagnostic_export import ExportError, write_diagnostics
@@ -100,7 +101,7 @@ def runtime_revision(assets=None, descriptions=None, modules=None, notes=None):
     digest = hashlib.sha256()
     for name in ("serve.py", "operations.py", "monitor.py", "patrol_rules.py", "patrol_report.py", "patrol_versions.py", "version_health.py", "report_time.py", "identity.py", "database.py", "maintenance.py", "capacity_monitor.py", "project_diagnostics.py", "diagnostic_export.py",
                  "work_calendar.py", "calendar_update.py", "heartbeat_store.py", "protocol.py", "snapshot_reasons.py", "compact_usage.py", "registries.py", "usage_analysis.py", "automation_diagnostics.py", "workflow_improvements.py",
-                 "compilation_review.py", "studio.py", "studio_catalog.py", "studio_metrics.py", "studio-catalog.json", "studio-events.json"):
+                 "compilation_review.py", "issue_notifications.py", "studio.py", "studio_catalog.py", "studio_metrics.py", "studio-catalog.json", "studio-events.json"):
         digest.update(hashlib.sha256((ROOT / name).read_bytes()).digest())
     if assets is None:
         assets = load_web_assets()
@@ -293,6 +294,7 @@ class NovaIssuesServer(HTTPServer):
         self.framework_notes = version_health.release_notes(version_health.CHANGELOG)
         self.revision = runtime_revision(self.assets, self.usage_descriptions, self.usage_modules, self.framework_notes)
         self.maintenance = DatabaseMaintenance(database)
+        self.issue_notifier = IssueNotifier(database)
         self.monitor = Monitor(database, self.maintenance.monitor_path,
                                latest_framework=self.latest_framework_version, framework_releases=self.framework_releases)
         self._latest_framework_cache = (None, 0.0, None)
@@ -383,6 +385,7 @@ class NovaIssuesServer(HTTPServer):
         self.monitor.close()
         self.maintenance.close()
         self.pool.shutdown()
+        self.issue_notifier.close()
         self.registry_versions.close()
 
 
@@ -590,8 +593,9 @@ class Handler(BaseHTTPRequestHandler):
                              "last_patrol_at": self.server.monitor.last_patrol,
                              "last_full_patrol_at": self.server.monitor.metrics["full_at"],
                              "patrol_error": self.server.monitor.last_error,
+                             "dawei_notifications": self.server.issue_notifier.status(),
                              "automatic_reporting": automatic, "codex_telemetry": True, "compiler_context": True,
-                             "project_snapshot_details": True, "git_user_name_reporting": True,
+                             "project_snapshot_details": True, "git_user_name_reporting": True, "snapshot_git_name_error": True,
                              "gitlab_username_reporting": True, "snapshot_gitlab_identity": True,
                              "gitlab_ssh_host": self.server.gitlab_ssh_host if automatic else "",
                              "snapshot_operating_system": True, "snapshot_version_and_hook_counts": True,
@@ -994,6 +998,12 @@ class Handler(BaseHTTPRequestHandler):
                 result = identity.management(connection)
             self.reply(200, result)
             return
+        if method == "POST" and path == "identity/team":
+            name = label(obj(self.body(), ("name",))["name"], 100)
+            with db.connect() as connection:
+                result = identity.create_team(connection, name, Conflict)
+            self.reply(201, result)
+            return
         if method == "DELETE" and (match := re.fullmatch(r"identity/(team|member|workspace|cross-group)", path)):
             data = self.body()
             with db.connect() as connection:
@@ -1002,14 +1012,22 @@ class Handler(BaseHTTPRequestHandler):
             self.project_update(result)
             return
         if method == "POST" and path == "identity/member":
-            data = obj(self.body(), ("id", "team", "role", "previous_team", "previous_role"), ("previous_reporter",))
+            # 维护台改别名要同时确认原署名和原别名。沿用远程维护目录原有的写入范围。
+            optional = ("previous_reporter",) if self.remote_action else ("previous_reporter", "alias", "previous_alias")
+            data = obj(self.body(), ("id", "team", "role", "previous_team", "previous_role"), optional)
+            alias = previous_alias = None
+            if "alias" in data or "previous_alias" in data:
+                if not {"previous_reporter", "alias", "previous_alias"} <= data.keys():
+                    raise InvalidInput("修改别名时请同时提供原署名和原别名。")
+                alias = label(data["alias"], 100, empty=True)
+                previous_alias = label(data["previous_alias"], 100, empty=True)
             with db.connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 result = identity.assign_member(
                     connection, int_range(data["id"], 1, 2**63 - 1), label(data["team"], 100, empty=True),
                     enum(data["role"], ("", *identity.ROLES)), label(data["previous_team"], 100, empty=True),
                     enum(data["previous_role"], ("", *identity.ROLES)), actor, Conflict,
-                    previous_reporter=data.get("previous_reporter"))
+                    previous_reporter=data.get("previous_reporter"), alias=alias, previous_alias=previous_alias)
             self.project_update(result)
             return
         if method == "POST" and path == "identity/workspace":
@@ -1114,16 +1132,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if method == "GET" and path == "studio":
             query = parse_qs(url.query)
-            version = query.get("framework", [""])
-            if len(version) != 1:
-                raise InvalidInput("一次只能查看一个 Nova 版本。")
+            # 多选沿用同名参数；旧页面的单值请求仍按同一路径统计。
+            projects = [key(value) for value in query.get("project", [])]
             period = query.get("days", ["30"])[0]
             if len(period) > 3 or not period.isdecimal():
                 raise InvalidInput("时间范围无效。")
-            project = key(query["project"][0]) if "project" in query else ""
             team = label(query["team"][0], 100) if "team" in query else ""
             self.reply_found(studio.report(self.server.monitor, int_range(int(period), 1, RECENT_REPORT_DAYS),
-                                           project=project, team=team, framework=version[0]))
+                                           projects=projects, team=team, frameworks=query.get("framework", [])))
             return
         if method == "GET" and path in ("changes", "page"):
             query = parse_qs(url.query)
@@ -1382,6 +1398,8 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "data")
     parser.add_argument("--accounts", type=Path, default=ROOT / ".local" / "accounts.json")
+    parser.add_argument("--dawei-webhook-file", type=Path, help="大为 Webhook 私有文件，默认读取账号文件同目录的 dawei-webhook")
+    parser.add_argument("--retry-dawei", metavar="消息编号", help="核实飞书未收到后，将提交结果未知的通知重新排队")
     parser.add_argument("--init-accounts", action="store_true")
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--tls-cert", type=Path)
@@ -1401,6 +1419,13 @@ def main():
             stage = "手动备份"
             backup(db_path, args.backup)
             print("数据库备份完成。")
+            return 0
+        if args.retry_dawei:
+            stage = "大为通知重新排队"
+            if not db_path.is_file() or not retry_unconfirmed(Database(db_path), args.retry_dawei):
+                print("未找到待确认的通知，没有重新排队。", file=sys.stderr)
+                return 1
+            print("已按原消息编号重新排队，由已启用通知的服务发送。")
             return 0
         # 从终端、CI 或 launchd 继承的信号掩码可能屏蔽停止信号；服务启动时主动解除。
         try:
@@ -1431,6 +1456,7 @@ def main():
                 stage = "启动后台维护线程"
                 server.maintenance.start()
                 server.monitor.start()
+                server.issue_notifier.start(args.dawei_webhook_file or args.accounts.with_name("dawei-webhook"))
                 service_log(f"nova-issues-server listening on {server.server_address[0]}:{server.server_port} "
                             f"revision={server.revision[:12]}", sys.stdout)
                 stage = "处理服务请求"
