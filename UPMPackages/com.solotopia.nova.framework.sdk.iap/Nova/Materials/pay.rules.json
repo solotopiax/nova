@@ -1,0 +1,82 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.iap",
+  "moduleId": "pay",
+  "contractRevision": 1,
+  "displayName": "支付配置",
+  "kind": "pay",
+  "platforms": ["Android", "iOS", "WebGL"],
+  "global": false,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.IAP.Runtime.IAPPluginConfig"
+  },
+  "fields": [],
+  "productSchema": {
+    "type": "object",
+    "properties": {
+      "platform": {
+        "enum": ["共用", "Android", "iOS", "WebGL", "all"]
+      },
+      "channel": {
+        "enum": ["all", "Official", "Google", "Apple", "WeChat", "TikTok", "Alipay"]
+      },
+      "tableId": {
+        "type": "string",
+        "pattern": "^\\+?[0-9]+$"
+      },
+      "name": {
+        "type": "string"
+      },
+      "productId": {
+        "type": "string"
+      },
+      "thirdProductId": {
+        "type": "string"
+      },
+      "type": {
+        "enum": ["Consumable", "NonConsumable", "Subscription"]
+      },
+      "subscriptionGroup": {
+        "type": "string"
+      },
+      "price": {
+        "type": "string",
+        "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+      },
+      "currency": {
+        "enum": [
+          "AED", "AFN", "ALL", "AMD", "AOA", "ARS", "AUD", "AWG", "AZN", "BAM", "BBD", "BDT",
+          "BHD", "BIF", "BMD", "BND", "BOB", "BOV", "BRL", "BSD", "BTN", "BWP", "BYN", "BZD",
+          "CAD", "CDF", "CHE", "CHF", "CHW", "CLF", "CLP", "CNY", "COP", "COU", "CRC", "CUP",
+          "CVE", "CZK", "DJF", "DKK", "DOP", "DZD", "EGP", "ERN", "ETB", "EUR", "FJD", "FKP",
+          "GBP", "GEL", "GHS", "GIP", "GMD", "GNF", "GTQ", "GYD", "HKD", "HNL", "HTG", "HUF",
+          "IDR", "ILS", "INR", "IQD", "IRR", "ISK", "JMD", "JOD", "JPY", "KES", "KGS", "KHR",
+          "KMF", "KPW", "KRW", "KWD", "KYD", "KZT", "LAK", "LBP", "LKR", "LRD", "LSL", "LYD",
+          "MAD", "MDL", "MGA", "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR", "MWK", "MXN",
+          "MXV", "MYR", "MZN", "NAD", "NGN", "NIO", "NOK", "NPR", "NZD", "OMR", "PAB", "PEN",
+          "PGK", "PHP", "PKR", "PLN", "PYG", "QAR", "RON", "RSD", "RUB", "RWF", "SAR", "SBD",
+          "SCR", "SDG", "SEK", "SGD", "SHP", "SLE", "SOS", "SRD", "SSP", "STN", "SVC", "SYP",
+          "SZL", "THB", "TJS", "TMT", "TND", "TOP", "TRY", "TTD", "TWD", "TZS", "UAH", "UGX",
+          "USD", "USN", "UYI", "UYU", "UYW", "UZS", "VED", "VES", "VND", "VUV", "WST", "XAD",
+          "XAF", "XAG", "XAU", "XBA", "XBB", "XBC", "XBD", "XCD", "XCG", "XDR", "XOF", "XPD",
+          "XPF", "XPT", "XSU", "XTS", "XUA", "XXX", "YER", "ZAR", "ZMW", "ZWG"
+        ]
+      },
+      "remark": {
+        "type": "string"
+      },
+      "store": {
+        "enum": ["auto", "mobile", "thirdpay", "both", "channel"]
+      }
+    },
+    "required": ["platform", "channel", "tableId", "name", "productId", "thirdProductId", "type", "subscriptionGroup", "price", "currency", "remark", "store"],
+    "additionalProperties": false
+  },
+  "paymentPlatforms": {
+    "mobile": ["Android", "iOS"],
+    "thirdpay": ["Android", "iOS"],
+    "both": ["Android", "iOS"],
+    "channel": ["Android", "iOS", "WebGL"]
+  }
+}

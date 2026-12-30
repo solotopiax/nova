@@ -19,6 +19,11 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
     public abstract partial class AdChannelPluginBase
     {
         /// <summary>
+        /// 在渠道初始化前绑定本聚合使用的广告隐私许可。
+        /// </summary>
+        internal void SetPrivacyFlow(IAdPrivacyFlow privacyFlow) => m_PrivacyFlow = privacyFlow;
+
+        /// <summary>
         /// 保留旧注册入口，每个真实ID作为独立单ID组累加；重复ID保持跳过兼容。
         /// </summary>
         /// <param name="format">广告格式。</param>
@@ -81,6 +86,11 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
             long roundId = unit.Group.RoundId;
             try
             {
+                if (!CanUseAdSdk)
+                {
+                    RaiseAdLoadFailed(BuildLoadFailure(format, unit.PlacementId, -13, "当前隐私状态暂不可请求广告。"));
+                    return;
+                }
                 await OnRequestAsync(format, unit.PlacementId, ct);
             }
             catch (OperationCanceledException)
@@ -162,7 +172,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         private AdUnit PickBestReadyUnit(AdFormat format)
         {
             RequireAdMainThread();
-            if (m_IsDisposed || !IsChannelInitialized || m_AdConfigFailures.ContainsKey(format) || !m_AdUnits.TryGetValue(format, out var units)) return null;
+            if (!CanUseAdSdk || m_IsDisposed || !IsChannelInitialized || m_AdConfigFailures.ContainsKey(format) || !m_AdUnits.TryGetValue(format, out var units)) return null;
             AdUnit best = null;
             string bannerPlacementId = format == AdFormat.Banner ? GetBannerControlPlacementId() : null;
             foreach (var unit in units)

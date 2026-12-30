@@ -131,6 +131,62 @@ def infer(db, member=None):
         invalidate(db)
 
 
+def observe_setting(db, project, workspace, stamp, field, value):
+    """分平台采信现场值。空字段名专指产品名，其他字段名是快照中使用的构建平台。"""
+    prior = db.execute("""SELECT value,observed_at FROM workspace_settings
+                          WHERE project_id=? AND workspace=? AND field=?""", (project, workspace, field)).fetchone()
+    if prior and stamp <= prior["observed_at"]:
+        return False
+    current = db.execute("""SELECT value,previous_value,observed_at FROM project_settings
+                            WHERE project_id=? AND field=?""", (project, field)).fetchone()
+    # 同秒竞争或迟到的设置不能覆盖现值，也不能耗掉一次变更。若下一轮仍是新值，再按新时间确认。
+    if current and stamp <= current["observed_at"] and value != current["value"]:
+        return False
+    db.execute("""INSERT INTO workspace_settings VALUES(?,?,?,?,?)
+                  ON CONFLICT(project_id,workspace,field) DO UPDATE SET
+                  value=excluded.value,observed_at=excluded.observed_at""", (project, workspace, field, value, stamp))
+    if current:
+        if value == current["value"]:
+            db.execute("UPDATE project_settings SET observed_at=? WHERE project_id=? AND field=? AND observed_at<?",
+                       (stamp, project, field, stamp))
+            return False
+        # 旧副本持续发来的未变值不能把新设置改回去。回到上一个值需要看见当前副本实际改过设置。
+        if (prior and prior["value"] == value) or (not prior and value == current["previous_value"]):
+            return False
+    previous = current["value"] if current else None
+    if not field:
+        if not current:
+            previous = db.execute("SELECT name FROM projects WHERE id=?", (project,)).fetchone()[0]
+        db.execute("UPDATE projects SET name=? WHERE id=? AND name!=?", (value, project, value))
+    db.execute("""INSERT INTO project_settings VALUES(?,?,?,?,?)
+                  ON CONFLICT(project_id,field) DO UPDATE SET value=excluded.value,
+                  previous_value=excluded.previous_value,observed_at=excluded.observed_at""",
+               (project, field, value, previous, stamp))
+    return True
+
+
+def observe_profile(db, project, workspace, stamp, data):
+    """保留设备冲突，不把一个工作区历史重复分摊。只有自动登记的工作区能更新工程显示信息。"""
+    device = data.get("device_id")
+    changed = False
+    if device:
+        # 缺行表示从未采到，空值表示同一工作区已出现不同标识，此后不按单台设备展示。
+        changed = db.execute("""INSERT INTO workspace_devices VALUES(?,?,?)
+            ON CONFLICT(project_id,workspace) DO UPDATE SET device_id=NULL
+            WHERE device_id!=excluded.device_id""", (project, workspace, device)).rowcount > 0
+    name = data.get("project_name")
+    identifiers = data.get("application_identifiers") or {}
+    if (name or identifiers) and db.execute("""SELECT 1 FROM automatic_workspaces
+            WHERE workspace=? AND project_id=?""", (workspace, project)).fetchone():
+        if name:
+            observe_setting(db, project, workspace, stamp, "", name.strip())
+        for platform, identifier in identifiers.items():
+            changed |= observe_setting(db, project, workspace, stamp, platform, identifier)
+    # 名称变化已有项目触发器。设备和包名没有普通报告，只有可见变化才通知已打开的维护台。
+    if changed:
+        db.execute("UPDATE dashboard_clock SET revision=revision+1,projects=projects+1 WHERE id=1")
+
+
 def observe(db, project, workspace, stamp, *, kind="", data=None, samples=1, refresh=True):
     """同一写事务累计工作区事实。非署名事件不参与成员推导，多个不同署名自动降级待确认。"""
     data = data or {}
@@ -159,6 +215,8 @@ def observe(db, project, workspace, stamp, *, kind="", data=None, samples=1, ref
     # 项目与工作区共用发生时间。先到的新记录不能被补传的旧事件覆盖。
     db.execute("""UPDATE projects SET last_seen=? WHERE id=? AND (last_seen IS NULL OR last_seen<?)""",
                (stamp, project, stamp))
+    if kind == "heartbeat":
+        observe_profile(db, project, workspace, stamp, data)
     reporter = (reporter or "").strip()
     if not reporter or reporter.casefold() == "unknown":
         return
@@ -229,7 +287,7 @@ def sync_heartbeats(database, monitor):
     while True:
         with database.connect() as db:
             start = db.execute("SELECT heartbeat_id FROM identity_sync WHERE id=1").fetchone()[0]
-            rows = monitor.execute("""SELECT id,project,workspace,observed_at,reporter,os
+            rows = monitor.execute("""SELECT id,project,workspace,observed_at,reporter,os,profile
                                       FROM heartbeat_identity WHERE id>? ORDER BY id LIMIT 500""", (start,)).fetchall()
             if rows:
                 db.execute("BEGIN IMMEDIATE")
@@ -237,8 +295,10 @@ def sync_heartbeats(database, monitor):
                     continue
                 for row in rows:
                     if db.execute("SELECT 1 FROM projects WHERE id=?", (row["project"],)).fetchone():
+                        data = json.loads(row["profile"]) if row["profile"] else {}
+                        data.update(reporter=row["reporter"], os=row["os"])
                         observe(db, row["project"], row["workspace"], row["observed_at"],
-                                kind="heartbeat", data=dict(row), refresh=len(rows) == 1)
+                                kind="heartbeat", data=data, refresh=len(rows) == 1)
                 if len(rows) > 1:
                     infer(db)
                     invalidate(db)
@@ -502,9 +562,12 @@ def project_activity(db, project, now):
             SELECT workspace,SUM(development) AS development,SUM(plays) AS plays,MAX(used) AS last_used
             FROM activity GROUP BY workspace
         )
-        SELECT w.workspace,w.reporter,m.alias,w.member_team,w.classification,w.last_seen,
+        SELECT w.workspace,w.reporter,m.alias,w.resolved_id AS member_id,w.member_team,w.classification,w.last_seen,
+               w.os,substr(d.device_id,1,32) AS device_id,
+               (d.workspace IS NOT NULL AND d.device_id IS NULL) AS device_conflict,
                COALESCE(t.development,0) AS development_calls,COALESCE(t.plays,0) AS play_calls,t.last_used
         FROM workspace_identity w LEFT JOIN totals t USING(workspace) LEFT JOIN members m ON m.id=w.resolved_id
+        LEFT JOIN workspace_devices d ON d.project_id=w.project_id AND d.workspace=w.workspace
         WHERE w.project_id=:project AND (w.last_seen>=:since OR t.workspace IS NOT NULL)
         ORDER BY t.last_used DESC,w.last_seen DESC,w.workspace""",
         {"project": project, "now": now, "since": now - 30 * 86400, "day": window_start(now, 30)})]

@@ -179,7 +179,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// 读取 AOT 元数据 DLL 列表，检查 Assets/link.xml 是否包含每个条目的保留项，缺失则追加。
+            /// 按 AOT 元数据 DLL 列表补齐当前坐标的 link.xml，仅在写回后刷新资源供后续裁剪使用。
             /// </summary>
             /// <param name="aotEntries">AOT 元数据 DLL 条目列表（主配置视图，使用 AssetLocation 生成 link.xml 保留名）。</param>
             private static void ValidateAndPatchLinkXml(IReadOnlyList<DllMasterAssetEntry> aotEntries)
@@ -241,8 +241,12 @@ namespace NovaFramework.Editor
                 if (patched || justCreated)
                 {
                     XmlWriterSettings writerSettings = new XmlWriterSettings { Indent = true, IndentChars = "  ", OmitXmlDeclaration = false };
-                    using XmlWriter writer = XmlWriter.Create(fullPath, writerSettings);
-                    doc.Save(writer);
+                    using (XmlWriter writer = XmlWriter.Create(fullPath, writerSettings))
+                    {
+                        doc.Save(writer);
+                    }
+
+                    AssetDatabase.Refresh();
                     Log.Debug(LogTag.Editor, "[HybridCLR Pipeline][link.xml] 已写回：{0}", fullPath);
                 }
                 else

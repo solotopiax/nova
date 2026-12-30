@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -16,8 +17,8 @@ import threading
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
-from urllib.parse import quote, unquote, urlparse
+from typing import Any, Callable, NamedTuple
+from urllib.parse import quote, unquote, urlparse, urlsplit
 
 try:
     import fcntl
@@ -148,6 +149,18 @@ class NovaSkillsError(RuntimeError):
     """表示无法在不越权或不覆盖用户内容的前提下继续执行。"""
 
 
+class StudioBindingError(NovaSkillsError):
+    """制作包来源需回 PlugPals 复核，与个人授权无关。"""
+
+
+class FrameworkBindingError(NovaSkillsError):
+    """已选工程入口与当前 Framework 来源或链接不一致，保留登记并停止推荐。"""
+
+
+class ClosedEntryConflictError(NovaSkillsError):
+    """已核实关闭选择，但工程根还有同名入口或链接。不能据此判定归属。"""
+
+
 def _is_managed_skill_id(skill_id: object) -> bool:
     """判断 id 是否属于 Nova 可以声明所有权的项目组 Skill 命名空间。"""
     return (
@@ -245,21 +258,37 @@ def _find_descendant_symlink(directory: Path) -> Path | None:
     return None
 
 
-def _tree_hash(directory: Path) -> str:
+def _tree_hash(directory: Path, *, check_time: Callable[[], None] | None = None,
+               cleanup: dict[Path, bytes | None] | None = None) -> str:
     """计算目录内常规文件的稳定内容哈希，用于检测受管副本漂移。"""
-    symlink = _find_descendant_symlink(directory)
-    if symlink is not None:
-        raise NovaSkillsError(f"目录包含不允许的软链：{symlink}")
     digest = hashlib.sha256()
-    files = [
-        (candidate.relative_to(directory).as_posix().encode("utf-8"), candidate)
-        for candidate in directory.rglob("*")
-        if candidate.is_file()
-    ]
+    files = []
+    for candidate in directory.rglob("*"):
+        if check_time:
+            check_time()
+        if _is_link_or_junction(candidate):
+            raise NovaSkillsError(f"目录包含不允许的软链：{candidate}")
+        if candidate.is_file():
+            files.append((candidate.relative_to(directory).as_posix().encode("utf-8"), candidate))
+        elif cleanup is not None and candidate.is_dir():
+            cleanup[candidate] = None
     for relative_path, path in sorted(files, key=lambda item: item[0]):
+        if check_time:
+            check_time()
         digest.update(relative_path)
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        if cleanup is not None:
+            # 仅最终清理保留参与摘要的字节，普通检查仍按块读取。
+            content = path.read_bytes()
+            cleanup[path] = content
+            digest.update(content)
+            digest.update(b"\0")
+            continue
+        with path.open("rb") as stream:
+            while chunk := stream.read(128 * 1024):
+                if check_time:
+                    check_time()
+                digest.update(chunk)
         digest.update(b"\0")
     return digest.hexdigest()
 
@@ -269,7 +298,8 @@ def _file_hash(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _project_markdown(data: bytes, source_file: Path, target_file: Path, agents_root: Path) -> bytes:
+def _project_markdown(data: bytes, source_file: Path, target_file: Path, agents_root: Path,
+                      *, link_root: Path | None = None) -> bytes:
     """按最终投影位置重定位同包链接，保留 Skill 内引用、代码示例、标题和 URL 后缀。"""
     if source_file.suffix.lower() not in {".md", ".markdown"}:
         return data
@@ -310,7 +340,9 @@ def _project_markdown(data: bytes, source_file: Path, target_file: Path, agents_
         if resolved.is_relative_to(skills_root):
             return match.group(0)
         try:
-            relative = os.path.relpath(resolved, target_file.parent).replace(os.sep, "/")
+            # 发布校验可指定固定缓存坐标，仅用于计算链接。文件边界、存在性仍以上方真实包为准。
+            location = resolved if link_root is None else link_root / resolved.relative_to(framework_root)
+            relative = os.path.relpath(location, target_file.parent).replace(os.sep, "/")
         except ValueError as exc:
             raise NovaSkillsError("Framework 与 Skill 投影必须位于可用相对路径互达的位置") from exc
         # Path 会去掉目录尾分隔符；显式保留原链接的目录形式，与 C# 的最终字节保持一致。
@@ -325,18 +357,25 @@ def _project_markdown(data: bytes, source_file: Path, target_file: Path, agents_
     return destination_pattern.sub(relocate, content).encode("utf-8")
 
 
-def _projected_tree_hash(source_dir: Path, target_dir: Path, agents_root: Path) -> str:
+def _projected_tree_hash(source_dir: Path, target_dir: Path, agents_root: Path, *,
+                         check_time: Callable[[], None] | None = None, link_root: Path | None = None) -> str:
     """计算最终位置的确定性投影摘要；真源摘要仍独立保存，不与转换产物混同。"""
-    symlink = _find_descendant_symlink(source_dir)
-    if symlink is not None:
-        raise NovaSkillsError(f"目录包含不允许的软链：{symlink}")
     digest = hashlib.sha256()
-    files = [(path.relative_to(source_dir).as_posix().encode("utf-8"), path)
-             for path in source_dir.rglob("*") if path.is_file()]
+    files = []
+    for path in source_dir.rglob("*"):
+        if check_time:
+            check_time()
+        if _is_link_or_junction(path):
+            raise NovaSkillsError(f"目录包含不允许的软链：{path}")
+        if path.is_file():
+            files.append((path.relative_to(source_dir).as_posix().encode("utf-8"), path))
     for relative, source in sorted(files, key=lambda item: item[0]):
+        if check_time:
+            check_time()
         digest.update(relative)
         digest.update(b"\0")
-        digest.update(_project_markdown(source.read_bytes(), source, target_dir / source.relative_to(source_dir), agents_root))
+        digest.update(_project_markdown(source.read_bytes(), source, target_dir / source.relative_to(source_dir),
+                                        agents_root, link_root=link_root))
         digest.update(b"\0")
     return digest.hexdigest()
 
@@ -1946,6 +1985,8 @@ def _validate_transaction(
             ):
                 raise NovaSkillsError(f"受管事务中 {skill_id} 的 previousTargetHash 非法")
             normalized_item["previousTargetHash"] = previous_target_hash
+        if item.keys() != normalized_item.keys():
+            raise NovaSkillsError(f"受管事务 {skill_id} 包含不属于 {action} 的字段")
         normalized_pending.append(normalized_item)
 
     expected_managed = {
@@ -2099,6 +2140,9 @@ def _begin_transaction(
     """将新增/更新内容写入 staging，再原子登记可恢复的全量 reconcile 事务。"""
     transaction_path, staging_root = _transaction_paths(state_path)
     _managed_paths(project_root)
+    # 只用于提前发现明确拒写。实际移动仍可能遇到 ACL、只读挂载或并发权限变化。
+    if target_root.is_dir() and not os.access(target_root, os.W_OK | os.X_OK):
+        raise NovaSkillsError(".agents/skills 不可写或不可进入，已停止新批次。请核对项目目录权限。")
     target_root.mkdir(parents=True, exist_ok=True)
     staging_root.mkdir(parents=True, exist_ok=True)
     _managed_paths(project_root)
@@ -2188,8 +2232,95 @@ def _verify_transaction_projection_binding(
             raise NovaSkillsError("中断事务的 Skill 投影绑定已变化，拒绝恢复失效链接并保留事务现场")
 
 
+def _verify_recovery_files(
+    target_root: Path, staging_dir: Path, pending: list[dict[str, Any]], *, finished: bool
+) -> dict[Path, bytes | None]:
+    """先检查整批目标再移动，清理前复核备份及日志外内容，保留中断后的人工编辑。"""
+    if _is_link_or_junction(staging_dir) or not staging_dir.is_dir():
+        raise NovaSkillsError(f"受管事务 staging 不存在或不是普通目录：{staging_dir}")
+    cleanup: dict[Path, bytes | None] = {staging_dir.parent: None, staging_dir: None} if finished else {}
+    items = {item["id"]: item for item in pending}
+    for group in staging_dir.iterdir():
+        if group.name not in {"new", "backup"} or _is_link_or_junction(group) or not group.is_dir():
+            raise NovaSkillsError(f"事务暂存区存在未登记内容，保留现场：{group}")
+        field = "targetHash" if group.name == "new" else "previousTargetHash"
+        if finished:
+            cleanup[group] = None
+        for directory in group.iterdir():
+            expected = items.get(directory.name, {}).get(field)
+            if (not expected or _is_link_or_junction(directory) or not directory.is_dir()
+                    or (_tree_hash(directory, cleanup=cleanup) if finished else _tree_hash(directory)) != expected):
+                raise NovaSkillsError(f"事务暂存内容或备份已变化，保留现场：{directory}")
+            if finished:
+                cleanup[directory] = None
+
+    for skill_id, item in items.items():
+        target = target_root / skill_id
+        if _is_link_or_junction(target) or (target.exists() and not target.is_dir()):
+            raise NovaSkillsError(f"中断事务目标不是普通目录：{target}")
+        actual = _tree_hash(target) if target.is_dir() else None
+        if actual == item.get("targetHash"):
+            # 删除完成时两者均为空。新增、更新完成时必须等于预期副本。
+            continue
+        # 更新在旧目录移至备份后可以暂时没有目标。
+        between_moves = actual is None and item["action"] == "update"
+        if finished or (not between_moves and actual != item.get("previousTargetHash")):
+            raise NovaSkillsError(f"中断事务目标已变化，保留现场：{target}")
+        backup = staging_dir / "backup" / skill_id
+        if between_moves and not backup.is_dir():
+            raise NovaSkillsError(f"中断更新目标与备份都缺失，无法安全恢复：{skill_id}")
+        if actual is not None and backup.is_dir():
+            raise NovaSkillsError(f"中断事务同时存在旧目标与备份：{skill_id}")
+        if item["action"] != "remove" and not (staging_dir / "new" / skill_id).is_dir():
+            raise NovaSkillsError(f"中断事务缺少待安装内容：{skill_id}")
+    return cleanup
+
+
+def _finish_cleanup(project: Path, journal: Path, transaction: dict[str, Any],
+                    cleanup: dict[Path, bytes | None]) -> None:
+    """只移除末次校验覆盖的条目。共享冲突时逆序补回本次移除项，不覆盖同名内容。"""
+    removed = []
+
+    def check_path(path: Path) -> None:
+        """逐级拒绝链接，尤其不能沿清理期间换入的目录写回。"""
+        current = project
+        for part in path.relative_to(project).parts:
+            current = current / part
+            if _is_link_or_junction(current):
+                raise NovaSkillsError(f"清理路径出现链接，保留事务：{current}")
+
+    try:
+        # 先文件后空目录。发现新增文件时 rmdir 会停止，不递归删除未登记内容。
+        for path in sorted(cleanup, key=lambda p: (cleanup[p] is None, -len(p.parts))):
+            check_path(path)
+            content = cleanup[path]
+            if content is None:
+                path.rmdir()
+            else:
+                if not path.is_file() or path.read_bytes() != content:
+                    raise NovaSkillsError(f"清理期间备份已变化，保留事务：{path}")
+                path.unlink()
+            removed.append(path)
+        _, state = _managed_paths(project)
+        _require_legacy_projection(project)
+        if _read_transaction(journal) != transaction or _read_json(state) != transaction["finalState"]:
+            raise NovaSkillsError("清理期间事务日志或最终登记已变化，保留现场")
+        journal.unlink()
+    except (OSError, NovaSkillsError):
+        for path in reversed(removed):
+            check_path(path)
+            content = cleanup[path]
+            if content is None:
+                path.mkdir()
+            else:
+                with path.open("xb") as stream:
+                    stream.write(content)
+        raise
+
+
 def _resume_transaction(project_root: Path, target_root: Path, state_path: Path, agents_root: Path | None = None) -> bool:
     """续传冻结事务；可解析的同一真源须核对当前链接绑定，包暂缺时仍可恢复旧快照。"""
+    _require_legacy_projection(project_root)
     transaction_path, staging_root = _transaction_paths(state_path)
     if not transaction_path.is_file():
         return False
@@ -2197,10 +2328,6 @@ def _resume_transaction(project_root: Path, target_root: Path, state_path: Path,
     _verify_transaction_projection_binding(project_root, target_root, transaction, agents_root)
     transaction_id = transaction["transactionId"]
     staging_dir = staging_root / transaction_id
-    if _is_link_or_junction(staging_dir) or not staging_dir.is_dir():
-        raise NovaSkillsError(f"受管事务 staging 不存在或不是普通目录：{staging_dir}")
-    if _find_descendant_symlink(staging_dir) is not None:
-        raise NovaSkillsError(f"受管事务 staging 包含软链或 junction：{staging_dir}")
     previous_state = transaction["previousState"]
     final_state = transaction["finalState"]
     current_state = _read_json(state_path) if state_path.is_file() else None
@@ -2208,10 +2335,12 @@ def _resume_transaction(project_root: Path, target_root: Path, state_path: Path,
         raise NovaSkillsError("受管状态已在中断事务期间变化，拒绝覆盖并等待人工处理")
 
     _managed_paths(project_root)
+    _verify_recovery_files(target_root, staging_dir, transaction["pending"], finished=False)
     target_root.mkdir(parents=True, exist_ok=True)
     staged_new_root = staging_dir / "new"
     backup_root = staging_dir / "backup"
     for item in transaction["pending"]:
+        _require_legacy_projection(project_root)
         action_name = item["action"]
         skill_id = item["id"]
         target_dir = target_root / skill_id
@@ -2254,6 +2383,8 @@ def _resume_transaction(project_root: Path, target_root: Path, state_path: Path,
             ):
                 raise NovaSkillsError(f"中断更新备份已变化，拒绝恢复：{backup_skill}")
             if target_dir.exists():
+                if not staged_skill.is_dir() or _tree_hash(staged_skill) != expected_hash:
+                    raise NovaSkillsError(f"中断更新 staging 已变化：{staged_skill}")
                 if backup_skill.exists():
                     raise NovaSkillsError(f"中断更新同时存在旧目标与备份：{skill_id}")
                 backup_root.mkdir(exist_ok=True)
@@ -2290,15 +2421,16 @@ def _resume_transaction(project_root: Path, target_root: Path, state_path: Path,
     latest_state = _read_json(state_path) if state_path.is_file() else None
     if latest_state != current_state and latest_state != final_state:
         raise NovaSkillsError("受管状态在事务完成前发生变化，拒绝覆盖并等待人工处理")
+    # 团队文件可由同步锁之外的进程更新。最后一项移动后和删除备份前分别复核。
+    _require_legacy_projection(project_root)
     if latest_state != final_state:
         _write_json_atomically(state_path, final_state)
     _managed_paths(project_root)
-    transaction_path.unlink()
-    shutil.rmtree(staging_dir)
-    try:
-        staging_root.rmdir()
-    except OSError:
-        pass
+    if _read_transaction(transaction_path) != transaction or _read_json(state_path) != final_state:
+        raise NovaSkillsError("事务日志或最终登记已变化，拒绝清理")
+    cleanup = _verify_recovery_files(target_root, staging_dir, transaction["pending"], finished=True)
+    _require_legacy_projection(project_root)
+    _finish_cleanup(project_root, transaction_path, transaction, cleanup)
     return True
 
 
@@ -2321,6 +2453,7 @@ def _plan_reconcile(
     catalog = load_catalog(agents_root)
     entries = _catalog_entries(catalog)
     target_root, state_path = _managed_paths(project_root)
+    _require_finished_sync(state_path)
     previous_state, managed = _read_state_for_reconcile(state_path)
     final_managed = {skill_id: dict(entry) for skill_id, entry in managed.items()}
     catalog_ids = _catalog_skill_ids(catalog)
@@ -2399,6 +2532,15 @@ def _plan_reconcile(
         final_managed[skill_id] = {"sourceHash": source_hash, "targetHash": expected_target_hash}
         added.append(skill_id)
 
+    # 先看完目录再决定新增，避免新版项目入口排在已删除项之前时绕过保护。
+    # 已退役的旧项走下方移除规则。保留的有效项仍可安全更新。
+    if added and any(item["reason"] == "missing-managed" for item in conflicts):
+        actions = [item for item in actions if item["action"] != "add"]
+        for skill_id in added:
+            del final_managed[skill_id]
+            conflicts.append({"id": skill_id, "reason": "addition-deferred"})
+        added.clear()
+
     for skill_id in sorted(skill_id for skill_id in managed if skill_id not in catalog_id_set):
         target_dir = target_root / skill_id
         existing = managed[skill_id]
@@ -2452,7 +2594,26 @@ def _plan_reconcile(
         "conflicts": conflicts,
         "dryRun": dry_run,
     }
+    _require_legacy_projection(project_root)
+    _require_finished_sync(state_path)
     return target_root, state_path, package, previous_state, final_state, actions, result
+
+
+def _require_finished_sync(state_path: Path) -> None:
+    """仅用于新计划和旧手册读取，已登记事务仍由恢复流程核对。"""
+    transaction, staging = _transaction_paths(state_path)
+    if any(path.exists() or _is_link_or_junction(path) for path in (transaction, staging)):
+        raise NovaSkillsError("技能同步未完成，请保留事务日志和暂存目录，核对原选择与备份")
+
+
+def _require_legacy_projection(project_root: Path) -> None:
+    """已有协作选择时，禁止旧全量桥覆盖入口或恢复历史投影。"""
+    settings = project_root / "ProjectSettings"
+    nova = settings / "Nova"
+    choice = nova / "Collaboration.json"
+    if (any(_is_link_or_junction(item) or (item.exists() and not item.is_dir())
+            for item in (settings, nova)) or _is_link_or_junction(choice) or choice.exists()):
+        raise NovaSkillsError("项目已有协作选择或路径异常，请在 PlugPals 检查，已停止全量同步")
 
 
 def reconcile(
@@ -2460,6 +2621,7 @@ def reconcile(
 ) -> dict[str, Any]:
     """将当前 Framework Catalog 的全部项目组 Skill 安全桥接到消费者 `.agents/skills`。"""
     project_root = Path(project_root).resolve()
+    _require_legacy_projection(project_root)
     _, state_path = _managed_paths(project_root)
     transaction_path, _ = _transaction_paths(state_path)
     if dry_run and transaction_path.is_file():
@@ -2478,6 +2640,7 @@ def reconcile(
         return result
 
     with _projection_sync_lock(project_root):
+        _require_legacy_projection(project_root)
         target_root, current_state_path = _managed_paths(project_root)
         _resume_transaction(project_root, target_root, current_state_path, resolved_agents_root)
         (
@@ -2489,6 +2652,7 @@ def reconcile(
             planned_actions,
             result,
         ) = _plan_reconcile(project_root, resolved_agents_root, dry_run=False)
+        _require_legacy_projection(project_root)
         if not planned_actions:
             _managed_paths(project_root)
             current_state = _read_json(current_state_path) if current_state_path.is_file() else None
@@ -2510,11 +2674,549 @@ def reconcile(
         return result
 
 
+def verified_studio_entries(project_root: Path, agents_root: Path) -> frozenset[str]:
+    """从当前包和受管登记核实可查阅的制作入口，不同步、不读取个人授权或观测状态。"""
+    root = project_root.resolve()
+    _require_legacy_projection(root)
+    if resolve_agents_root(root) != agents_root:
+        raise NovaSkillsError("制作手册与当前工程的 Framework 绑定不同")
+    target_root, state_path = _managed_paths(root)
+    _require_finished_sync(state_path)
+    if not state_path.is_file():
+        raise NovaSkillsError("技能同步未完成")
+    state = _read_managed_state(state_path)
+    catalog_path = agents_root / CATALOG_FILE_NAME
+    if (catalog_path.resolve() != catalog_path or not catalog_path.is_file()
+            or state["catalogHash"] != _file_hash(catalog_path)
+            or state["packageVersion"] != _read_json(agents_root.parent / "package.json").get("version")):
+        raise NovaSkillsError("制作手册的版本或目录已变化")
+    catalog = load_catalog(agents_root)
+    group = catalog.get("capabilityGroups", {}).get("game-studios")
+    manual = "nova-project-development"
+    published = {row["id"] for row in _catalog_entries(catalog) if row["path"] == "Skills/" + row["id"]}
+    if (not isinstance(group, list) or manual not in published or len(set(group)) != len(group)
+            or not set(group) <= published or any(not _is_managed_skill_id(skill) for skill in group)):
+        raise NovaSkillsError("制作入口登记无效")
+
+    def verified(skill: str) -> bool:
+        """先确认所有权，再验证源和投影。旧路径下生成的链接也必须与当前位置相符。"""
+        entry = state["managed"].get(skill)
+        source, target = agents_root / "Skills" / skill, target_root / skill
+        if not entry or source.resolve() != source or target.resolve() != target:
+            return False
+        try:
+            return ((source / "SKILL.md").is_file() and (target / "SKILL.md").is_file()
+                    and _tree_hash(source) == entry["sourceHash"]
+                    and _tree_hash(target) == entry["targetHash"]
+                    and _projected_tree_hash(source, target, agents_root) == entry["targetHash"])
+        except (OSError, NovaSkillsError):
+            return False
+
+    if not verified(manual):
+        raise NovaSkillsError("制作手册入口未登记或内容已变化")
+    visible = frozenset(skill for skill in group if verified(skill))
+    _managed_paths(root)
+    _require_legacy_projection(root)
+    _require_finished_sync(state_path)
+    if (_read_managed_state(state_path) != state or resolve_agents_root(root) != agents_root
+            or _file_hash(catalog_path) != state["catalogHash"]):
+        raise NovaSkillsError("核对期间技能登记或包来源发生变化")
+    return visible | {manual} if visible else frozenset()
+
+
+def _selection_bytes(root: Path, path: Path, *, limit: int = 1 << 20) -> bytes:
+    """只读项目内有界的普通文件，不沿目录链接读取元数据。"""
+    if root not in path.parents or ".." in path.parts:
+        raise NovaSkillsError("协作核对路径不在本项目内")
+    for item in reversed((path, *path.parents)):
+        if root in item.parents and _is_link_or_junction(item):
+            raise NovaSkillsError("协作选择路径含链接，请在 PlugPals 核对")
+    if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > limit:
+        raise NovaSkillsError("协作选择或登记缺失、过大或不是独立文件，请在 PlugPals 核对")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise NovaSkillsError("核对期间协作文件超过大小限制")
+    return data
+
+
+def _selection_file(root: Path, path: Path) -> tuple[dict[str, Any], str]:
+    """从同一份原始内容核对文件格式与摘要。"""
+    return _selection_snapshot(_selection_bytes(root, path))
+
+
+def _selection_snapshot(data: bytes) -> tuple[dict[str, Any], str]:
+    """从同一份原始内容解析数据并计算摘要，避免两次读取期间换包。"""
+
+    def unique(items: list) -> dict:
+        """拒绝选择、登记与嵌套对象中的字段歧义。"""
+        value = dict(items)
+        if len(value) != len(items):
+            raise NovaSkillsError("协作选择或登记有重复字段")
+        return value
+
+    value = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise NovaSkillsError("协作选择或登记格式错误")
+    return value, hashlib.sha256(data).hexdigest()
+
+
+def _selection_catalog(agents: Path, *, selected: set[str] | None = None) -> tuple[dict[str, str], str]:
+    """用同一份清单核对官方编号、类型和摘要。编号未经验证不得用作项目路径。"""
+    path = agents / CATALOG_FILE_NAME
+    if path.resolve() != path:
+        raise NovaSkillsError("当前检查器与项目绑定不一致")
+    catalog, digest = _selection_snapshot(path.read_bytes())
+    official = _catalog_skill_ids(catalog)
+    if (catalog.get("package") != FRAMEWORK_PACKAGE_NAME or not official
+            or len(set(official)) != len(official) or not all(_is_managed_skill_id(s) for s in official)):
+        raise NovaSkillsError("项目入口编号无法核实")
+    kinds = {row["id"]: row.get("kind") for row in _catalog_entries(catalog)}
+    if selected and not selected <= {row["id"] for row in _catalog_entries(catalog)
+                                     if row.get("path") == "Skills/" + row["id"] and row.get("kind") in SKILL_KINDS}:
+        raise NovaSkillsError("已选工程入口与包内目录不一致")
+    return kinds, digest
+
+
+def _unexpected_off_entries(root: Path, target: Path, official: list[str] | None,
+                            check_time: Callable[[], None] | None) -> list[str]:
+    """关闭后只对照官方编号检查同名入口。名称不证明归属，不读取文件正文或链接目标。"""
+    if not target.is_dir():
+        return []
+    if official is None:
+        # 空工程和普通自有目录仍可离线核对。前缀只用于跳过无关项目，不用于认领文件。
+        if not any(p.name.lower().startswith(PROJECT_SKILL_ID_PREFIX) for p in target.iterdir()):
+            return []
+        official = list(_selection_catalog(resolve_agents_root(root))[0])
+    unexpected = []
+    for skill in sorted(official):
+        if check_time:
+            check_time()
+        directory = target / skill
+        marker = directory / "SKILL.md"
+        if _is_link_or_junction(directory) or (directory.is_dir() and (
+                _is_link_or_junction(marker) or marker.is_file())):
+            unexpected.append(skill)
+    return unexpected
+
+
+def _check_framework_selection(root: Path, target: Path, state: dict, selected: set[str], report: dict,
+                               check_time: Callable[[], None] | None) -> None:
+    """仅从当前包核对已选工程入口的真源和最终链接。制作入口另行核对，关闭时不依赖包。"""
+    if not selected:
+        return
+    try:
+        agents = resolve_agents_root(root)
+        kinds, digest = _selection_catalog(agents, selected=selected)
+        version = _read_json(agents.parent / "package.json").get("version")
+    except TimeoutError:
+        raise
+    except (OSError, NovaSkillsError, KeyError, TypeError, ValueError):
+        # 包尚未解析时仍应报告本地手工改动和缺项，不误诊为选择文件损坏。
+        report["resolutionChanged"].append("unresolved")
+        return
+    if digest != state["catalogHash"]:
+        report["resolutionChanged"].append("catalog")
+        return
+    if version != state["packageVersion"]:
+        report["resolutionChanged"].append("package-version")
+        return
+    for skill in sorted(selected):
+        if check_time:
+            check_time()
+        source = agents / "Skills" / skill
+        entry = state["managed"][skill]
+        try:
+            if (_is_link_or_junction(source.parent) or _is_link_or_junction(source)
+                    or source.resolve() != source or not (source / "SKILL.md").is_file()
+                    or _tree_hash(source, check_time=check_time) != entry["sourceHash"]):
+                report["sourceChanged"].append(skill)
+                continue
+            if kinds[skill] == "workflow":
+                # 只校验项目显式选择，不替用户补装、恢复或执行任何 Operation。
+                contract, _ = _selection_file(agents, source / "references/contract.json")
+                required = contract.get("requires")
+                if (contract.get("id") != skill or contract.get("kind") != "workflow"
+                        or not isinstance(required, list)
+                        or any(not isinstance(dep, str) or kinds.get(dep) != "operation" for dep in required)
+                        or len(set(required)) != len(required)):
+                    report["sourceChanged"].append(skill)
+                    continue
+                missing = sorted(set(required) - selected)
+                if missing:
+                    report["resolutionChanged"].extend(f"dependency:{skill}->{dep}" for dep in missing)
+                    report["needsEditor"] = ["在 PlugPals「本地项目职责」补选所需工程入口，或取消对应工作流。"]
+        except TimeoutError:
+            raise
+        except (OSError, NovaSkillsError, ValueError, RecursionError):
+            report["sourceChanged"].append(skill)
+            continue
+        # 版本、源摘要和本地副本都未变时，换包位置仍可能让 Markdown 链接指向旧目录。
+        try:
+            projected = _projected_tree_hash(source, target / skill, agents, check_time=check_time)
+        except TimeoutError:
+            raise
+        except (OSError, NovaSkillsError, UnicodeDecodeError):
+            projected = None
+        if projected != entry["targetHash"]:
+            report["resolutionChanged"].append("projection:" + skill)
+
+
+def _selection_doctor(root: Path, target: Path, state_path: Path, report: dict, *,
+                      check_time: Callable[[], None] | None = None, official: list[str] | None = None) -> dict:
+    """只读核对本地登记、工程真源与已选目录，不代替 Editor 判断包注册、会话刷新或个人授权。"""
+    choice = root / "ProjectSettings/Nova/Collaboration.json"
+    transaction, staging = _transaction_paths(state_path)
+    if staging.exists() and STAGING_DIRECTORY_NAME not in report["interrupted"]:
+        report["interrupted"].append(STAGING_DIRECTORY_NAME)
+    try:
+        state, lock_digest = _selection_file(root, state_path)
+        policy, digest = _selection_file(root, choice)
+        fields = STATE_FIELDS | {"revision", "selectionHash", "studioVersion", "studioDigest"}
+        if "studioSourceHash" in state:
+            fields.add("studioSourceHash")
+        _validate_exact_fields(state, fields, "选择登记")
+        _validate_state_header(state, state_path, 2)
+        engineering_only = state["studioVersion"] is None and state["studioDigest"] is None
+        if (type(state["schemaVersion"]) is not int or type(state["revision"]) is not int or state["revision"] < 1
+                or (not engineering_only and (not isinstance(state["studioVersion"], str)
+                        or not state["studioVersion"].strip() or not isinstance(state["studioDigest"], str)
+                        or not SHA256_HEX_PATTERN.fullmatch(state["studioDigest"])))
+                or any(not isinstance(state[k], str) or not SHA256_HEX_PATTERN.fullmatch(state[k])
+                       for k in ("catalogHash", "selectionHash"))):
+            raise NovaSkillsError("选择登记头无效")
+        managed = _validate_managed_entries(state["managed"], state_path)
+        if managed != state["managed"] or digest != state["selectionHash"]:
+            raise NovaSkillsError("项目选择与登记不一致")
+        fields = {"schemaVersion", "profile", "projection", "enabledModules", "disabledModules"}
+        if "frameworkSkills" in policy:
+            fields.add("frameworkSkills")
+        _validate_exact_fields(policy, fields, "项目选择")
+        projection = policy["projection"]
+        mode = projection.get("mode") if isinstance(projection, dict) else None
+        if (type(policy["schemaVersion"]) is not int or policy["schemaVersion"] != 1 or policy["profile"] != "custom"
+                or mode not in ("off", "all", "selected") or projection.get("respectManualDeletion") is not True
+                or projection != {"mode": mode, "respectManualDeletion": True, "newModules": "disabled"}):
+            raise NovaSkillsError("不支持的项目选择")
+
+        def ids(field: str, prefix: str) -> set[str]:
+            """选择只包含稳定编号，不能用路径、重复项或空白代替。"""
+            items = policy.get(field, [])
+            if (not isinstance(items, list) or any(not isinstance(item, str) or not item.startswith(prefix)
+                    or not re.fullmatch(r"[a-z][a-z0-9.-]*", item) for item in items) or len(set(items)) != len(items)):
+                raise NovaSkillsError("无效的项目选择编号")
+            return set(items)
+
+        studio = ids("enabledModules", "nova.studio.")
+        framework = ids("frameworkSkills", "nova-project-")
+        game = {item for item in managed if item.startswith("nova-project-game-")}
+        if ((game and (not isinstance(state.get("studioSourceHash"), str)
+                       or not SHA256_HEX_PATTERN.fullmatch(state["studioSourceHash"])))
+                or (not game and "studioSourceHash" in state)):
+            raise NovaSkillsError("制作入口需要在 PlugPals 重新核对来源")
+        if engineering_only and (game or studio or mode == "all" or "frameworkSkills" not in policy
+                                 or (mode != "off" and not framework)):
+            raise NovaSkillsError("纯工程选择与制作职责不兼容")
+        if (studio & ids("disabledModules", "nova.studio.") or (mode == "off" and managed)
+                or (mode != "off" and (len(studio) != len(game) or set(managed) - game != framework))):
+            raise NovaSkillsError("选择数量与已登记入口不符")
+        if mode == "off":
+            unexpected = _unexpected_off_entries(root, target, official, check_time)
+            if unexpected:
+                report["unexpected"] = unexpected
+                report["needsEditor"] = ["已选择关闭，仍有同名入口或链接。保留原件，到 PlugPals「本地项目职责」核对归属，勿按名称删除"]
+        else:
+            report["needsEditor"] = ["PlugPals 请复核已注册包、版本和职责归属，当前会话需单独检查"]
+            _check_framework_selection(root, target, state, framework, report, check_time)
+        for skill, entry in sorted(managed.items()):
+            directory = target / skill
+            if _is_link_or_junction(directory):
+                report["modified"].append(skill)
+            elif not directory.is_dir():
+                report["missing"].append(skill)
+            elif (skill in game and (entry["sourceHash"] != entry["targetHash"]
+                                     or set(directory.iterdir()) != {directory / "SKILL.md"})):
+                report["modified"].append(skill)
+            elif _tree_hash(directory, check_time=check_time) != entry["targetHash"]:
+                report["modified"].append(skill)
+        _managed_paths(root)
+        if (_selection_file(root, state_path)[1] != lock_digest or _selection_file(root, choice)[1] != digest
+                or (not report["interrupted"] and (transaction.exists() or staging.exists()))):
+            raise NovaSkillsError("核对期间项目选择发生变化")
+    except TimeoutError:
+        raise
+    except (NovaSkillsError, ValueError, KeyError, TypeError, OSError, RecursionError):
+        report["resolutionChanged"].append("selection-lock-or-policy")
+        report["needsEditor"] = ["保留原有文件，到 PlugPals「本地项目职责」检查选择、登记和未完成的同步。勿运行旧版全量同步"]
+    return report
+
+class SelectionInventory(NamedTuple):
+    """查询前后比较全部字段。内容摘要只在进程内核对，不写入检查结果。"""
+    lock_hash: str
+    choice_hash: str
+    upm_hash: str
+    revision: int
+    mode: str
+    managed: frozenset[str]
+    official: frozenset[str]
+    studio_version: str | None = None
+
+
+def has_selection_trace(root: Path) -> bool:
+    """即使团队选择已丢失，也不能把新版登记或未完成的迁移当作正常全量项目。"""
+    _, state = _managed_paths(root)
+    choice = root / "ProjectSettings/Nova/Collaboration.json"
+    if choice.exists() or _is_link_or_junction(choice) or any(p.exists() for p in _transaction_paths(state)):
+        return True
+    if not state.exists():
+        return False
+    previous, _ = _selection_file(root, state)
+    return previous.get("schemaVersion") != STATE_SCHEMA_VERSION or "selectionHash" in previous
+
+
+def registry_binding(manifest: dict, package: str, locked_url: str, *, require_configured: bool = False) -> tuple[str, bool]:
+    """核对 UPM 最长作用域或默认仓库。返回规范地址与显式声明状态，仅供进程内比对。"""
+    def normalize(url):
+        parts = urlsplit(url) if isinstance(url, str) else None
+        if (not parts or parts.scheme not in ("http", "https") or not parts.hostname
+                or parts.username is not None or parts.password is not None or parts.query or parts.fragment
+                or url != url.strip()):
+            raise ValueError("无法确定仓库身份")
+        return url.rstrip("/")
+
+    actual = normalize(locked_url)
+    rows = manifest.get("scopedRegistries", [])
+    if not isinstance(rows, list):
+        raise ValueError("无法确定仓库作用域")
+    matches = []
+    for row in rows:
+        scopes = row.get("scopes") if isinstance(row, dict) else None
+        if not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes):
+            raise ValueError("仓库作用域无效")
+        for scope in scopes:
+            if scope and (package == scope or package.startswith(scope + ".")):
+                matches.append((len(scope), row.get("url")))
+    if matches:
+        longest = max(length for length, _ in matches)
+        if any(normalize(url) != actual for length, url in matches if length == longest):
+            raise ValueError("当前作用域与锁定仓库不一致")
+    elif "registry" in manifest:
+        if normalize(manifest["registry"]) != actual:
+            raise ValueError("默认仓库与锁定来源不一致")
+    elif require_configured:
+        raise ValueError("缺少可核对的仓库声明")
+    return actual, bool(matches) or "registry" in manifest
+
+
+def upm_manifest_bytes(package: Path, name: str, raw: bytes) -> tuple[bytes, str | None]:
+    """仅还原 UPM 9.21.3 的精确尾部和对应目录。调用方仍须核对原件摘要与解析记录。"""
+    tail = re.search(rb',\n  "_fingerprint": "([0-9a-f]{40})"\n}\n\Z', raw)
+    if tail:
+        fingerprint = tail[1].decode("ascii")
+        if package.name == name + "@" + fingerprint[:12]:
+            return raw[:tail.start()] + b"\n}\n", fingerprint
+    return raw, None
+
+
+def registry_resolution_matches(root: Path, package: Path, name: str, version: str, fingerprint: str | None) -> bool:
+    """校验项目、包、目录和完整指纹。仅旧式原件目录允许没有解析文件。"""
+    path = root / "Library/PackageManager/projectResolution.json"
+    if fingerprint is None:
+        # 不能把去掉追加字段的指纹目录当成旧式原件。已有解析文件时仍需逐项核对。
+        if re.fullmatch(re.escape(name) + r"@[0-9a-f]{12}", package.name):
+            return False
+        if _is_link_or_junction(path.parent) or _is_link_or_junction(path):
+            return False
+        try:
+            path.stat()
+        except FileNotFoundError:
+            return True
+    resolution, _ = _selection_snapshot(_selection_bytes(root, path, limit=2 << 20))
+    outputs = resolution["outputs"]
+    if [key for key in outputs if key.startswith(name + "@")] != [name + "@" + version]:
+        return False
+    row = outputs[name + "@" + version]
+    return (Path(resolution["context"]["projectPath"]) == root / "Packages"
+            and row["source"] == "registry" and row["name"] == name and row["version"] == version
+            and row.get("fingerprint") == fingerprint and Path(row["resolvedPath"]) == package)
+
+
+def _verify_studio_roles(root: Path, folder: Path, name: str, files: dict, policy: dict, state: dict, check_time) -> None:
+    """按当前包的职责表核对确切入口。只检查选中技能的原件摘要，不展开手册或代替 Editor 授权。"""
+    def verified(relative: str) -> bytes:
+        if check_time:
+            check_time()
+        data = _selection_bytes(root, folder / relative)
+        if hashlib.sha256(data).hexdigest() != files[relative]:
+            raise StudioBindingError("制作包的职责表或技能内容已变化")
+        return data
+
+    def metadata(relative: str) -> dict:
+        value, _ = _selection_snapshot(verified(relative))
+        if (type(value.get("schemaVersion")) is not int or value["schemaVersion"] != 1
+                or value.get("package") != name):
+            raise StudioBindingError("制作包的职责或入口目录无法核实")
+        return value
+
+    catalog = metadata("Agents/catalog.json")["skills"]
+    modules = metadata("Agents/collaboration-modules.json")["modules"]
+    if not isinstance(catalog, list) or not isinstance(modules, list):
+        raise StudioBindingError("制作目录格式错误")
+    known = set()
+    for item in catalog:
+        skill = item["id"]
+        if (not _is_managed_skill_id(skill) or not skill.startswith("nova-project-game-")
+                or skill in known or item["path"] != "Skills/" + skill):
+            raise StudioBindingError("制作入口编号、路径或归属不唯一")
+        known.add(skill)
+
+    # 与 PlugPals.StudioSelection 的单入口协议一致。all 也只认已保存的明确选择。
+    owners = {}
+    provided = set()
+    for module in modules:
+        role = module["id"]
+        skills = module["skills"]
+        if (not isinstance(role, str) or not role.startswith("nova.studio.") or role in owners
+                or not isinstance(skills, list) or len(skills) != 1 or skills[0] not in known
+                or skills[0] in provided or module["requires"] != [] or module["aliases"] != []):
+            raise StudioBindingError("制作职责不唯一或协议不受支持")
+        owners[role] = skills[0]
+        provided.add(skills[0])
+
+    enabled, disabled = set(policy["enabledModules"]), set(policy["disabledModules"])
+    active = {skill for skill in state["managed"] if skill.startswith("nova-project-game-")}
+    if (policy["projection"]["mode"] not in ("selected", "all") or enabled & disabled
+            or (enabled | disabled) - owners.keys() or {owners[role] for role in enabled} != active):
+        raise StudioBindingError("已选制作职责与本机登记不一致")
+    for skill in sorted(active):
+        verified("Agents/Skills/" + skill + "/SKILL.md")
+        verified("Agents/Skills/" + skill + "/references/contract.json")
+
+
+def _studio_installation(root: Path, name: str, registry: str, state: dict, policy: dict, check_time) -> str:
+    """复核 Editor 保存的本机来源。不读取手册、不解释包内脚本，不代替实际注册与内容核验。"""
+    cache = root / "Library/PackageCache"
+    embedded = root / "Packages" / name
+    if (any(_is_link_or_junction(p) for p in (root / "Library", cache, embedded))
+            or embedded.exists() or not cache.is_dir()):
+        raise StudioBindingError("制作包缓存或来源异常")
+    version = state["studioVersion"]
+    match = None
+    for folder in cache.iterdir():
+        if check_time:
+            check_time()
+        if not folder.name.startswith(name + "@"):
+            continue
+        raw = _selection_bytes(root, folder / "package.json", limit=96 << 10)
+        meta, file_hash = _selection_snapshot(raw)
+        if meta.get("name") != name:
+            raise StudioBindingError("制作包标识不一致")
+        if meta.get("version") != version:
+            continue
+        if match is not None:
+            raise StudioBindingError("同版本制作包有多个来源")
+        match = folder, raw, file_hash
+    if not match:
+        raise StudioBindingError("未找到已确认的制作包")
+    folder, raw, file_hash = match
+    # 与 AgentSkills.PlanSelection 的 JArray + Formatting.None 保持相同的字段顺序与转义。
+    fields = [str(root), name, registry, str(folder), version, state["studioDigest"]]
+    text = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    for char in ("\u0085", "\u2028", "\u2029"):
+        text = text.replace(char, "\\u%04x" % ord(char))
+    if hashlib.sha256(text.encode("utf-8")).hexdigest() != state["studioSourceHash"]:
+        raise StudioBindingError("制作包路径或仓库已变化")
+    content, digest = _selection_file(root, folder / "Nova/content.json")
+    original, fingerprint = upm_manifest_bytes(folder, name, raw)
+    if (digest != state["studioDigest"] or type(content.get("schemaVersion")) is not int or content["schemaVersion"] != 1
+            or content["files"]["package.json"] != hashlib.sha256(original).hexdigest()):
+        raise StudioBindingError("制作包清单与已确认内容不一致")
+    if not registry_resolution_matches(root, folder, name, version, fingerprint):
+        raise StudioBindingError("制作包解析记录不一致")
+    _verify_studio_roles(root, folder, name, content["files"], policy, state, check_time)
+    return file_hash
+
+
+def _selection_binding(root: Path, state: dict, policy: dict, *, check_time: Callable[[], None] | None = None) -> str:
+    """区分新声明与旧缓存。比较期间保留 UPM 文件摘要，不记录依赖路径、仓库地址或清单内容。"""
+    packages = root / "Packages"
+    manifest, declaration = _selection_file(root, packages / "manifest.json")
+    lock = packages / "packages-lock.json"
+    locked, graph = _selection_file(root, lock) if lock.is_file() else ({}, "")
+    requested = manifest["dependencies"]
+    dependencies = locked.get("dependencies", {})
+    framework = dependencies.get(FRAMEWORK_PACKAGE_NAME, {})
+    source = framework.get("source")
+    if source in ("registry", "git"):
+        if (framework.get("version") != requested.get(FRAMEWORK_PACKAGE_NAME)
+                or framework.get("depth") != 0 or type(framework["depth"]) is not int
+                or (source == "registry" and framework["version"] != state.get("packageVersion"))
+                or (source == "git" and not re.fullmatch(r"[a-fA-F0-9]{7,64}", framework.get("hash") or ""))):
+            raise NovaSkillsError("Framework 声明和锁定版本不一致")
+    studio = "com.solotopia.nova.collaboration.studio"
+    if state.get("studioSourceHash"):
+        # 换版后入口可能仍登记旧版本。先提示核对制作包，不能继续读取旧正文或归因于个人授权。
+        entry = dependencies.get(studio)
+        if (not isinstance(entry, dict) or entry.get("source") != "registry"
+                or type(entry.get("depth")) is not int or entry["depth"] != 0
+                or not entry.get("version") or entry["version"] != state.get("studioVersion")
+                or requested.get(studio) != entry["version"]):
+            raise StudioBindingError("Game Studios 声明、包锁和入口登记不一致，请在 PlugPals 检查")
+    try:
+        if source == "registry":
+            registry_binding(manifest, FRAMEWORK_PACKAGE_NAME, framework.get("url"))
+    except ValueError as exc:
+        raise NovaSkillsError("项目职责的仓库声明与锁定来源无法核实") from exc
+    if state.get("studioSourceHash"):
+        try:
+            registry, _ = registry_binding(manifest, studio, entry.get("url"))
+            graph += _studio_installation(root, studio, registry, state, policy, check_time)
+        except TimeoutError:
+            raise
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise StudioBindingError("制作包来源待核实，请在 PlugPals 检查") from exc
+    return declaration + graph
+
+
+def selection_inventory(root: Path, agents: Path, *, check_time: Callable[[], None] | None = None) -> SelectionInventory:
+    """只读冻结本地选择与受管目录，供任务开始时对照宿主。包注册和正文许可仍须由 Editor 核实。"""
+    target, state_path = _managed_paths(root)
+    state, lock_hash = _selection_file(root, state_path)
+    choice = root / "ProjectSettings/Nova/Collaboration.json"
+    policy, choice_hash = _selection_file(root, choice)
+    _require_finished_sync(state_path)
+    if resolve_agents_root(root) != agents:
+        raise NovaSkillsError("当前检查器与项目绑定不一致")
+    kinds, catalog_hash = _selection_catalog(agents)
+    official = list(kinds)
+    if (catalog_hash != state.get("catalogHash")
+            or _read_json(agents.parent / "package.json").get("version") != state.get("packageVersion")
+            or not isinstance(state.get("managed"), dict) or not set(state["managed"]) <= set(official)):
+        raise NovaSkillsError("当前目录与选择登记不一致")
+    # 仅在复核本地入口时允许 needsEditor。核对受管摘要前先限定官方编号和目录范围。
+    binding = _selection_binding(root, state, policy, check_time=check_time)
+    report = _selection_doctor(root, target, state_path, {
+        "missing": [], "modified": [], "sourceChanged": [], "resolutionChanged": [], "interrupted": [],
+    }, check_time=check_time, official=official)
+    if report["sourceChanged"] or any(item == "unresolved" or item.startswith(("projection:", "dependency:"))
+                                      for item in report["resolutionChanged"]):
+        raise FrameworkBindingError("已选工程入口与当前 Framework 不一致")
+    if (any(values for name, values in report.items() if name not in ("needsEditor", "unexpected"))
+            or _selection_binding(root, state, policy, check_time=check_time) != binding
+            or _selection_file(root, state_path)[1] != lock_hash or _selection_file(root, choice)[1] != choice_hash):
+        raise NovaSkillsError("项目选择与入口不一致")
+    # 两次读取的选择与来源均一致时，才能把磁盘冲突与宿主列表残留分开说明。仍然拒绝返回可用入口。
+    if report.get("unexpected"):
+        raise ClosedEntryConflictError("已选择关闭，工程根仍有同名入口或链接")
+    return SelectionInventory(lock_hash, choice_hash, binding, state["revision"], policy["projection"]["mode"],
+                              frozenset(state["managed"]), frozenset(official), state.get("studioVersion"))
+
+
 def doctor(project_root: Path) -> dict[str, list[str]]:
     """只读比较当前已解析 Framework 与受管投影，报告缺失、修改和来源漂移。"""
     project_root = Path(project_root).resolve()
     target_root, state_path = _managed_paths(project_root)
-    transaction_path, _ = _transaction_paths(state_path)
+    transaction_path, staging = _transaction_paths(state_path)
     report = {
         "missing": [],
         "modified": [],
@@ -2525,9 +3227,17 @@ def doctor(project_root: Path) -> dict[str, list[str]]:
     }
     if transaction_path.is_file():
         report["interrupted"].append(TRANSACTION_FILE_NAME)
+    elif staging.exists():
+        report["interrupted"].append(STAGING_DIRECTORY_NAME)
+    try:
+        _require_legacy_projection(project_root)
+    except NovaSkillsError:
+        return _selection_doctor(project_root, target_root, state_path, report)
     if not state_path.is_file():
         report["uninitialized"].append(STATE_FILE_NAME)
         return report
+    if _read_json(state_path).get("schemaVersion") == 2:
+        return _selection_doctor(project_root, target_root, state_path, report)
     state = _read_managed_state(state_path)
     managed = state["managed"]
 
@@ -2635,6 +3345,11 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 0 if not any(result.values()) else 1
     except NovaSkillsError as exc:
         result = {"error": str(exc)}
+        exit_code = 2
+    except OSError as exc:
+        if args.command != "reconcile" or exc.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+            raise
+        result = {"error": "目录权限不足或文件系统只读，已停止同步。请保留现场，先运行 doctor 核对未完成事务。"}
         exit_code = 2
     print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
     return exit_code

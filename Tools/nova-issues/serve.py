@@ -587,7 +587,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "revision": self.server.revision, "database_maintenance": maintenance})
                 return
             self.reply(200, {"status": "ok", "service": "nova-issues-server", "protocol": 1,
-                             "heartbeat_support": True, "snapshot_reference": True, "monitor_api": True, "studio_usage": studio.capabilities(),
+                             "heartbeat_support": True, "workspace_device_v1": True,
+                             "snapshot_reference": True, "monitor_api": True, "studio_usage": studio.capabilities(),
                              "monitor_settings": self.server.monitor.settings,
                              "work_calendar": self.server.monitor.calendar.status(int(time.time())),
                              "last_patrol_at": self.server.monitor.last_patrol,
@@ -948,7 +949,7 @@ class Handler(BaseHTTPRequestHandler):
         maintenance = self.server.maintenance
         try:
             if method == "GET" and not preview:
-                return {**maintenance.disk_status(), "capacity_monitor": maintenance.capacity_status()}
+                return maintenance.disk_report()
             if method != "POST":
                 raise HttpError(405, "此入口不支持该请求方式。")
             fields = ("scope",) if preview else ("scope", "token", "confirmation")
@@ -957,7 +958,7 @@ class Handler(BaseHTTPRequestHandler):
             session_key = self.headers["X-Nova-CSRF"]
             previews = self.server.cleanup_previews
             if preview:
-                status = maintenance.disk_status()
+                status = maintenance.disk_report()
                 token = secrets.token_urlsafe(32)
                 with self.server.cleanup_lock:
                     previews[actor] = (session_key, scope, token, time.monotonic() + 300)
@@ -1246,6 +1247,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, result)
         elif method == "POST" and path == "issues/batch":
             self.batch_issues(actor)
+        elif method == "GET" and path == "issues/recent":
+            # 维护台单独读取处理历史，不受主列表的分页、未读进度和状态选择影响。
+            query = parse_qs(url.query)
+            project = query.get("project", [""])[0]
+            self.reply(200, {"issues": db.recent_handled_issues(
+                project_id=key(project) if project else "", search=query.get("q", [""])[0].strip())})
         elif method in ("GET", "POST") and path == "issues":
             query = parse_qs(url.query)
             project = query.get("project", [""])[0]

@@ -19,6 +19,16 @@
     },
     {
       "kind": "agent-action",
+      "entry": "nova.project.config.preview-materials",
+      "when": "Plan 在 Unity 内先核对本地绑定，缺少或暂停时引导用户到 Nova Admin 项目配置获取客户端令牌。仅已有有效绑定且授权读取后才执行预览，不写配置或令牌。"
+    },
+    {
+      "kind": "agent-action",
+      "entry": "nova.project.config.import-materials",
+      "when": "把已发布的线上配置一键同步到 ConfigMaster，按已确认的双服物料预览写入并读回核对，不导出运行配置"
+    },
+    {
+      "kind": "agent-action",
       "entry": "nova.project.config.patch-coordinate",
       "when": "互斥复用：旧请求省略operation/coordinate，按1至64坐标项编辑 Namespace 和 AppConfigs 的 AppID、AppAesKey、AppAesIV、CustomName、布尔开关 EnableRemoteCustomConfig（value 为 JSON 布尔），并同组广播；operation=coordinate-switch时省略或null patches，完整coordinate匹配当前Active BuildTarget，只保存CurrentChannel/CurrentDevelopMode。两分支仅保存目标Master，不导出Runtime"
     },
@@ -134,9 +144,16 @@
       "name": "registeredPanelReferenceCollectionAndTypes",
       "required": false,
       "description": "首次IAP Store必需已有SDK面板target、真实m_StoreConfigList.m_Items、已安装精确Store FullName、掩码同组坐标及全部旧项保留写集；类型从已解析包核实，不接受任意CLR或初始值"
+    },
+    {
+      "name": "previewId",
+      "required": false,
+      "constraint": "仅物料导入必需。由同一 Unity 实例对该 Master 的最新一次成功预览返回，5 分钟内有效且只可使用一次。不得手填令牌、服务地址或物料正文。"
     }
   ],
   "effects": [
+    "read",
+    "workspace-write",
     "unity-write",
     "generated-output",
     "credential"
@@ -148,7 +165,8 @@
       "independently confirmed whole-Master normalization through normalize-master, bound to an explicit source coordinate and all redacted physical differences; single-asset save only, no current-coordinate change, Runtime export, resource-key code generation or legacy-migration cleanup",
       "confirmed ConfigRuntimeSO target",
       "resolved YooAssetSettings.asset for the confirmed coordinate when configured",
-      "active-scene startup snapshot only when explicitly confirmed"
+      "active-scene startup snapshot only when explicitly confirmed",
+      "materials-import only: confirmed differences for one ConfigMaster and the exact attachment files, directories and Unity metadata listed by the matching preview plan"
     ],
     "deny": [
       "Packages/com.solotopia.nova.framework/**",
@@ -161,7 +179,8 @@
       "remote config, CDN, Bundle, Player or external deployment",
       "generic patch of arbitrary ConfigMaster fields, dynamic managed-reference type replacement, or silently inferred neighboring coordinate values",
       "silent whole-Master normalization inside a field patch, unconfirmed normalization source branch, or reuse of a pre-normalization field plan",
-      "replacement/removal/broadcast overwrite of an original valid Privacy AES Key/IV via patch-panels; bypassing the dedicated persistence credential-maintenance contract or claiming unverified old-data migration through manual/shared or generic settings writes"
+      "replacement/removal/broadcast overwrite of an original valid Privacy AES Key/IV via patch-panels; bypassing the dedicated persistence credential-maintenance contract or claiming unverified old-data migration through manual/shared or generic settings writes",
+      "materials-preview writes, token file access by the agent, supplying a service URL or payload, partial selection of a dual-environment delivery, implicit Runtime export after import"
     ]
   },
   "locks": [
@@ -181,9 +200,10 @@
       "change another coordinate, resolved YooAsset settings or active scene snapshot",
       "delete, external write, credential use, Git commit or push",
       "explicit panel dimensions changes and all resulting physical-group split/merge/broadcast writes",
-      "independent whole-Master normalization anchor and all physical differences outside the original field change set"
+      "independent whole-Master normalization anchor and all physical differences outside the original field change set",
+      "use of the project binding for online material preview, then explicit approval of the matching import plan including both environments, module changes and all attachment writes"
     ],
-    "rule": "确认绑定Master、精确字段值及计划展示的全部物理逻辑组写集；批量设计态编辑须明确所有坐标，运行快照仍绑定单一三维坐标与Runtime目标。SDK/Kit绑定类型和启用成员；目标、值、坐标、掩码或附加写入变化后旧确认失效。 已保存配置由Agent主动发现；已有完整任务授权覆盖必要本地准备时继续，不重复索取可读取值。export-runtime/Pipify export.config不回写Master当前Channel/DevelopMode或场景快照，场景写入仍须在既有授权范围。 面板编辑绑定target.panel/configType/三维坐标及inspect字段路径，dimensions仅明确轴；切掩码先分裂/合并再按最终逻辑组广播，全部物理差异须核对。normalize-master单独绑定明确锚点和整Master完整脱敏差异；已有授权覆盖时继续，范围或合并保留分支不明确时先解决决策，归一后重新Inspect并生成新patch计划。 当前选择分支单独绑定coordinate-switch、完整coordinate和当前Active BuildTarget；patches须省略或null，不能借选择保存广播其它字段。平台或目标漂移后重新Plan；平台显式切换为独立受控Unity前置。"
+    "rule": "确认绑定Master、精确字段值及计划展示的全部物理逻辑组写集；批量设计态编辑须明确所有坐标，运行快照仍绑定单一三维坐标与Runtime目标。SDK/Kit绑定类型和启用成员；目标、值、坐标、掩码或附加写入变化后旧确认失效。 已保存配置由Agent主动发现；已有完整任务授权覆盖必要本地准备时继续，不重复索取可读取值。export-runtime/Pipify export.config不回写Master当前Channel/DevelopMode或场景快照，场景写入仍须在既有授权范围。 面板编辑绑定target.panel/configType/三维坐标及inspect字段路径，dimensions仅明确轴；切掩码先分裂/合并再按最终逻辑组广播，全部物理差异须核对。normalize-master单独绑定明确锚点和整Master完整脱敏差异；已有授权覆盖时继续，范围或合并保留分支不明确时先解决决策，归一后重新Inspect并生成新patch计划。 当前选择分支单独绑定coordinate-switch、完整coordinate和当前Active BuildTarget；patches须省略或null，不能借选择保存广播其它字段。平台或目标漂移后重新Plan；平台显式切换为独立受控Unity前置。 物料任务按独立 taskProfiles 取输入和证据。只读联网须已获该项目授权。先展示脱敏差异和写入路径，再取得本次导入确认。无差异即结束。"
   },
   "minimumEvidence": "compile",
   "resultStates": [
@@ -198,7 +218,7 @@
     "目标 SDK/Kit 的 package id、版本、source、INDEX、Scanner 类型发现与 EnabledSDKs/EnabledKits 单格映射证据（适用时）",
     "ConfigRuntimeSO 导出结果",
     "Unity 编译证据",
-    "ConfigWindow/Action/Pipify入口区别；需要构建时Master当前坐标、Runtime与全部启用场景Asset/App渠道一致及显式preflight结果",
+    "ConfigWindow/Action/Pipify入口区别；需要构建时Master当前坐标、Runtime与全部启用场景Asset/App渠道和开发模式一致及显式preflight结果",
     "完整多平台任务的逐平台导出/编译记录、独立基线与串行恢复；不把BatchSnapshot称完整freeze",
     "本轮临时场景/Runtime/设置清场与恢复，持久配置任务保留目标改动",
     "inspect-panel live serialized field types/current values/unknown defaults, mask and group coordinates; patch-panels complete physical differences, single-Master save and readonly Verify",
@@ -208,6 +228,62 @@
     "coordinate-switch current Active BuildTarget/platform, exact CurrentChannel/CurrentDevelopMode leaf writes, full file/state freeze, sole Master save or no-op and readonly Verify of actual selection; independent Runtime formal export and compilation remain required for the full configuration task",
     "逐字段业务来源、格式/单位、实际用途及物理写集；本地Privacy首次准备与保留、可复用素材和App外部缺配分开报告。核对App字段Warning与结构Error，不以本地导出成功推定外部请求或服务可用；正式导出与Editor/手机启动另验。",
     "实际使用的Skill/contract与Adapter、原变更集/写集、保存/导出/编译及所需消费者证据分别核对；Action成功不证明GM登记或服务端匹配，后续调用不能追认前置脚本绕行合规。",
-    "所有Nova项目按NA-004与三平台构建基线配置HybridCLR实际业务程序集、入口、完整AOT/启动/按需DLL三字段映射、link和资源收集；Master字段沿inspect-panel/patch-panels，自身Settings沿正式设置入口；保存/导出不替代安装、启用、正式生成或运行。"
+    "所有Nova项目按NA-004与三平台构建基线配置HybridCLR实际业务程序集、入口、完整AOT/启动/按需DLL三字段映射、link和资源收集；Master字段沿inspect-panel/patch-panels，自身Settings沿正式设置入口；保存/导出不替代安装、启用、正式生成或运行。",
+    "物料预览核对服务发布、目标身份、双服范围和脱敏差异。物料导入核对同一预览保存后的读回、附件与无剩余差异。二者均不执行运行配置导出。"
+  ],
+  "taskProfiles": [
+    {
+      "id": "materials-preview",
+      "description": "同步前先由 Unity 检查当前 Master 的本地绑定。缺失时指引至 https://t-nova-admin.ahameet.com/#/project/settings 获取客户端令牌，验证后重新计划。已绑定时经授权获取最近发布的双服差异。",
+      "taskIds": [
+        "project.config.materials.preview"
+      ],
+      "requiredInputs": [
+        "projectRoot",
+        "configMaster"
+      ],
+      "actionAdapters": [
+        {
+          "kind": "agent-action",
+          "entry": "nova.project.config.preview-materials"
+        }
+      ],
+      "minimumEvidence": "static",
+      "additionalEvidence": [
+        "external"
+      ],
+      "effects": [
+        "read",
+        "credential"
+      ]
+    },
+    {
+      "id": "materials-import",
+      "description": "把已发布的线上配置一键同步到 ConfigMaster，按已确认的双服物料预览写入并读回核对，不导出运行配置",
+      "taskIds": [
+        "project.config.materials.import"
+      ],
+      "requiredInputs": [
+        "projectRoot",
+        "configMaster",
+        "previewId"
+      ],
+      "actionAdapters": [
+        {
+          "kind": "agent-action",
+          "entry": "nova.project.config.import-materials"
+        }
+      ],
+      "minimumEvidence": "static",
+      "additionalEvidence": [
+        "artifact"
+      ],
+      "effects": [
+        "read",
+        "workspace-write",
+        "unity-write",
+        "credential"
+      ]
+    }
   ]
 }

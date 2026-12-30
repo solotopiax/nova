@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.sdk.ad",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "license": "MIT",
   "coreVersion": "1.0.0",
   "displayName": "Nova Framework - SDK - AD",
@@ -17,9 +17,10 @@
     "name": "Solotopia"
   },
   "dependencies": {
-    "com.solotopia.nova.framework": "0.7.9"
+    "com.solotopia.nova.framework": "0.7.38"
   },
   "nova": {
-    "releaseTime": "2026-12-08T11:17:33Z"
+    "requiredFrameworkApiVersion": "0.7.38",
+    "releaseTime": "2026-12-30T11:23:30Z"
   }
 }

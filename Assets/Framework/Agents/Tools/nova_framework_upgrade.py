@@ -10,10 +10,9 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
-from urllib.parse import urlsplit
 import uuid
 
-from nova_skills import _is_link_or_junction
+from nova_skills import _is_link_or_junction, registry_binding
 
 PACKAGE = "com.solotopia.nova.framework"
 STORE = Path("Library/Nova/AgentActions/FrameworkUpgrade/receipts.sqlite3")
@@ -37,14 +36,6 @@ def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def registry(url):
-    parts = urlsplit(url) if isinstance(url, str) else None
-    if (not parts or parts.scheme not in ("http", "https") or not parts.hostname
-            or parts.username is not None or parts.password is not None or parts.query or parts.fragment):
-        raise ValueError("无法确定无凭据的 registry 身份")
-    return url.rstrip("/")
-
-
 def package_state(root):
     """核对当前 direct 锁与最具体的 scope，只返回来源摘要。"""
     def read(name):
@@ -56,18 +47,9 @@ def package_state(root):
     entry = read("packages-lock.json")["dependencies"].get(PACKAGE)
     if not direct or not isinstance(entry, dict) or entry.get("depth") != 0 or entry.get("source") != "registry":
         raise ValueError("当前 Framework 缺少 direct registry 解析")
-    actual = registry(entry.get("url"))
-    scopes = [(len(scope), row.get("url")) for row in manifest.get("scopedRegistries", [])
-              for scope in row["scopes"] if PACKAGE == scope or PACKAGE.startswith(scope + ".")]
-    if scopes:
-        longest = max(length for length, _ in scopes)
-        routes = {registry(url) for length, url in scopes if length == longest}
-        if routes != {actual}:
-            raise ValueError("当前 scope 与锁定 registry 不一致")
-    elif "registry" in manifest and registry(manifest["registry"]) != actual:
-        raise ValueError("当前默认 registry 与锁定来源不一致")
+    actual, configured = registry_binding(manifest, PACKAGE, entry.get("url"))
     # 删除原 scope 后，旧 lock 仍可能保留相同 URL；其来源不能冒充当前配置。
-    route = "configured" if scopes or "registry" in manifest else "implicit"
+    route = "configured" if configured else "implicit"
     return direct, entry["version"], digest(route + "\n" + actual)
 
 

@@ -112,6 +112,8 @@ private static bool HasAnyError(IReadOnlyList<EditorUtil.Config.Validator.Valida
 
 ## 校验不等于纯查询或完整就绪
 
+当前平台已启用的 SDK 配置会交给已安装的 `ISDKConfigWarningProvider`。配置窗口展示这些只读提示，正式构建仍按实际导出的配置执行对应预处理。MAX 原厂与 Nova 自管隐私双开是其中一个校验项。
+
 Validate 会调用可补矩阵行/模式的 Getter，虽然不保存、不 SetDirty，内存仍可能变化；它不自动调用 SchemaGuard 或维度不变量检查。维度不变量只读已有结构，允许未预建全部枚举组合，顶层 Override 主要核逻辑键，不比较所有正文；未启用历史 SDK/Kit 不参加当前启用值一致性比较。深层损坏容器仍可直接抛异常。
 
 App 必填检查主要 IsNullOrEmpty，部分空白可过，App AES 与 Privacy AES 的长度规则不同；平台、渠道、模式完整门由调用链组合。类型存在按 FullName，不绑定程序集；缺引用按元数据和基数只能唯一关联时才给候选，不猜多缺失项。Scanner 会构造配置读取 DisplayName，异常回退短名但仍登记类型；SafeGetTypes 只兜 ReflectionTypeLoadException，菜单扩展扫描只登记，不验证菜单真实存在或可安全执行。隐私 JSON parser 只核结构/键形状，false 的 out 可已含部分结果，不证明 Apple 接受。

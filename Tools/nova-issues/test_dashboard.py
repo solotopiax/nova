@@ -337,8 +337,10 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual((info["framework"], info["source"], info["observed_at"]),
                          ("0.7.35", "heartbeat", f.now - 120))
         self.assertEqual(info["workspaces"], [
-            dict(workspace=f.ws, framework="0.7.35", source="heartbeat", observed_at=f.now - 120),
-            dict(workspace=other, framework="0.7.23", source="snapshot", observed_at=f.now - 300)])
+            dict(workspace=f.ws, framework="0.7.35", source="heartbeat", observed_at=f.now - 120, device_group=None),
+            dict(workspace=other, framework="0.7.23", source="snapshot", observed_at=f.now - 300, device_group=None)])
+        self.assertEqual(info["coverage"], dict(unit="device", current=0, total=0,
+                                                unknown_workspaces=2, conflicting_workspaces=0))
         self.assertEqual(first["snapshot_states"][0]["observed_at"], f.now - 300)
         self.assertNotIn("project_frameworks", self.call(poll + str(first["patrol_at"])))
         f.beat(f.now - 10, "0.7.35")
@@ -346,7 +348,7 @@ class DashboardTest(unittest.TestCase):
         delta = self.call(poll + str(first["patrol_at"]))
         self.assertNotIn("snapshot_states", delta)
         self.assertEqual(delta["project_frameworks"]["project-a"]["workspaces"][0]["observed_at"], f.now - 10)
-        # 更晚的快照决定主版本，之后补发的旧采样不能把同一工作区算两遍。
+        # 该工作区已回退，之后补发的旧采样不能抬高主版本或把同一工作区算两遍。
         f.snap(f.now - 5, editor_framework="0.7.23")
         f.snap(f.now - 30, editor_framework="0.7.36")
         f.patrol()
@@ -357,6 +359,117 @@ class DashboardTest(unittest.TestCase):
         self.db.set_project_screening("project-a", True, False)
         for path in (page, board, poll + "0"):
             self.assertEqual(self.call(path)["project_frameworks"], {})
+
+    def test_version_coverage_counts_devices_across_workspaces_and_reports(self):
+        """同机多副本、混版、同名异机、未知及冲突共存时，卡片、报告与轮询使用同一批设备。"""
+        f = self.f
+        latest, older = "0.7.37", "0.7.35"
+        clone, mixed, other, moved, legacy = (uuid.uuid4().hex for _ in range(5))
+
+        def beat(ws, device, version, age, reporter="甲"):
+            """通过已有上报入口写入带设备摘要的心跳，覆盖身份同步与巡检。"""
+            event = dict(version=2, kind="heartbeat", id=uuid.uuid4().hex, workspace=ws, observed_at=f.now-age,
+                         data=dict(framework=version, unity="6000.4.2f1", os="macos", reporter=reporter,
+                                   device_id=device * 64))
+            self.assertEqual(f.service.ingest(event)[0], 201)
+
+        beat(f.ws, "a", older, 200)
+        f.snap(f.now-150, editor_framework=latest)
+        beat(clone, "a", latest, 120, "乙")
+        beat(mixed, "a", older, 100)
+        beat(other, "b", older, 100)
+        beat(moved, "c", latest, 100)
+        beat(moved, "d", latest, 90)
+        beat(uuid.uuid4().hex, "e", latest, 31 * DAY)
+        f.snap(f.now-80, legacy, editor_framework=latest)
+        f.patrol(f.now-60)
+        root = "/api/maintainer/"
+        info = self.call(root + "workbench")["project_frameworks"][f.project]
+        scope = dict(unit="device", current=1, total=2, unknown_workspaces=1, conflicting_workspaces=1)
+        self.assertEqual(info["coverage"], scope)
+        groups = {w["workspace"]: w["device_group"] for w in info["workspaces"]}
+        self.assertEqual(groups, {f.ws: 1, clone: 1, mixed: 1, other: 2, moved: 0, legacy: None})
+        url = self.path + "internal"
+        report = self.call(url + ".json?framework=" + latest)
+        self.assertEqual(report["version_health"]["coverage"], scope)
+        self.assertNotIn("a"*32, json.dumps([info, report]))
+        self.assertEqual(report["versions"][0]["current"], 4)
+        self.assertEqual(self.call(url + "?framework=" + older)["version_health"]["coverage"],
+                         dict(scope, current=2))
+        markdown = self.call(url + ".md?framework=" + latest).decode()
+        self.assertIn("版本覆盖率　1/2 台", markdown)
+        self.assertIn("设备未知 1 个，设备标识有变更 1 个", markdown)
+
+        # 同版心跳补齐设备或暴露冲突之前，已保存的巡检结果保持不变。
+        beat(legacy, "a", latest, 30)
+        beat(other, "c", older, 10)
+        self.assertEqual(self.call(url + "?framework=")["version_health"]["coverage"], scope)
+        with patch("monitor.time.time", return_value=f.now):
+            self.monitor.check_heartbeats()
+        poll = self.call(root + "changes?project_patrol_at=" + str(f.now-60))
+        refreshed = dict(scope, total=1, unknown_workspaces=0, conflicting_workspaces=2)
+        self.assertEqual(poll["project_frameworks"][f.project]["coverage"], refreshed)
+        self.assertEqual(self.call(url + "?framework=")["version_health"]["coverage"], refreshed)
+
+    def test_highest_current_framework_survives_later_heartbeats_and_drops_on_rollback(self):
+        """工作台和项目按在用版本展示，最近心跳、告警及快照仍保留各自的依据。"""
+        f = self.f
+        self.monitor.latest_framework = lambda: "0.7.37"
+        self.monitor.framework_releases = lambda: ["0.7.23", "0.7.35", "0.7.36", "0.7.37"]
+        self.monitor.settings["version_lag_releases"] = 2
+        upgraded = uuid.uuid4().hex
+        f.snap(f.now - 31 * DAY, uuid.uuid4().hex, editor_framework="0.8.0")
+        f.snap(f.now - 200, upgraded, editor_framework="0.7.38")
+        f.snap(f.now - 120, upgraded, editor_framework="0.7.37")
+        for _ in range(6):
+            f.snap(f.now - 110, uuid.uuid4().hex, editor_framework="0.7.35")
+        f.snap(f.now - 100, uuid.uuid4().hex, editor_framework="0.7.23")
+        f.beat(f.now - 90, "0.7.35")
+        f.patrol(f.now - 60)
+        root = "/api/maintainer/"
+        board = self.call(root + "workbench")
+        page = self.call(root + "page?view=projects")
+        self.assertEqual(board["project_frameworks"], page["project_frameworks"])
+        info = page["project_frameworks"][f.project]
+        self.assertEqual((info["framework"], info["source"], info["observed_at"]),
+                         ("0.7.37", "snapshot", f.now - 120))
+        self.assertEqual([w["workspace"] for w in info["workspaces"] if w["framework"] == info["framework"]],
+                         [upgraded])
+        self.assertEqual(len(info["workspaces"]), 9)
+        card, = board["overview"]["cards"]
+        self.assertEqual((card["framework"], card["release_count"], card["heartbeat_at"]),
+                         ("0.7.37", 0, f.now - 90))
+        self.assertEqual(board["overview"]["summary"]["versions"], {"0.7.37": 1})
+        self.assertIsNone(board["projects"][0]["version_lag"])
+        self.assertIn("version-lag", [alert["rule"] for alert in board["alerts"]])
+        self.assertEqual(self.call(self.path + "internal")["framework"], "0.7.35")
+
+        f.beat(f.now - 10, "0.7.35")
+        with patch("monitor.time.time", return_value=f.now - 5):
+            self.monitor.check_heartbeats()
+        poll = self.call(root + "changes?project_patrol_at=" + str(page["patrol_at"]))
+        updated = poll["project_frameworks"][f.project]
+        self.assertEqual(updated["workspaces"][0]["observed_at"], f.now - 10)
+        self.assertEqual((updated["framework"], updated["observed_at"]), ("0.7.37", f.now - 120))
+
+        f.snap(f.now, upgraded, editor_framework="0.7.9")
+        f.patrol()
+        card, = self.call(root + "workbench")["overview"]["cards"]
+        self.assertEqual((card["framework"], card["release_count"]), ("0.7.35", 2))
+
+    def test_display_version_expires_with_last_current_workspace(self):
+        f = self.f
+        f.snap(f.now - 30 * DAY, editor_framework="0.7.37")
+        f.patrol()
+        board = "/api/maintainer/workbench"
+        self.assertEqual(self.call(board)["overview"]["cards"][0]["framework"], "0.7.37")
+        with patch("monitor.time.time", return_value=f.now + 1):
+            self.monitor.check_heartbeats()
+        result = self.call(board)
+        self.assertEqual(result["project_frameworks"][f.project], dict(
+            framework=None, observed_at=None, source=None, workspaces=[],
+            coverage=dict(unit="device", current=0, total=0, unknown_workspaces=0, conflicting_workspaces=0)))
+        self.assertEqual(result["overview"]["summary"]["versions"], {"unknown": 1})
 
     def test_snapshot_updates_diagnosis_and_version_alerts_without_adding_heartbeats(self):
         f = self.f
@@ -436,11 +549,11 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual([n["title"] for n in notes["1.2.3"]], ["第一条说明", "第二条说明", "新增 能力"])
         self.assertEqual([n["title"] for n in notes["1.2.2"]], ["第一条", "第二条"])
         group = dict(count=1, gap=dict(versions=["1.2.3"], latest="1.2.3"), issues=[])
-        health = version_health.evaluate("1.2.2", group, [], [], notes, None)
+        health = version_health.evaluate("1.2.2", group, {}, [], notes, None)
         self.assertEqual((health["level"], health["risks"]), ("medium", ["important-update"]))
         self.assertEqual(health["major"], [])
         del group["issues"]
-        self.assertEqual(version_health.evaluate("1.2.2", group, [], [], {}, None)["level"], "unknown")
+        self.assertEqual(version_health.evaluate("1.2.2", group, {}, [], {}, None)["level"], "unknown")
         source.read_text.side_effect = FileNotFoundError
         self.assertEqual(version_health.release_notes(source), {})
 
@@ -456,7 +569,9 @@ class DashboardTest(unittest.TestCase):
         self.assertIn("hook-trust", f.patrol())
         latest = self.call(url)
         self.assertEqual((latest["health"], latest["conclusion"], latest["risks"]), ("healthy", "暂无需升级", []))
-        self.assertEqual(latest["version_health"]["coverage"], dict(current=1, total=2))
+        self.assertEqual(latest["version_health"]["coverage"], dict(
+            unit="device", current=0, total=0, unknown_workspaces=2, conflicting_workspaces=0))
+        self.assertIn("暂无设备数据", self.call(self.path + "internal.md?framework=").decode())
         self.assertEqual({c["code"] for c in latest["checks"] if c["status"] == "risk"},
                          {"hook-trust", "send-failures"})
         old = self.call(url + "0.7.25")["version_health"]

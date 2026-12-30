@@ -221,7 +221,7 @@ namespace NovaFramework.Editor
             /// <summary>
             /// 判断文本是否包含 Pipify 支持的任一标准占位符；未知占位符不会触发配置解析。
             /// </summary>
-            private static bool ContainsStandardPlaceholder(string value)
+            internal static bool ContainsStandardPlaceholder(string value)
             {
                 if (string.IsNullOrEmpty(value)) return false;
                 return value.IndexOf("{Platform}", StringComparison.Ordinal) >= 0 ||

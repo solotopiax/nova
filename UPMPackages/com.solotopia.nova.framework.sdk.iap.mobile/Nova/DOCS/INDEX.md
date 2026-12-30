@@ -3,6 +3,8 @@
 > 本包是 Nova IAP 的移动端官方内购商店，实现 Google Play 与 iOS App Store 支付链路。
 > 当前事实以 [Nova/Scripts/Runtime/**](../Scripts/Runtime/) 与本目录活跃文档为准。
 
+[只读排障：移动商店商品不可用](./MobileInitService.md#移动商店商品不可用)
+
 ## 业务侧公开 API
 
 | 类型 | 命名空间 | 说明 | 文档 |

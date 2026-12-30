@@ -64,9 +64,8 @@ public static void CopyGameDlls()
 
 // —— 以下 6 个接口对齐 HybridCLR/Generate 子菜单，为 Pipify 细粒度 Step 暴露 ——
 
-/// HybridCLR/Generate/All：按 HybridCLR 预设顺序执行编译热更 DLL + 全部 Generate 产物（桥接 / AOT 泛型引用 / Il2CppDef / AOT 裁剪 DLL / LinkXml）。
-/// 对应 HybridCLR 菜单中的一键入口，等价于依次手动点击 Generate 子菜单的全部项。
-/// 内部转发到 HybridCLR.Editor.Commands.PrebuildCommand.GenerateAll()。
+/// 按 HybridCLR 的预构建顺序执行各命令，在生成 link.xml 后、临时 AOT 裁剪前调用 ValidateLinkXml()。
+/// 校验需要当前激活的 ConfigMasterSO，未绑定时抛 InvalidOperationException。
 /// 其中 AOT 裁剪会临时启用 script-only 并调用 BuildPipeline.BuildPlayer；该临时产物不是最终 Player 构建成功证据。
 /// WebGL 当前指向缺失的 PROJECT 模板时，裁剪构建期间临时使用 APPLICATION:Default，结束后恢复原模板。
 public static void GenerateAll()
@@ -121,7 +120,7 @@ public static void CompileDllActiveBuildTarget()
 2. 若文件**不存在**，自动创建空骨架（`<?xml?>` + 根节点 `<linker>`）并记录日志；若存在则用 `XmlDocument` 加载，校验根节点为 `<linker>`，否则抛 `InvalidOperationException`。
 3. 收集所有已存在 `<assembly fullname="...">` 的 fullname 到 `HashSet<string>`。
 4. 遍历 `aotEntries`（`IReadOnlyList<DllMasterAssetEntry>`），对每个 `entry.AssetLocation` 调用 `StripDllSuffix` 剥离 `.dll` 后缀得到逻辑名（link.xml 规范不允许带扩展名）；若不在 Set 中则追加 `<assembly fullname="{logicalName}" preserve="all"/>` 并记录 `patched = true`。
-5. `patched == true` 或 `justCreated == true` 时用 `XmlWriter`（Indent=true、IndentChars="  "）回写文件。
+5. 仅在 `patched || justCreated` 时用 `XmlWriter` 回写文件，关闭写入器后调用一次 `AssetDatabase.Refresh()`。
 
 ### DLL 拷贝（CopyDllEntries）
 
@@ -138,7 +137,9 @@ public static void CompileDllActiveBuildTarget()
 
 Android 的专用 Action 已建立独立计划、工具链、provider、Native/SDK 阶段观察与证据存储，但全部回调及 AF 导入尾链尚未闭合时仍 blocked。准确实现与剩余门统一见 [Android Generate 接线](../EditorUtil.AgentActions/EditorUtil.AgentActions.md#android-generate-的独立接线与未完成边界)。已有 Pipify 组合需独立冻结并审查实际 Step 和副作用；局部测试不代表本次裁剪报告、最终 Player 或设备通过。
 
-`GenerateAll()` 转发到当前 HybridCLR 包的 `PrebuildCommand.GenerateAll()`。该入口依次编译当前 `activeBuildTarget` 的热更 DLL、生成 Il2CppDef 与 link.xml、调用 `StripAOTDllCommand.GenerateStripedAOTDlls(target)` 生成裁剪后的 AOT DLL，之后再生成 MethodBridge 与 AOT 泛型引用。
+`GenerateAll()` 沿用 `PrebuildCommand.GenerateAll()` 的安装检查和命令顺序。编译当前 `activeBuildTarget` 的热更 DLL、生成 Il2CppDef 与 link.xml 后，先调用 `ValidateLinkXml()` 补齐当前坐标缺失的 AOT 程序集，再调用 `StripAOTDllCommand.GenerateStripedAOTDlls(target)` 裁剪，最后生成 MethodBridge 与 AOT 泛型引用。
+
+当两条配置指向同一份 link.xml 时，生成操作会覆盖此前补写的保留项。若等到临时裁剪后才补写，临时 AOT DLL 与最终 Player 的裁剪结果可能不一致。Pipify 和 Action 仍在 `GenerateAll()` 返回后调用 `ValidateLinkXml()` 兜底，条目齐全时不再写入或刷新。
 
 `GenerateStripedAOTDlls` 会把 `EditorUserBuildSettings.buildScriptsOnly` 临时设为 `true`，以 Build Settings 中启用的场景调用 `BuildPipeline.BuildPlayer`，输出到 `HybridCLRData/StrippedAOTDllsTempProj/{target}`，并在 `finally` 恢复原构建位置和平台设置。这个 temporary script-only BuildPipeline.BuildPlayer 只为生成 stripped AOT DLL 服务：即使它成功，也绝不是最终 Player 安装包、平台工程、运行时或真机构建成功证据。
 
@@ -204,7 +205,7 @@ EditorUtil.HybridCLR.ValidateLinkXml();
 // 编译热更业务 DLL（仅编译，不做 AOT 裁剪/桥接等）
 EditorUtil.HybridCLR.CompileDllActiveBuildTarget();
 
-// 一键 Generate All（等价于所有 Generate 子菜单按序执行）
+// 一键 Generate All（生成 link.xml 后、临时 AOT 裁剪前自动补齐缺失项）
 EditorUtil.HybridCLR.GenerateAll();
 
 // 细粒度 Generate（可按需单独调用；次序须由调用方保证）

@@ -2,6 +2,7 @@
 
 ## Documents
 
+- [通过「在线获取物料」自动创建 Google 登录并导入 Unity](./GoogleSignInPluginConfig.md#在线获取物料)
 - [`GoogleSignInPlugin.md`](./GoogleSignInPlugin.md): plugin API, lifecycle, and login flow.
 - [`GoogleSignInUserData.md`](./GoogleSignInUserData.md): user data returned by the plugin.
 - [`GoogleSignInPluginConfig.md`](./GoogleSignInPluginConfig.md): runtime configuration fields and platform setup notes.

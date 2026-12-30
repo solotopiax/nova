@@ -8,6 +8,7 @@ category: arch
 keywords: [ADR-089, iOS, Info.plist, UsageDescription, PrivacyInfoConfig, ConfigWindow, 隐私配置]
 tags: [adr, nova, framework, config, ios, privacy]
 related:
+  - "[[ADR-095-ad-privacy-flow-ownership|ADR-095]]"
   - "[[ADR-078-privacy-aes-and-app-aes-separation]]"
   - "[[PAT-161-configwindow-new-panel-dimension-header]]"
 ---
@@ -23,7 +24,8 @@ iOS 应用的 `Info.plist` 用途说明取决于项目实际调用的权限和�
 ## 决策
 
 - 在现有 ConfigWindow「通用配置 → 隐私配置」详情页维护应用级 `InfoPlistUsageDescriptions` JSON；沿用 `PrivacyConfigs` 的 `Platform × Channel × DevelopMode` 保存、投影和单格导出链，仅 iOS 可编辑并参与构建。
-- JSON 键使用对应的 `UsageDescription` 键，值由项目组填写面向用户的真实用途。默认 `{}`；框架不预填通用文案，不根据已安装或已启用 SDK 推断必需键，暂不为各 SDK 暴露独立配置界面。
+- JSON 键使用对应的 `UsageDescription` 键，值由项目组填写面向用户的真实用途。默认 `{}`。框架不预填通用文案，不根据已安装或已启用 SDK 推断必需键。没有专属授权流程的权限统一在通用隐私配置中维护。
+- 广告跟踪用途说明与广告隐私授权流程一起配置。项目可独立选择默认文案和本地化。沿用旧配置时，插件默认说明留空可继续使用已有应用说明。项目明确取消覆盖后才改用英语参考说明。未启用本地化时可以预览语言文案，预览不会自动写入项目或生成语言资源。其他权限保持原有归属。
 - 项目要查询某个外部应用链接时，在生效 Native 组件的 `IOSQuerySchemes` 填写业务确需的 scheme；构建时合并到应用 `Info.plist` 的 `LSApplicationQueriesSchemes` 数组。这个数组描述允许询问的链接类型，系统不会为该查询弹授权框。用户可见的 `UsageDescription` 文案仍由 Config 管理。跨平台接入时需分别处理：iOS 要登记 scheme；Android 可直接查询合法包名，`AndroidQueryPackages` 仅在构建时用 `<queries>` 扩大对已知包的可见范围。见 [NativeManagerConfig](../../../Docs/Runtime/Modules/Native/Managers/Definitions/NativeManagerConfig.md#地区与外部应用查询)。
 - iOS 构建后处理从已导出的 `ConfigRuntimeSO.PrivacyConfigs` 写入应用 `Info.plist`。`PrivacyInfoConfig` 仍单独合并到应用级 `PrivacyInfo.xcprivacy`。
 - 项目组在构建或上传时发现具体缺项后，补充当前 iOS 坐标的配置，重新导出 Config、构建并检查最终归档中的应用 `Info.plist`。键名格式校验不能证明 Apple 认可该键，也不能保证声明已覆盖项目实际使用的全部权限。
@@ -40,12 +42,13 @@ iOS 应用的 `Info.plist` 用途说明取决于项目实际调用的权限和�
 |---|---|
 | 一次性预填所有已知权限用途说明 | 框架无法知道项目的真实用途，空泛文案不能代表应用行为。 |
 | 按 SDK 自动推断并填入应用级文案 | SDK 的安装或启用不等于项目使用了每一项权限，且无法推断面向用户的用途。 |
-| 在各 SDK 配置详情页分别暴露应用级 `Info.plist` 字段 | 当前需求只需应用级统一配置；分散填写会增加冲突与覆盖风险。 |
+| 将应用级权限表复制到各 SDK 配置详情页 | 多处写入同一个键会增加冲突与覆盖风险。负责系统跟踪授权的插件只维护自身用途说明及翻译。 |
 
 ## 来源与验证
 
 - 当前实现：`PrivacyConfigs.InfoPlistUsageDescriptions`、`ConfigWindow.RightPanel`、`EditorUtil.Config.Exporter`、`InfoPlistUsageDescriptionsParser`、`IOSPrivacyManifestBuildProcessor`。
 - 当前说明：[Docs/Runtime/Modules/Config/PrivacyConfigs.md](../../../Docs/Runtime/Modules/Config/PrivacyConfigs.md) 与 [Docs/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md](../../../Docs/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md)。
+- 广告隐私包的编辑和资源同步用例覆盖默认值保留、翻译和其他权限之间的隔离。项目仍须核对归档中的主应用资源。授权流程归属见 [[ADR-095-ad-privacy-flow-ownership|ADR-095]]。
 - 验证：解析用例 6/6 通过，Editor 与测试程序集静态编译 0 错误；非 iOS 灰显态已查看。iOS 启用态与真实 Xcode 归档尚未验证，不能据此断言上传平台已接受全部用途说明。
 
 ## 关联

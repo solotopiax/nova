@@ -2,6 +2,7 @@
 
 ## Documents
 
+- [游戏服转化资料](FacebookPlugin.md#游戏服转化资料)说明登录时机、内置指令导出、11 项字段和授权撤回处理。游戏服使用 [FacebookReport 协议](../Protos/pb_net_facebook_report.proto)。
 - [`FacebookPlugin.md`](./FacebookPlugin.md): plugin API, lifecycle, login flow, and App Events acquisition tracking.
 - [`FacebookUserData.md`](./FacebookUserData.md): user data returned by the plugin.
 - [`FacebookSdkUsage.md`](./FacebookSdkUsage.md): Facebook Unity SDK API map retained from the removed official examples.

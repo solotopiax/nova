@@ -13,6 +13,8 @@ Network 组件的 Inspector。它提供三个管理器实现类选择器、HostK
 | [NetworkComponentInspector.cs](../../../../Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.cs) | OnEnable 属性绑定、OnDisable 清理 FileWatcher、OnInspectorGUI 绘制调度 |
 | [NetworkComponentInspector.Visitors.cs](../../../../Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.Visitors.cs) | SerializedProperty、类型名列表、导出与 FileWatcher 状态 |
 | [NetworkComponentInspector.Methods.cs](../../../../Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.Methods.cs) | 管理器选择、表格导出、Proto、HTTP 和 WebSocket 绘制方法 |
+| [NetworkCmdMigrationPrompt.cs](../../../../Scripts/Editor/Inspectors/NetworkComponentInspector/NetworkCmdMigrationPrompt.cs) | 查找场景中登记的域名表，并单独判断是否提示迁移旧指令表 |
+| [NetworkHostKeyWorkbookUpgrade.cs](../../../../Scripts/Editor/DataPipeline/Implements/Networks/NetworkHostKeyWorkbookUpgrade.cs) | 自动补齐域名工作簿缺列，保留已有值和额外工作页 |
 
 ## 关键绑定
 
@@ -58,6 +60,25 @@ HTTP Foldout 按顺序展示“启用 UWR 网络埋点”、“业务请求优�
 ## HostKey、NetCmd 与 Proto 导出
 
 HostKey / NetCmd 区共享数据格式选项。导出时由 NetworkExporter 使用暂存目录完成数据与 C# 验证，再经 OutputApplier 发布正式产物；切换标准 JSON / Binary 格式会同步单元后缀并清理同名反格式产物。
+
+### 设置区域专用域名和多个备用地址
+
+在 `NetworkComponent` 的「域名表格导出」中打开域名表。每个环境各有一页，`-Debug` 和 `-Release` 分别维护。要为部分国家指定专线，保留原来的通用行，再新增同名行，在「区域类型」填两位国家码。表格示例中的地址仅演示格式，请换成项目的实际地址。
+
+| 标识 `Name` | 区域类型 `RegionType` | 主域名 `Value` | 备用域名 `FallbackValue` |
+|---|---|---|---|
+| GameServer | `Default` | `https://api.example.com` | `https://alt.example.com` |
+| GameServer | `RU, KZ` | `https://group.example.com` | `https://alt1.example.com, https://alt2.example.com` |
+| GameServer | `AM` | `https://am.example.com` | |
+
+- 区域类型必填，默认填 `Default`。国家未知或未匹配专线时使用这条通用行。专线填两位国家码，同一标识下每个国家只能出现一次，不能把 `Default` 和国家码写在一起。命中专线后只尝试该行的主备地址。
+- 国家码和备用地址都用英文逗号分隔，逗号后可加空格。第 4 行「区域类型」和「备用域名」的批注中有填写示例。
+- 备用域名可留空。请按尝试顺序填写完整 HTTP(S) 地址，同一行协议一致，末尾不加 `/`。开启「业务请求优先最近成功域名」时，仍在当前行的最近成功地址会优先尝试，剩余地址按原顺序去重尝试。
+- 保存并关闭工作簿，点击「导出所有域名表数据和类型」。旧客户端按原名称取得通用行的主地址和第一个备用地址。要兼容旧客户端，请保留 `Default` 行。新客户端也能读取原有的单备用配置。
+
+**旧工程自动升级**　更新 Framework 后，Unity 编辑器会检查已打开的项目场景和构建设置中第一个启用的入口场景。其他场景在打开时检查。只更新这些场景中登记在项目 `Assets` 下的标准域名工作簿。升级会补齐缺列，把「区域类型」移到主域名前，并补上第 4 行批注。旧表中缺少区域、区域留空或填 `All` 的通用行会改为 `Default`，旧版备用地址间的竖线会转为英文逗号，已有地址、顺序和备注保留。升级后新增行漏填区域会在导出时提示具体行号。
+
+早期未区分环境的标准单页表会复制成内容一致的 `-Debug` 和 `-Release` 两页。无法安全移动的公式或额外引用会阻止自动升级，请按提示核对原表。工作簿占用或只读时，保存关闭、解除只读后切回 Unity 重试。升级只处理源表，无需确认旧指令表迁移。批处理和导入子进程不会自动改表，修改域名后仍需导出。
 
 ### 使用内置网络指令
 
@@ -124,7 +145,7 @@ HostKey/NetCmd 的 watcher 只在 OnEnable 按当时路径注册；修改目录�
 
 单文件数据/代码导出的非空路径参数只作按钮门禁，正式输出位置仍从当前 NetworkSettings 中按 SourcePath 匹配的 Unit 读取，不会以按钮参数覆盖目标。区域名称仅接受 HostKeySettings/NetCmdSettings，实际为直接属性读取；HTTP/WS 参数编辑不重新注入已经启动的 Manager。目录可选、参数可编辑和 HelpBox 不验证超时范围、协议编译器、Collector 或运行连接。
 
-HostKey 模板的 `-Debug / -Release` 只表示开发模式配对，主 Value 必须是 HTTP(S) 主域名，FallbackValue 可空且旧表可缺该列。NetCmd 的 Name/Way/HostKey/Path 组成指令路由，非空 Path 须以 `/` 开头；模板中的占位名、重复样例和 GameLogin 行不证明业务 HostKey、协议或接口真实存在。
+HostKey 模板的 `-Debug / -Release` 只表示开发模式配对。地区和备用顺序见[区域专用域名和多个备用地址](#设置区域专用域名和多个备用地址)。NetCmd 的 Name/Way/HostKey/Path 组成指令路由，非空 Path 须以 `/` 开头；模板中的占位名、重复样例和 GameLogin 行不证明业务 HostKey、协议或接口真实存在。
 
 ## Inspector 布局
 

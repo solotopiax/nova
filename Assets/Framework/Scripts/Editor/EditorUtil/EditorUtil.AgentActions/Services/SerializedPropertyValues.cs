@@ -20,9 +20,14 @@ using UnityEngine;
 
 namespace NovaFramework.Editor
 {
-    /// <summary>只处理已经由领域服务定位的字段；不定位任意目标、不调用方法、不保存资产。</summary>
+    /// <summary>
+    /// 只处理已经由领域服务定位的字段；不定位任意目标、不调用方法、不保存资产。
+    /// </summary>
     internal static class SerializedPropertyValues
     {
+        private static readonly Regex s_JsonLiteral = new Regex(
+            @"\G(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)", RegexOptions.CultureInvariant);
+
         /// <summary>实际 Unity 字段描述；默认值未读取声明时明确 unknown，敏感值只报告是否存在。</summary>
         [Serializable]
         internal sealed class FieldView
@@ -71,15 +76,26 @@ namespace NovaFramework.Editor
             return result.ToArray();
         }
 
-        /// <summary>严格解析一个 JSON 值；拒绝重复属性、额外内容和超深结构，不含代码执行。</summary>
+        /// <summary>
+        /// 严格解析一个 JSON 值；拒绝重复属性、额外内容和超深结构，不含代码执行。
+        /// </summary>
         internal static JToken Parse(string json)
         {
             if (json == null || json.Length > 32768) throw new InvalidOperationException("字段 JSON 值缺失或过长。");
+            return ParseDocument(json, 32);
+        }
+
+        /// <summary>
+        /// 按标准 JSON 文法读取完整文档，保留原字符串并拒绝重复属性；字段编辑另行限制输入长度与深度。
+        /// </summary>
+        internal static JToken ParseDocument(string json, int maxDepth = 64)
+        {
+            if (json == null) throw new InvalidOperationException("JSON 文档缺失。");
             int position = 0;
-            ReadJsonSyntax(json, ref position, 0);
+            ReadJsonSyntax(json, ref position, 0, maxDepth);
             SkipJsonWhitespace(json, ref position);
             if (position != json.Length) throw new InvalidOperationException("字段值只能包含一个标准 JSON 值。");
-            using (var reader = new JsonTextReader(new System.IO.StringReader(json)) { MaxDepth = 32, DateParseHandling = DateParseHandling.None })
+            using (var reader = new JsonTextReader(new System.IO.StringReader(json)) { MaxDepth = maxDepth, DateParseHandling = DateParseHandling.None })
             {
                 JToken value = JToken.ReadFrom(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
                 if (reader.Read()) throw new InvalidOperationException("字段值只能包含一个 JSON 值。");
@@ -87,11 +103,13 @@ namespace NovaFramework.Editor
             }
         }
 
-        /// <summary>先验证标准 JSON 文法，拒绝 Newtonsoft 兼容语法中的注释、单引号、尾逗号和非有限常量。</summary>
-        private static void ReadJsonSyntax(string json, ref int position, int depth)
+        /// <summary>
+        /// 先验证标准 JSON 文法，拒绝 Newtonsoft 兼容语法中的注释、单引号、尾逗号和非有限常量。
+        /// </summary>
+        private static void ReadJsonSyntax(string json, ref int position, int depth, int maxDepth)
         {
             SkipJsonWhitespace(json, ref position);
-            if (depth > 32 || position >= json.Length) throw new InvalidOperationException("JSON 值缺失或结构过深。");
+            if (depth > maxDepth || position >= json.Length) throw new InvalidOperationException("JSON 值缺失或结构过深。");
             char first = json[position];
             if (first == '"') { ReadJsonString(json, ref position); return; }
             if (first == '{' || first == '[')
@@ -109,7 +127,7 @@ namespace NovaFramework.Editor
                         SkipJsonWhitespace(json, ref position);
                         if (position >= json.Length || json[position++] != ':') throw new InvalidOperationException("JSON 对象缺少冒号。");
                     }
-                    ReadJsonSyntax(json, ref position, depth + 1);
+                    ReadJsonSyntax(json, ref position, depth + 1, maxDepth);
                     SkipJsonWhitespace(json, ref position);
                     if (position >= json.Length) throw new InvalidOperationException("JSON 容器未闭合。");
                     if (json[position] == end) { position++; return; }
@@ -117,7 +135,7 @@ namespace NovaFramework.Editor
                     SkipJsonWhitespace(json, ref position);
                 }
             }
-            Match token = Regex.Match(json.Substring(position), @"\A(?:true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)", RegexOptions.CultureInvariant);
+            Match token = s_JsonLiteral.Match(json, position);
             if (!token.Success) throw new InvalidOperationException("JSON 值必须使用标准 token 语法。");
             position += token.Length;
         }

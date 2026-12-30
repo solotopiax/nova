@@ -31,12 +31,13 @@ MonoBehaviour:
   Platform: 1
   Channel: 2
   EnabledSDKConfigs:
-  - rid: 4801413394870304967
-  - rid: 4801413394870304968
-  - rid: 4801413394870304969
-  - rid: 4801413394870304970
+  - rid: 4801413852504523518
+  - rid: 4801413852504523519
+  - rid: 4801413852504523520
+  - rid: 4801413852504523521
+  - rid: 4801413852504523522
   EnabledKitConfigs:
-  - rid: 4801413394870304971
+  - rid: 4801413852504523523
   HybridConfigs:
     GameEntranceProcedureName: ProcedurePreload
     AotMetadataDlls:
@@ -69,7 +70,7 @@ MonoBehaviour:
   references:
     version: 2
     RefIds:
-    - rid: 4801413394870304967
+    - rid: 4801413852504523518
       type: {class: AppsFlyerPluginConfig, ns: NovaFramework.SDK.AppsFlyerPlugin.Runtime, asm: NovaFramework.SDK.AppsFlyerPlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
@@ -81,7 +82,7 @@ MonoBehaviour:
         m_OneLinkPathPrefix: /YOUR_ONELINK_PATH
         m_EnableIdentifierReport: 1
         m_LegacyIdentifierReport: 
-    - rid: 4801413394870304968
+    - rid: 4801413852504523519
       type: {class: TGAPluginConfig, ns: NovaFramework.SDK.TGAPlugin.Runtime, asm: NovaFramework.SDK.TGAPlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
@@ -95,14 +96,14 @@ MonoBehaviour:
         m_LegacyIdentifierReport: 
         m_IsTestUser: 1
         m_AssignDeviceIdToDistinctId: 0
-    - rid: 4801413394870304969
+    - rid: 4801413852504523520
       type: {class: AdPluginConfig, ns: NovaFramework.SDK.AdPlugin.Runtime, asm: NovaFramework.SDK.AdPlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
         m_ChannelConfigs:
           m_Items:
-          - rid: 4801413394870304972
-          - rid: 4801413394870304973
+          - rid: 4801413852504523524
+          - rid: 4801413852504523525
           m_EnableBidding: 1
           m_BannerIlrdInterval: 5
           m_MuteAd: 0
@@ -115,7 +116,7 @@ MonoBehaviour:
         m_CountryCodeWaitTimeoutSeconds: 5
         m_EnableRevenueReport: 1
         m_LegacyRevenueReport: 
-    - rid: 4801413394870304970
+    - rid: 4801413852504523521
       type: {class: FirebasePluginConfig, ns: NovaFramework.SDK.FirebasePlugin.Runtime, asm: NovaFramework.SDK.FirebasePlugin.Runtime}
       data:
         m_HasExplicitNetworkOptions: 1
@@ -126,10 +127,37 @@ MonoBehaviour:
         m_PushFlushIntervalSeconds: 100
         m_PushFlushBatchSize: 5
         m_AutoRequestNotificationPermission: 1
-    - rid: 4801413394870304971
+    - rid: 4801413852504523522
+      type: {class: AdPrivacyPluginConfig, ns: NovaFramework.SDK.AdPrivacy.Runtime, asm: NovaFramework.SDK.AdPrivacy.Runtime}
+      data:
+        m_ShowPrePrompt: 1
+        m_PrePromptPrefab: NovaAdPrivacy/AdPrivacyPrePromptView
+        m_ShowPrePromptBeforeGdpr: 0
+        m_TermsOfServiceUrl: https://sites.google.com/view/mergefun-terms-of-service/%E9%A6%96%E9%A1%B5
+        m_PrivacyPolicyUrl: https://sites.google.com/view/mergeforest/%E9%A6%96%E9%A1%B5
+        m_Att:
+          UseReferenceDescription: 0
+          DefaultDescription: "\u5141\u8BB8\u4F7F\u7528\u5E7F\u544A\u6807\u8BC6\u7B26\uFF0C\u4E3A\u4F60\u63D0\u4F9B\u66F4\u76F8\u5173\u7684\u5E7F\u544A\u5E76\u8861\u91CF\u5E7F\u544A\u6548\u679C\u3002"
+          Enabled: 0
+          English: This uses device info for more personalized ads and content
+          SimplifiedChinese: "\u6211\u4EEC\u4F7F\u7528\u8BBE\u5907\u4FE1\u606F\u6765\u63D0\u4F9B\u4E2A\u6027\u5316\u7684\u5E7F\u544A\u548C\u5185\u5BB9\u3002"
+          TraditionalChinese: "\u6211\u5011\u4F7F\u7528\u8A2D\u5099\u4FE1\u606F\u4F86\u63D0\u4F9B\u500B\u6027\u5316\u7684\u5EE3\u544A\u548C\u5167\u5BB9\u3002"
+          French: "Cela permet d'utiliser les informations du t\xE9l\xE9phone pour
+            afficher des contenus publicitaires plus pertinents."
+          German: "Dies benutzt Ger\xE4tinformationen f\xFCr relevantere Werbeinhalte"
+          Japanese: "\u3053\u308C\u306F\u30E6\u30FC\u30B6\u30FC\u30C7\u30FC\u30BF\u3092\u3082\u3068\u306B\u3001\u3088\u308A\u95A2\u9023\u6027\u306E\u9AD8\u3044\u5E83\u544A\u30B3\u30F3\u30C6\u30F3\u30C4\u3092\u304A\u5BA2\u69D8\u306B\u63D0\u4F9B\u3057\u307E\u3059"
+          Korean: "\uBCF4\uB2E4 \uAC1C\uC778\uD654\uB41C \uAD11\uACE0 \uBC0F \uCF58\uD150\uCE20\uB97C
+            \uC704\uD574 \uAE30\uAE30 \uC815\uBCF4\uB97C \uC0AC\uC6A9\uD569\uB2C8\uB2E4."
+          Spanish: "Esto utiliza la informaci\xF3n del dispositivo para anuncios
+            y contenido m\xE1s personalizados"
+        m_DebugGeography: 0
+        m_TestDeviceHashedId: 
+    - rid: 4801413852504523523
       type: {class: LoginKitConfig, ns: NovaFramework.Kit.Network.GameLogin.Runtime, asm: NovaFramework.Kit.Network.GameLogin.Runtime}
-      data: 
-    - rid: 4801413394870304972
+      data:
+        m_LegacyLoginRoute: 
+        m_LegacyDeleteRoute: 
+    - rid: 4801413852504523524
       type: {class: MaxAdChannelConfig, ns: NovaFramework.SDK.MaxAdPlugin.Runtime, asm: NovaFramework.SDK.MaxAdPlugin.Runtime}
       data:
         m_Enabled: 1
@@ -147,10 +175,10 @@ MonoBehaviour:
         m_LogEnable: 1
         m_CreativeDebuggerEnabled: 1
         m_MediationDebuggerEnabled: 0
-    - rid: 4801413394870304973
+    - rid: 4801413852504523525
       type: {class: AdMobAdChannelConfig, ns: NovaFramework.SDK.AdMobAdPlugin.Runtime, asm: NovaFramework.SDK.AdMobAdPlugin.Runtime}
       data:
-        m_Enabled: 0
+        m_Enabled: 1
         m_AppIdAndroid: YOUR_ADMOB_ANDROID_APP_ID
         m_AppIdIOS: YOUR_ADMOB_IOS_APP_ID
         m_TagForUnderAgeOfConsent: 0

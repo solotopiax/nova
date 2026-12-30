@@ -32,27 +32,37 @@ namespace NovaFramework.Runtime
 
 #if ENABLE_INPUT_SYSTEM
 
-            foreach (var s in _shortcuts)
+            var keyboard = Keyboard.current;
+            if (keyboard == null)
             {
-                // Cache the actual keycode so we don't have to use strings each time we want to use it.
-                string keyName = s.Key.ToString();
-                KeyControl keyControl = Keyboard.current[keyName] as KeyControl;
-
-                if (keyControl == null)
+                // No keyboard device is available (e.g. batch/headless play mode). Skip shortcut
+                // caching instead of dereferencing Keyboard.current; UpdateInputSystem also bails out.
+                Debug.LogWarning("[RuntimeDebugger] No keyboard device detected; keyboard shortcuts are unavailable.");
+            }
+            else
+            {
+                foreach (var s in _shortcuts)
                 {
-                    Debug.LogErrorFormat(
-                        "[RuntimeDebugger] Input System: Unable to find shortcut key: {0}. Shortcut ({1}) will not be functional.",
-                        keyName, s.Action);
-                    s.Cached_KeyCode = Key.None;
-                }
+                    // Cache the actual keycode so we don't have to use strings each time we want to use it.
+                    string keyName = s.Key.ToString();
+                    KeyControl keyControl = keyboard[keyName] as KeyControl;
 
-                // Find the index for this key control
-                for (var index = 0; index < Keyboard.current.allKeys.Count; index++)
-                {
-                    if (Keyboard.current.allKeys[index] == keyControl)
+                    if (keyControl == null)
                     {
-                        s.Cached_KeyCode = (Key) (index + 1);
-                        break;
+                        Debug.LogErrorFormat(
+                            "[RuntimeDebugger] Input System: Unable to find shortcut key: {0}. Shortcut ({1}) will not be functional.",
+                            keyName, s.Action);
+                        s.Cached_KeyCode = Key.None;
+                    }
+
+                    // Find the index for this key control
+                    for (var index = 0; index < keyboard.allKeys.Count; index++)
+                    {
+                        if (keyboard.allKeys[index] == keyControl)
+                        {
+                            s.Cached_KeyCode = (Key) (index + 1);
+                            break;
+                        }
                     }
                 }
             }
@@ -184,6 +194,12 @@ namespace NovaFramework.Runtime
         private void UpdateInputSystem()
         {
             var keyboard = Keyboard.current;
+
+            if (keyboard == null)
+            {
+                // No keyboard device is available; skip key polling this frame to avoid NullReferenceException.
+                return;
+            }
 
             if (Settings.Instance.KeyboardEscapeClose && keyboard.escapeKey.isPressed && Service.Panel.IsVisible)
             {

@@ -1,6 +1,6 @@
 # ImportantUpdatesWindow
 
-`NovaFramework.Editor.ImportantUpdatesWindow` 是重要升级声明的内部阅读确认窗口，无菜单入口。由 [EditorUtil.ImportantUpdates](../EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) 在实际升级或启动补查完成后以普通非模态 `Show` 打开，标题为 `Nova · ImportantUpdates`；编辑器更新、CLI 和 MCP 在等待人工阅读时仍可响应。
+`NovaFramework.Editor.ImportantUpdatesWindow` 是重要升级声明的内部阅读确认窗口，无菜单入口。由 [EditorUtil.ImportantUpdates](../EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) 在实际升级或启动补查完成后通过 `ShowUtility()` 打开，标题为 `Nova · ImportantUpdates`。新窗口在 Unity 主窗口中央显示。切回 Scene 或 Inspector 后，说明仍浮在主窗口上方，编辑器、CLI 和 MCP 可继续响应。
 
 ## 展示与确认
 
@@ -22,6 +22,6 @@
 
 ## 显示失败与确认入口
 
-`TryShowAutomatic` 只消费固定 Presentation，不读包或联网；已打开的窗口保留现有内容和阅读选择。正文保持原始 Markdown、可复制且不启用 richText；横线、背景等临时颜色在 finally 恢复，但整个 ScrollView 没有本层异常收尾，正文异常可中断当前帧，窄窗单行标题也可能截断。静态来源核对不等于真实主题与窗口视觉验收。
+`TryShowAutomatic` 只消费固定 Presentation，不读包或联网；重复触发时复用现有窗口，保留位置、滚动进度和阅读选择。正文保持原始 Markdown、可复制且不启用 richText；横线、背景等临时颜色在 finally 恢复，但整个 ScrollView 没有本层异常收尾，正文异常可中断当前帧，窄窗单行标题也可能截断。静态来源核对不等于真实主题与窗口视觉验收。
 
 空 Presentation 关闭而不写已读。只有人工勾选后的按钮进入 Confirm，失败保留窗口和错误；不得由 Agent 调用、反射、改状态或代勾选。

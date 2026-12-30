@@ -30,9 +30,9 @@ namespace NovaFramework.Editor
             m_CurManagerTypeName = serializedObject.FindProperty("m_CurManagerTypeName");
             m_EnableAppUpdate = serializedObject.FindProperty("m_EnableAppUpdate");
             m_AppDownloadCheckUrlDebug = serializedObject.FindProperty("m_AppDownloadCheckUrlDebug");
-            m_AppDownloadCheckUrlFallbackDebug = serializedObject.FindProperty("m_AppDownloadCheckUrlFallbackDebug");
+            m_AppDownloadCheckUrlFallbacksDebug = serializedObject.FindProperty("m_AppDownloadCheckUrlFallbacksDebug");
             m_AppDownloadCheckUrlRelease = serializedObject.FindProperty("m_AppDownloadCheckUrlRelease");
-            m_AppDownloadCheckUrlFallbackRelease = serializedObject.FindProperty("m_AppDownloadCheckUrlFallbackRelease");
+            m_AppDownloadCheckUrlFallbacksRelease = serializedObject.FindProperty("m_AppDownloadCheckUrlFallbacksRelease");
             m_TimeoutSeconds = serializedObject.FindProperty("m_TimeoutSeconds");
             m_VersionCheckFallbackRoundCount = serializedObject.FindProperty("m_VersionCheckFallbackRoundCount");
             m_RetryRequestCount = serializedObject.FindProperty("m_RetryRequestCount");
@@ -42,7 +42,7 @@ namespace NovaFramework.Editor
             m_AndroidStoreUrl = serializedObject.FindProperty("m_AndroidStoreUrl");
             m_AppStoreUrl = serializedObject.FindProperty("m_AppStoreUrl");
             m_PrimaryDownloadUrl = serializedObject.FindProperty("m_PrimaryDownloadUrl");
-            m_FallbackDownloadUrl = serializedObject.FindProperty("m_FallbackDownloadUrl");
+            m_FallbackDownloadUrls = serializedObject.FindProperty("m_FallbackDownloadUrls");
             m_UseRecommendedDownloadRule = serializedObject.FindProperty("m_UseRecommendedDownloadRule");
             m_UseForcedDownloadRule = serializedObject.FindProperty("m_UseForcedDownloadRule");
 

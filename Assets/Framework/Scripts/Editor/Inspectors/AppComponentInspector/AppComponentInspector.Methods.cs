@@ -16,6 +16,8 @@ namespace NovaFramework.Editor
 {
     internal sealed partial class AppComponentInspector : BaseComponentInspector
     {
+        private const float c_UrlLabelWidth = 180f;
+
         /// <summary>
         /// 绘制配置信息。
         /// </summary>
@@ -79,22 +81,22 @@ namespace NovaFramework.Editor
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("版本检查URL-Debug：", m_AppDownloadCheckUrlDebug, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.Property("版本检查URL-Debug：", m_AppDownloadCheckUrlDebug, true, GUILayout.Width(c_UrlLabelWidth));
                     });
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("版本检查URL-Debug [备用]：", m_AppDownloadCheckUrlFallbackDebug, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.FallbackUrls("版本检查URL-Debug [备用]：", m_AppDownloadCheckUrlFallbacksDebug, c_UrlLabelWidth);
                     });
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("版本检查URL-Release：", m_AppDownloadCheckUrlRelease, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.Property("版本检查URL-Release：", m_AppDownloadCheckUrlRelease, true, GUILayout.Width(c_UrlLabelWidth));
                     });
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("版本检查URL-Release [备用]：", m_AppDownloadCheckUrlFallbackRelease, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.FallbackUrls("版本检查URL-Release [备用]：", m_AppDownloadCheckUrlFallbacksRelease, c_UrlLabelWidth);
                     });
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
@@ -102,7 +104,7 @@ namespace NovaFramework.Editor
                         EditorUtil.Draw.HelpBox(MessageType.Info, new[]
                         {
                         "(1)先按上方模板文件生成 JSON，并上传到 CDN；可通过「Config全局配置中心 - CDN 内容分发网络部署」或「Pipify 自动化管线编排中心 - 添加步骤」自动上传",
-                        "(2)启动时先尝试当前 DevelopMode 对应的主地址，失败或空内容时自动切到备用地址",
+                        "(2)按当前开发模式选择主地址和备用列表，遇到可重试的错误时按列表顺序切换",
                         "(3)URL 支持 {Platform} / {Channel} / {Package} / {Version}，语义与 Asset 主机服务器 URL 一致",
                         "(4){Platform} 由 Player 编译宏决定，不读取 Editor Active BuildTarget 或 ConfigMaster；{Channel} 为导出渠道，{Package} 为默认资源包名，{Version} 为 Application.version",
                         "(5)全部候选轮次耗尽时本次大版本检查直接返回 NoDownload"
@@ -136,7 +138,7 @@ namespace NovaFramework.Editor
                         EditorUtil.Draw.HelpBox(MessageType.Info, new[]
                         {
                         "(1)一轮会依次尝试当前有效且去重后的所有主备地址",
-                        "(2)主、备均配置时，轮数 1 表示主→备；轮数 2 表示主→备→主→备",
+                        "(2)如有两个备用地址，默认每轮依次尝试主地址、备用 1、备用 2，取得有效规则即停止",
                         "(3)轮数增大会增加弱网下的最长等待时间"
                         }, false, GUILayout.ExpandWidth(true));
                     });
@@ -307,7 +309,7 @@ namespace NovaFramework.Editor
                         EditorUtil.Draw.Layout.Horizontal(() =>
                         {
                             EditorUtil.Draw.Space(16f);
-                            EditorUtil.Draw.Property("主下载地址：", m_PrimaryDownloadUrl, true, GUILayout.Width(180f));
+                            EditorUtil.Draw.Property("主下载地址：", m_PrimaryDownloadUrl, true, GUILayout.Width(c_UrlLabelWidth));
                         });
                         EditorUtil.Draw.Layout.Horizontal(() =>
                         {
@@ -323,15 +325,15 @@ namespace NovaFramework.Editor
                         EditorUtil.Draw.Layout.Horizontal(() =>
                         {
                             EditorUtil.Draw.Space(16f);
-                            EditorUtil.Draw.Property("备用下载地址：", m_FallbackDownloadUrl, true, GUILayout.Width(180f));
+                            EditorUtil.Draw.FallbackUrls("备用下载地址：", m_FallbackDownloadUrls, c_UrlLabelWidth);
                         });
                         EditorUtil.Draw.Layout.Horizontal(() =>
                         {
                             EditorUtil.Draw.Space(16f);
                             EditorUtil.Draw.HelpBox(MessageType.Info, new[]
                             {
-                        "(1)APK 备用下载地址（可选）",
-                        "(2)当前启动期版本检查不会校验该字段",
+                        "(1)按下载顺序添加 APK 备用 HTTPS 地址，也可以留空",
+                        "(2)下载开始前会校验全部地址，重复地址只尝试一次",
                         "(3)仅在 DownloadRoute 为 Apk 时生效"
                             }, false, GUILayout.ExpandWidth(true));
                         });

@@ -217,6 +217,7 @@ namespace NovaFramework.Editor
             return actionResult;
         }
 
+        /// <summary>按当前项目可见范围复核版本。领域层拒绝返回的凭据不得通过原始请求重新带出。</summary>
         public override Task<AgentActionResult> VerifyAsync(
             string receiptJson,
             AgentActionExecutionContext context)
@@ -245,6 +246,7 @@ namespace NovaFramework.Editor
                 EditorUtil.PlugPals.VerifyProjectPackageOperation(receipt);
             AgentActionResult actionResult = AgentActionResult.Create(null, result.status, result.message);
             actionResult.DataJson = Util.Json.Serialize(result);
+            if (result.receipt == null) return Task.FromResult(actionResult);
             actionResult.ReceiptJson = receiptJson;
             if (result.status == "success")
             {

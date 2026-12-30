@@ -4,7 +4,7 @@
 **命名空间**：`NovaFramework.Runtime`  
 **全局访问**：`Nova.Native`
 
-`NativeComponent` 是 Nova 访问操作系统原生能力的场景门面。当前正式能力覆盖**通知授权状态查询、显式请求、打开应用设置、精准打开通知设置、应用内评价请求、可选自身 APK 安装、设备地区信息和指定外部应用查询**；JNI、P/Invoke、平台状态映射、并发请求协调与回调清理由 `NativeManager` 承担。
+`NativeComponent` 是 Nova 访问操作系统原生能力的场景门面。当前正式能力覆盖**通知授权状态查询、显式请求、打开应用设置、精准打开通知设置、应用内评价请求、可选自身 APK 安装、应用构建号、广告追踪状态、设备地区信息和指定外部应用查询**。JNI、P/Invoke、平台状态映射、并发请求协调与回调清理由 `NativeManager` 承担。
 
 它不负责 APNs / FCM Token 注册、远程消息接收、通知展示策略或业务弹窗策略。这些能力属于对应 SDK 或业务层。
 
@@ -14,6 +14,8 @@
 |---|---|
 | [NativeComponent.cs](../../../../Scripts/Runtime/Modules/Native/NativeComponent.cs) | `Awake` / `Start` / `OnDestroy` 与公开原生能力 API |
 | [NativeComponent.AppInstall.cs](../../../../Scripts/Runtime/Modules/Native/NativeComponent.AppInstall.cs) | 可选自身 APK 安装、来源许可查询与显式设置薄门面 |
+| [NativeComponent.DeviceInfo.cs](../../../../Scripts/Runtime/Modules/Native/NativeComponent.DeviceInfo.cs) | 查询构建号、广告追踪状态、地区信息和指定外部应用 |
+| [INativeAppInfo.cs](../../../../Scripts/Runtime/Modules/Native/Managers/Interfaces/INativeAppInfo.cs) | 构建号与广告追踪查询的可选实现契约 |
 | [NativeComponent.Visitors.cs](../../../../Scripts/Runtime/Modules/Native/NativeComponent.Visitors.cs) | Manager 类型、初始化配置与私有 Manager 引用 |
 | [Managers/Interfaces/INativeManager.cs](../../../../Scripts/Runtime/Modules/Native/Managers/Interfaces/INativeManager.cs) | 原生能力 Manager 公共契约 |
 | [NativeManager 实现目录（Managers/Implements/）](../../../../Scripts/Runtime/Modules/Native/Managers/Implements/) | 默认实现、并发协调与 Android / iOS / 非移动平台分发 |
@@ -40,6 +42,9 @@ public UniTask<bool> OpenAppSettingsAsync();
 
 public UniTask<bool> OpenNotificationSettingsAsync();
 
+public NativeReadResult<string> GetAppBuildNumber();
+public UniTask<AdvertisingTrackingInfo> GetAdvertisingTrackingStatus(
+    bool includeAdvertisingId = false, CancellationToken ct = default);
 public DeviceRegionInfo ReadDeviceRegionInfo(DeviceRegionFields fields);
 public NativeReadResult<bool> QueryPackageAvailability(string packageName);
 public NativeReadResult<bool> CanOpenUrl(string url);
@@ -57,6 +62,22 @@ public UniTask<NativeAppInstallResult> InstallApkAsync(string apkPath, Cancellat
 - `OpenNotificationSettingsAsync` 只打开当前应用的通知设置页；不支持或无法精准跳转时直接返回 `false`，绝不回退到应用设置页。
 - 两个设置入口返回 `true` 都只表示框架已成功发起对应的系统跳转请求，不保证用户已经看到目标页面或修改了任何设置。
 - 通知/评价的 `CancellationToken` 只取消当前调用方等待；APK 安装为独占操作，取消会停止准备并放弃未完成 session。
+
+## 读取应用构建号和广告追踪状态
+
+在 `NativeComponent.Start` 完成后从 Unity 主线程调用。以下示例使用业务生命周期的取消令牌 `ct`，只查状态，不弹出 iOS ATT 授权框。
+
+```csharp
+var build = Nova.Native.GetAppBuildNumber();
+string buildNumber = build.Status == NativeReadStatus.Available ? build.Value : string.Empty;
+var tracking = await Nova.Native.GetAdvertisingTrackingStatus(ct: ct);
+bool systemAllowsTracking = tracking.Status == AdvertisingTrackingStatus.Authorized;
+```
+
+- 构建号取自 Android 的 `versionCode` 或 iOS 的 `CFBundleVersion`，用字符串保留点分段。读取失败时不要用应用显示版本代替。
+- iOS 读取 ATT 当前状态，Android 读取 Google Play 服务的限制广告追踪开关。只有 `Authorized` 代表系统层允许。用户未决定、受限、拒绝、平台不支持或暂时无法读取都不能当作允许。授权申请仍由项目的隐私流程处理，返回前台后可再次查询。
+- 默认返回空的 `AdvertisingId`。应用内已获明确许可且业务需要时，调用 `await Nova.Native.GetAdvertisingTrackingStatus(includeAdvertisingId: true, ct: ct)`。只有系统同时允许，结果才可能包含 GAID 或 IDFA。全零或格式无效的标识返回空串。
+- Android 需有可用的 Google Play 服务，项目需引入 `com.google.android.gms:play-services-ads-identifier` 并在 R8 中保留 `AdvertisingIdClient` 和 `AdvertisingIdClient$Info` 的 JNI 入口。接入新版 Facebook 包时已提供相应的 EDM 依赖和保留规则。Editor、非移动平台和未实现 `INativeAppInfo` 的自定义管理器返回 `Unsupported`。
 
 ## 读取手机地区、时区和外部应用
 
@@ -87,7 +108,7 @@ if (info.RegionCode.Status == NativeReadStatus.Available)
 
 **构建时按需声明。** 在启动场景实际使用的 Native 组件设置中，`EnableAndroidVpnQuery` 默认关闭，`AndroidQueryPackages` 和 `IOSQuerySchemes` 默认空。Android 包查询可直接调用。需要扩大已知目标的系统可见范围时，再把其包名填入 `AndroidQueryPackages` 并重新构建。iOS 则先登记要查询的 scheme 并重新构建。Android VPN 用普通权限 `ACCESS_NETWORK_STATE`，已有 SDK 或构建模板也可能声明它；SIM/蜂窝基础查询无需电话状态或定位权限。配置的 Android 包名写入 Manifest 的 `<queries>`。空列表仍能查询系统已对游戏可见的包，本功能不申请 `QUERY_ALL_PACKAGES`；iOS 生成 `Info.plist` 的 `LSApplicationQueriesSchemes`，按链接时使用的 iOS SDK 计算所有来源的总数。iOS 15–26 SDK 最多 50 项，iOS 27 及以上 SDK 最多 25 项；Apple 从 iOS 27 起将此查询标记为弃用。合并后超过 50 项会阻止 Unity 导出；26–50 项由 Xcode 按实际链接的 SDK 检查。以上查询均不会弹系统授权框。核对最终清单和实际用途，若向服务器发送结果，按项目实际数据用途填写商店披露。 [Android 定向包查询](https://developer.android.com/training/package-visibility/declaring) · [Apple 可打开的 URL 与声明上限](https://developer.apple.com/documentation/uikit/uiapplication/canopenurl%28_%3A%29)
 
-**另外两种国家码。** 项目若要知道当前出口 IP 所在国家，使用项目已有服务与 `Nova.Network` 发起查询。请求时刻、缓存有效期和失败处理由该服务约定。若要立即读取广告渠道已给出的国家码，在 SDK 初始化后的业务入口使用下方示例。返回 `false` 表示当前没有可用的渠道值，调用不发网络请求、不等待渠道初始化。项目自行决定如何处理缺值。
+**另外两种国家码。** 项目若要知道本次运行的网络出口所在国家，可先读取 [Nova.Network.CountryCode](../Network/NetworkComponent.md#读取本次运行的国家码)。优先使用有效业务响应头，启动时的 Cloudflare Trace 查询补空，两者均无有效值时为空，不用设备地区补值。若要立即读取广告渠道已给出的国家码，在 SDK 初始化后的业务入口使用下方示例。返回 `false` 表示当前没有可用的渠道值，调用不发网络请求、不等待渠道初始化。项目自行决定如何处理缺值。
 
 ```csharp
 using NovaFramework.Runtime;

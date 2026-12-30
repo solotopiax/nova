@@ -2231,7 +2231,7 @@ namespace NovaFramework.Editor
                 case "NovaFramework.SDK.AppsFlyerPlugin.Editor.AppsFlyerPluginBuildProcessor":
                     module = "appsflyer"; file = "AppsFlyerPluginBuildProcessor.cs"; expected = "7be334cf69d3787ad1f56e0527e7da4a9319d240b2cf05f966e061cf228d6ad2"; break;
                 case "NovaFramework.SDK.Facebook.Editor.FacebookPluginBuildProcessor":
-                    module = "facebook"; file = "FacebookPluginBuildProcessor.cs"; expected = "794683c034f6e057180c9f8560d68cb6a4a9238d9690a43540ddf58335535f73"; break;
+                    module = "facebook"; file = "FacebookPluginBuildProcessor.cs"; expected = NovaAndroidParentBuildContract.FacebookReportSource; break;
                 case "NovaFramework.SDK.FirebasePlugin.Editor.FirebasePluginBuildProcessor":
                     module = "firebase"; file = "FirebasePluginBuildProcessor.cs"; expected = "17365decefedbeadc9174f99a836a8006f672a84194cee228459d3d7ab8393a1"; break;
                 case "NovaFramework.SDK.GoogleSignIn.Editor.GoogleSignInPluginBuildProcessor":
@@ -2331,7 +2331,8 @@ namespace NovaFramework.Editor
             string actual = normalizeSdkLineEndings
                 ? GenerateActionCommon.ComputeTextHash(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)).Replace("\r\n", "\n"))
                 : GenerateActionCommon.ComputeFileHash(path, token);
-            bool reviewed = normalizeSdkLineEndings && expected == NovaAndroidParentBuildContract.MaxEnabledChannelSource
+            bool reviewed = normalizeSdkLineEndings && (expected == NovaAndroidParentBuildContract.MaxEnabledChannelSource ||
+                expected == NovaAndroidParentBuildContract.FacebookReportSource)
                 ? NovaAndroidParentBuildContract.MatchesReviewedSource(expected, actual)
                 : actual == expected;
             if (!reviewed)

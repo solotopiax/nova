@@ -24,26 +24,6 @@ namespace NovaFramework.Runtime
     public sealed class AssetRemoteService : IRemoteService
     {
         /// <summary>
-        /// 当前主地址配置值。
-        /// </summary>
-        private readonly string m_HostServerUrl;
-
-        /// <summary>
-        /// 当前备用地址配置值。
-        /// </summary>
-        private readonly string m_HostServerUrlFallback;
-
-        /// <summary>
-        /// 白名单设备使用的版本元数据根主地址。
-        /// </summary>
-        private readonly string m_MetadataRootUrl;
-
-        /// <summary>
-        /// 白名单设备使用的版本元数据根备用地址。
-        /// </summary>
-        private readonly string m_MetadataRootUrlFallback;
-
-        /// <summary>
         /// 平台枚举值；由编译宏决定，不依赖运行时配置。
         /// </summary>
         private readonly PlatformType m_Platform;
@@ -121,17 +101,23 @@ namespace NovaFramework.Runtime
             ChannelType channel,
             string metadataRootUrl,
             string metadataRootUrlFallback)
+            : this(package, channel, new[] { hostServerUrl, hostServerUrlFallback },
+                new[] { metadataRootUrl, metadataRootUrlFallback })
         {
-            m_HostServerUrl = hostServerUrl;
-            m_HostServerUrlFallback = hostServerUrlFallback;
-            m_MetadataRootUrl = metadataRootUrl;
-            m_MetadataRootUrlFallback = metadataRootUrlFallback;
+        }
+
+        /// <summary>
+        /// 构造时分别冻结常规地址和白名单版本元数据地址。两组都以主地址开头，后续为有序备用地址。
+        /// </summary>
+        internal AssetRemoteService(string package, ChannelType channel,
+            IReadOnlyList<string> remoteUrls, IReadOnlyList<string> metadataUrls)
+        {
             m_Platform = Util.UrlTemplate.ResolveRuntimePlatform();
             m_Channel = channel;
             m_Package = package;
             m_Version = Application.version;
-            m_RemoteBaseUrls = BuildRemoteUrlCache(m_HostServerUrl, m_HostServerUrlFallback);
-            m_MetadataBaseUrls = BuildRemoteUrlCache(m_MetadataRootUrl, m_MetadataRootUrlFallback);
+            m_RemoteBaseUrls = BuildRemoteUrlCache(remoteUrls);
+            m_MetadataBaseUrls = BuildRemoteUrlCache(metadataUrls);
             m_AllBaseUrls = MergeBaseUrls(m_RemoteBaseUrls, m_MetadataBaseUrls);
             if (m_RemoteBaseUrls.Length == 0)
             {
@@ -146,7 +132,7 @@ namespace NovaFramework.Runtime
         /// <returns>按优先级排列的新候选列表；无可用根地址时可能为空。</returns>
         public IReadOnlyList<string> GetRemoteUrls(string fileName)
         {
-            List<string> urls = new List<string>(4);
+            var urls = new List<string>(m_AllBaseUrls.Length);
             if (IsVersionMetadataFile(fileName))
             {
                 if (!string.IsNullOrEmpty(m_WebGLBuiltinMetadataRootUrl))
@@ -191,27 +177,19 @@ namespace NovaFramework.Runtime
                 m_Version);
         }
 
-        /// <summary>
-        /// 生成主/备远端前缀缓存。
-        /// 直接 URL 优先。
-        /// </summary>
-        /// <returns>可用远端前缀数组。</returns>
-        private string[] BuildRemoteUrlCache(string primaryConfiguredUrl, string fallbackConfiguredUrl)
+        /// <summary>按配置顺序解析每个模板，略过空值和重复根地址，保留首次出现的位置。</summary>
+        private string[] BuildRemoteUrlCache(IReadOnlyList<string> configuredUrls)
         {
-            List<string> urls = new List<string>(2);
-
-            string primary = ResolveRemoteBaseUrl(primaryConfiguredUrl);
-            if (!string.IsNullOrEmpty(primary))
+            var urls = new List<string>(configuredUrls.Count);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < configuredUrls.Count; i++)
             {
-                urls.Add(primary);
+                string resolved = ResolveRemoteBaseUrl(configuredUrls[i]);
+                if (!string.IsNullOrEmpty(resolved) && seen.Add(resolved))
+                {
+                    urls.Add(resolved);
+                }
             }
-
-            string fallback = ResolveRemoteBaseUrl(fallbackConfiguredUrl);
-            if (!string.IsNullOrEmpty(fallback) && !string.Equals(fallback, primary, StringComparison.OrdinalIgnoreCase))
-            {
-                urls.Add(fallback);
-            }
-
             return urls.ToArray();
         }
 

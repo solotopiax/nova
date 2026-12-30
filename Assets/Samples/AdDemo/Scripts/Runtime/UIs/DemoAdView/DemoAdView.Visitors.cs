@@ -26,7 +26,14 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
         /// </summary>
         [SerializeField] private Button m_LoginButton;
 
-        /// <summary>按需打开原厂调试器的下拉框，选完后回到「无」，方便重复打开。</summary>
+        /// <summary>
+        /// 登录前后均可使用的隐私选项按钮，仅在 UMP 要求入口时显示。
+        /// </summary>
+        [SerializeField] private Button m_PrivacyOptionsButton;
+
+        /// <summary>
+        /// 按需打开原厂调试器的下拉框，选完后回到「无」，方便重复打开。
+        /// </summary>
         [SerializeField] private TMP_Dropdown m_DebuggerDropdown;
 
         /// <summary>

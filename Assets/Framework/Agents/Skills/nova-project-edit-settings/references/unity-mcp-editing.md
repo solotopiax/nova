@@ -112,11 +112,11 @@
 
 已存在 `PanelSettings` 的 `update_panel_settings(path,settings)` 支持实际列出的scaleMode、screenMatchMode、match、referenceDpi、fallbackDpi、sortingOrder、targetDisplay、clearColor、clearDepthStencil、referenceResolution、colorClearValue、dynamicAtlasSettings、themeStyleSheet；先核实类型和当前值，match会Clamp01，未知字段可能被略过，逐字段读回。该工具同样全局 `SaveAssets`，遵守上方全局脏态门；不要让`attach_ui_document`自动挑首个或创建默认PanelSettings。
 
-`manage_asset(search/get_info/get_components)` 用于发现真实资产及组件。generic `modify` 反射写入、仅部分类型明确实现且全局SaveAssets，不作为本Skill稳定字段/保存路线。`manage_scriptable_object(modify,dry_run=true)` 可核实已明确普通SO字段，但实际modify可能部分应用并全局保存；已有普通SO优先Nova的单资产Action，不能用它绕过Config/Pipify、vendor或生命周期限制。Importer、Material等超出本次普通Inspector目标时转既有领域能力，不把generic工具发现当作全类型可安全编辑。
+`manage_asset(search/get_info/get_components)` 用于发现真实资产及组件。在 Unity MCP `10.4.1` 中使用 `search` 时，`path` 须指向已存在的文件夹，查询词放在 `search_pattern`。generic `modify` 反射写入、仅部分类型明确实现且全局SaveAssets，不作为本Skill稳定字段/保存路线。`manage_scriptable_object(modify,dry_run=true)` 可核实已明确普通SO字段，但实际modify可能部分应用并全局保存；已有普通SO优先Nova的单资产Action，不能用它绕过Config/Pipify、vendor或生命周期限制。Importer、Material等超出本次普通Inspector目标时转既有领域能力，不把generic工具发现当作全类型可安全编辑。
 
 ## 审查与证据边界
 
-本页依据当前项目解析的 unity-mcp v10.3.0 Editor 服务源码及当前 Provider Tool/Resource Schema；消费项目升级后只核对当前分支所需方法。持久回调修改应在保存、重新加载后读回监听数量、目标、方法、状态及参数，并按本次需求验证实际分发。直接调用按钮事件只证明回调分发；鼠标、触摸和 EventSystem 输入须通过对应的真实交互判断。验收结果当次报告，不链接历史测试档案。
+Unity MCP `10.4.1` 的依据为 Editor 源码与工具参数，以下保存记录来自 `10.3.0`。消费项目升级后只核对当前分支所需方法。持久回调修改应在保存、重新加载后读回监听数量、目标、方法、状态及参数，并按本次需求验证实际分发。直接调用按钮事件只证明回调分发，鼠标、触摸和 EventSystem 输入须通过对应的真实交互判断。验收结果当次报告，不链接历史测试档案。
 
 同轮真实 `modify_contents` 保存了变体与外层嵌套 Prefab 的 Button 属性：基类值不变，变体类型及对应源保留，嵌套源关系及外层 override 保留。路径必须来自**当前 `get_hierarchy` 返回的实际根名和完整层级**；构造前对象名或源 Prefab 根名不能代替加载后派生/外层根名，查不到目标时先重新查询，不退化为按名猜首个对象。首次使用构造前外层名未找到目标，按实际根名重新定位后才完成保存。
 

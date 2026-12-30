@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -27,6 +28,75 @@ namespace NovaFramework.Editor
     {
         public static partial class PlugPals
         {
+            /// <summary>只检查清单本身的只读属性，不修改版本管理或用户设置的文件权限。</summary>
+            private static void CheckManifestWritable(string path)
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0)
+                    throw new InvalidOperationException("Packages/manifest.json 为只读。请先签出文件或取消只读，再刷新列表重试。");
+            }
+
+            /// <summary>只接受系统错误码及其 Win32 HRESULT 表示，不按本地化异常文本或任意低位猜测原因。</summary>
+            private static int ManifestFileErrorCode(Exception error)
+            {
+                int value = error.HResult;
+                return (uint)value >> 16 == 0x8007 ? value & 0xffff : value;
+            }
+
+            /// <summary>共享冲突、文件锁冲突和无法移除旧文件可能是暂时的，其他错误立即交给调用方。</summary>
+            private static bool CanRetryManifestWrite(IOException error) =>
+                ManifestFileErrorCode(error) is 32 or 33 or 1175;
+
+            /// <summary>
+            /// 每次替换都核对首次读取的原文，等待后重新检查只读属性和安装、卸载时的锁文件。
+            /// 同步提交最多额外等待 20、40、80 毫秒。失败时绝不删除原件或退回直接覆盖。
+            /// </summary>
+            private static void ReplaceManifestWithRetry(string temporary, string path, string original,
+                string packageFingerprint, Action<string, string, string> replaceFile)
+            {
+                const int maxRetries = 3;
+                for (int retry = 0; ; retry++)
+                {
+                    try
+                    {
+                        if (retry > 0)
+                        {
+                            CheckManifestWritable(path);
+                            if (packageFingerprint != null && ComputePackageStateFingerprint(path,
+                                System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path), "packages-lock.json")) != packageFingerprint)
+                                throw new InvalidOperationException("项目包清单或锁文件已变化，请刷新列表后重新确认。");
+                        }
+                        if (File.ReadAllText(path) != original)
+                            throw new InvalidOperationException("项目包清单已变化，请刷新列表后重新确认。");
+                        replaceFile(temporary, path, null);
+                        return;
+                    }
+                    catch (IOException e) when (CanRetryManifestWrite(e))
+                    {
+                        if (retry == maxRetries)
+                        {
+                            string reason = ManifestFileErrorCode(e) == 1175
+                                ? "系统无法移除旧清单，请检查文件占用和删除权限。"
+                                : "文件仍被占用，请关闭占用它的程序后重试。";
+                            throw new InvalidOperationException(
+                                $"Packages/manifest.json 重试 {maxRetries} 次后仍无法保存（错误 {ManifestFileErrorCode(e)}）。{reason}", e);
+                        }
+                        Thread.Sleep(20 << retry);
+                    }
+                }
+            }
+
+            /// <summary>窗口只展示操作建议，具体系统错误及完整路径保留在 Console。</summary>
+            private static string DescribeManifestFailure(Exception error)
+            {
+                if (error is UnauthorizedAccessException || ManifestFileErrorCode(error) == 5)
+                    return "保存 Packages/manifest.json 时访问被拒绝。请检查文件和 Packages 目录的写入、删除权限。";
+                if (error is FileNotFoundException || error is DirectoryNotFoundException)
+                    return "保存 Packages/manifest.json 时找不到文件或目录。请检查项目清单并刷新列表。";
+                if (ManifestFileErrorCode(error) is 39 or 112)
+                    return "保存 Packages/manifest.json 时磁盘空间不足。请释放空间后重试。";
+                return $"无法保存 Packages/manifest.json（错误 0x{error.HResult:X8}）。请查看 Console 中的系统错误。";
+            }
+
             /// <summary>
             /// 为已展示且缺少有效发布时间的条目补查元数据；仅更新时间字段，不重建安装状态或依赖数据。
             /// 已有时间的条目不发起请求，单仓库最多并发四次；调用方负责取消过期批次及刷新界面。
@@ -89,19 +159,8 @@ namespace NovaFramework.Editor
                 await concurrency.WaitAsync(token);
                 try
                 {
-                    string url = registryUrl.TrimEnd('/') + "/" + Uri.EscapeDataString(package.Name);
-                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                    using HttpResponseMessage response = await s_HttpClient.SendAsync(request, token);
-                    response.EnsureSuccessStatusCode();
-                    string json = await response.Content.ReadAsStringAsync();
-                    token.ThrowIfCancellationRequested();
-                    // 保留 ISO 字符串中的时区，避免 JSON 的自动日期转换隐式改变时间。
-                    JObject metadata = JsonConvert.DeserializeObject<JObject>(json,
-                        new JsonSerializerSettings { DateParseHandling = DateParseHandling.None });
-                    if (string.Equals((string)metadata?["name"], package.Name, StringComparison.Ordinal))
-                    {
-                        package.VersionReleaseTimes = ParsePackageReleaseTimes(metadata);
-                    }
+                    var metadata = await ReadPackageMetadataAsync(package.Name, registryUrl, token);
+                    if (metadata != null) package.VersionReleaseTimes = ParsePackageReleaseTimes(metadata);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -115,6 +174,20 @@ namespace NovaFramework.Editor
                 {
                     concurrency.Release();
                 }
+            }
+
+            /// <summary>从当前仓库读取同名包的完整版本信息，保留时间字符串的时区。</summary>
+            private static async Task<JObject> ReadPackageMetadataAsync(string name, string registryUrl, CancellationToken token)
+            {
+                string url = registryUrl.TrimEnd('/') + "/" + Uri.EscapeDataString(name);
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                using var response = await s_HttpClient.SendAsync(request, token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                string json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var metadata = JsonConvert.DeserializeObject<JObject>(json,
+                    new JsonSerializerSettings { DateParseHandling = DateParseHandling.None });
+                return string.Equals((string)metadata?["name"], name, StringComparison.Ordinal) ? metadata : null;
             }
 
             /// <summary>
@@ -204,7 +277,7 @@ namespace NovaFramework.Editor
 
                 foreach (KeyValuePair<string, string> dependency in manifest.dependencies)
                 {
-                    if (string.IsNullOrEmpty(dependency.Value) ||
+                    if (dependency.Key == c_StudioPackageName || string.IsNullOrEmpty(dependency.Value) ||
                         !dependency.Value.StartsWith("file:", StringComparison.Ordinal))
                     {
                         continue;
@@ -283,6 +356,11 @@ namespace NovaFramework.Editor
 
                 if (entry.source == "git")
                 {
+                    if (packageName == c_StudioPackageName)
+                    {
+                        var installed = ReadInstalledVersions();
+                        return installed != null && installed.TryGetValue(packageName, out string actual) ? actual : null;
+                    }
                     return GetCachedPackageVersion(packageName);
                 }
 
@@ -379,6 +457,13 @@ namespace NovaFramework.Editor
                 if (string.IsNullOrEmpty(b))
                 {
                     return 1;
+                }
+
+                // 与重要更新共用完整 SemVer 顺序，例如 rc.2 < rc.10 < 正式版。旧式短版本走原逻辑。
+                if (a.Contains('-') || b.Contains('-') || a.Contains('+') || b.Contains('+'))
+                {
+                    try { return ImportantUpdates.CompareReleaseVersions(a, b); }
+                    catch (FormatException) { /* 旧目录允许非三段式版本。 */ }
                 }
 
                 string coreA = StripPreRelease(a, out bool hasPreA);
@@ -514,6 +599,8 @@ namespace NovaFramework.Editor
             /// <returns>作用域字符串。</returns>
             private static string ExtractScope(string packageName)
             {
+                if (packageName == c_StudioPackageName)
+                    return packageName;
                 if (string.IsNullOrEmpty(packageName))
                 {
                     return packageName;
@@ -590,6 +677,8 @@ namespace NovaFramework.Editor
                     foreach (string packageName in manifest.dependencies.Keys)
                     {
                         usedScopes.Add(ExtractScope(packageName));
+                        if ((packageName == c_StudioPackageName || packageName == c_FrameworkPackageName) && registry.scopes != null)
+                            usedScopes.UnionWith(registry.scopes.Where(scope => MatchesPackageScope(scope, packageName)));
                     }
                 }
 

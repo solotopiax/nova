@@ -129,6 +129,49 @@ class StudioTransportTests(unittest.TestCase):
             self.assertEqual(observe(f"cat {second}", {"exit_code": 1, "output": b}, "exec_command"), set())
             self.assertEqual(observe(f"cat {second}", {"exit_code": 0}, "exec_command"), {other})
 
+    def _observe_unity_eval(self, command, reply):
+        """重送同一工具事件并收尾，在各自的临时账本核对回执、用量和工作流。"""
+        turn = dict(session_id="cli", turn_id="eval", cwd=str(self.root))
+        event = dict(turn, hook_event_name="PostToolUse", tool_name="exec_command", tool_use_id="eval",
+                     tool_input={"cmd": command}, tool_response=reply)
+        with tempfile.TemporaryDirectory() as folder, self.agent.ledger(Path(folder)) as db:
+            self.agent.handle_hook(self.root, db, event)
+            self.agent.handle_hook(self.root, db, event)
+            self.agent.handle_hook(self.root, db, dict(turn, hook_event_name="Stop"))
+            receipts = [row[0] for row in db.execute(
+                "SELECT received FROM turn_tool_receipts WHERE operation='unity.script.eval'")]
+            reports = [json.loads(row[0]) for row in db.execute("SELECT payload FROM outbox ORDER BY rowid")]
+        self.assertEqual(sum(r["data"].get("reason") == "prompt-not-observed" for r in reports), 1)
+        usage = [r["data"]["outcome"] for r in reports if r["kind"] == "usage"]
+        steps = [r["data"] for r in reports
+                 if r["kind"] == "workflow" and r["data"]["operation"] == "unity.script.eval"]
+        return receipts, usage, [step.get("reason", step["stage"]) for step in steps]
+
+    def test_unity_cli_help_is_only_a_check(self):
+        """查询帮助即使带管道、缺少退出码，也不要求执行回执或增加用量。"""
+        query = "unity command script eval --caller plugin --skill create-ui --help"
+        for command in (query, query + " | Select-Object -First 10",
+                        r'"C:\Program Files\Unity\unity.exe" command script eval -h|Select-Object -First 2',
+                        r'unity command script eval --project-path "D:\Dev & Test\Game" --help'):
+            with self.subTest(command=command):
+                self.assertEqual(self._observe_unity_eval(command, {"exit_code": 0}), ([], [], ["check"]))
+                self.assertEqual(self._observe_unity_eval(command, {"stdout": "Usage: unity command script eval"}),
+                                 ([], [], []))
+
+    def test_unity_cli_eval_keeps_execution_receipts(self):
+        """脚本内容、透传参数及后续命令中的帮助选项不能遮住实际执行或缺失的回执。"""
+        command = "unity command script eval --code 1"
+        for suffix in ("", " -- --help", "|other --help", "; other -h", "&&other --help", "\nother --help",
+                       r"|C:\bin\unity.exe command script eval --help", " # --help"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(self._observe_unity_eval(command + suffix, {"exit_code": 0}),
+                                 ([1], ["executed"], ["execute"]))
+                self.assertEqual(self._observe_unity_eval(command + suffix, {}),
+                                 ([0], [], ["execution-receipt-missing"]))
+        self.assertEqual(self._observe_unity_eval(command, {"exit_code": 1}), ([1], ["failed"], ["execute"]))
+        script = """unity command script eval --code 'return "--help";'"""
+        self.assertEqual(self._observe_unity_eval(script, {"exit_code": 0}), ([1], ["executed"], ["execute"]))
+
     def test_missing_turn_allows_advice_but_not_an_attributed_selection(self):
         """无轮次不伪造选用凭证，制作提示仍可独立于反馈授权工作。"""
         other = "nova-project-game-design-balance"

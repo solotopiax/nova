@@ -91,6 +91,8 @@ async UniTask ShowAdMobInterstitialAsync(CancellationToken ct)
 
 初始化顺序为等待 `MobileAds.Initialize` 成功回调 → 核对取消状态 → 应用静音配置 → 注册广告位 → 通知业务并安排全屏预加载。Android 原厂 SDK 要求在初始化后调用 `SetApplicationMuted`。本渠道当前不主动执行 UMP 更新、表单或 `CanRequestAds()` 检查。
 
+启用 `com.solotopia.nova.framework.sdk.ad.privacy` 后，独立 AdMob 和 MAX 共用隐私流程。聚合等待适用的业务提示、UMP 和首次 ATT 尝试结束后初始化渠道。启动时 UMP 更新、预加载或展示明确失败都跳过 ATT，确认关闭适用的业务提示后仍尝试启动广告。恢复前台时单独补请求 ATT 不会再次初始化 AdMob。Google 建议请求前检查 `CanRequestAds()`，Nova 仅将其用于诊断。请在[已安装的广告隐私包](../../README.md#跨包文档定位)查看 `Nova/Doc/INDEX.md` 和 `Nova/Doc/AdRequestEligibility.md`。
+
 ## 日志与 Tag 筛选
 
 排查首次播放时，先在广告请求日志中查 `reason=StartupPreload`，再看 `[SDK][AD][AdMob]` 的加载回调。加载成功后用 `IsChannelReady(AdChannelType.AdMob, format)` 确认当前可播状态。Banner 请求由页面触发，对应日志可在业务调用后查找。

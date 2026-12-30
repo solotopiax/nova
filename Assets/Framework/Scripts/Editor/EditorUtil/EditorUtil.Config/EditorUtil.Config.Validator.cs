@@ -118,19 +118,20 @@ namespace NovaFramework.Editor
                         string rowPath = $"Entries[{platform}/{channel}]";
                         List<ISDKPluginConfig> sdkConfigs = entry.GetSDKConfigs(mode);
                         HashSet<string> missingEnabledSdkTypes = ValidateEnabledConfigTypes(
-                            sdkConfigs, master.EnabledSDKs, $"{rowPath}.SDKConfigs", "SDK", issues);
+                            sdkConfigs, master.GetEnabledSDKs(mode), $"{rowPath}.SDKConfigs", "SDK", issues);
                         List<IKitConfig> kitConfigs = entry.GetKitConfigs(mode);
                         HashSet<string> missingEnabledKitTypes = ValidateEnabledConfigTypes(
                             kitConfigs, master.EnabledKits, $"{rowPath}.KitConfigs", "Kit", issues);
                         string singleMissingTypeName = ResolveSingleMissingPluginTypeName(master);
 
+                        AppendSdkWarnings(master, platform, mode, sdkConfigs, issues);
                         for (int i = 0; i < sdkConfigs.Count; i++)
                         {
                             if (sdkConfigs[i] == null)
                             {
                                 string typeName = singleMissingTypeName;
                                 bool typeResolved = !string.IsNullOrEmpty(typeName);
-                                bool enabled = typeResolved && master.EnabledSDKs?.Contains(typeName) == true;
+                                bool enabled = typeResolved && master.IsSDKEnabled(typeName, mode);
                                 if (enabled && missingEnabledSdkTypes.Contains(typeName)) continue;
                                 issues.Add(new ValidationIssue(
                                     $"{rowPath}.SDKConfigs[{i}]",
@@ -162,6 +163,29 @@ namespace NovaFramework.Editor
                     }
 
                     return issues;
+                }
+
+                /// <summary>给可选 SDK 校验器传入与正式导出一致的启用配置。</summary>
+                private static void AppendSdkWarnings(ConfigMasterSO master, PlatformType platform, DevelopMode mode, List<ISDKPluginConfig> configs, List<ValidationIssue> issues)
+                {
+                    var enabledConfigs = configs.FindAll(config => config != null && master.IsSDKEnabled(config.GetType().FullName, mode));
+                    if (enabledConfigs.Count == 0) return;
+
+                    foreach (Type providerType in UnityEditor.TypeCache.GetTypesDerivedFrom<ISDKConfigWarningProvider>())
+                    {
+                        if (providerType.IsAbstract || providerType.ContainsGenericParameters) continue;
+                        try
+                        {
+                            var provider = (ISDKConfigWarningProvider)Activator.CreateInstance(providerType);
+                            string warning = provider.GetConfigWarning(platform, enabledConfigs);
+                            if (!string.IsNullOrEmpty(warning))
+                                issues.Add(new ValidationIssue("SDKConfigs", warning, Severity.Warning));
+                        }
+                        catch (Exception)
+                        {
+                            issues.Add(new ValidationIssue("SDKConfigs", $"无法完成 {providerType.Name} 配置检查。", Severity.Warning));
+                        }
+                    }
                 }
 
                 /// <summary>
@@ -315,6 +339,7 @@ namespace NovaFramework.Editor
                             if (entry == null || entry.Platform == PlatformType.None || entry.Channel == ChannelType.None) continue;
                             foreach (DevelopMode mode in Enum.GetValues(typeof(DevelopMode)))
                             {
+                                if (sdk && !master.IsSDKEnabled(typeName, mode)) continue;
                                 object value = ReadTypedConfig(entry, mode, typeName, sdk, out int count);
                                 string path = $"{(sdk ? "SDK" : "Kit")}[{typeName}]/{entry.Platform}/{entry.Channel}/{mode}";
                                 if (count > 1)

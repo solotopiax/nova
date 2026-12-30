@@ -1,7 +1,5 @@
 # Nova Framework - SDK - Facebook
 
-> 当前版本：`0.2.4`
-
 Package name: `com.solotopia.nova.framework.sdk.facebook`
 
 This package wraps the official Facebook Unity SDK `18.0.0` in Nova's UPM package layout and exposes `FacebookPlugin`.
@@ -10,7 +8,13 @@ This package wraps the official Facebook Unity SDK `18.0.0` in Nova's UPM packag
 
 ## 安装
 
-在 **Nova → Open PlugPals → 外网仓库** 搜索 `com.solotopia.nova.framework.sdk.facebook`。本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。[包清单](package.json)
+在 **Nova → Open PlugPals → 外网仓库** 搜索 `com.solotopia.nova.framework.sdk.facebook`。从 `0.2.6` 起，游戏服转化上报需要查询构建号和广告追踪状态，请使用 Nova Framework `0.7.38` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。[包清单](package.json)
+
+## 游戏服转化上报
+
+Android 和 iOS 在游戏登录后通过 `FacebookReport` 向游戏服同步安装标识、授权状态和设备资料，供服务端向 Meta 上报转化。玩家无需登录 Facebook。已有广告收入上报方式保持不变。
+
+在 ConfigMaster 的 Facebook 配置中检查默认开启的 `EnableIdentifierReport`，在 Network 组件刷新并导出内置指令表。游戏服接入 `POST /v1/user/report-facebook` 后即可联调。详见[字段和授权规则](Nova/Doc/FacebookPlugin.md#游戏服转化资料)与[协议文件](Nova/Protos/pb_net_facebook_report.proto)。
 
 ## What This Package Contains
 
@@ -71,7 +75,7 @@ See [Nova/Doc/OpenSourceCompliance.md](Nova/Doc/OpenSourceCompliance.md) for the
 - Confirm the official Facebook SDK `Examples` folder and example-only media are not included.
 - Confirm [LICENSE.md](LICENSE.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [Core/FacebookSDK/LICENSE.txt](Core/FacebookSDK/LICENSE.txt) are present.
 - Recheck Facebook SDK license, developer policies, platform review requirements, ATT guidance, and trademark usage at release time.
-- Recheck Unity EDM Android and iOS dependency declarations against [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](Core/FacebookSDK/Plugins/Editor/Dependencies.xml).
+- Recheck the [upstream dependencies](Core/FacebookSDK/Plugins/Editor/Dependencies.xml) and [Android advertising ID dependency](Nova/Scripts/Editor/FacebookReportDependencies.xml).
 - Separately scan project-level samples, Unity assets, and local build settings for public `appIds`, sample `clientTokens`, and local keystore paths before any public release.
 
 ## 跨包文档定位

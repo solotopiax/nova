@@ -53,6 +53,24 @@ REPORTING_DEFECTS = {
 }
 
 
+def _known_defect(framework):
+    defect = REPORTING_DEFECTS[LATEST_FRAMEWORK_PACKAGE].get(framework)
+    if defect:
+        return {"label": "疑似已知缺陷版本", "package": LATEST_FRAMEWORK_PACKAGE,
+                "version": framework, **defect}
+    return None
+
+
+def _display_framework(records, now):
+    """从覆盖率统计的同一批工作区中，选出仍在使用的最高版本及其采集依据。"""
+    workspaces = patrol_versions.current_workspaces(records, now)
+    # 工作区已按采集时间倒序排列。同一版本取最近依据，等优先级的构建标签按名称稳定选择。
+    selected = max(workspaces, default={}, key=lambda w: (package_version(w["framework"]) or (), w["framework"]))
+    return dict(framework=selected.get("framework"), source=selected.get("source"),
+                observed_at=selected.get("observed_at"), workspaces=workspaces,
+                coverage=patrol_versions.device_coverage(workspaces, selected.get("framework")))
+
+
 def monitor_settings(path):
     """只在启动时读取巡检配置，缺省沿用旧值，拒绝无效配置以免静默改变告警。"""
     settings = DEFAULT_SETTINGS.copy()
@@ -300,7 +318,11 @@ class Monitor:
                    json_extract(payload,'$.os'),COALESCE(json_extract(payload,'$.session'),'editor'),
                    json_extract(payload,'$.failure_reasons'),json_extract(payload,'$.environment_snapshot_id'),
                    json_extract(payload,'$.environment_checked_at'),id,digest,json_extract(payload,'$.package_name'),
-                   COALESCE(json_extract(payload,'$.__identity_deferred'),0)
+                   COALESCE(json_extract(payload,'$.__identity_deferred'),0),
+                   CASE WHEN json_extract(payload,'$.__identity_deferred') THEN
+                       json_object('device_id',json_extract(payload,'$.device_id'),
+                                   'project_name',json_extract(payload,'$.project_name'),
+                                   'application_identifiers',json_extract(payload,'$.application_identifiers')) END
             FROM reports WHERE kind='heartbeat' ORDER BY rowid""").fetchall()
 
     def _prepare(self, db, now):
@@ -400,13 +422,11 @@ class Monitor:
             if not heartbeat or heartbeat["framework"] == "unknown" or (newer and (project["kind"] == "snapshot" or stale)):
                 version, source = project, project["kind"]
         framework = version["framework"] if version else None
-        defect = REPORTING_DEFECTS[LATEST_FRAMEWORK_PACKAGE].get(framework)
         health.update({
             "id": project_id, "name": project["name"], "team": project["team"],
             "framework_source": source,
             "framework_observed_at": version["observed_at"] if version else None,
-            "known_defect": ({"label": "疑似已知缺陷版本", "package": LATEST_FRAMEWORK_PACKAGE,
-                              "version": framework, **defect} if defect else None),
+            "known_defect": _known_defect(framework),
             "framework": framework, "unity": version["unity"] if version else None, "cross_group": False,
             "version_lag": patrol_rules.version_gap(framework, latest, versions, CRITICAL_FIXES,
                                                     self.settings["version_lag_releases"]),
@@ -456,6 +476,7 @@ class Monitor:
                 self._prepare(db, now)
                 with self.database.connect() as main:
                     activities = self._activity(main, now)
+                    devices = patrol_versions.device_groups(main)
                 prior = db.execute("SELECT payload FROM patrol_snapshot WHERE id=1").fetchone()
                 if not prior:
                     return
@@ -476,7 +497,7 @@ class Monitor:
                             # 普通上报入口及延后生效的心跳也可能首次带来新版本。
                             self.request_patrol()
                     self._heartbeat_alerts(row, alerts, checked)
-                version_rows = list(patrol_versions.refresh_heartbeats(db, now, self.calendar))
+                version_rows = list(patrol_versions.refresh_heartbeats(db, now, self.calendar, devices))
             self._save(alerts, rows, checked, now, version_rows, started,
                        full_at=snapshot.get("full_generated_at", snapshot["generated_at"]))
 
@@ -583,7 +604,7 @@ class Monitor:
             self.metrics = dict(self.metrics, heartbeat_at=now, heartbeat_ms=elapsed_ms)
 
     def snapshot(self, *, board=False, center=False, report_project=None, include_versions=False):
-        """只读上次成功巡检。即时排除新屏蔽项目，并合并最新人工处置状态。"""
+        """只读上次成功巡检。即时应用项目现名和可见性，并合并最新人工处置状态。"""
         list_versions = board and include_versions and not report_project
         with closing(self.connect()) as db:
             db.execute("BEGIN")
@@ -615,17 +636,24 @@ class Monitor:
         if versions and report_project in visible:
             result["version_records"] = json.loads(versions[0])
         result["projects"] = [item for item in result["projects"] if item["id"] in visible]
+        for item in result["projects"]:
+            item["name"] = visible[item["id"]]
         if list_versions:
-            result["project_frameworks"] = {
-                item["id"]: dict(framework=item.get("framework"), source=item.get("framework_source"),
-                                 observed_at=item.get("framework_observed_at"),
-                                 workspaces=patrol_versions.current_workspaces(
-                                     json.loads(groups.get(item["id"], "{}")), result["generated_at"]))
-                for item in result["projects"]
-            }
+            # 仅更新维护台读取的副本，告警、核销和总诊断仍使用原巡检记录。
+            result["project_frameworks"] = {}
+            for item in result["projects"]:
+                records = json.loads(groups.get(item["id"], "{}"))
+                info = _display_framework(records, result["generated_at"])
+                result["project_frameworks"][item["id"]] = info
+                version = info["framework"]
+                group = records.get(version, {})
+                item.update(framework=version, framework_source=info["source"],
+                            framework_observed_at=info["observed_at"], known_defect=_known_defect(version),
+                            version_lag=group.get("gap"), release_count=group.get("count"))
         alerts = [item for item in result["alerts"] if item["project"] in visible]
         summary = dict.fromkeys(("high", "medium", "low", "info"), 0)
         for item in alerts:
+            item["project_name"] = visible[item["project"]]
             summary[item["severity"]] += 1
             state = states.get(item["id"])
             item["state"] = state["status"] if state else "open"

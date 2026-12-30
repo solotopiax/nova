@@ -197,6 +197,16 @@ def validate_gitlab_identity(data):
         raise InvalidInput("账号查询结果与上报人不符。")
 
 
+def validate_application_identifiers(identifiers):
+    """快照和心跳共用平台与包名限制，不接收工程路径或任意文本。"""
+    if not isinstance(identifiers, dict) or len(identifiers) > 3:
+        raise InvalidInput("应用包名列表无效。")
+    for platform, identifier in identifiers.items():
+        key(platform)
+        if not isinstance(identifier, str) or len(identifier) > 255 or not APPLICATION_IDENTIFIER.fullmatch(identifier):
+            raise InvalidInput("应用包名格式无效。")
+
+
 def validate_snapshot(data):
     """接收环境快照；schema=2 时同一份记录还携带工程实施终态与自上次快照以来的事实。"""
     obj(data, ("framework", "unity", "packages", "tools", "coverage"),
@@ -302,13 +312,7 @@ def validate_snapshot(data):
     if "gitlab_username" in data:
         key(data["gitlab_username"], GITLAB_USERNAME)
     if "application_identifiers" in data:
-        identifiers = data["application_identifiers"]
-        if not isinstance(identifiers, dict) or len(identifiers) > 3:
-            raise InvalidInput("应用包名列表无效。")
-        for platform, identifier in identifiers.items():
-            key(platform)
-            if not isinstance(identifier, str) or len(identifier) > 255 or not APPLICATION_IDENTIFIER.fullmatch(identifier):
-                raise InvalidInput("应用包名格式无效。")
+        validate_application_identifiers(data["application_identifiers"])
     tools = {"codex", "unity-cli", "mcp", "pipeline"}
     if captured:
         tools.add("unity-mcp")
@@ -714,7 +718,15 @@ def validate_heartbeat(data):
     """协议 v2 心跳：工作区存活信号与本地上报失败诊断。"""
     obj(data, ("framework", "unity", "reporter", "os"),
         ("session", "package_name", "failure_reasons", "environment_snapshot_id", "environment_checked_at",
-         "snapshot_activity", "mcp_keepalive"))
+         "snapshot_activity", "mcp_keepalive", "device_id", "project_name", "application_identifiers"))
+    if "device_id" in data:
+        key(data["device_id"], re.compile(r"[a-f0-9]{64}"))
+    if "project_name" in data:
+        name = label(data["project_name"], 100)
+        if re.search(r"[\x00-\x1f\x7f-\x9f]", name) or name.casefold() == "unknown":
+            raise InvalidInput("项目名称必须为有效的单行文本。")
+    if "application_identifiers" in data:
+        validate_application_identifiers(data["application_identifiers"])
     if "environment_snapshot_id" in data or "environment_checked_at" in data:
         key(data.get("environment_snapshot_id"), UUID)
         int_range(data.get("environment_checked_at"), 1, int(time.time()))

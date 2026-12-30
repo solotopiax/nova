@@ -23,7 +23,10 @@ from snapshot_reasons import hook_execution_hint, snapshot_reasons
 
 
 # 维护台按两种状态读取历史记录，旧版上报和项目查询继续使用原有字段。
-MAINTAINER_ISSUE_STATUS = "CASE WHEN status IN ('closed', 'duplicate') THEN 'closed' ELSE 'open' END"
+CLOSED_ISSUE_STATES = "('closed', 'duplicate')"
+MAINTAINER_ISSUE_STATUS = f"CASE WHEN status IN {CLOSED_ISSUE_STATES} THEN 'closed' ELSE 'open' END"
+# 远程登记只追加发生记录。旧库与新库都通过这条自动备注区分登记与人工处理。
+ISSUE_REGISTRATION_PREFIX = "远程登记发生记录 "
 # 未登记修复版本时沿用实际发生时间；登记后按所属包最后一次达到修复版本的时间提醒。
 ISSUE_ELIGIBLE_AT = "(CASE WHEN i.fixed_version='' THEN i.last_seen ELSE i.last_at_fix END)"
 ISSUE_RECURRED = f"(i.status='closed' AND i.duplicate_of IS NULL AND COALESCE({ISSUE_ELIGIBLE_AT}>i.handled_through,0))"
@@ -413,6 +416,22 @@ CREATE TABLE IF NOT EXISTS automatic_workspaces (
     workspace TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), token_hash TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS automatic_workspaces_project ON automatic_workspaces(project_id);
+-- 独立附表让旧库增量启用，不改变工作区凭据、成员视图或原始报告。
+CREATE TABLE IF NOT EXISTS workspace_devices (
+    project_id TEXT NOT NULL, workspace TEXT NOT NULL, device_id TEXT,
+    PRIMARY KEY(project_id,workspace),
+    FOREIGN KEY(project_id,workspace) REFERENCES workspace_facts(project_id,workspace) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS workspace_settings (
+    project_id TEXT NOT NULL, workspace TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, observed_at INTEGER NOT NULL,
+    PRIMARY KEY(project_id,workspace,field),
+    FOREIGN KEY(project_id,workspace) REFERENCES workspace_facts(project_id,workspace) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS project_settings (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, field TEXT NOT NULL,
+    value TEXT NOT NULL, previous_value TEXT, observed_at INTEGER NOT NULL,
+    PRIMARY KEY(project_id,field)
+);
 CREATE TABLE IF NOT EXISTS issues (
     id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, code TEXT NOT NULL, area TEXT NOT NULL,
     title TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open',
@@ -1337,6 +1356,7 @@ class Database:
         for table, cols in (("teams", "id,name"),
                             ("identity_sync", "id,heartbeat_id"),
                             ("projects", "id,name,team,token_hash,created_at,last_seen,screened,team_id"),
+                            ("project_settings", "project_id,field,value,previous_value,observed_at"),
                             ("automatic_workspaces", "workspace,project_id,token_hash"),
                             ("issue_sequence", "singleton,last_id"),
                             ("database_maintenance", "id,last_success"),
@@ -1785,7 +1805,7 @@ class Database:
             if issue_actor is not None:
                 db.execute("""INSERT INTO history(issue_id,actor,status,note,created_at)
                               SELECT id,?,status,?,? FROM issues WHERE id=?""",
-                           (issue_actor, "远程登记发生记录 " + event["id"], stamp, issue_id))
+                           (issue_actor, ISSUE_REGISTRATION_PREFIX + event["id"], stamp, issue_id))
         compact_usage.refresh_legacy_action(db, project_id, event)
         if event["kind"] == "snapshot":
             self.project_snapshot_facts(db, project_id, event, stamp)
@@ -1919,7 +1939,7 @@ class Database:
                    VALUES ((SELECT last_id FROM issue_sequence), ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (fingerprint, item["code"], item["area"], item["title"], item.get("priority", "P2"), timestamp, timestamp, package_id))
             if notifier is not None:
-                notifier.enqueue(db, result.lastrowid)
+                notifier.enqueue(db, result.lastrowid, item)
             return result.lastrowid
         # 合并进来的其他问题不能替目标问题指定所属包。
         owner = row["package_id"] or (package_id if row["duplicate_of"] is None else None)
@@ -2778,23 +2798,48 @@ class Database:
                                    include_recurred=include_recurred, grouped=grouped)
 
     @staticmethod
-    def issue_rows(db, project_id="", status="", search="", sort="", *, page=None, unread=None, include_recurred=False,
-                   grouped=False):
-        """按项目、状态及未读条件筛选问题，保留匹配问题的全部发生次数。"""
+    def issue_scope(db, project_id, search):
+        """问题列表和最近历史共用可见性、项目和关键词范围，其他筛选只作用于主列表。"""
         conditions = ["i.code!=:retired_code",
                       "EXISTS (SELECT 1 FROM current_reports visible WHERE visible.issue_id=i.id AND visible.kind='issue')"]
         bindings = {"retired_code": RETIRED_SDK_ISSUE}
         if project_id:
             conditions.append("i.id IN (SELECT issue_id FROM current_reports WHERE project_id=:project AND kind='issue')")
             bindings["project"] = project_id
-        if status:
-            match = f"({MAINTAINER_ISSUE_STATUS})=:status"
-            conditions.append(f"({match} OR {ISSUE_RECURRED})" if status == "open" and include_recurred else match)
-            bindings["status"] = status
         if search:
             db.create_function("issue_text_lower", 1, str.lower, deterministic=True)
             conditions.append("instr(issue_text_lower('#' || i.id || ' ' || i.area || ' ' || i.title || ' ' || i.code), :search) > 0")
             bindings["search"] = search.lower()
+        return conditions, bindings
+
+    def recent_handled_issues(self, *, project_id="", search=""):
+        """每个处于已处理状态的问题只取最近一次处理，按保存时间倒序，同秒用历史编号区分。"""
+        with self.connect() as db:
+            conditions, bindings = self.issue_scope(db, project_id, search)
+            bindings["registration"] = ISSUE_REGISTRATION_PREFIX + "*"
+            # 利用 history_issue 按编号找最后一次保存，避免新上报、复发或补传改变处理顺序。
+            rows = db.execute(f"""
+                SELECT i.id,i.title,i.area,'closed' AS status,{ISSUE_RECURRED} AS recurred,
+                       h.actor,h.note,h.created_at AS handled_at
+                FROM issues i JOIN history h ON h.id=(
+                    SELECT id FROM history WHERE issue_id=i.id AND status IN {CLOSED_ISSUE_STATES}
+                    AND NOT (actor GLOB 'api#*@*' AND note GLOB :registration)
+                    ORDER BY id DESC LIMIT 1
+                )
+                WHERE i.status IN {CLOSED_ISSUE_STATES} AND {' AND '.join(conditions)}
+                ORDER BY h.created_at DESC,h.id DESC LIMIT 10
+                """, bindings)
+            return [dict(row, recurred=bool(row["recurred"])) for row in rows]
+
+    @staticmethod
+    def issue_rows(db, project_id="", status="", search="", sort="", *, page=None, unread=None, include_recurred=False,
+                   grouped=False):
+        """按项目、状态及未读条件筛选问题，保留匹配问题的全部发生次数。"""
+        conditions, bindings = Database.issue_scope(db, project_id, search)
+        if status:
+            match = f"({MAINTAINER_ISSUE_STATUS})=:status"
+            conditions.append(f"({match} OR {ISSUE_RECURRED})" if status == "open" and include_recurred else match)
+            bindings["status"] = status
         if unread is not None:
             conditions.append(f"i.id IN (SELECT CAST(item AS INTEGER) {UNREAD_SCOPE})")
             bindings.update(unread, unread_section="issues")
@@ -3101,7 +3146,10 @@ class Database:
                 """, (project_id,))
             archived_play_at = db.execute("SELECT COALESCE(MAX(last_play),0) FROM project_module_history WHERE project_id=?",
                                           (project_id,)).fetchone()[0]
+            identifiers = dict(db.execute("""SELECT field,value FROM project_settings
+                WHERE project_id=? AND field!='' ORDER BY field""", (project_id,)))
             return {"project": dict(project), "snapshots": list(map(self.decode_snapshot, snapshots)),
+                    "application_identifiers": identifiers or None,
                     "snapshot_states": snapshot_states,
                     "tasks": list(map(self.decode, tasks)), "hook_activity": list(map(dict, hook_activity)),
                     "archived_play_at": archived_play_at,

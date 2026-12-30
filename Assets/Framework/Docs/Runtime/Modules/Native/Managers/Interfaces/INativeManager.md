@@ -47,6 +47,10 @@ UniTask<bool> OpenNotificationSettingsAsync();
 - [NativeManagerBase.md](../Implements/NativeManagerBase.md)
 - [NativeManager.md](../Implements/NativeManager.md)
 
+## 可选应用信息扩展
+
+自定义管理器可另行实现 `INativeAppInfo`，提供 [GetAppBuildNumber 和 GetAdvertisingTrackingStatus](../../NativeComponent.md#读取应用构建号和广告追踪状态)。现有 `INativeManager` 实现保持兼容。未实现此扩展时，两项查询均返回 `Unsupported`。
+
 ## 可选自身 APK 安装扩展
 
 内置 `NativeManager` 另实现 [INativeAppInstaller](INativeAppInstaller.md)。旧 `INativeManager` 的成员不增加，已有自定义实现保持兼容；没有实现该扩展时 `NativeComponent.InstallApkAsync` 返回 `Unsupported`，查询和设置入口返回 `false`。APK 下载仍属于 App，安装只能显式发起。

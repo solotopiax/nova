@@ -12,6 +12,16 @@ AppLovin MAX 广告渠道插件，负责 MAX SDK 初始化、激励视频/插屏
 
 ---
 
+## 广告初始化后未收到奖励回调
+
+适用于 MAX 渠道包 `0.2.9` 的激励视频。Android 和 iOS 分别查看已有真机记录，按时间和实际广告位定位同一次展示。仅有编辑器结果或缺日志时，标明待核实项。
+
+1. **确认展示。** MAX 初始化成功后才注册广告回调。若只看到初始化或加载成功，继续查展示失败记录。`Events.ShowCompleted` 表示展示成功。展示成功和收到收益通知都不能证明有奖励资格。
+2. **确认奖励。** 查 `Rewarded 奖励回调`。这行日志在校验前写入。`OnRVReceivedReward` 在主线程核对当前展示和广告位，通过后才记录资格。若有日志但关闭结果无奖励，核对是否已关闭、渠道已释放或广告位不符。
+3. **确认到账。** 看本次 `Events.AdClosed` 的 `AdResult.RewardGranted`。为真时再核对业务订阅、去重和实际入账记录。缺少关闭事件时先核对关闭回调与订阅，不能推断已发奖。
+
+升级或回退包后，从当前版本的索引重新核对事件和字段。版本不符时停用本条。排查过程不请求广告、不改设置、不补发奖励。
+
 ## §2 文件表
 
 | 文件 | 类 | 说明 |
@@ -44,7 +54,7 @@ AppLovin MAX 广告渠道插件，负责 MAX SDK 初始化、激励视频/插屏
 
 `MaxSdk`、`MaxSdkBase`、`MaxSdkCallbacks`、`MaxSdkUtils` 均来自官方 AppLovin UPM 包 `com.applovin.mediation.ads`。`com.solotopia.nova.framework.sdk.max` 的 [package.json](../../package.json) 必须声明该依赖，Runtime 程序集引用 `MaxSdk.Scripts`，Editor 程序集引用 `MaxSdk.Scripts.IntegrationManager.Editor`。
 
-本包按平台固定 AppLovin 官方 adapter 的 UPM 版本。BidMachine、ByteDance、Chartboost、Facebook、Fyber、Google、Google Ad Manager、InMobi、IronSource、Mintegral、Moloco、Unity Ads、Vungle、LINE 同时支持 Android 和 iOS，Yandex 提供 Android 包。Google 与 Google Ad Manager 在 Android 为 `25050000.0.0`，在 iOS 为 `13120000.0.0`。两个 iOS 原生 adapter 均为 `13.12.0.0`，要求 `Google-Mobile-Ads-SDK` `13.12.0`。Unity Ads 双平台 UPM 版本为 `4210001.0.0`。[包清单](../../package.json)
+本包按平台固定 AppLovin 官方 adapter 的 UPM 版本。BidMachine、ByteDance、Chartboost、Facebook、Fyber、Google、Google Ad Manager、InMobi、Mintegral、Moloco、Unity Ads、Vungle、LINE 同时支持 Android 和 iOS，Yandex 提供 Android 包。Google 与 Google Ad Manager 在 Android 为 `25050000.0.0`，在 iOS 为 `13120000.0.0`。两个 iOS 原生 adapter 均为 `13.12.0.0`，要求 `Google-Mobile-Ads-SDK` `13.12.0`。Unity Ads 双平台 UPM 版本为 `4210001.0.0`。[包清单](../../package.json)
 
 iOS 依赖归属处理器不再要求固定 adapter 版本，按当前已安装包的官方 XML 读取 Pod/SPM 版本；仍检查依赖身份、结构及工程引用，详见[iOS 原生依赖归属](./MaxAdPluginBuildProcessor.md#ios-原生依赖归属)。
 
@@ -53,6 +63,14 @@ MAX SDK `8.6.6` 仍引用 Google EDM 包名。Nova Framework 统一配置 Unity 
 两个 asmdef 均通过官方包版本定义生成 `NOVA_APPLOVIN_MAX`（表达式 `8.5.0`）；Runtime 不限制平台，MAX 门面在 Android/iOS 使用 native SDK，在 Editor 和其他平台使用原厂 Editor 实现，不能据此视为桌面或 WebGL 真广告支持。Editor 门面不提供真实 ILRD 收益，MAX 返回的未知/负收益占位值在 Nova MAX 边界统一转换为 `0`；Player 收到的正常正收益不改写。Editor 程序集仅在 Editor 且非 `UNITY_WEBGL` 时参与编译。宏缺失时渠道初始化报告失败，广告能力不可用。
 
 本包不再提交 AppLovin MAX SDK 本体文件；包内 `Core/MaxSdk` 应保持为空或不存在，因此不提供该目录链接。
+
+### 广告网络迁移
+
+[Unity 停服公告](https://unity.com/products/ironsource-ads-sunset)确认，iSX 将于 2026 年 12 月 31 日关闭，ironSource Ads SDK 同日停止投放。本包已移除双端 ironSource Ads 适配器，保留 Unity Ads。仅依赖本包的项目发布新版后，升级设备立即停止通过 ironSource 竞价，即使尚未到停服日。
+
+1. 发布前按应用、平台和广告单元核对 MAX 后台的 ironSource Bidding 收入，并确认 Unity Ads 已启用、广告位映射正确。安装适配器不会自动开启后台竞价。
+2. Android 重新解析依赖后核对 Gradle，iOS 重新导出后核对 `Podfile.lock`。在真机 MAX 调试器中检查 Unity Ads 集成及测试广告。若仍看到 ironSource，检查项目或其他包是否另行引入。
+3. 发布后按版本对比 Unity Ads 的填充率、eCPM 和收入，同时观察广告单元总收入。
 
 ---
 

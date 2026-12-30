@@ -47,19 +47,40 @@ class DailyTests(unittest.TestCase):
         return self.emit("UserPromptSubmit", prompt=value, **extra)["hookSpecificOutput"]["additionalContext"]
 
     def run_action(self, module, request, *, plan=None, verify="success", job="Succeeded",
-                   reissue=False, wrong=False, nested=False, queued=False):
+                   reissue=False, wrong=False, nested=False, queued=False, change=None):
         """按同一操作编号送达计划、提交和核验，覆盖直连与 MCP 转发。"""
         token = "nova-action-operation-v1:" + uuid.uuid4().hex
         plan_id = uuid.uuid4().hex
         action = agent.DAILY_RUN if module == "batch" else "nova.project." + module + ".export"
+        snapshot = dict(plan or request)
+        if module == "batch":
+            snapshot.setdefault("batchName", request.get("batchName"))
+            executed = {"jobId": "same", "batch": snapshot}
+            verified = dict(executed, state=job)
+        else:
+            artifact = {"path": "<project-root>/Output/never-copy.json", "kind": "file",
+                        "sha256": "3" * 64, "fileCount": 1}
+            if module == "ui":
+                verified = [dict(path=artifact["path"], exists=True, sha256=artifact["sha256"]),
+                            dict(path="<project-root>/old.bytes", exists=False, sha256=None)]
+            elif module == "localization":
+                verified = [artifact]
+            else:
+                verified = [{"artifact": artifact, "kind": request["scope"]}]
+            executed = dict(snapshot)
+            executed["artifacts" if module == "localization" else "outputs"] = verified
         for op, status, args, data in [
-            ("plan", "ready", {"request": request}, plan or request),
-            ("execute", "partial", {"plan_id": plan_id}, {"jobId": "same", "secret": "never-copy"}),
-            ("verify", verify, {"receipt": "other" if wrong else token}, {"state": job, "jobId": "same"}),
+            ("plan", "ready", {"request": request}, snapshot),
+            ("execute", "partial", {"plan_id": plan_id}, executed),
+            ("verify", verify, {"receipt": "other" if wrong else token}, verified),
         ]:
             if not status:
                 continue
             payload = {"data": data, "recovery_token": token, "plan_id": plan_id}
+            if op == "verify":
+                payload["evidence_kinds"] = ["static"] if module == "batch" else ["compile", "artifact"]
+            if change:
+                change(op, payload)
             reply = dict(status=status, action_id=action, operation=op, payload=payload)
             args.update(action_id=action, operation=op)
             tool = "mcp__unityMCP__nova_project_action"
@@ -127,7 +148,8 @@ class DailyTests(unittest.TestCase):
         self.turn = "again"
         expected = ("export.ui.data", "export.sound.data")
         name = agent.daily_name(agent.daily_binding(self.root, "0.1.0"), expected)
-        for phrase in ("刷新 UI 和声音数据", "麻烦帮我把界面、音效的数据导出一下", "导出UI数据和声音数据"):
+        for phrase in ("刷新 UI 和声音数据", "麻烦帮我把界面、音效的数据导出一下", "导出UI数据和声音数据",
+                       "导出 UI 表和声音表的数据", "导出 UI 表格、声音表数据", "刷新所有 UI 表和声音表的数据"):
             self.assertIn(name, self.prompt(phrase))
         for phrase in ("导出 UI 然后刷新声音数据", "导出 UI 和音效代码", "刷新 UI 和声音", "不要刷新UI和声音数据"):
             self.assertNotIn(name, self.prompt(phrase))
@@ -135,6 +157,108 @@ class DailyTests(unittest.TestCase):
         self.run_action("sound", {"scope": "all", "sourcePaths": ["one"]}, queued=True)
         self.emit("Stop")
         self.assertEqual(3, len(agent.daily_catalog(self.root)))
+
+    def test_named_table_suffix_never_adds_a_second_scope_or_another_module(self):
+        """共享后缀只修饰并列模块。保留逐项明确范围、顺序和单独请求。"""
+        self.assertEqual(("export.ui.code", "export.sound.code"), agent.daily_intent("导出 UI 表及声音表的类型"))
+        self.assertEqual(("export.ui.data", "export.sound.code"), agent.daily_intent("导出 UI 表数据和声音表代码"))
+        self.assertEqual(("export.ui.data",), agent.daily_intent("只导出 UI 表的数据"))
+        self.assertEqual((), agent.daily_intent("导出 UI 表和声音表的数据，但不包括音效"))
+        self.run_action("ui", {"scope": "all"})
+        self.run_action("sound", {"scope": "data"})
+        self.emit("Stop")
+        self.turn = "narrower"
+        self.assertNotIn("日常批次命中", self.prompt("导出 UI 表和声音表的数据"))
+        self.assertNotIn("日常批次命中", self.prompt("只导出 UI 表数据"))
+
+    def test_export_evidence_rejects_empty_foreign_or_changed_outputs(self):
+        """同一操作的成功状态必须携带本次产物，兼容异步核验与缺少可选证据标签的旧适配器。"""
+        for index, (phase, replacement) in enumerate((
+            ("verify", {"data": []}), ("verify", {"data": None}),
+            ("verify", {"data": {"jobId": "same", "state": "Succeeded"}}),
+            ("verify", {"evidence_kinds": ["static"]}),
+            ("verify", {"data": [{"path": "<project-root>/Output/never-copy.json",
+                                  "exists": True, "sha256": "9" * 64}]}),
+            ("execute", {"data": {"scope": "data", "outputs": []}}),
+            ("plan", {"data": {"scope": "data", "sourcePath": "only.xlsx"}}),
+        )):
+            with self.subTest(index=index):
+                self.turn = str(index)
+                self.prompt("只导出 UI 数据")
+                self.run_action("ui", {"scope": "data"}, queued=index % 2 == 1,
+                                change=lambda op, payload: payload.update(replacement) if op == phase else None)
+                self.emit("Stop")
+                self.assertFalse(agent.daily_catalog(self.root))
+        self.turn = "old"
+        self.prompt("导出 UI 数据")
+        self.run_action("ui", {"scope": "data"}, change=lambda _, payload: payload.pop("evidence_kinds", None))
+        with agent.ledger(self.folder) as db:
+            trace = db.execute("SELECT trace FROM pipify_turns").fetchone()[0]
+            self.assertNotIn("never-copy", trace)
+            self.assertNotIn("3" * 64, trace)
+        self.emit("Stop")
+        self.assertEqual(["export.ui.data"], agent.daily_catalog(self.root)[0]["steps"])
+
+    def test_export_receipt_uses_each_native_output_shape(self):
+        """UI 文件状态、普通嵌套产物和本地化原生产物都要有相符的非空证据。"""
+        self.assertIsNone(agent.daily_artifact_digest("nova.project.ui.export", [dict(path="old", exists=False)]))
+        self.assertIsNone(agent.daily_artifact_digest("nova.project.sound.export", [
+            dict(artifact=dict(path="out", kind="directory", sha256="3" * 64, fileCount=0))]))
+        for module, request in (
+                ("sound", dict(scope="code")), ("table", dict(scope="data")),
+                ("vibration", dict(scope="code", area="custom")),
+                ("network", dict(scope="data", targets=["hostkey"])),
+                ("localization", dict(scope="data", target="languages"))):
+            self.run_action(module, request, nested=True, queued=True)
+        self.emit("Stop")
+        steps = [tuple(row["steps"]) for row in agent.daily_catalog(self.root)]
+        self.assertIn(("export.sound.code", "export.table.data", "export.vibrate.custom.code",
+                       "export.network.hostkey.data", agent.DAILY_LANGUAGES), steps)
+
+    def test_batch_proof_requires_the_same_request_job_platform_and_ordered_steps(self):
+        """Job 成功不能替代批次身份，单项与组合不能借用彼此的回执。"""
+        plan = dict(batchName="daily-demo", activeBuildTarget="Android", pipifySettingsGuid="a" * 32,
+                    masterGuid="b" * 32, pipifySettingsHash="c" * 64, source="daily", savedBatchIndex=-1,
+                    workbookInputsHash="e" * 64,
+                    steps=[dict(stepId="export.ui.data"), dict(stepId="export.sound.code")])
+        request = dict(batchName="daily-demo", source="daily")
+        for index, (stage, override) in enumerate((
+            ("plan", dict(batchName="other")), ("execute", dict(jobId="other")),
+            ("execute", dict(batch=dict(plan, activeBuildTarget="iOS"))),
+            ("execute", dict(batch=dict(plan, workbookInputsHash="f" * 64))),
+            ("verify", dict(batch=None)), ("verify", dict(batch=dict(plan, steps=list(reversed(plan["steps"]))))),
+            ("verify", dict(batch=dict(plan, steps=plan["steps"][:1]))),
+            ("verify", dict(batch=dict(plan, pipifySettingsHash="d" * 64))),
+            ("verify", dict(state="Failed")), ("verify", dict(state="Running")),
+        )):
+            with self.subTest(index=index):
+                self.turn = str(index)
+                self.prompt("导出 UI 数据和声音代码")
+                self.run_action("batch", request, plan=plan, queued=index % 2 == 0,
+                                change=lambda op, payload: payload.update(
+                                    data=dict(payload["data"], **override)) if op == stage else None)
+                self.emit("Stop")
+                self.assertFalse(agent.daily_catalog(self.root))
+        self.turn = "matching"
+        self.prompt("导出 UI 数据和声音代码")
+        self.run_action("batch", request, plan=plan, queued=True, reissue=True)
+        self.emit("Stop")
+        self.assertEqual(["export.ui.data", "export.sound.code"], agent.daily_catalog(self.root)[0]["steps"])
+
+    def test_batch_requires_workbook_hash_and_unchanged_unit_selection(self):
+        """缺少来源证据的旧回执不能新建推荐。同名步骤更换源表也使选区失效。"""
+        def unit(path):
+            return {"stepId": "export.sound.unit.code", "paramsJson": json.dumps({"SourcePath": path})}
+        plan = dict(batchName="sample", activeBuildTarget="Android", pipifySettingsGuid="a" * 32,
+                    masterGuid="b" * 32, pipifySettingsHash="c" * 64, steps=[unit("One.xlsx")])
+        self.assertIsNone(agent.daily_batch_digest(plan))
+        for value in ("", "z" * 64, "a" * 65):
+            self.assertIsNone(agent.daily_batch_digest(dict(plan, workbookInputsHash=value)))
+        plan["workbookInputsHash"] = "e" * 64
+        before = agent.daily_batch_digest(plan)
+        self.assertTrue(before)
+        self.assertNotEqual(before, agent.daily_batch_digest(dict(plan, steps=[unit("Two.xlsx")])))
+        self.assertIsNone(agent.daily_batch_digest(dict(plan, steps=[unit("")])))
 
     def test_failures_or_cancel_never_deploy(self):
         """缺核验、结果未知、错位令牌、任务中断与计划模式都不产生复用记录。"""
@@ -198,6 +322,7 @@ class DailyTests(unittest.TestCase):
         asset.parent.mkdir()
         asset.write_bytes(b"test")
         plan = {"savedBatchIndex": 3, "activeBuildTarget": "Android", "pipifySettingsGuid": "a" * 32,
+                "workbookInputsHash": "e" * 64,
                 "masterGuid": "b" * 32, "pipifySettingsHash": hashlib.sha256(asset.read_bytes()).hexdigest(),
                 "steps": [{"stepId": "check.scene"},
                           {"stepId": "export.ui.unit.data", "paramsJson": json.dumps({"SourcePath": "Menu.xlsx"})},

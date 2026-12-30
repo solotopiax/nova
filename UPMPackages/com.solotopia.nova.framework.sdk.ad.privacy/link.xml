@@ -1,0 +1,7 @@
+<linker>
+  <assembly fullname="NovaFramework.SDK.AdPrivacy.Runtime">
+    <type fullname="NovaFramework.SDK.AdPrivacy.Runtime.AdPrivacyPrePromptView" preserve="all" />
+    <type fullname="NovaFramework.SDK.AdPrivacy.Runtime.AdPrivacyPlugin" preserve="all" />
+    <type fullname="NovaFramework.SDK.AdPrivacy.Runtime.AdPrivacyPluginConfig" preserve="all" />
+  </assembly>
+</linker>

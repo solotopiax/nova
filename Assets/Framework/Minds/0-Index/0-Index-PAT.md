@@ -65,6 +65,8 @@ auto_generated: true
 - [PAT-163 ConfigWindow 导航字段名必须复用实际显示名](../2-Areas/Patterns/PAT-163-configwindow-navigation-label-source-of-truth.md) — 导航字段名复用页面显示标签
 - [PAT-169 Google Play 上传按产物身份与远端阶段验收](../2-Areas/Patterns/PAT-169-google-play-upload-artifact-and-remote-stage-boundary.md) — 锁定成功产物，区分验证、保存、审核与可下载
 - [PAT-173 Unity 域重载卡死与外部命令的输出管道](../2-Areas/Patterns/PAT-173-editor-domain-reload-process-pipes.md) — 进程退出后管道可能仍未关闭，读取和释放也要有界
+- [PAT-174 双服运营物料按模块确认后导入 ConfigMaster](../2-Areas/Patterns/PAT-174-dual-environment-material-import.md) — 逐服确定交付范围，预览全部差异后统一保存
+- [PAT-175 活动 Build Profile 的临时开关恢复](../2-Areas/Patterns/PAT-175-active-build-profile-temporary-settings.md) — 分别核对编辑器开关、配置内存和磁盘文件
 - [PAT-18 EditorWindow 与 EditorUtil 职责分离](../2-Areas/Patterns/PAT-18-editor-window-vs-util-split.md) — EditorWindow与EditorUtil分层职责拆分
 - [PAT-35 Editor 绘制统一走 EditorUtil.Draw](../2-Areas/Patterns/PAT-35-editor-draw-only.md) — 业务侧 Editor 绘制统一走 Draw
 - [PAT-39 EditorUtil.Draw 纪律强化规则](../2-Areas/Patterns/PAT-39-editor-draw-discipline-enforcement.md) — 缺 Draw 接口先补接口再改 UI
@@ -196,4 +198,4 @@ auto_generated: true
 
 
 ---
-_共 131 条，分布于 18 个 category。_
+_共 133 条，分布于 18 个 category。_

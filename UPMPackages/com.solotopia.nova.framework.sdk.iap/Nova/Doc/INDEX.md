@@ -3,6 +3,8 @@
 > 本包是 Nova IAP 核心包，负责调度多渠道 Store、提供通用契约和运行期上下文。
 > 当前事实以 [Nova/Scripts/Runtime/**](../Scripts/Runtime/) 与本目录活跃文档为准。
 
+[只读排障：支付未进入目标商店](./PaymentTroubleshooting.md#支付未进入目标商店)
+
 ## 业务侧公开 API
 
 | 类型 | 命名空间 | 说明 | 文档 |

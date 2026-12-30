@@ -110,6 +110,119 @@ class HeartbeatTest(unittest.TestCase):
             rows = db.execute("SELECT project, workspace FROM heartbeats")
             self.assertEqual(list(map(tuple, rows)), [(self.project, self.workspace)])
 
+    def send_profile(self, stamp, *, workspace=None, token=None, event_id=None, **profile):
+        """用不随现场改名的登记名模拟旧工作区，只有心跳正文表示这次实际采集值。"""
+        event = dict(version=2, kind="heartbeat", id=event_id or uuid.uuid4().hex,
+                     workspace=workspace or self.workspace, observed_at=stamp,
+                     data=dict(framework="0.7.37", unity="6000.4.2f1", os="windows",
+                               reporter="tester", session="editor", **profile))
+        return self.service.http("/api/v1/heartbeats", {"name": "Prototype", "report": event},
+                                 {"X-Nova-Project": self.project, "Authorization": "Bearer " + (token or self.token)})[0]
+
+    def test_live_project_settings_ignore_stale_clones_and_preserve_identity(self):
+        """同一工程按平台独立更正，旧版本、旧分支重复心跳、重放和未授权更新不能回退。"""
+        self.assertTrue(self.service.http("/health")[1]["workspace_device_v1"])
+        now = int(time.time()) - 200
+        old = dict(project_name="Prototype", application_identifiers={"Android": "com.test.old", "iOS": "com.test.ios"})
+        updated = dict(project_name="Pixel Loop", application_identifiers={"Android": "com.test.new"})
+        other = uuid.uuid4().hex
+        self.assertEqual(self.send_profile(now, **old), 201)
+        self.assertEqual(self.send_profile(now+1, workspace=other, **old), 201)
+        self.service.database.update_team(self.project, "QA", "")
+        self.monitor.patrol()
+        event_id = uuid.uuid4().hex
+        self.assertEqual(self.send_profile(now+10, event_id=event_id, **updated), 201)
+        self.assertEqual(self.send_profile(now+2, project_name="Too late"), 201)
+        self.assertEqual(self.send_profile(now+11, workspace=other, **old), 201)
+        self.assertEqual(self.send_profile(now+12, workspace=uuid.uuid4().hex, **old), 201)
+        self.assertEqual(self.send_profile(now+13, event_id=event_id, **old), 201)
+        self.assertEqual(self.send_profile(now+14, token="b"*64, **old), 401)
+        self.assertEqual(self.send(stamp=now+15), 201)
+        detail = self.service.database.project_detail(self.project)
+        self.assertEqual((detail["project"]["name"], detail["project"]["team"]), ("Pixel Loop", "QA"))
+        live = self.monitor.snapshot()
+        self.assertEqual(next(p["name"] for p in live["projects"] if p["id"] == self.project), "Pixel Loop")
+        self.assertTrue(all(a["project_name"] == "Pixel Loop" for a in live["alerts"] if a["project"] == self.project))
+        self.assertEqual(detail["application_identifiers"], {"Android": "com.test.new", "iOS": "com.test.ios"})
+        with self.service.database.connect() as db:
+            revision = db.execute("SELECT revision FROM dashboard_clock").fetchone()[0]
+        self.assertEqual(self.send_profile(now+16, application_identifiers={"iOS": "com.test.ios2"}), 201)
+        with self.service.database.connect() as db:
+            self.assertGreater(db.execute("SELECT revision FROM dashboard_clock").fetchone()[0], revision)
+        self.assertEqual(self.send_profile(now+17, **old), 201)
+        self.assertEqual(self.service.database.project_detail(self.project)["project"]["name"], "Prototype")
+        # 两个副本同秒上报时保持先到的有效值，下一次较新采样仍可确认真正的新名称。
+        self.assertEqual(self.send_profile(now+17, workspace=other, project_name="Launch"), 201)
+        self.assertEqual(self.service.database.project_detail(self.project)["project"]["name"], "Prototype")
+        self.assertEqual(self.send_profile(now+18, workspace=other, project_name="Launch"), 201)
+        self.assertEqual(self.service.database.project_detail(self.project)["project"]["name"], "Launch")
+
+    def test_device_evidence_is_scoped_and_optional(self):
+        """通过维护台接口核对同机多个副本、旧版未知和同一工作区换机，名册不泄露摘要。"""
+        now = int(time.time()) - 100
+        for invalid in (dict(device_id="desktop"), dict(device_id="B"*64), dict(project_name="a\nb"),
+                        dict(project_name="/Users/me/project"), dict(application_identifiers={"Android": "bad"})):
+            self.assertEqual(self.send_profile(now, **invalid), 400)
+        self.assertIsNone(self.service.database.project_detail(self.project))
+        second, legacy = uuid.uuid4().hex, uuid.uuid4().hex
+        for workspace in (self.workspace, second):
+            self.assertEqual(self.send_profile(now, workspace=workspace, device_id="a"*64), 201)
+        self.assertEqual(self.send_profile(now+1, workspace=legacy), 201)
+        self.assertEqual(self.send_profile(now+2), 201)
+        headers = self.service.login()
+        url = "/api/maintainer/projects/" + self.project + "/activity"
+        rows = {row["workspace"]: row for row in self.service.http(url, headers=headers)[1]["workspaces"]}
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[self.workspace]["device_id"], "a"*32)
+        self.assertEqual(rows[self.workspace]["device_id"], rows[second]["device_id"])
+        self.assertEqual(rows[second]["os"], "windows")
+        self.assertTrue(rows[second]["member_id"])
+        self.assertIsNone(rows[legacy]["device_id"])
+        self.assertFalse(rows[legacy]["device_conflict"])
+        self.assertEqual(self.send_profile(now+3, device_id="b"*64), 201)
+        self.assertEqual(self.send_profile(now+4, device_id="a"*64), 201)
+        rows = {row["workspace"]: row for row in self.service.http(url, headers=headers)[1]["workspaces"]}
+        self.assertIsNone(rows[self.workspace]["device_id"])
+        self.assertTrue(rows[self.workspace]["device_conflict"])
+        self.assertEqual(rows[second]["device_id"], "a"*32)
+        status, roster, _ = self.service.http("/api/maintainer/identity", headers=headers)
+        self.assertEqual(status, 200)
+        self.assertNotIn("device_id", json.dumps(roster))
+
+    def test_current_display_survives_reset_without_old_device_history(self):
+        """清历史保留当前项目资料与防回退依据，删除项目则一并移除。"""
+        now = int(time.time()) - 180
+        profile = dict(device_id="c"*64, project_name="New", application_identifiers={"Android": "com.test.actual"})
+        self.assertEqual(self.send_profile(now, **profile), 201)
+        self.service.database.reset_history()
+        self.assertEqual(self.send_profile(now-1, project_name="Old"), 201)
+        detail = self.service.database.project_detail(self.project)
+        self.assertEqual(detail["project"]["name"], "New")
+        self.assertEqual(detail["application_identifiers"], profile["application_identifiers"])
+        with self.service.database.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_devices").fetchone()[0], 0)
+        self.assertTrue(self.service.database.delete_project(self.project))
+        with self.service.database.connect() as db:
+            for table in ("project_settings", "workspace_settings", "workspace_devices"):
+                self.assertEqual(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0], 0)
+            self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
+
+    def test_profile_is_deferred_and_manual_registration_name_is_preserved(self):
+        """未来心跳到期后才更新；手工登记的项目不能被工作区改名。"""
+        now = int(time.time())
+        profile = dict(device_id="f"*64, project_name="Renamed", application_identifiers={"Android": "com.live.app"})
+        self.assertEqual(self.send_profile(now+90, **profile), 201)
+        self.assertEqual(self.service.database.project_detail(self.project)["project"]["name"], "Prototype")
+        event = dict(version=2, kind="heartbeat", id=uuid.uuid4().hex, workspace=uuid.uuid4().hex, observed_at=now+90,
+                     data=dict(framework="0.7.37", unity="6000.4.2f1", os="macos", reporter="tester", **profile))
+        self.assertEqual(self.service.ingest(event)[0], 201)
+        with patch("monitor.time.time", return_value=now+91):
+            self.monitor.patrol()
+        self.assertEqual(self.service.database.project_detail("project-a")["project"]["name"], "项目甲")
+        self.assertEqual(self.service.database.project_detail(self.project)["project"]["name"], "Renamed")
+        with self.service.database.connect() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM workspace_devices WHERE device_id=?", ("f"*64,)).fetchone()[0], 2)
+
     def test_first_heartbeat_enrolls_once_and_binds_later_reports(self):
         with patch.object(self.service.server.enrollment_limits, "allow", side_effect=[False, True]) as allow:
             self.assertEqual(self.send(), 429)

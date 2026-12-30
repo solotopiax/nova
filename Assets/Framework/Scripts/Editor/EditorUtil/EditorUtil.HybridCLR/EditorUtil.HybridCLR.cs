@@ -9,8 +9,10 @@
  ***************************************************************/
 
 using global::HybridCLR.Editor.Commands;
+using global::HybridCLR.Editor.Installer;
 using NovaFramework.Runtime;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine.SceneManagement;
 
@@ -64,14 +66,28 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// HybridCLR/Generate/All：按 HybridCLR 预设顺序执行编译热更 DLL + 全部 Generate 产物（桥接 / AOT 泛型引用 / Il2CppDef / AOT 裁剪 DLL / LinkXml）。
-            /// 对应 HybridCLR 菜单中的一键入口，等价于依次手动点击 Generate 子菜单的全部项。
+            /// 按 HybridCLR 的 PrebuildCommand.GenerateAll 顺序生成当前构建目标的全部预构建产物。
+            /// 生成 link.xml 会覆盖同路径的保留项，必须在生成后、临时 AOT 裁剪前调用 ValidateLinkXml，
+            /// 使临时裁剪与最终 Player 使用相同的 AOT 保留项（#1050）。
             /// </summary>
             public static void GenerateAll()
             {
                 using (OverrideMissingWebGLTemplateForAotBuild())
                 {
-                    PrebuildCommand.GenerateAll();
+                    var installer = new InstallerController();
+                    if (!installer.HasInstalledHybridCLR())
+                    {
+                        throw new BuildFailedException("You have not initialized HybridCLR, please install it via menu 'HybridCLR/Installer'");
+                    }
+
+                    BuildTarget target = EditorUserBuildSettings.activeBuildTarget;
+                    CompileDllCommand.CompileDll(target, EditorUserBuildSettings.development);
+                    Il2CppDefGeneratorCommand.GenerateIl2CppDef();
+                    LinkGeneratorCommand.GenerateLinkXml(target);
+                    ValidateLinkXml();
+                    StripAOTDllCommand.GenerateStripedAOTDlls(target);
+                    MethodBridgeGeneratorCommand.GenerateMethodBridgeAndReversePInvokeWrapper(target);
+                    AOTReferenceGeneratorCommand.GenerateAOTGenericReference(target);
                 }
             }
 

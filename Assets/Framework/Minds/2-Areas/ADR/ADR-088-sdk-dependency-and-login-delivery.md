@@ -10,6 +10,7 @@ tags: [adr, nova, framework, sdk]
 related:
   - "[[ADR-022-sdk-plugin-architecture]]"
   - "[[ADR-070-sdk-enable-via-configmaster-enabledsdks]]"
+  - "[[ADR-095-ad-privacy-flow-ownership|ADR-095]]"
   - "[[PAT-33-sdk-plugin-sop]]"
 ---
 

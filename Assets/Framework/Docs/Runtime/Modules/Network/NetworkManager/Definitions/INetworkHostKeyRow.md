@@ -5,6 +5,8 @@
 
 域名数据行接口，Luban 生成的 HostKey bean 类须实现此接口，框架侧通过接口直接访问字段。
 
+标准导出保留这三个字段。区域和额外备用以内部行存储，旧版本按原名读取通用行。新版本使用业务逻辑名查找当前地区的域名，避免直接枚举生成表来选路。
+
 ---
 
 ## §2 文件表
@@ -22,7 +24,7 @@ public interface INetworkHostKeyRow
 {
     string Name          { get; }   // 域名标识名称（主键）
     string Value         { get; }   // 主域名
-    string FallbackValue { get; }   // 备用域名，可为空
+    string FallbackValue { get; }   // 首个备用域名，可为空
 }
 ```
 

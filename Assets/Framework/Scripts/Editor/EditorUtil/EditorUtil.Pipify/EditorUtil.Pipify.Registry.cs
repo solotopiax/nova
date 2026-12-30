@@ -108,13 +108,17 @@ namespace NovaFramework.Editor
                     return missingIds;
                 }
 
+                internal const string EmptyBatchReason = "当前批次没有步骤，请先添加步骤再运行。";
+
                 /// <summary>
-                /// 构建 Batch 无法执行时面向用户的缺失 Step 原因；没有缺失项时返回 null。
+                /// 返回空批次或缺失 Step 的原因，步骤完整时返回 null。
                 /// </summary>
                 /// <param name="batch">待检查的 Batch。</param>
                 /// <returns>缺失原因；全部 Step 已注册时返回 null。</returns>
                 internal static string GetMissingStepsReason(Batch batch)
                 {
+                    if (batch == null) throw new ArgumentNullException(nameof(batch));
+                    if (batch.Items == null || batch.Items.Count == 0) return EmptyBatchReason;
                     IReadOnlyList<string> missingIds = GetMissingStepIds(batch);
                     if (missingIds.Count == 0) return null;
 

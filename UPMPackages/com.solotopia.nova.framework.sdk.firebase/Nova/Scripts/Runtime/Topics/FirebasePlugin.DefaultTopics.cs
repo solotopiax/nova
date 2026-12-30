@@ -10,6 +10,7 @@
 
 #if !UNITY_WEBGL
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using NovaFramework.Runtime;
@@ -276,10 +277,17 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
                     return;
                 }
 
-                TopicSubscriptionOperationResult result = await ApplyTopicDiffAsync(diff, ct);
+                List<string> completedUnsubscribeTopics = new List<string>();
+                List<string> completedSubscribeTopics = new List<string>();
+                TopicSubscriptionOperationResult result = await ApplyTopicDiffAsync(
+                    diff, ct, completedUnsubscribeTopics, completedSubscribeTopics);
                 if (result != TopicSubscriptionOperationResult.Succeeded)
                 {
-                    Log.Warning(LogTag.Firebase, "默认基础推送 Topic 同步失败，本次不更新存档。");
+                    // 退订/订阅按顺序执行，失败前可能已有操作在服务端生效；按实际完成结果修正基线，
+                    // 不能继续把旧存档视为完全有效，否则切回原语言时差异为空会跳过恢复订阅（nova-issues #931）。
+                    SaveReconciledBaseStateAfterPartialFailure(
+                        persistManager, oldState, currentState, completedUnsubscribeTopics, completedSubscribeTopics);
+                    Log.Warning(LogTag.Firebase, "默认基础推送 Topic 同步失败，已按确认成功的操作修正本地存档基线。");
                     if (result == TopicSubscriptionOperationResult.RetryableTransient)
                     {
                         ScheduleDefaultBaseTopicRetry(preferredLanguage, ct);
@@ -525,6 +533,46 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
         }
 
         /// <summary>
+        /// 部分基础 Topic 操作失败后，用已确认成功的退订/订阅结果修正持久化基线；没有任何操作成功时不改写存档。
+        /// 元数据沿用最后一次完整状态；首次同步尚无旧存档时沿用本次目标状态。
+        /// </summary>
+        private static void SaveReconciledBaseStateAfterPartialFailure(
+            IFileFragmentManager persistManager,
+            FirebaseTopicSubscriptionState oldState,
+            FirebaseTopicSubscriptionState currentState,
+            IReadOnlyList<string> completedUnsubscribeTopics,
+            IReadOnlyList<string> completedSubscribeTopics)
+        {
+            if (persistManager == null)
+            {
+                return;
+            }
+
+            if ((completedUnsubscribeTopics == null || completedUnsubscribeTopics.Count == 0)
+                && (completedSubscribeTopics == null || completedSubscribeTopics.Count == 0))
+            {
+                return;
+            }
+
+            FirebaseTopicSubscriptionState basis = oldState ?? currentState;
+            if (basis == null)
+            {
+                return;
+            }
+
+            FirebaseTopicSubscriptionState reconciledState = new FirebaseTopicSubscriptionState
+            {
+                Language = basis.Language,
+                Platform = basis.Platform,
+                Timezone = basis.Timezone,
+                Topics = FirebaseDefaultTopicBuilder.BuildReconciledTopics(
+                    basis.Topics, completedUnsubscribeTopics, completedSubscribeTopics),
+            };
+
+            SaveBaseTopicState(persistManager, reconciledState);
+        }
+
+        /// <summary>
         /// 保存国家默认 Topic 状态。
         /// 持久化管理器为空时只记录警告，不影响已完成的 Firebase 订阅操作。
         /// </summary>
@@ -550,7 +598,11 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
         /// <param name="diff">Topic 订阅差异。</param>
         /// <param name="ct">取消令牌。</param>
         /// <returns>全部操作成功返回 Succeeded，否则返回失败原因。</returns>
-        private async UniTask<TopicSubscriptionOperationResult> ApplyTopicDiffAsync(FirebaseTopicSubscriptionDiff diff, CancellationToken ct)
+        private async UniTask<TopicSubscriptionOperationResult> ApplyTopicDiffAsync(
+            FirebaseTopicSubscriptionDiff diff,
+            CancellationToken ct,
+            List<string> completedUnsubscribeTopics = null,
+            List<string> completedSubscribeTopics = null)
         {
             for (int i = 0; i < diff.UnsubscribeTopics.Count; i++)
             {
@@ -560,6 +612,8 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
                 {
                     return result;
                 }
+
+                completedUnsubscribeTopics?.Add(diff.UnsubscribeTopics[i]);
             }
 
             for (int i = 0; i < diff.SubscribeTopics.Count; i++)
@@ -570,6 +624,8 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
                 {
                     return result;
                 }
+
+                completedSubscribeTopics?.Add(diff.SubscribeTopics[i]);
             }
 
             return TopicSubscriptionOperationResult.Succeeded;

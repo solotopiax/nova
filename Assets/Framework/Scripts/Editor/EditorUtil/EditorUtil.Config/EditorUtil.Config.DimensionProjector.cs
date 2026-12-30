@@ -528,6 +528,8 @@ namespace NovaFramework.Editor
                     if (values.Count == 0)
                         throw new InvalidOperationException("维度切换失败：ConfigMaster 中没有可用的平台、渠道和开发模式坐标。");
 
+                    if (panelKind == PanelKind.SDK && axis == DimensionAxis.DevelopMode && !enabled)
+                        master.SetSDKEnabledGlobally(typeName, master.IsSDKEnabled(typeName, curCoord.Mode));
                     SetAxis(liveMask, axis, enabled);
                     if (panelKind == PanelKind.Namespace || panelKind == PanelKind.HybridEditorConfigs ||
                         panelKind == PanelKind.YooAssetEditorConfigs || panelKind == PanelKind.CDNEditorConfigs)

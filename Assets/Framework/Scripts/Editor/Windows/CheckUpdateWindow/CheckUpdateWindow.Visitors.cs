@@ -122,6 +122,9 @@ namespace NovaFramework.Editor
         /// </summary>
         private bool m_IsChecking;
 
+        /// <summary>窗口被复用或关闭后，旧异步结果不得覆盖新列表和用户选择。</summary>
+        private int m_CheckRevision;
+
         /// <summary>
         /// 滚动位置。
         /// </summary>

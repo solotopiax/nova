@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package NovaFramework.SDK.Facebook.Runtime;
+
+import "pb_net_header.proto";
+
+// FacebookReport 仅同步当前安装的 Meta S2S 资料，广告收益继续使用独立协议。
+// 游戏服按账号与设备关联完整快照，授权撤回或广告标识为空时不再沿用旧广告标识。
+message PbNetReportFacebookReq {
+    NovaFramework.Runtime.PbNetReqHeader head = 1; // 复用 appid、uid、devid、platform 和应用显示版本
+    string anon_id = 2;                            // Meta SDK 的匿名安装标识
+    string madid = 3;                              // 获准且有效的 Android GAID 或 iOS IDFA
+    optional bool advertiser_tracking_enabled = 4;  // 业务必传，只有系统明确授权为 true，显式编码 false
+    optional bool application_tracking_enabled = 5; // 应用内广告追踪选择，未确定时省略
+    string os_version = 6;                         // 系统版本
+    string device_model = 7;                       // 设备型号
+    string version_code = 8;                       // Android versionCode 或 iOS CFBundleVersion
+    string locale = 9;                             // 设备语言地区，如 en_US
+    string timezone = 10;                          // 设备时区，如 Asia/Shanghai
+    int32 screen_width = 11;                       // 屏幕宽度，像素
+    int32 screen_height = 12;                      // 屏幕高度，像素
+}
+
+// 标识上报响应使用公共响应头。
+message PbNetReportFacebookResp {
+    NovaFramework.Runtime.PbNetRespHeader head = 1;
+}

@@ -28,13 +28,23 @@ namespace NovaFramework.Editor
 
             EditorUtil.Draw.Space(8f);
             DrawLubanStatusAndButtons();
+            if (m_LubanCheckResult.Issue == EnvironmentIssue.LubanStartupFailed)
+            {
+                EditorUtil.Draw.Layout.Horizontal(() =>
+                {
+                    EditorUtil.Draw.Space(16f);
+                    EditorUtil.Draw.HelpBox(MessageType.Error, new[] { m_LubanCheckResult.ErrorMessage },
+                        false, GUILayout.ExpandWidth(true));
+                    EditorUtil.Draw.Space(12f);
+                });
+            }
             DrawLubanWindowsExportWarning();
             DrawLubanInstallGuide();
         }
 
         /// <summary>
         /// 绘制 Luban 状态区域：
-        /// 第一行：.NET SDK 状态块 + "|" 分隔 + Luban.dll 状态块；
+        /// 第一行：.NET SDK 状态块 + "|" 分隔 + Luban 启动状态块；
         /// 第二行：重新检测、打开官网按钮靠右对齐。
         /// </summary>
         private void DrawLubanStatusAndButtons()
@@ -55,12 +65,12 @@ namespace NovaFramework.Editor
                 EditorUtil.Draw.Label("|", false, GUILayout.Width(8f));
                 EditorUtil.Draw.Space(8f);
 
-                bool lubanOk = m_LubanCheckResult.IsLubanDllReady;
+                bool lubanOk = m_LubanCheckResult.CanStartLuban;
                 GUIStyle lubanStyle = lubanOk ? m_StatusReadyStyle : m_StatusErrorStyle;
                 string lubanIcon = lubanOk ? "✓" : "✗";
                 EditorUtil.Draw.Label(lubanIcon, lubanStyle, false, GUILayout.Width(16f));
-                EditorUtil.Draw.Label("Luban.dll", false, GUILayout.Width(72f));
-                EditorUtil.Draw.Label(ResolveLubanDllStatusText(), m_DescStyle, false, GUILayout.Width(160f));
+                EditorUtil.Draw.Label("Luban", false, GUILayout.Width(72f));
+                EditorUtil.Draw.Label(ResolveLubanStatusText(), m_DescStyle, false, GUILayout.Width(160f));
             });
 
             // 操作按钮行：右对齐
@@ -120,7 +130,7 @@ namespace NovaFramework.Editor
         private void DrawLubanInstallGuide()
         {
             bool dotnetMissing = m_LubanCheckResult.DotnetIssue == EnvironmentIssue.DotnetNotFound || m_LubanCheckResult.DotnetIssue == EnvironmentIssue.DotnetVersionTooLow || m_LubanCheckResult.DotnetIssue == EnvironmentIssue.DotnetVersionTooHigh;
-            if (!dotnetMissing)
+            if (!dotnetMissing || m_LubanCheckResult.Issue == EnvironmentIssue.LubanStartupFailed)
             {
                 return;
             }
@@ -202,17 +212,18 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 获取 Luban.dll 状态描述文本。
+        /// 区分工具缺失、未检测与实际启动结果。
         /// </summary>
         /// <returns>状态描述。</returns>
-        private string ResolveLubanDllStatusText()
+        private string ResolveLubanStatusText()
         {
             if (!m_LubanCheckResult.IsLubanDllReady)
             {
-                return "未找到，请确认 com.solotopia.luban 包已安装";
+                return "未找到 Luban.dll";
             }
 
-            return "就绪";
+            if (m_LubanCheckResult.CanStartLuban) return "启动正常";
+            return m_LubanCheckResult.Issue == EnvironmentIssue.LubanStartupFailed ? "启动检测未通过" : "等待 dotnet 就绪";
         }
 
         /// <summary>

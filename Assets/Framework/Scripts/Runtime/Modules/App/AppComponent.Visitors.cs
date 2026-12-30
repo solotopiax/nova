@@ -8,7 +8,9 @@
  * descrip:   App 组件 —— 属性与字段
  ***************************************************************/
 
+using System.Collections.Generic;
 using UnityEngine;
+
 namespace NovaFramework.Runtime
 {
     /// <summary>
@@ -49,11 +51,20 @@ namespace NovaFramework.Runtime
         public string AppDownloadCheckUrl => ResolvePrimaryCheckUrl();
 
         /// <summary>
-        /// Debug 开发模式下的备用版本检查地址。
+        /// 旧版 Debug 单地址，仅供反序列化迁移。
         /// </summary>
-        [SerializeField]
+        [SerializeField, HideInInspector]
         private string m_AppDownloadCheckUrlFallbackDebug;
+
+        /// <summary>Debug 版本检查备用地址，按配置顺序解析模板。</summary>
+        [SerializeField]
+        private List<string> m_AppDownloadCheckUrlFallbacksDebug = new();
+
+        /// <summary>当前开发模式下首个备用版本检查地址，兼容旧调用方。</summary>
         public string AppDownloadCheckUrlFallback => ResolveFallbackCheckUrl();
+
+        /// <summary>当前开发模式下已替换占位符的备用版本检查地址快照。</summary>
+        public string[] AppDownloadCheckUrlFallbacks => ResolveFallbackCheckUrls();
 
         /// <summary>
         /// Release 开发模式下的主版本检查地址。
@@ -62,10 +73,14 @@ namespace NovaFramework.Runtime
         private string m_AppDownloadCheckUrlRelease;
 
         /// <summary>
-        /// Release 开发模式下的备用版本检查地址。
+        /// 旧版 Release 单地址，仅供反序列化迁移。
         /// </summary>
-        [SerializeField]
+        [SerializeField, HideInInspector]
         private string m_AppDownloadCheckUrlFallbackRelease;
+
+        /// <summary>Release 版本检查备用地址，按配置顺序解析模板。</summary>
+        [SerializeField]
+        private List<string> m_AppDownloadCheckUrlFallbacksRelease = new();
 
         /// <summary>
         /// Config 导出时同步的渠道快照，供启动期解析版本检查 URL。
@@ -143,11 +158,20 @@ namespace NovaFramework.Runtime
         public string PrimaryDownloadUrl => m_PrimaryDownloadUrl;
 
         /// <summary>
-        /// 备用下载地址（用于 APK 下载）。
+        /// 旧版 APK 单地址，仅供反序列化迁移。
         /// </summary>
-        [SerializeField]
+        [SerializeField, HideInInspector]
         private string m_FallbackDownloadUrl;
-        public string FallbackDownloadUrl => m_FallbackDownloadUrl;
+
+        /// <summary>APK 下载备用地址，按配置顺序尝试。</summary>
+        [SerializeField]
+        private List<string> m_FallbackDownloadUrls = new();
+
+        /// <summary>首个 APK 备用下载地址，兼容旧调用方。</summary>
+        public string FallbackDownloadUrl => HttpFallbackUrls.First(m_FallbackDownloadUrls, m_FallbackDownloadUrl);
+
+        /// <summary>APK 备用下载地址快照，修改返回值不影响组件配置。</summary>
+        public string[] FallbackDownloadUrls => HttpFallbackUrls.Values(m_FallbackDownloadUrls, m_FallbackDownloadUrl);
 
         /// <summary>
         /// 是否启用推荐更新规则（本地版本号小于 CDN 配置的推荐更新版本号时触发）。

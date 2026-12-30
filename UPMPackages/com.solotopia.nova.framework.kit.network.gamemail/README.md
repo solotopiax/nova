@@ -1,7 +1,7 @@
 # Nova Framework - Kit - Network - GameMail
 
 > 包名：`com.solotopia.nova.framework.kit.network.gamemail`
-> 当前版本：`0.0.1`
+> 当前版本：`0.0.2`
 
 游戏邮件业务网络模块，封装邮箱摘要、详情、已读、领取与删除协议及类型。
 
@@ -13,7 +13,7 @@
 
 ```json
 "dependencies": {
-  "com.solotopia.nova.framework.kit.network.gamemail": "0.0.1"
+  "com.solotopia.nova.framework.kit.network.gamemail": "0.0.2"
 }
 ```
 

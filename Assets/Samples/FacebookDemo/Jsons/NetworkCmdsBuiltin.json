@@ -25,6 +25,12 @@
       "Path": "/v1/user/report-appsflyer"
     },
     {
+      "Name": "FacebookReport",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-facebook"
+    },
+    {
       "Name": "FirebasePush",
       "Way": "HTTP_POST",
       "HostKey": "GameServer",
@@ -71,6 +77,96 @@
       "Way": "HTTP_POST",
       "HostKey": "GameServer",
       "Path": "/v1/user/loginV1"
+    },
+    {
+      "Name": "GameMailClaim",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/claim"
+    },
+    {
+      "Name": "GameMailClaimAll",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/claim-all"
+    },
+    {
+      "Name": "GameMailDeleteAllRead",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/delete-all-read"
+    },
+    {
+      "Name": "GameMailDeleteRead",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/delete"
+    },
+    {
+      "Name": "GameMailGetAllDetails",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/list"
+    },
+    {
+      "Name": "GameMailGetDetail",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/detail"
+    },
+    {
+      "Name": "GameMailMarkAsRead",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/read"
+    },
+    {
+      "Name": "GameMailRefreshSummaries",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/mail/previews"
+    },
+    {
+      "Name": "GameRankConfig",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/config"
+    },
+    {
+      "Name": "GameRankDelete",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/delete"
+    },
+    {
+      "Name": "GameRankQuery",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/query"
+    },
+    {
+      "Name": "GameRankRefreshPayload",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/refresh-payload"
+    },
+    {
+      "Name": "GameRankReportPlayerScore",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/report-player-score"
+    },
+    {
+      "Name": "GameRankSelectN",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/select-n"
+    },
+    {
+      "Name": "GameRankUpsert",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/rank/upsert"
     },
     {
       "Name": "GameSaveGet",

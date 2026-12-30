@@ -35,7 +35,8 @@ namespace NovaFramework.Editor
                     return CreatePlan(actionId, "blocked", "Agent Action 只能在 Unity 主线程计划。", null);
                 }
 
-                string blocker = await AgentActionRuntime.CheckTaskHooks(cancellationToken);
+                var check = await AgentActionRuntime.CheckTaskHooks(cancellationToken);
+                string blocker = check.Blocker;
                 if (blocker != null || cancellationToken.IsCancellationRequested)
                     return CreatePlan(actionId, "blocked", blocker ?? "Action 计划已取消。", null);
 
@@ -73,7 +74,7 @@ namespace NovaFramework.Editor
                     {
                         AgentActionHandlerPlan handlerPlan = await action.Handler.PlanAsync(
                             request,
-                            new AgentActionExecutionContext(null, cancellationToken));
+                            new AgentActionExecutionContext(null, cancellationToken, check));
                         if (!AgentActionRuntime.IsMainThread)
                         {
                             return CreatePlan(actionId, "blocked", "Action Handler 离开了 Unity 主线程，计划未保存。", null);
@@ -197,7 +198,8 @@ namespace NovaFramework.Editor
                 }
 
                 // 包括不传 Action ID、驱动凭据的直接调用。等待授权期间不持有锁，也不消费计划或令牌。
-                string blocker = await AgentActionRuntime.CheckTaskHooks(cancellationToken);
+                var check = await AgentActionRuntime.CheckTaskHooks(cancellationToken);
+                string blocker = check.Blocker;
                 if (blocker != null || cancellationToken.IsCancellationRequested)
                     return AgentActionResult.Create(expectedActionId, "blocked", blocker ?? "Action 已取消。");
 
@@ -273,7 +275,7 @@ namespace NovaFramework.Editor
                             using var usageOrigin = NovaIssues.EnterUsageDriver(driver, descriptor.Id, stored.OperationId);
                             AgentActionResult result = await stored.Action.Handler.ExecuteAsync(
                                 stored.HandlerState,
-                                new AgentActionExecutionContext(confirmationToken, cancellationToken));
+                                new AgentActionExecutionContext(confirmationToken, cancellationToken, check));
                             if (!AgentActionRuntime.IsMainThread)
                             {
                                 throw new InvalidOperationException("Action Handler 离开了 Unity 主线程。");
@@ -327,7 +329,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// 对 Receipt 做严格只读验证；不会因验证失败而重放 Execute。
+            /// 对 Receipt 做严格只读验证，不重放 Execute。包操作拒绝回显的凭据不通过恢复信封重新带出。
             /// </summary>
             public static async Task<AgentActionResult> VerifyAsync(
                 string actionId,
@@ -414,7 +416,9 @@ namespace NovaFramework.Editor
                             throw new InvalidOperationException("Action Verify Handler 离开了 Unity 主线程。");
                         }
                         result = NormalizeResult(action.Descriptor, result, "Verify");
-                        result.ReceiptJson = receiptJson;
+                        // 包操作按当前身份复核，拒绝返回的原版本凭据只保留在既有恢复记录中。
+                        if (!(action.Handler is UpmManageLatestAction) || result.ReceiptJson != null)
+                            result.ReceiptJson = receiptJson;
                         if (operationId != null)
                         {
                             result.RecoveryToken = AgentActionOperationStore.RecoveryTokenPrefix + operationId;

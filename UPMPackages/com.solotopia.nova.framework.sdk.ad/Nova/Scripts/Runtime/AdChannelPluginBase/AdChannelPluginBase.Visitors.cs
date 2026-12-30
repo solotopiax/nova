@@ -20,6 +20,15 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
     public abstract partial class AdChannelPluginBase
     {
         /// <summary>
+        /// 已启用的广告隐私提供者，对渠道的自动预加载和续杯同样生效。
+        /// </summary>
+        private IAdPrivacyFlow m_PrivacyFlow;
+
+        /// <summary>
+        /// 只有广告许可开放时才能发出新的原厂请求或展示。
+        /// </summary>
+        private bool CanUseAdSdk => m_PrivacyFlow == null || m_PrivacyFlow.CanRequestAds;
+        /// <summary>
         /// 缓存的变现打点插件列表；InitializeAsync 完成后由 CacheTrackPlugins 填充。
         /// </summary>
         private IReadOnlyList<ITrackPlugin> m_TrackPlugins;

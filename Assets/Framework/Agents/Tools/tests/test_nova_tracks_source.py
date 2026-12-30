@@ -93,6 +93,60 @@ class TracksSourceTests(unittest.TestCase):
         self.assertEqual(0,code);self.assertEqual(tracks.STATE+'plan.json',json.loads(output.getvalue())['plan'])
         self.assertEqual(before,self.path.read_bytes());self.assertFalse((self.root/'.agents').exists())
 
+    def test_registry_ignores_only_shadow_of_resolved_package(self):
+        """同名空目录不占清单位置；其他缺失清单、真实缓存及其工作簿仍参与有序校验。"""
+        name='com.solotopia.nova.framework'
+        shadow=self.root/'Packages'/name
+        cache=self.root/'Library/PackageCache'/(name+'@abc')
+        other=self.root/'Packages/z.local'
+        for directory in (shadow,cache,other):
+            directory.mkdir(parents=True)
+        manifest=cache/'package.json'
+        manifest.write_text(json.dumps({'name':name,'version':'0.7.37'}))
+        book_path=cache/'Tracks/Tracks.xlsx'
+        book_path.parent.mkdir()
+        book=openpyxl.Workbook();book.active.title='打点表-Cache';book.save(book_path);book.close()
+        self.registry['registeredPackages']=[dict(name=name,version='0.7.37',assetPath='Packages/'+name,
+                                                  source='Registry',resolvedPath=str(cache))]
+        self.registry['sources'].append(tracks._file(book_path))
+        metadata=self.registry['metadata']
+        metadata.extend([tracks._file(Path(str(book_path)+'.meta')),tracks._file(other/'package.json'),tracks._file(manifest)])
+        metadata[-2].pop('sha256')
+        state=self.root/tracks.STATE;state.mkdir(parents=True)
+        (state/'registry.json').write_text(json.dumps(self.registry))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            code=tracks.main(['--project-root',str(self.root),'inspect','--source',self.request['source'],
+                              '--owner-root',self.request['ownerRoot'],'--registry',tracks.STATE+'registry.json'])
+        self.assertEqual(0,code,output.getvalue())
+        self.assertEqual('success',json.loads(output.getvalue())['status'])
+        # 旧快照把同名目录重定向到缓存，形成两份相同清单；不可放宽校验来兼容它。
+        for invalid in ([metadata[-1],*metadata[-2:]],metadata[-2:][::-1]):
+            with self.assertRaisesRegex(tracks.Error,'漂移'):
+                tracks.plan_patch(self.root,dict(self.request,registry=dict(self.registry,metadata=metadata[:-2]+invalid)))
+        (shadow/'package.json').write_text('{}')
+        with self.assertRaisesRegex(tracks.Error,'漂移'): tracks.plan_patch(self.root,self.request)
+        (shadow/'package.json').unlink()
+        manifest.write_text('{}')
+        with self.assertRaisesRegex(tracks.Error,'漂移'): tracks.plan_patch(self.root,self.request)
+
+    def test_registered_packages_normalize_paths_and_preserve_distinct_identities(self):
+        """注册包按名称排序，折叠斜杠和尾分隔符别名，保留同根不同版本及不同根。"""
+        first=self.root/'Library/PackageCache/a'
+        last=self.root/'Library/PackageCache/z'
+        for directory in (last,first):
+            directory.mkdir(parents=True)
+            (directory/'package.json').write_text('{}')
+        package=dict(name='a',version='1',assetPath='Packages/a',source='Registry',resolvedPath=str(first))
+        self.registry['registeredPackages']=[
+            dict(package,name='z',assetPath='Packages/z',resolvedPath=str(last)),
+            package,dict(package,resolvedPath=str(first).replace('/','\\')+'\\',assetPath='Packages\\a'),
+            dict(package,version='2'),dict(package,resolvedPath=str(last))]
+        self.registry['metadata'].extend(tracks._file(p/'package.json') for p in (first,last))
+        plan=tracks.plan_patch(self.root,self.request)
+        registered=plan['payload']['request']['registry']['registeredPackages']
+        self.assertEqual([(p['name'],p['version'],Path(p['resolvedPath'])) for p in registered],
+                         [('a','1',first),('a','2',first),('a','1',last),('z','1',last)])
+
     def test_append_properties_preserves_targets_identifiers_and_other_parts(self):
         """在既有事件末插入属性，保留原事件/目标/说明页/无关ZIP部件并统一单色样式。"""
         original=tracks._book(self.path.read_bytes())

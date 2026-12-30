@@ -662,7 +662,7 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 按现有 Inspector/Pipify 规则取第一个非空类型输出目录。
         /// </summary>
-        private static string FirstClassPath<T>(IEnumerable<T> units) where T : DataTableUnitSettingBase
+        internal static string FirstClassPath<T>(IEnumerable<T> units) where T : DataTableUnitSettingBase
         {
             return units.FirstOrDefault(unit => unit != null && !string.IsNullOrWhiteSpace(unit.ClassesExportPath))?.ClassesExportPath;
         }
@@ -695,6 +695,7 @@ namespace NovaFramework.Editor
         {
             public LocalizationSettings m_LocalizationSettings = null;
             public string m_SupportedLanguagesDataExportPath = null;
+            public string m_SupportedLanguagesAssetLocation = null;
         }
 
         internal sealed class Resolved
@@ -704,6 +705,8 @@ namespace NovaFramework.Editor
             public string ComponentHash;
             public LocalizationSettings Settings;
             public string SupportedLanguagesPath;
+            public string SupportedLanguagesLocation;
+            public string ManagerTypeName;
         }
 
         /// <summary>
@@ -746,6 +749,8 @@ namespace NovaFramework.Editor
                 ComponentHash = GenerateActionCommon.ComputeTextHash(json),
                 Settings = JsonUtility.FromJson<LocalizationSettings>(JsonUtility.ToJson(snapshot.m_LocalizationSettings, false)),
                 SupportedLanguagesPath = snapshot.m_SupportedLanguagesDataExportPath,
+                SupportedLanguagesLocation = snapshot.m_SupportedLanguagesAssetLocation,
+                ManagerTypeName = components[0].CurLocalizationManagerTypeName,
             };
             return true;
         }

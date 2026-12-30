@@ -3,7 +3,7 @@
 **类签名**：`[Serializable] public class NetworkSettings`
 **命名空间**：`NovaFramework.Runtime`
 
-网络设置，包含域名表（HostKey）和指令表（NetCmd）两套独立 Luban 构建单元。`NetworkComponent` 持有单个 `NetworkSettings` 实例，不再按地域索引分组。命名空间由 `IConfigManager.Namespace` 统一提供，不在此类存储。
+网络设置，包含域名表（HostKey）和指令表（NetCmd）两套独立 Luban 构建单元。`NetworkComponent` 持有单个 `NetworkSettings` 实例，通过同一份域名表的「区域类型」列为不同国家配置地址。配置方式见[区域专用域名和多个备用地址](../../../../Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#设置区域专用域名和多个备用地址)。命名空间由 `IConfigManager.Namespace` 统一提供，不在此类存储。
 
 ---
 

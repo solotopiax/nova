@@ -93,11 +93,13 @@ namespace NovaFramework.Runtime
         [SerializeField]
         private string m_StartupWhitelistUrlDebug;
 
-        /// <summary>
-        /// Debug 开发模式下的启动白名单文件备用 URL。
-        /// </summary>
-        [SerializeField]
+        /// <summary>Debug 启动白名单文件的旧版单地址，仅供反序列化迁移。</summary>
+        [SerializeField, HideInInspector]
         private string m_StartupWhitelistUrlFallbackDebug;
+
+        /// <summary>Debug 启动白名单文件的备用地址，按列表顺序参与每轮尝试。</summary>
+        [SerializeField]
+        private List<string> m_StartupWhitelistUrlFallbacksDebug = new();
 
         /// <summary>
         /// Release 开发模式下的启动白名单文件 URL。
@@ -105,11 +107,13 @@ namespace NovaFramework.Runtime
         [SerializeField]
         private string m_StartupWhitelistUrlRelease;
 
-        /// <summary>
-        /// Release 开发模式下的启动白名单文件备用 URL。
-        /// </summary>
-        [SerializeField]
+        /// <summary>Release 启动白名单文件的旧版单地址，仅供反序列化迁移。</summary>
+        [SerializeField, HideInInspector]
         private string m_StartupWhitelistUrlFallbackRelease;
+
+        /// <summary>Release 启动白名单文件的备用地址，按列表顺序参与每轮尝试。</summary>
+        [SerializeField]
+        private List<string> m_StartupWhitelistUrlFallbacksRelease = new();
 
         /// <summary>
         /// Debug 开发模式下白名单设备使用的版本元数据根 URL。
@@ -117,11 +121,13 @@ namespace NovaFramework.Runtime
         [SerializeField]
         private string m_StartupWhitelistMetadataRootUrlDebug;
 
-        /// <summary>
-        /// Debug 开发模式下白名单设备使用的版本元数据备用根 URL。
-        /// </summary>
-        [SerializeField]
+        /// <summary>Debug 白名单版本元数据根的旧版单地址，仅供反序列化迁移。</summary>
+        [SerializeField, HideInInspector]
         private string m_StartupWhitelistMetadataRootUrlFallbackDebug;
+
+        /// <summary>Debug 白名单版本元数据根的备用地址，按列表顺序参与每轮尝试。</summary>
+        [SerializeField]
+        private List<string> m_StartupWhitelistMetadataRootUrlFallbacksDebug = new();
 
         /// <summary>
         /// Release 开发模式下白名单设备使用的版本元数据根 URL。
@@ -129,11 +135,13 @@ namespace NovaFramework.Runtime
         [SerializeField]
         private string m_StartupWhitelistMetadataRootUrlRelease;
 
-        /// <summary>
-        /// Release 开发模式下白名单设备使用的版本元数据备用根 URL。
-        /// </summary>
-        [SerializeField]
+        /// <summary>Release 白名单版本元数据根的旧版单地址，仅供反序列化迁移。</summary>
+        [SerializeField, HideInInspector]
         private string m_StartupWhitelistMetadataRootUrlFallbackRelease;
+
+        /// <summary>Release 白名单版本元数据根的备用地址，按列表顺序参与每轮尝试。</summary>
+        [SerializeField]
+        private List<string> m_StartupWhitelistMetadataRootUrlFallbacksRelease = new();
 
         /// <summary>
         /// 启动白名单文件请求每个重试周期内的主备完整轮数；默认 1。
@@ -291,11 +299,13 @@ namespace NovaFramework.Runtime
         [SerializeField]
         private string m_HostServerUrlDebug = "https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Channel}/{Package}/{Version}";
 
-        /// <summary>
-        /// Debug 开发模式下的备用主机服务器地址 URL。
-        /// </summary>
+        /// <summary>Debug 主机服务器的旧版单地址，仅供反序列化迁移。</summary>
+        [SerializeField, HideInInspector]
+        private string m_HostServerUrlFallbackDebug;
+
+        /// <summary>Debug 主机服务器的备用地址，按列表顺序参与每轮尝试。</summary>
         [SerializeField]
-        private string m_HostServerUrlFallbackDebug = "https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Channel}/{Package}/{Version}";
+        private List<string> m_HostServerUrlFallbacksDebug = new();
 
         /// <summary>
         /// Release 开发模式下的主机服务器地址 URL。
@@ -303,11 +313,13 @@ namespace NovaFramework.Runtime
         [SerializeField]
         private string m_HostServerUrlRelease = "https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Channel}/{Package}/{Version}";
 
-        /// <summary>
-        /// Release 开发模式下的备用主机服务器地址 URL。
-        /// </summary>
+        /// <summary>Release 主机服务器的旧版单地址，仅供反序列化迁移。</summary>
+        [SerializeField, HideInInspector]
+        private string m_HostServerUrlFallbackRelease;
+
+        /// <summary>Release 主机服务器的备用地址，按列表顺序参与每轮尝试。</summary>
         [SerializeField]
-        private string m_HostServerUrlFallbackRelease = "https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Channel}/{Package}/{Version}";
+        private List<string> m_HostServerUrlFallbacksRelease = new();
 
         /// <summary>
         /// Config 导出时同步的渠道快照，供资源系统启动前解析远端 URL。

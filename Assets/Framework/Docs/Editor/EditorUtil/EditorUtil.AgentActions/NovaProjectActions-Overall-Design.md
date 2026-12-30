@@ -11,8 +11,8 @@ Nova Project Skill 负责理解项目组自然语言任务、冻结输入和组�
 - 随 Framework 分发的消费端 Skills：[Agents/Skills/](../../../../Agents/Skills/)，以当前目录为准，统一使用 `nova-project-*`。
 - Skill 发现 Catalog：[Agents/catalog.json](../../../../Agents/catalog.json)。它只路由 Skill，不复制 Action Descriptor。
 - Action 唯一执行真相：运行中的 C# Registry Descriptor；所有已注册 Project Action 都进入显式 MCP 白名单，并通过 `describe` 渐进读取 Schema。
-- 已注册 Action：41 个。
-- 当前 MCP 明确开放：41 个；当前宿主仍须通过 live `describe` 核对。
+- 已注册 44 个 Action，其中制作查询需要受支持的独立包和已启用入口。
+- MCP 显式开放 44 个 Action，当前宿主仍须通过实时 `describe` 核对。
 - Registry 与显式白名单必须完全一致；任一遗漏或陈旧 ID 都会使 Gateway 整体 fail-closed。
 - 原 47 项不是实施 KPI；经源码审计后分成“已实现、需前置能力、已合并、不产品化、封闭”五类。
 
@@ -159,7 +159,7 @@ Framework 必需的 Editor 配套包为 `com.solotopia.nova.framework.mcp`；从
 
 它是 Nova 自有的 MCP 契约与 Tool Adapter 包。UPM 安装链当前为 `Framework -> Nova MCP -> Unity MCP`；编译链通过独立程序集保持单向：`NovaFramework.Mcp.Editor` 只包含中立 Provider SPI 与 Gateway，`NovaFramework.Mcp.UnityMcp.Editor` 只做默认 Provider 的薄适配，`NovaFramework.Editor` 依赖中立 SPI 并在 domain load 注册唯一 Action Provider。
 
-正式消费链还要求每个依赖版本及其 registry scope 在安装 Framework 之前就可解析。当前默认依赖为 `com.coplaydev.unity-mcp@10.2.0`，由 NovaSpark 预先配置 OpenUPM 精确 scope 后按 Nova MCP 包的 semver 传递依赖解析；正式发布前必须用真实消费工程验证该来源。开发工程中另外安装的 Provider 只用于开发态验证，不改变对外包默认适配 Unity MCP 的事实。
+NovaSpark 预先配置 OpenUPM 的 `com.coplaydev.unity-mcp` 作用域。Unity 按配套 Nova MCP 包的 `package.json` 中 `dependencies` 声明的版本解析 Unity MCP。正式发布前须用真实消费工程核对该来源和版本，开发工程的 Git 引用只能证明本地选用的版本。
 
 各 Skill 不会逐个注册成 MCP Tool。Skill 由 Agent 从 `.agents/skills/` 发现；当前默认 Adapter 只从 `tools/list` 暴露 `nova_project_action`，再由该 Tool 的 live `describe` 返回当前安全开放的 Action。
 
@@ -182,12 +182,15 @@ nova_project_action
 - `Delivery`、`Destructive`、`ExternalWrite`、`Credential` 不作为隐藏已注册 Action 的条件，但必须准确进入 Descriptor、Plan、确认、锁、脱敏与 Verify；
 - 输出隐藏 CLR 类型、项目绝对根路径、凭据、URL query 和认证信息。
 
-## 8. 当前 36 个 Action
+## 8. 当前开放的 Action
 
 | Action ID | 类型 | 核心闭环 | MCP | Skill |
 |---|---|---|---|---|
+| `nova.project.studio.read-guide` | Inspect | 查本次核验的制作目录或指定工作流 | 开放 | 独立制作包已选入口 |
 | `nova.project.upm.manage-latest` | Package | 安装最新、升级最新并在 Resolve 后核验 | 开放 | `nova-project-manage-upm-package` |
-| `nova.project.upm.uninstall-direct` | Package | 卸载 direct dependency 并核验 manifest/lock 双重消失 | 开放 | `nova-project-manage-upm-package` |
+| `nova.project.upm.uninstall-direct` | Package | 卸载直接依赖，并核验项目清单、锁文件和 Unity 注册列表均已移除目标包 | 开放 | `nova-project-manage-upm-package` |
+| `nova.project.config.preview-materials` | Inspect | 读取授权项目的最新双服物料，返回脱敏差异和短期预览编号 | 开放 | `nova-project-configure-runtime` |
+| `nova.project.config.import-materials` | Ensure | 按同一预览确认写入配置和附件，读回核对，不自动导出 | 开放 | `nova-project-configure-runtime` |
 | `nova.project.config.validate-coordinate` | Inspect | 校验一个 Config 三维坐标 | 开放 | `nova-project-configure-runtime` |
 | `nova.project.config.patch-coordinate` | Ensure | 固定字段按明确坐标批量预演及保存 ConfigMaster，只读核验，不导出 Runtime | 开放 | `nova-project-configure-runtime` |
 | `nova.project.config.inspect-panel` | Inspect | 读取已有面板真实字段、掩码、同组坐标与脱敏值 | 开放 | `nova-project-configure-runtime` |
@@ -224,6 +227,9 @@ nova_project_action
 | `nova.project.persistence.migrate-encryption` | Ensure | 标准FileFragment全集备份、阶段验证、AES开关与唯一资产提交 | 开放 | `nova-project-integrate-persistence` |
 | `nova.project.persistence.recover-maintenance` | Ensure | 原operation与收据绑定的FileFragment补偿恢复 | 开放 | `nova-project-integrate-persistence` |
 | `nova.project.tracks.generate-registry` | Generate | 冻结正式登记源后生成并独立验证汇总内容与样式 | 开放 | `nova-project-onboard-sdk-kit` |
+| `nova.project.iap.upload-product-catalog` | Delivery | 确认已导出商品目录和目标后提交一次，核对脱敏回执 | 开放 | `nova-project-onboard-sdk-kit` |
+| `nova.project.psd2ugui.inspect` | Inspect | 只读发现 PSD 配置、节点和任务 | 开放 | `nova-project-psd2ugui` |
+| `nova.project.psd2ugui.run` | Generate | 按已确认范围同步、调整或生成界面 | 开放 | `nova-project-psd2ugui` |
 
 `ConfigValidateCoordinateAction` 返回执行 `success` 但数据内 `valid=false` 是正确语义：Action 成功完成了校验，业务配置是否有效由结构化结果表达。
 

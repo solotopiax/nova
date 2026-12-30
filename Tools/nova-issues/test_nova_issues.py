@@ -1560,6 +1560,42 @@ class IssuesTest(unittest.TestCase):
         self.assertEqual({(project["id"], project["name"]) for project in payload["projects"]},
                          {("project-a", "项目甲"), ("project-b", "项目乙")})
 
+    def test_recent_issues_follow_visible_handling_not_report_time(self):
+        """处理按编号去重，补报不置顶，重新打开和屏蔽立即移出最近历史。"""
+        route = "/api/maintainer/issues/recent"
+        self.assertEqual(self.http(route)[0], 401)
+        session = self.login()
+
+        def recent(**scope):
+            status, body, _ = self.http(route + "?" + urlencode(scope), headers=session)
+            self.assertEqual(status, 200, body)
+            return body["issues"]
+
+        self.assertEqual(recent(), [])
+        start = int(time.time()) - 100
+        ids = [self.ingest(self.sample_issue(f"recent-{n}") | {"observed_at": start - n})[1]["issue_id"]
+               for n in range(11)]
+        with patch("database.now", return_value=start + 1):
+            self.database.manage_issues(dict.fromkeys(ids, 1), {"status": "closed"}, "first")
+        with patch("database.now", return_value=start + 2):
+            self.database.update_issue(ids[2], {"revision": 2, "note": "补充处理说明", "assignee": "first"}, "second")
+        self.ingest(self.sample_issue("recent-3"))
+        with self.database.connect() as db:
+            db.execute("INSERT INTO history(issue_id,actor,status,note,created_at) VALUES (?,?,?,?,?)",
+                       (ids[3], "api#1@taoye", "closed", "远程登记发生记录 " + uuid.uuid4().hex, start + 3))
+        rows = recent()
+        self.assertEqual([item["id"] for item in rows], [ids[2], *reversed(ids[3:]), ids[1]])
+        self.assertEqual((rows[0]["actor"], rows[0]["note"], rows[0]["handled_at"]),
+                         ("second", "补充处理说明", start + 2))
+        self.assertTrue(rows[-2]["recurred"])
+        self.assertEqual(rows[-2]["actor"], "first")
+        self.assertEqual([item["id"] for item in recent(q="RECENT-0", project="project-a")], [ids[0]])
+        self.assertEqual(recent(project="project-b"), [])
+        self.database.update_issue(ids[2], {"revision": 3, "status": "open"}, "second")
+        self.assertEqual([item["id"] for item in recent()], [*reversed(ids[3:]), ids[1], ids[0]])
+        self.database.set_project_screening("project-a", True, False)
+        self.assertEqual(recent(), [])
+
     def test_batch_issue_changes_preserve_fields_and_abort_on_conflict(self):
         """只改显式选择的字段，负责人、历史状态及重试后的记录数可逐条核对。"""
         session = self.login()

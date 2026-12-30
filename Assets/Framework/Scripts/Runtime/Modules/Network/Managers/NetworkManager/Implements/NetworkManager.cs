@@ -20,7 +20,7 @@ namespace NovaFramework.Runtime
     /// <summary>
     /// Network 管理器，负责 Luban 域名表/指令表加载、NetCmd URL 路由、网络状态检测与服务器时间获取。
     /// </summary>
-    internal sealed partial class NetworkManager : NetworkManagerBase, INetworkReadySignal
+    internal sealed partial class NetworkManager : NetworkManagerBase, INetworkReadySignal, INetworkCountrySource
     {
         /// <summary>
         /// 初始化 NetworkManager 的新实例。
@@ -28,17 +28,18 @@ namespace NovaFramework.Runtime
         public NetworkManager()
         {
             m_NetworkDatas = new Dictionary<string, ITable>();
-            m_HostKeyCache = new Dictionary<string, HostKeyCacheEntry>(StringComparer.OrdinalIgnoreCase);
+            m_HostKeyCache = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
             m_CmdCache = new Dictionary<string, CmdCacheEntry>(StringComparer.OrdinalIgnoreCase);
             m_CmdRowIndex = new Dictionary<string, INetworkCmdRow>(StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>
-        /// 初始化路由配置和启动 GM 单次请求超时；无效的超时值回退为 5 秒。
+        /// 初始化路由配置和启动 GM 超时，并在运行游戏时后台查询一次出口国家码。
         /// </summary>
         /// <param name="config">配置信息。</param>
         public override void Initialize(NetworkManagerConfig config)
         {
+            ResetCountryLookup();
             m_DataFormat = config.DataFormat;
             m_HostKeyUnitSettings = config.HostKeyUnitSettings ?? new List<HostKeyUnitSetting>();
             m_NetCmdUnitSettings = config.NetCmdUnitSettings ?? new List<NetCmdUnitSetting>();
@@ -47,6 +48,9 @@ namespace NovaFramework.Runtime
                 !float.IsNaN(startupTimeout) && !float.IsInfinity(startupTimeout) ? startupTimeout : 5f;
             m_AssetManager = FrameworkManagersGroup.GetManager<IAssetManager>();
             m_HttpManager = FrameworkManagersGroup.GetManager<IHttpManager>();
+            // HTTP 已先于 Network 初始化。查询不依赖路由表，不影响网络就绪和游戏首屏。
+            if (Application.isPlaying && m_HttpManager != null)
+                QueryStartupCountryAsync(RequestCountryTraceAsync, WaitForCountryRetryAsync).Forget();
         }
 
         /// <summary>
@@ -186,13 +190,13 @@ namespace NovaFramework.Runtime
                 return null;
             }
 
-            if (!m_HostKeyCache.TryGetValue(cmd.HostKey, out HostKeyCacheEntry host))
+            if (!TryGetHostAddresses(cmd.HostKey, out string[] addresses))
             {
                 Log.Warning(LogTag.Network, "GetNetCmdUrl NetCmd [{0}.{1}] 的 HostKey [{2}] 未找到对应 Host 配置。", tbName, dtName, cmd.HostKey);
                 return null;
             }
 
-            return host.Primary + cmd.Path;
+            return addresses[0] + cmd.Path;
         }
 
         /// <summary>
@@ -226,7 +230,7 @@ namespace NovaFramework.Runtime
         /// 根据指令行数据解析主备完整 URL；无效或重复地址会被过滤，主域名保持在前。
         /// </summary>
         /// <param name="cmdRow">网络指令行数据。</param>
-        /// <returns>零到两个完整 URL。</returns>
+        /// <returns>当前地区的主地址及有序备用地址，未命中时为空列表。</returns>
         public override IReadOnlyList<string> ResolveNetCmdUrls(INetworkCmdRow cmdRow)
         {
             if (cmdRow == null)
@@ -234,15 +238,15 @@ namespace NovaFramework.Runtime
                 return Array.Empty<string>();
             }
 
-            if (!m_HostKeyCache.TryGetValue(cmdRow.HostKey, out HostKeyCacheEntry host))
+            if (!TryGetHostAddresses(cmdRow.HostKey, out string[] addresses))
             {
                 Log.Warning(LogTag.Network, "ResolveNetCmdUrl NetCmd [{0}] 的 HostKey [{1}] 未找到对应 Host 配置。", cmdRow.Name, cmdRow.HostKey);
                 return Array.Empty<string>();
             }
 
-            var urls = new List<string>(2);
-            AddUniqueUrl(urls, host.Primary, cmdRow.Path);
-            AddUniqueUrl(urls, host.Fallback, cmdRow.Path);
+            // 返回本次调用的独立快照，避免后续国家变化影响正在发送的请求。
+            var urls = new string[addresses.Length];
+            for (int i = 0; i < addresses.Length; i++) urls[i] = addresses[i] + cmdRow.Path;
             return urls;
         }
 
@@ -268,17 +272,19 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
-        /// 按域名标识名称查询已加载的 HostKey 原始配置行，不改变或重新校验路由缓存。
+        /// 按逻辑名称优先查询当前地区的 HostKey 原始行，未匹配时查询通用行，不改变或重新校验路由缓存。
         /// </summary>
         /// <param name="hostKeyName">域名表的 INetworkHostKeyRow.Name，忽略大小写；空值不匹配。</param>
         /// <returns>原始配置行；未命中时返回 null，同名行按已加载表的遍历顺序取最后一条。</returns>
         public override INetworkHostKeyRow ResolveHostKeyRow(string hostKeyName)
         {
-            if (string.IsNullOrEmpty(hostKeyName))
+            if (string.IsNullOrEmpty(hostKeyName) || NetworkHostKeyProjection.IsReserved(hostKeyName))
             {
                 return null;
             }
 
+            string regionKey = NetworkHostKeyProjection.RouteKey(hostKeyName, CountryCode);
+            INetworkHostKeyRow regional = null;
             INetworkHostKeyRow result = null;
             foreach (ITable table in m_NetworkDatas.Values)
             {
@@ -291,13 +297,18 @@ namespace NovaFramework.Runtime
                 for (int i = 0; i < rows.Count; i++)
                 {
                     INetworkHostKeyRow row = rows[i];
-                    if (row != null && string.Equals(row.Name, hostKeyName, StringComparison.OrdinalIgnoreCase))
+                    if (row != null && string.Equals(row.Name, regionKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        regional = row;
+                    }
+                    else if (row != null && string.Equals(row.Name, hostKeyName, StringComparison.OrdinalIgnoreCase))
                     {
                         result = row;
                     }
                 }
             }
 
+            if (regional != null) return regional;
             if (result == null)
             {
                 Log.Warning(LogTag.Network, "ResolveHostKeyRow 未找到 HostKey：{0}。", hostKeyName);
@@ -494,6 +505,7 @@ namespace NovaFramework.Runtime
         /// </summary>
         public override void Shutdown()
         {
+            ResetCountryLookup();
             m_IsReady = false;
             m_ReadyTcs.TrySetCanceled();
             m_NetworkDatas.Clear();

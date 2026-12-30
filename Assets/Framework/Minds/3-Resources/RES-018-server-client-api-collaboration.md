@@ -1,7 +1,7 @@
 ---
 id: RES-018
 title: 新增前后端接口（新网络 Kit）的协作约定
-summary: proto 契约、测试环境联调、字段兼容与错误码号段的服务端约定
+summary: 服务端约定 proto 契约、联调、字段兼容与错误码号段
 category: network
 status: active
 type: resource

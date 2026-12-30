@@ -86,6 +86,34 @@ class HookEventsTest(unittest.TestCase):
             self.assertTrue(any("unity-mcp.read_console" in value for value in reports))
             self.assertTrue(any("hook_activity" in value for value in reports))
 
+    def test_layout_and_capture_hints_are_advisory_and_scope_specific(self):
+        """实际分发脚本提示布局和录制前检查。普通查看、文本调整及转码不触发。"""
+        layout, capture = "画面与点击坐标", "失焦短测"
+        cases = (
+            ("做个选关界面", layout),
+            ("帮我做选关和战斗界面", layout),
+            ("按1080宽做战斗HUD", layout),
+            ("给我调整战斗界面布局", layout),
+            ("自动录制视频", capture),
+            ("帮我录一段游戏视频", capture),
+            ("看看选关界面", None),
+            ("修改战斗界面文案", None),
+            ("不要自动录制视频", None),
+            ("把试玩录屏剪在一起转成MP4", None),
+        )
+        for index, (prompt, expected) in enumerate(cases):
+            with self.subTest(prompt=prompt):
+                result = self.invoke("UserPromptSubmit", str(index), prompt=prompt)
+                context = result["hookSpecificOutput"]["additionalContext"]
+                for hint in (layout, capture):
+                    self.assertEqual(hint in context, hint == expected)
+                if expected == layout:
+                    self.assertIn("屏幕适配与安全区", context)
+                if expected == capture:
+                    self.assertIn("恢复暂停策略", context)
+        with agent.ledger(self.folder) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM turn_execution_targets").fetchone()[0], 0)
+
     def test_new_phrases_only_suggest_installed_skills_without_creating_write_targets(self):
         doc = json.loads(self.data.read_bytes())
         rows = list(doc["entries"].values())

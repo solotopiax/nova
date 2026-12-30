@@ -196,14 +196,14 @@ namespace NovaFramework.Editor
                             .Select(field => field.Name + ":" + field.FieldType.AssemblyQualifiedName + ":" + field.MetadataToken) ?? Array.Empty<string>()))));
                 }
 
-                /// <summary>验证操作形状；所有名称与字段精确匹配，不通过 trim 偷改请求。</summary>
+                /// <summary>验证操作形状；目标名称严格规范，来源定位名按 inspect 返回的精确值匹配，不通过 trim 改写请求。</summary>
                 internal static bool TryValidate(BatchChange change, out string error)
                 {
                     error = null;
                     if (change == null || (change.mode != "create" && change.mode != "clone" && change.mode != "edit") ||
                         string.IsNullOrWhiteSpace(change.batchName) || change.batchName != change.batchName.Trim() || change.batchName.Length > 256 ||
                         (change.mode == "clone" && (string.IsNullOrWhiteSpace(change.sourceBatchName) || change.sourceBatchName == change.batchName)) ||
-                        (change.sourceBatchName != null && (change.sourceBatchName != change.sourceBatchName.Trim() || change.sourceBatchName.Length > 256)) ||
+                        (change.sourceBatchName != null && change.sourceBatchName.Length > 256) ||
                         (change.mode == "create" && change.sourceBatchName != null) || change.description != null && change.description.value == null ||
                         change.steps?.Length > 512)
                     { error = "Batch 配置需要精确的 create/clone/edit、非空名称及有效描述/条目。"; return false; }
@@ -213,7 +213,7 @@ namespace NovaFramework.Editor
                             if (step == null || string.IsNullOrWhiteSpace(step.stepId) || step.sourceIndex < 0 || step.edits?.Length > 128)
                             { error = "每个 Step 需要注册 ID、非负来源索引和有效字段编辑。"; return false; }
                             if (step.fromBatch != null && (!step.sourceIndex.HasValue || string.IsNullOrWhiteSpace(step.fromBatch) ||
-                                step.fromBatch.Length > 256 || step.fromBatch != step.fromBatch.Trim()))
+                                step.fromBatch.Length > 256))
                             { error = "跨批次复制需要精确的来源名称和原始步骤索引。"; return false; }
                             var seen = new HashSet<string>(StringComparer.Ordinal);
                             foreach (FieldEdit edit in step.edits ?? Array.Empty<FieldEdit>())

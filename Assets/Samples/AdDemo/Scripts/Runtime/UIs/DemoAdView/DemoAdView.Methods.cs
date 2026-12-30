@@ -16,6 +16,7 @@ using Cysharp.Threading.Tasks;
 using NovaFramework.Kit.Network.GameLogin.Runtime;
 using NovaFramework.Runtime;
 using NovaFramework.SDK.AdPlugin.Runtime;
+using NovaFramework.SDK.AdPrivacy.Runtime;
 using TMPro;
 using UnityEngine;
 
@@ -27,6 +28,68 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
     public sealed partial class DemoAdView
     {
         /// <summary>
+        /// 同步本次打开的入口状态，监听前台重试和隐私改选，关页时仅移除当前页面的回调。
+        /// </summary>
+        /// <param name="scope">本次打开的页面作用域。</param>
+        private void BindPrivacyOptions(UIViewScope scope)
+        {
+            if (m_PrivacyOptionsButton == null) return;
+            RefreshPrivacyOptions(AdPrivacy.RequiresPrivacyOptions);
+            AdPrivacy.PrivacyOptionsRequirementChanged += RefreshPrivacyOptions;
+            m_PrivacyOptionsButton.onClick.AddListener(OnPrivacyOptionsClicked);
+            scope.AddCleanup(() =>
+            {
+                AdPrivacy.PrivacyOptionsRequirementChanged -= RefreshPrivacyOptions;
+                if (m_PrivacyOptionsButton == null) return;
+                m_PrivacyOptionsButton.onClick.RemoveListener(OnPrivacyOptionsClicked);
+                m_PrivacyOptionsButton.interactable = true;
+                m_PrivacyOptionsButton.gameObject.SetActive(false);
+            });
+        }
+
+        /// <summary>
+        /// 只根据 UMP 入口要求控制可见性，授权失败或广告未就绪不影响用户管理隐私。
+        /// </summary>
+        /// <param name="required">当前是否需要提供隐私选项。</param>
+        private void RefreshPrivacyOptions(bool required)
+        {
+            if (m_PrivacyOptionsButton != null) m_PrivacyOptionsButton.gameObject.SetActive(required);
+        }
+
+        /// <summary>
+        /// 仅由用户点击触发官方表单，不等待游戏账号登录。
+        /// </summary>
+        private void OnPrivacyOptionsClicked()
+        {
+            if (m_PrivacyOptionsButton.interactable && AdPrivacy.RequiresPrivacyOptions)
+                OpenPrivacyOptionsAsync(OpenScope).Forget();
+        }
+
+        /// <summary>
+        /// 防止重复点击，离开页面后不把旧表单的反馈发给新页面。
+        /// </summary>
+        /// <param name="scope">触发本次展示的页面作用域。</param>
+        private async UniTask OpenPrivacyOptionsAsync(UIViewScope scope)
+        {
+            m_PrivacyOptionsButton.interactable = false;
+            try
+            {
+                // 表单正常关闭只代表交互结束，广告资格由插件另行确认。
+                bool closed = await AdPrivacy.ShowPrivacyOptionsAsync(scope.Token);
+                if (!scope.IsDisposed && !closed)
+                    AppendFeedback("隐私选项暂时无法打开，请稍后重试。", FeedbackLevel.Warn);
+            }
+            finally
+            {
+                if (!scope.IsDisposed && m_PrivacyOptionsButton != null)
+                {
+                    m_PrivacyOptionsButton.interactable = true;
+                    RefreshPrivacyOptions(AdPrivacy.RequiresPrivacyOptions);
+                }
+            }
+        }
+
+        /// <summary>
         /// 绑定登录按钮，并按当前页面登录状态显示广告交互区。
         /// </summary>
         private void BindLoginButton()
@@ -35,14 +98,6 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
             m_LoginButton.onClick.RemoveAllListeners();
             m_LoginButton.onClick.AddListener(OnLoginClicked);
             SetAuthenticatedContentActive(m_LoggedIn);
-        }
-
-        /// <summary>
-        /// 发起游戏账号登录；重复点击由登录任务入口拦截。
-        /// </summary>
-        public void OnLoginClicked()
-        {
-            LoginAsync().Forget();
         }
 
         /// <summary>
@@ -99,7 +154,7 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
         }
 
         /// <summary>
-        /// 互斥显示登录按钮与交互区的广告控件，保留标题和反馈区。
+        /// 互斥显示登录按钮与广告控件，隐私选项由 UMP 独立控制。
         /// </summary>
         /// <param name="active">是否显示登录后的广告控件。</param>
         private void SetAuthenticatedContentActive(bool active)
@@ -110,6 +165,7 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
             {
                 Transform child = m_InteractionRoot.GetChild(i);
                 if (m_LoginButton != null && child == m_LoginButton.transform) continue;
+                if (m_PrivacyOptionsButton != null && child == m_PrivacyOptionsButton.transform) continue;
                 child.gameObject.SetActive(active);
             }
         }

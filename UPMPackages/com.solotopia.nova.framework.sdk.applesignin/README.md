@@ -2,7 +2,7 @@
 
 完整文档入口见 [Nova/Docs/INDEX.md](./Nova/Docs/INDEX.md)。
 
-> 当前版本：`0.1.4`
+> 当前版本：`0.1.5`
 
 Nova Apple Sign-In SDK package.
 

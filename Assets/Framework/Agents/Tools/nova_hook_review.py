@@ -20,7 +20,8 @@ from threading import Timer
 from time import monotonic
 from typing import NamedTuple
 
-from nova_issues_agent import FRAMEWORK, NO_WINDOW_OPTIONS, WORKDIR, compact, nova_project
+from nova_issues_agent import (FRAMEWORK, NO_WINDOW_OPTIONS, WORKDIR, compact, nova_project,
+                              resolved_nova_package)
 
 try:
     from nova_hook_bundle import hook_scripts
@@ -44,6 +45,7 @@ TIMEOUT_SECONDS = 30
 # 两次查询共用 60 秒。Windows 冷启动、大会话历史下宿主初始化实测约 29 秒，旧的 24 秒仍会误判超时；
 # 慢启动不再被中途打断后从头开始，后台快照仍有独立时限（Editor 进程预算已同步放宽）。
 TASK_PROBE_SECONDS = 60
+DISCOVERY_RPC_SECONDS = 3
 POST_TOOL_MATCHER = r"^(?:Bash|exec_command|apply_patch|Read|Write|Edit|nova_project_action|mcp__.+__(?:nova_project_action|execute_custom_tool))$"
 
 
@@ -176,59 +178,108 @@ def script_status(entries, *, expected=event_digests, details=None):
     issue = definition_issue(entries)
     if issue:
         return ("missing", None) if issue == "definitions_incomplete" else ("unknown", issue)
-    try:
-        actual, headers = {}, {}
-        for script in {entry.script for entry in entries}:
-            if script is None or script.is_symlink():
-                return "unknown", "script_path_conflict"
-            try:
-                stat = script.stat()
-            except FileNotFoundError:
-                continue
-            if not script.is_file() or stat.st_size > 2 << 20:
-                return "unknown", "script_path_conflict"
+
+    def inspect_file(script):
+        """同一文件只读一次，错误只保留分类。"""
+        try:
+            if script is None or script.is_symlink() or script.parent.resolve() != script.parent:
+                return None, None, "script_path_conflict"
+            if script.stat().st_size > 2 << 20 or not script.is_file():
+                return None, None, "script_path_conflict"
             body = script.read_bytes()
-            digest = hashlib.sha256(body).hexdigest()
-            if script.name != f"nova_issues_agent-{digest}.py":
-                return "unknown", "script_digest_mismatch"
-            actual[script] = digest
-            if body.startswith(b"# Nova Codex hook\n"):
-                headers[script] = body.split(b"\n", 2)[1]
-    except OSError:
-        return "unknown", "script_unreadable"
-    if details is not None:
-        for entry in entries:
-            key = EVENT_KEYS[entry.event]
-            if entry.script in headers and headers[entry.script] != f"NOVA_EVENT = '{EVENT_LABELS[key]}'".encode():
-                details[key] = "binding_mismatch"
-    missing = {EVENT_KEYS[e.event]: "missing" for e in entries if e.script not in actual}
-    if missing:
-        if details is not None:
-            details.update(missing)
-        return "missing", None
+        except FileNotFoundError:
+            return None, None, "missing"
+        except (OSError, RuntimeError):
+            return None, None, "script_unreadable"
+        digest = hashlib.sha256(body).hexdigest()
+        if script.name != f"nova_issues_agent-{digest}.py":
+            return None, None, "script_digest_mismatch"
+        header = body.split(b"\n", 2)[1] if body.startswith(b"# Nova Codex hook\n") else None
+        return digest, header, None
+
+    actual = {script: inspect_file(script) for script in {entry.script for entry in entries}}
     try:
         current = expected(Path(__file__).with_name("nova_issues_agent.py").read_bytes())
     except (OSError, ImportError, ValueError, KeyError, TypeError, RuntimeError, SyntaxError):
-        return "unknown", "package_unreadable"
-    outdated = {EVENT_KEYS[e.event]: "outdated" for e in entries if actual[e.script] != current[e.event]}
+        current = None
+
+    issues = {}
+    for entry in entries:
+        key = EVENT_KEYS[entry.event]
+        digest, header, problem = actual[entry.script]
+        if problem:
+            issues[key] = problem
+        elif header is not None and header != f"NOVA_EVENT = '{EVENT_LABELS[key]}'".encode():
+            issues[key] = "binding_mismatch"
+        elif current is not None and digest != current[entry.event]:
+            issues[key] = "outdated"
     if details is not None:
-        for key, state in outdated.items():
-            details.setdefault(key, state)
-    return ("outdated" if outdated else "current"), None
+        details.update(issues)
+    # 整体状态仍按原有协议返回，不能因为其中一项异常而丢掉其余事件的直接证据。
+    for problem in ("script_path_conflict", "script_digest_mismatch", "script_unreadable"):
+        if problem in issues.values():
+            return "unknown", problem
+    if "missing" in issues.values():
+        return "missing", None
+    if current is None:
+        return "unknown", "package_unreadable"
+    return ("outdated" if issues else "current"), None
+
+
+def semver_path_key(path):
+    """从发布目录提取可按数值比较的版本，避免字典序把 0.10.0 排在 0.9.0 前。"""
+    # releases/<版本及平台>/bin/codex.exe。用户目录也可能含有版本号。
+    match = re.search(r"(\d+)\.(\d+)\.(\d+)", path.parent.parent.name)
+    return tuple(int(part) for part in match.groups()) if match else (0, 0, 0)
+
+
+def windows_codex_candidates(local_appdata, user_home):
+    """优先使用桌面/app-server 已安装宿主，避免 PATH 中的旧 npm shim 漏掉新事件能力。"""
+    candidates = []
+    release_root = user_home / ".codex/packages/app-server-daemon/releases"
+    if release_root.is_dir():
+        releases = []
+        for folder in release_root.glob("*"):
+            executable = folder / "bin/codex.exe"
+            if executable.is_file():
+                releases.append(executable)
+        candidates.extend(sorted(releases, key=semver_path_key, reverse=True))
+
+    desktop_root = local_appdata / "OpenAI/Codex/bin"
+    if desktop_root.is_dir():
+        desktop_builds = []
+        for folder in desktop_root.glob("*"):
+            executable = folder / "codex.exe"
+            if executable.is_file():
+                desktop_builds.append(executable)
+        candidates.extend(sorted(desktop_builds, key=lambda path: path.stat().st_mtime_ns, reverse=True))
+
+    legacy = local_appdata / "Programs/OpenAI/Codex/bin/codex.exe"
+    if legacy.is_file():
+        candidates.append(legacy)
+    return candidates
 
 
 def codex_binary(root):
     name = "codex.exe" if os.name == "nt" else "codex"
     installed = os.environ.get("CODEX_INSTALL_DIR")
-    candidates = [shutil.which(name), Path(installed) / name if installed else None,
-                  Path.home() / ".local/bin" / name]
+    explicit = Path(installed) / name if installed else None
+    path_candidates = [shutil.which(name), Path.home() / ".local/bin" / name]
     if sys.platform == "darwin":
+        candidates = [*path_candidates, explicit]
         candidates.extend((
             Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"),
             Path("/Applications/Codex.app/Contents/Resources/codex"),
         ))
-    elif os.name == "nt" and os.environ.get("LOCALAPPDATA"):
-        candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Programs/OpenAI/Codex/bin" / name)
+    elif os.name == "nt":
+        managed = []
+        local_appdata = os.environ.get("LOCALAPPDATA")
+        if local_appdata:
+            managed = windows_codex_candidates(Path(local_appdata), Path.home())
+        # 显式安装目录仍是高优先级；其后选择本机桌面/app-server 宿主，最后回落到 PATH shim。
+        candidates = [explicit, *managed, *path_candidates]
+    else:
+        candidates = [*path_candidates, explicit]
     for candidate in candidates:
         if candidate and Path(candidate).is_absolute():
             path = Path(candidate).resolve()
@@ -299,7 +350,87 @@ def project_layer_state(result, root):
     return "host_missing"
 
 
-def native_hooks(root, codex, folder, *, timeout=None, development=False):
+def compare_discovery(root, directories, inventory, response):
+    """每个工作目录均须唯一命中本项目受管入口。仅返回受管编号和分类，不回显其他技能、路径或宿主原文。"""
+    workspaces = response["data"]
+    if not isinstance(workspaces, list) or len(workspaces) != len(directories):
+        raise HookProbeError("workspace_missing")
+    by_dir = {}
+    extra = set()
+    for workspace in workspaces:
+        cwd = Path(workspace["cwd"])
+        if (cwd not in directories or cwd in by_dir or workspace.get("errors") != []
+                or not isinstance(workspace["skills"], list)):
+            raise HookProbeError("invalid_host_response")
+        rows = by_dir[cwd] = {}
+        for skill in workspace["skills"]:
+            name = skill["name"]
+            if not isinstance(name, str):
+                raise HookProbeError("invalid_host_response")
+            if name in inventory.managed:
+                rows.setdefault(name, []).append(skill)
+            elif name in inventory.official:
+                extra.add(name)
+    observations = {"enabled": [], "disabled": [], "missing": [], "conflict": []}
+    for name in sorted(inventory.managed):
+        expected = root / ".agents/skills" / name / "SKILL.md"
+        matches = [rows.get(name, []) for rows in by_dir.values()]
+        if any(len(group) > 1 for group in matches) or any(
+                item.get("scope") != "repo" or item.get("pluginId") is not None
+                or type(item.get("enabled")) is not bool or Path(item["path"]) != expected
+                for group in matches for item in group):
+            key = "conflict"
+        elif not all(matches):
+            key = "missing"
+        elif len({group[0]["enabled"] for group in matches}) != 1:
+            key = "conflict"
+        else:
+            key = "enabled" if matches[0][0]["enabled"] else "disabled"
+        observations[key].append(name)
+    # 仅作查阅提示。Editor 仍需独立检查注册来源、版本、摘要、职责与实际合同。
+    if any(name.startswith("nova-project-game-") for name in observations["enabled"]):
+        observations["studioGuide"] = {"0.0.0-preview.1": "legacy", "0.0.0-preview.2": "read-guide"}.get(
+            inventory.studio_version, "unknown")
+    return dict(observations, status="observed", mode=inventory.mode, revision=inventory.revision,
+                checkedDirectories=len(directories), unexpectedCount=len(extra))
+
+
+def probe_discovery(root, rpc, *, deadline=None):
+    """在本次短期进程内重扫。不能刷新聊天，也不能证明当前会话、Editor 注册或本人授权。"""
+    from nova_skills import ClosedEntryConflictError, FrameworkBindingError, StudioBindingError, selection_inventory
+
+    def check_time():
+        if deadline is not None and monotonic() >= deadline:
+            raise TimeoutError("probe_timeout")
+
+    agents = Path(__file__).resolve().parents[1]
+    directories = [root]
+    current = Path.cwd().resolve()
+    if root in current.parents:
+        if nova_project(current) != root:
+            raise HookProbeError("workspace_missing")
+        directories.append(current)
+    def current_inventory():
+        try:
+            return selection_inventory(root, agents, check_time=check_time)
+        except ClosedEntryConflictError as exc:
+            raise HookProbeError("closed_entry_conflict") from exc
+        except StudioBindingError as exc:
+            raise HookProbeError("studio_source_unconfirmed") from exc
+        except FrameworkBindingError as exc:
+            raise HookProbeError("framework_source_unconfirmed") from exc
+
+    before = current_inventory()
+    check_time()
+    rpc.queue("skills/list", {"cwds": [str(path) for path in directories], "forceReload": True}, 5)
+    result = compare_discovery(root, directories, before, rpc.receive(5))
+    check_time()
+    if current_inventory() != before:
+        raise HookProbeError("selection_changed")
+    return result
+
+
+def native_hooks(root, codex, folder, *, timeout=None, development=False, discovery=None, development_source=None):
     """读取 Codex 对当前工程的钩子记录；宿主关闭全局钩子时返回 None，超时则终止本次探测。"""
     # 每次指定空的 sqlite_home 会让 Codex 重复初始化状态库，长会话历史下可能连握手都超时。
     # 让宿主自行管理状态库。只隔离日志，仍向当前工程实时查询授权，不复用上次结论。
@@ -343,15 +474,28 @@ def native_hooks(root, codex, folder, *, timeout=None, development=False):
             hooks = workspace["hooks"]
             if not isinstance(hooks, list):
                 raise HookProbeError("invalid_host_response")
-            config = root / HOOK_CONFIG
-            rows = [row for row in hooks if row.get("source") == "project" and Path(row["sourcePath"]).resolve() == config]
+            configs = {root / HOOK_CONFIG}
+            # 仍只查询当前工作区。开发仓检查器可额外核实 Git 主工作树来源，消费端保持单一来源。
+            if development and development_source is not None:
+                configs.add(development_source)
+            rows = [row for row in hooks if row.get("source") == "project" and Path(row["sourcePath"]).resolve() in configs]
             expected = set(EVENT_KEYS) - ({"sessionStart"} if development else set())
-            if development and any(Path(error["path"]).resolve() == config for error in workspace.get("errors", [])):
-                return NativeHooks([], "project_config_error")
-            if expected <= {row.get("eventName") for row in rows}:
-                return NativeHooks(rows)
-            if any(Path(error["path"]).resolve() == config for error in workspace.get("errors", [])):
-                return NativeHooks(rows, "project_config_error")
+            complete = expected <= {row.get("eventName") for row in rows}
+            if any(Path(error["path"]).resolve() in configs for error in workspace.get("errors", [])):
+                # 同一响应可能带齐旧条目和当前项目的解析错误。完整旧列表不能证明当前授权。
+                # 消费端不完整列表仍保留逐项诊断，缺失项阻断任务。
+                return NativeHooks([] if development or complete else rows, "project_config_error")
+            if complete:
+                native = NativeHooks(rows)
+                if discovery is not None and not development:
+                    # 附加诊断与授权共用宿主和总时限，另限三秒。诊断失败不改变已取得的五项证据。
+                    limit = Timer(DISCOVERY_RPC_SECONDS, process.kill)
+                    limit.start()
+                    try:
+                        discovery(rpc, native)
+                    finally:
+                        limit.cancel()
+                return native
             # 仅在结果不完整时补查。空列表的两个原因可一起查询，无需串行等待总开关和项目信任。
             phase = "timeout_features" if not hooks else "timeout_project_config"
             try:
@@ -422,7 +566,12 @@ def task_message(result, reason):
             "script_unreadable": "无法读取本地反馈脚本。",
             "definitions_changed": "检查期间钩子定义或脚本发生变化。",
         }.get(reason, "")
+        if reason in scripts.values() and reason in {"script_path_conflict", "script_digest_mismatch", "script_unreadable"}:
+            problem = ""
         for label, group in (("绑定了其他事件的脚本", names("binding_mismatch", scripts)),
+                             ("脚本路径异常", names("script_path_conflict", scripts)),
+                             ("脚本内容与文件名不符", names("script_digest_mismatch", scripts)),
+                             ("脚本无法读取", names("script_unreadable", scripts)),
                              ("定义缺失", names("definition_missing")), ("定义重复", names("definition_duplicate")),
                              ("脚本缺失", names("missing", scripts)), ("脚本需更新", names("outdated", scripts))):
             if group:
@@ -436,6 +585,15 @@ def task_message(result, reason):
         return "Codex 已停用本工程的项目配置。请核对本机 Codex 的工程设置。"
     if "project_config_error" in events.values():
         return "Codex 未能解析本工程的 .codex/hooks.json。" + retry_unity
+    if result.get("probeStage") == "temporary_directory":
+        return ("无法创建临时目录，尚未查询 Codex 的钩子授权。请检查当前会话是否允许创建临时文件，"
+                "并核对系统临时目录的可用空间和权限。恢复后重新检查。")
+    if result.get("probeStage") == "codex_launch_permission":
+        return ("系统拒绝启动本机 Codex 检查进程，尚未查询五项钩子的授权状态。"
+                "请核对当前会话能否访问工程目录并运行本机 Codex。恢复后重新检查，无需因此重复授权。")
+    if reason == "host_pipe_closed":
+        return ("查询期间 Codex 连接已关闭，无法确认授权。请核对当前会话能否正常启动本机 Codex 并读取钩子列表，"
+                "恢复后重新检查。")
     attention = "".join(f"{items} {label}。" for state, label in (
         ("unapproved", "待授权"), ("disabled", "已停用"), ("disabled_unapproved", "待授权且已停用"),
         ("entry_mismatch", "与本机定义不符"), ("host_missing", "未被 Codex 发现"),
@@ -451,7 +609,7 @@ def task_message(result, reason):
         "probe_timeout": "查询 Codex 超时",
         "codex_unavailable": "找不到本机 Codex 可执行文件",
         "codex_launch_failed": "无法启动本机 Codex",
-        "host_pipe_closed": "查询期间 Codex 连接已关闭",
+        "probe_io_error": "读取本地钩子状态时发生读写错误",
         "workspace_missing": "Codex 没有返回当前工程",
         "ambiguous_native_entry": "Codex 返回了重复的钩子",
         "invalid_host_response": "无法识别 Codex 返回的授权信息",
@@ -478,22 +636,27 @@ def development_review(root):
             "message": "Nova 开发任务已暂停。请同步仓库中的开发辅助脚本，再重新检查。"}
 
 
-def task_review(root):
+def feedback_ready(result):
+    """只接受消费项目本次检查的完整五项结果。开发仓的本地辅助检查单独处理。"""
+    return (result.get("status") == "ready" and not result.get("reason") and result.get("scriptStatus") == "current"
+            and result.get("authorization") == "ready" and result.get("pending") == 0
+            and result.get("disabled") == result.get("unapproved") == 0
+            and result.get("eventStatus") == dict.fromkeys(EVENT_KEYS.values(), "ready"))
+
+
+def task_review(root, *, with_discovery=False):
     """每次从当前工程重新取证。只重试查询不确定的情况，绝不复用历史决定。"""
     if development_checkout(root):
         return development_review(root)
     deadline = monotonic() + TASK_PROBE_SECONDS
-    result = observe(root, for_task=True, deadline=deadline)
+    result = observe(root, for_task=True, deadline=deadline, with_discovery=with_discovery)
     if (result["status"] == "unknown" and result.get("scriptStatus") == "current"
-            and monotonic() < deadline
+            and monotonic() < deadline and result.get("probeStage") not in ("temporary_directory", "codex_launch_permission")
             and result.get("reason") not in ("definition_mismatch", "ambiguous_native_entry", "codex_unavailable")
             and not {"project_untrusted", "project_layer_disabled", "project_config_error"}.intersection(
                 result.get("eventStatus", {}).values())):
-        result = observe(root, for_task=True, deadline=deadline)
-    if (result["status"] == "ready" and not result.get("reason") and result.get("scriptStatus") == "current"
-            and result.get("authorization") == "ready" and result.get("pending") == 0
-            and result.get("disabled") == result.get("unapproved") == 0
-            and result.get("eventStatus") == dict.fromkeys(EVENT_KEYS.values(), "ready")):
+        result = observe(root, for_task=True, deadline=deadline, with_discovery=with_discovery)
+    if feedback_ready(result):
         return result
 
     reason = result.get("reason") or result.get("scriptReason")
@@ -507,14 +670,36 @@ def task_review(root):
                 message="任务已暂停。「Nova 自动反馈机制」尚未就绪。" + task_message(result, reason))
 
 
+def _task_workspace_matches(directory, root):
+    """与 find-studio 的工程边界一致。只查标记，不解析别的工程或向上越过残缺的工程。"""
+    markers = ("ProjectSettings/ProjectVersion.txt", "Packages/manifest.json", ".agents/nova-skills.lock.json",
+               ".agents/nova-skills.transaction.json", ".agents/.nova-skills-staging")
+    for folder in (directory, *directory.parents):
+        if folder == root:
+            return True
+        for marker in markers:
+            try:
+                (folder / marker).lstat()
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            return folder.samefile(root)
+    # 工程外的工具仍可显式指定项目。
+    return True
+
+
 def review(project, *, task_start=False):
     """区分任务放行和单次状态诊断，保留诊断的 unknown 及具体原因。"""
-    root = nova_project(project.resolve())
+    project = project.resolve()
+    root = nova_project(project)
     if root is None:
         return review_status("not_applicable")
     if task_start:
-        return task_review(root)
-    result = observe(root)
+        if not _task_workspace_matches(Path.cwd().resolve(), root) or not _task_workspace_matches(project, root):
+            return review_status("blocked", authorization="unknown", reason="workspace_mismatch",
+                                 message="任务目录与 --project 的工程不一致，或工程标记不完整。"
+                                         "请核对工程根，在目标工程的任务目录重新检查。无需更改个人授权。")
+        return task_review(root, with_discovery=True)
+    result = observe(root, with_script_identity=True)
     if result["status"] != "blocked" and result["scriptStatus"] != "current":
         reason = result.get("reason") or result.get("scriptReason") or "feedback_script_" + result["scriptStatus"]
         return dict(result, status="unknown", reason=reason)
@@ -617,8 +802,8 @@ def snapshot_status(hooks, entries):
     return classify_hooks(hooks, entries)["authorization"]
 
 
-def observe(root, *, for_task=False, deadline=None):
-    """分别采集脚本状态与宿主授权；探测期间配置或脚本状态变化时，标记本次结果无法核实。"""
+def observe(root, *, for_task=False, deadline=None, with_discovery=False, with_script_identity=False):
+    """分开核对工程脚本与宿主授权。仅本机诊断展示前后两次核实的工程脚本摘要。"""
     unobserved = dict.fromkeys(EVENT_KEYS.values(), "probe_unavailable")
     result = review_status("unknown", authorization="unknown", scriptStatus="unknown", eventStatus=unobserved)
     try:
@@ -649,15 +834,59 @@ def observe(root, *, for_task=False, deadline=None):
         codex = codex_binary(root)
         if not codex:
             return dict(result, reason=issue or "codex_unavailable")
-        with tempfile.TemporaryDirectory(prefix="nova-hook-review-") as scratch:
+        # 严格只读会话可能连系统临时目录都不可写。此时还未连接宿主，不能据此要求成员重新授权。
+        try:
+            temporary = tempfile.TemporaryDirectory(prefix="nova-hook-review-")
+        except OSError:
+            return dict(result, reason="probe_io_error", probeStage="temporary_directory")
+        with temporary as scratch:
             timeout = TASK_PROBE_SECONDS if for_task else None
             if deadline is not None:
                 timeout = deadline - monotonic()
                 if timeout <= 0:
                     return dict(result, reason="probe_timeout")
-            rows = native_hooks(root, codex, scratch, timeout=timeout)
+            discovery = {}
+
+            def on_hooks(rpc, native):
+                """先判断任务检查，再读取当前项目的技能列表。所有结果仍以查询后的定义复核为准。"""
+                if not feedback_ready(dict(classify_hooks(native, entries), scriptStatus=state)):
+                    return
+                started = monotonic()
+                discovery.update(status="unknown", source="separate-cli", currentSession="unknown")
+                try:
+                    from nova_skills import has_selection_trace
+                    if not has_selection_trace(root):
+                        discovery.clear()
+                        return
+                    until = started + DISCOVERY_RPC_SECONDS
+                    observation = probe_discovery(root, rpc, deadline=min(until, deadline) if deadline is not None else until)
+                    if monotonic() < until and (deadline is None or monotonic() < deadline):
+                        discovery.update(observation)
+                    else:
+                        discovery["reason"] = "probe_timeout"
+                except HookProbeError as exc:
+                    known = ("selection_changed", "studio_source_unconfirmed", "framework_source_unconfirmed",
+                             "closed_entry_conflict")
+                    discovery["reason"] = str(exc) if str(exc) in known else "host_unavailable"
+                except (OSError, ValueError, RuntimeError, KeyError, AttributeError, TypeError, ImportError, SyntaxError):
+                    # 不能由诊断失败推断停用、授权失效或已成功发现。禁止把宿主报错写入结果。
+                    discovery["reason"] = "check_incomplete"
+                if (discovery.get("status") == "unknown" and (monotonic() - started >= DISCOVERY_RPC_SECONDS
+                        or (deadline is not None and monotonic() >= deadline))):
+                    # 限时器结束进程时通常先收到管道中断。仍应告诉使用者是查询超时。
+                    discovery["reason"] = "probe_timeout"
+
+            options = {}
+            if for_task and with_discovery and state == "current":
+                choice = root / "ProjectSettings/Nova/Collaboration.json"
+                if choice.exists() or choice.is_symlink() or (root / ".agents").exists():
+                    options["discovery"] = on_hooks
+            rows = native_hooks(root, codex, scratch, timeout=timeout, **options)
         try:
-            stable = feedback_entries(root) == entries and script_status(entries, expected=expected) == (state, script_reason)
+            after = {}
+            stable = (feedback_entries(root) == entries
+                      and script_status(entries, expected=expected, details=after) == (state, script_reason)
+                      and after == script_events)
         except (OSError, ValueError, RuntimeError):
             stable = False
         if not stable:
@@ -669,10 +898,21 @@ def observe(root, *, for_task=False, deadline=None):
         if isinstance(rows, NativeHooks) and rows.reason in ("timeout_features", "timeout_project_config"):
             classified["reason"] = rows.reason
         result.update(classified)
+        if with_script_identity and state == "current":
+            # script_status 已逐项核对文件名、文件字节和包内实现。独立查询看不到原聊天加载或执行的版本。
+            result["scriptIdentity"] = {
+                "source": "project_files", "currentSession": "unknown", "lastCallback": "unknown",
+                "sha256": {EVENT_KEYS[e.event]: e.script.stem.removeprefix("nova_issues_agent-") for e in entries},
+            }
+        if discovery and feedback_ready(result):
+            result["skillDiscovery"] = discovery
         return result
     except TimeoutError:
         return dict(result, reason="probe_timeout")
     except HookProbeError as error:
+        # 启动前已被系统拒绝时没有授权证据。同一会话立即重试无益，独立快照仍用原原因码。
+        if for_task and str(error) == "codex_launch_failed" and isinstance(error.__cause__, PermissionError):
+            return dict(result, reason="codex_launch_failed", probeStage="codex_launch_permission")
         return dict(result, reason=str(error))
     except OSError:
         return dict(result, reason="probe_io_error")
@@ -700,13 +940,129 @@ def snapshot_review(project):
             "eventStatus": dict.fromkeys(EVENT_KEYS.values(), "probe_unavailable")}
 
 
+def task_menu(project, groups):
+    """仅在检查通过后读取同一安装包的用途。参数只传分组名，不能转入选用或观测。"""
+    try:
+        root = nova_project(project.resolve())
+        if root is None:
+            return None
+        _, package = resolved_nova_package(root, FRAMEWORK, allow_unlocked_local=True)
+        if package != Path(__file__).resolve().parents[2]:
+            return None
+        script = package / "Agents/Skills/nova-project-development/scripts/find-studio.py"
+        if script.resolve() != script or not script.is_file():
+            return None
+        menu = subprocess.run([sys.executable, "-I", "-S", "-B", str(script), "--menu", *groups, "--with-basics"],
+                              cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=5, **NO_WINDOW_OPTIONS)
+        if menu.returncode == 0:
+            return menu.stdout.decode("utf-8").replace("\r\n", "\n")
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def selection_menu(scan, groups):
+    """只列本次点名且完整匹配的职责。未点名时列可核对的制作入口，不读取旧手册。"""
+    def stop(reason):
+        """本次专项查阅到此结束。恢复建议只供用户后续操作，不能触发自动查找或换用其他职责。"""
+        return ("立即停止本次制作专项查阅。只向用户说明「" + reason +
+                "」不补充旧任务的答案或通用示例。即使用户点名也不调用工具，不搜索或读取绑定、"
+                "入口文件、包内正文、包缓存或同名副本，不沿用历史答案。其他职责不可替代。")
+
+    if scan.get("status") != "observed":
+        if scan.get("reason") == "closed_entry_conflict":
+            return stop("项目已选择关闭官方入口，但工程根仍有同名入口或链接。请保留原文件，"
+                        "在 PlugPals 的「本地项目职责」核对归属，不要按名称删除。")
+        if scan.get("reason") == "framework_source_unconfirmed":
+            return stop("工程技能与当前 Framework 不一致。请保留项目文件，在 PlugPals 中核对安装位置和项目职责，重新预览后再检查。无需重新授权。")
+        if scan.get("reason") == "studio_source_unconfirmed":
+            return stop("制作包来源或职责尚未核实。请在 PlugPals 的 Game Studios 详情核对安装位置、仓库和包内容，再预览项目职责与当前入口的差异。无需重新授权。")
+        return stop("入口状态尚未核实。请在 PlugPals 检查项目职责和同步状态。")
+    prefix = "nova-project-game-"
+    disabled = {name for name in scan.get("disabled", ()) if name.startswith(prefix)}
+    conflicts = {name for name in scan.get("conflict", ()) if name.startswith(prefix)}
+    missing = {name for name in scan.get("missing", ()) if name.startswith(prefix)}
+    available = {name for name in scan["enabled"] if name.startswith(prefix)} - disabled - conflicts - missing
+    requested = {group if group.startswith(prefix) else prefix + group for group in groups} if groups else available
+    notice = ""
+    extra = scan.get("unexpectedCount", 0)
+    if extra:
+        notice = f"独立扫描发现 {extra} 个未登记的名称与官方技能相同。按名称选择可能带入其他内容。"
+    if conflicts and (not groups or conflicts & requested):
+        notice += "制作入口存在同名、来源或启用状态冲突。个人停用某个路径后，同名技能仍可能可用。请暂停冲突项。"
+    # 拒绝查阅时只说明保留与核对方法，不引导助手继续查找或操作这些文件。
+    stopped_notice = notice + "请保留原文件，分别核对工程根和任务目录的入口来源及启用状态。" if notice else ""
+    if scan.get("mode") == "off":
+        return stop("项目已关闭官方入口。请保留个人设置，不使用旧会话入口或旧手册。" + stopped_notice)
+    if scan.get("mode") not in ("selected", "all"):
+        return stop("项目职责范围尚未核实。请在 PlugPals 核对项目选择。")
+    # missing 来自宿主的技能列表。受管文件已由 selection_inventory 另行核对，
+    # 不能把名单缺项当成文件丢失，也不能用独立扫描代替当前会话。
+    refresh = ("请在当前 Codex 刷新工程根和任务目录的技能列表后复核。"
+               "没有刷新入口时，保存工作后重新打开 Codex 再核对。保留个人设置。")
+    not_listed = "项目已选择该职责，但 Codex 未在所有受检目录列出对应入口。" + refresh
+    # 先核对本次请求的全集。不能在混合请求中只执行已选的部分，也不能把未选择误报为个人停用。
+    if groups and not requested <= available:
+        reasons = []
+        if requested & disabled:
+            reasons.append("部分所需职责在本机已停用。请保留个人设置。")
+        if requested & missing:
+            reasons.append(not_listed)
+        if requested - available - disabled - missing - conflicts:
+            reasons.append("项目未启用所需的制作职责。请核对职责名称和 PlugPals 中的项目选择。")
+        return stop("".join(reasons) + stopped_notice)
+    # 拒绝时只交代用户能处理的原因，把给助手的核对步骤留在有候选的总览里。
+    if not requested:
+        notice = stopped_notice
+        if disabled:
+            notice += "本机已停用部分制作入口。请保留个人设置。"
+        if missing:
+            notice += not_listed
+        return stop(notice or "项目未启用制作职责。请在 PlugPals 核对项目选择。")
+    if scan.get("studioGuide") == "legacy":
+        return stop(stopped_notice + "当前登记的制作包未提供公开查阅操作。请在 PlugPals 核对兼容版本，不沿用旧手册。")
+    if scan.get("studioGuide") != "read-guide":
+        return stop(stopped_notice + "当前制作包的查阅方式尚未核实。请在 PlugPals 检查包版本和入口同步状态。")
+    if notice:
+        notice += "请保留原文件，核对工程根和任务目录中的 .agents/skills。"
+    if not groups:
+        if disabled:
+            notice += ("独立扫描显示本机已停用部分制作入口。先对照 skillDiscovery.disabled 与本次需求。"
+                       "需求对应停用项时，直接答复「本机已停用」并停止查阅。即使点名也不搜索或读取其入口文件、"
+                       "包内正文或包缓存，不沿用历史答案。其他职责不可替代停用项。保留个人设置。")
+        # 项目撤下一项后，宿主和旧对话仍可能记得它。总览不能把剩余项当成本次查阅目标。
+        absent = "所需职责不在其中时，按本轮检查说明原因并停止专项查阅。"
+        if missing:
+            absent += ("若在 skillDiscovery.missing 中，只向用户说明「" + not_listed +
+                       "」只有确认项目未选择该职责时才说明未选择。")
+        else:
+            absent += "项目未选择时直接说明「项目未启用该职责」。"
+        return (notice + "职责总览仅供匹配本次需求。先对照 skillDiscovery.enabled，不打开文件。" + absent +
+                "即使点名也不搜索入口或包缓存，不沿用历史答案。其他职责不可替代，只有一个候选时也一样。"
+                "仅当任务确属下列职责时，在原任务检查中用 --menu 加对应名称单独核对，再确认当前会话状态。"
+                "可选职责为 " + "、".join(sorted(available)) + "。")
+    return (notice + "独立扫描查到 " + "、".join(sorted(requested)) +
+            "。请核对当前会话已启用同名入口，位置为工程根下 .agents/skills/<技能名>/SKILL.md。"
+            "当前会话已停用时停止查阅，保留个人设置。缺项或位置不一致时也停止，不沿用旧答案，提示用户「" + refresh + "」"
+            "仅在当前会话已启用且位置一致时，重读对应 SKILL.md，再通过 nova.project.studio.read-guide 查询，由编辑器复核当前包和职责。")
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--project", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--snapshot", action="store_true", help="read the current authorization of all five feedback hooks")
     mode.add_argument("--task-start", action="store_true", help="check for pending or disabled hooks before continuing the task")
+    parser.add_argument("--menu", nargs="*", metavar="入口", help="通过任务检查后，默认模式附制作方法用途，职责选择模式提示查阅方式")
+    parser.add_argument("--with-basics", action="store_true", help="与 --menu 同用，仅默认模式读取共同入口和最小原则")
     args = parser.parse_args()
+    if args.menu is not None or args.with_basics:
+        if not args.task_start or args.menu is None or not args.with_basics:
+            parser.error("合并查阅请使用 --task-start --menu [入口 ...] --with-basics")
+        if any(not re.fullmatch(r"[a-z][a-z0-9-]{0,60}", group) for group in args.menu):
+            parser.error("--menu 仅接受制作入口名")
+        if __name__ == "__main__" and hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
     if args.snapshot:
         print(compact(snapshot_review(args.project)))
         return 0
@@ -715,6 +1071,17 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, RuntimeError):
         result = review_status("blocked" if args.task_start else "unknown", reason="probe_failed")
     print(compact(result))
+    if args.menu is not None and feedback_ready(result):
+        if "skillDiscovery" in result:
+            # 项目选择模式禁止回退到旧手册。这里只给恢复或查阅路径，不加载方法，不代选职责。
+            print(selection_menu(result["skillDiscovery"], args.menu))
+            return 0
+        # 首行保持授权回执。速查失败不改变授权结论，也不把半份手册交给调用方。
+        body = task_menu(args.project, args.menu)
+        if body:
+            print(body, end="")
+        else:
+            print("制作速查不可用。请核对当前工程的包绑定、技能登记和同步状态，暂不沿用旧入口。")
     return 2 if args.task_start and result["status"] != "ready" else 0
 
 

@@ -49,15 +49,17 @@ namespace NovaFramework.Runtime
 
         /// <summary>冻结主备 HTTPS 地址并按完整规范地址去重；不接受凭据、片段或明文降级。</summary>
         /// <param name="primary">当前命中规则暴露的主下载地址，必须存在。</param>
-        /// <param name="fallback">配置中的备用地址；空白表示未配置。</param>
+        /// <param name="fallback">旧版单个备用地址，未提供列表时使用。</param>
+        /// <param name="fallbacks">按尝试顺序排列的备用地址。下载前校验所有非空地址。</param>
         /// <returns>主地址在前、备用地址在后的独立数组。</returns>
-        internal static string[] BuildCandidates(string primary, string fallback)
+        internal static string[] BuildCandidates(string primary, string fallback, IReadOnlyList<string> fallbacks = null)
         {
             var result = new List<string> { HttpsUri(primary).AbsoluteUri };
-            if (!string.IsNullOrWhiteSpace(fallback))
+            var seen = new HashSet<string>(result, StringComparer.Ordinal);
+            foreach (string url in HttpFallbackUrls.Values(fallbacks, fallback))
             {
-                string alternate = HttpsUri(fallback).AbsoluteUri;
-                if (!result.Contains(alternate, StringComparer.Ordinal)) result.Add(alternate);
+                string alternate = HttpsUri(url).AbsoluteUri;
+                if (seen.Add(alternate)) result.Add(alternate);
             }
             return result.ToArray();
         }
@@ -69,7 +71,7 @@ namespace NovaFramework.Runtime
         /// 按冻结候选各下载一次；仅网络/响应或归档不合格推进备用，文件提交失败不重试。
         /// 同一实例并发拒绝；临时件在成功、失败和取消后清除，旧正式文件仅在合格提交时替换。
         /// </summary>
-        /// <param name="candidates">已冻结的一个主地址及可选备用 HTTPS 地址。</param>
+        /// <param name="candidates">已冻结的一个主地址及任意数量的备用 HTTPS 地址。</param>
         /// <param name="destination">调用方提供的正式绝对文件路径；所有祖先及文件不得为符号链接。</param>
         /// <param name="ct">取消当前下载及备用推进；取消抛 OperationCanceledException。</param>
         /// <returns>已原子提交的本地文件绝对路径。</returns>
@@ -77,7 +79,7 @@ namespace NovaFramework.Runtime
         {
             ct.ThrowIfCancellationRequested();
             if (m_Active != null) throw new InvalidOperationException("已有 APK 文件下载正在执行。");
-            if (candidates == null || candidates.Length == 0 || candidates.Length > 2)
+            if (candidates == null || candidates.Length == 0)
                 throw new InvalidOperationException("APK 下载候选必须为明确的主地址及可选备用地址。");
             string[] frozen = candidates.Select(candidate => HttpsUri(candidate).AbsoluteUri).Distinct(StringComparer.Ordinal).ToArray();
             string target = ValidateDestination(destination);

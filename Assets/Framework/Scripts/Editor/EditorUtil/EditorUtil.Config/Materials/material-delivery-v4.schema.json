@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nova:materials:4",
+  "title": "Nova 项目双服正式运营物料",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "kind",
+    "classification",
+    "scope",
+    "environments"
+  ],
+  "properties": {
+    "format": {
+      "const": "nova-materials-wizard/v4"
+    },
+    "kind": {
+      "const": "materials"
+    },
+    "classification": {
+      "const": "内部受限 · 含完整配置"
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "platforms",
+        "channels"
+      ],
+      "properties": {
+        "platforms": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "Android",
+              "iOS",
+              "WebGL"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "Official",
+              "Google",
+              "Apple",
+              "WeChat",
+              "TikTok",
+              "Alipay"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "environments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "Debug",
+        "Release"
+      ],
+      "properties": {
+        "Debug": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "confirmedCount",
+            "moduleCount",
+            "modules"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "partial",
+                "empty",
+                "unavailable",
+                "complete"
+              ]
+            },
+            "confirmedCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "moduleCount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "modules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name",
+                  "contractRevision",
+                  "decision",
+                  "enabled",
+                  "confirmed",
+                  "rows"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "contractRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "decision": {
+                    "enum": [
+                      "pending",
+                      "included",
+                      "blocked",
+                      "skipped"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "confirmed": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "minItems": 0
+                  }
+                }
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "Release": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "confirmedCount",
+            "moduleCount",
+            "modules"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "partial",
+                "empty",
+                "unavailable",
+                "complete"
+              ]
+            },
+            "confirmedCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "moduleCount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "modules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "name",
+                  "contractRevision",
+                  "decision",
+                  "enabled",
+                  "confirmed",
+                  "rows"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "contractRevision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "decision": {
+                    "enum": [
+                      "pending",
+                      "included",
+                      "blocked",
+                      "skipped"
+                    ]
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "confirmed": {
+                    "type": "boolean"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "minItems": 0
+                  }
+                }
+              },
+              "minItems": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

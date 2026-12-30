@@ -141,7 +141,7 @@ namespace NovaFramework.Editor
             string directory = IOPath.GetDirectoryName(path);
             string name = IOPath.GetFileName(path);
             if (File.Exists(IOPath.Combine(directory, "~$" + name)) || File.Exists(IOPath.Combine(directory, ".~lock." + name + "#")))
-                throw new IOException($"请先保存并关闭正在编辑的指令表：{path}");
+                throw new IOException($"请先保存并关闭正在编辑的网络表格：{path}");
         }
 
         /// <summary>解析已登记包的默认字段，指令名按运行时忽略大小写的规则跨包判重。</summary>

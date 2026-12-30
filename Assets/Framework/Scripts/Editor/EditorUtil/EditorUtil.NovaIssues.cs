@@ -85,7 +85,8 @@ namespace NovaFramework.Editor
             private static long s_NextOutboxCheck = long.MaxValue;
             private static double s_NextOutboxPoll;
             private static double s_NextEnvironmentPoll;
-            private static (string Framework, string Unity, string Os, string Identifier, long ObservedAt) s_HeartbeatSnapshot;
+            private static (string Framework, string Unity, string Os, string Identifier, long ObservedAt,
+                HeartbeatWorkspace Workspace) s_HeartbeatSnapshot;
             private static readonly ConcurrentDictionary<string, (string Code, long Stamp)> s_HeartbeatFailures = new();
             private static long s_LastEnvironmentCheck = -1;
             // 由 Editor 主线程持有。每轮独立取消，禁用域重载时旧续体也不能接管下一轮。
@@ -228,6 +229,43 @@ namespace NovaFramework.Editor
                 });
             }
 
+            /// <summary>一次心跳的工程设置和设备观察。设备原值只在主线程转成中间摘要，不入队、不落盘。</summary>
+            internal readonly struct HeartbeatWorkspace
+            {
+                private readonly string _deviceSeed;
+                private readonly string _projectName;
+                private readonly JObject _identifiers;
+
+                /// <summary>仅保留可显示的产品名。无法区分设备的占位值不参与汇总。</summary>
+                internal HeartbeatWorkspace(string productName, JObject identifiers, string device)
+                {
+                    string name = SafeName(productName, null);
+                    _projectName = string.Equals(name, "unknown", StringComparison.OrdinalIgnoreCase) ? null : name;
+                    _identifiers = identifiers;
+                    _deviceSeed = null;
+                    device = device?.Trim();
+                    if (string.IsNullOrEmpty(device) ||
+                        string.Equals(device, SystemInfo.unsupportedIdentifier, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(device, "unknown", StringComparison.OrdinalIgnoreCase) ||
+                        device.All(c => c is '0' or '-'))
+                        return;
+                    using var sha = SHA256.Create();
+                    _deviceSeed = Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(device)));
+                }
+
+                /// <summary>服务明确支持时才附加工程现值，按账本里的项目编号隔离设备摘要，工作区重建仍可关联。</summary>
+                internal void Attach(JObject data, JObject health, string projectId)
+                {
+                    if (!JToken.DeepEquals(health?["workspace_device_v1"], new JValue(true))) return;
+                    if (_projectName != null) data["project_name"] = _projectName;
+                    if (_identifiers?.HasValues == true) data["application_identifiers"] = _identifiers.DeepClone();
+                    if (_deviceSeed == null || string.IsNullOrWhiteSpace(projectId)) return;
+                    using var sha = SHA256.Create();
+                    string scope = "nova-issues/workspace-device/v1\0" + projectId + "\0" + _deviceSeed;
+                    data["device_id"] = Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(scope)));
+                }
+            }
+
             /// <summary>仅在主线程预约尝试，发送失败也计入节流，避免退出与后台任务重复发送。</summary>
             private static bool PrepareHeartbeat(double stamp)
             {
@@ -238,8 +276,9 @@ namespace NovaFramework.Editor
                 SessionState.SetFloat(c_LastHeartbeatKey, (float)stamp);
 
                 // Update 和 quitting 均在主线程。构建目标、PlayerSettings 及 Application 的读取
-                // 统一留在这里，不假设 Unity 原生属性可跨线程；后台只使用值元组副本和不可变字符串。
-                string unity = "unknown", os = "unknown", identifier = null;
+                // 统一留在这里，不假设 Unity 原生属性可跨线程。后台只使用本轮采样的副本。
+                string unity = "unknown", os = "unknown", identifier = null, productName = null, device = null;
+                JObject identifiers = null;
                 try
                 {
                     unity = ReadVersion(Application.unityVersion);
@@ -250,17 +289,23 @@ namespace NovaFramework.Editor
                         RuntimePlatform.LinuxEditor => "linux",
                         _ => "unknown"
                     };
-                    identifier = (string)CaptureApplicationIdentifiers().Properties()
+                    productName = PlayerSettings.productName;
+                    identifiers = CaptureApplicationIdentifiers();
+                    identifier = (string)identifiers.Properties()
                         .Select(item => item.Value).OfType<JValue>()
                         .FirstOrDefault(value => value.Type == JTokenType.String);
                 }
                 catch (Exception) { /* 退出时部分设置可能已不可用，未知包名按协议省略。 */ }
-                s_HeartbeatSnapshot = (s_FrameworkVersion ?? "unknown", unity, os, identifier, Now());
+                try { device = SystemInfo.deviceUniqueIdentifier; }
+                catch (Exception) { /* 设备信息不可读时仍发送独立工作区心跳。 */ }
+                s_HeartbeatSnapshot = (s_FrameworkVersion ?? "unknown", unity, os, identifier, Now(),
+                    new HeartbeatWorkspace(productName, identifiers, device));
                 return true;
             }
 
             /// <summary>用主线程快照和解码后的本地凭据发送心跳，不再访问 Unity API。</summary>
-            private static void SendHeartbeatOnce((string Framework, string Unity, string Os, string Identifier, long ObservedAt) snapshot,
+            private static void SendHeartbeatOnce((string Framework, string Unity, string Os, string Identifier, long ObservedAt,
+                HeartbeatWorkspace Workspace) snapshot,
                 CancellationToken cancellation = default)
             {
                 var storage = LedgerPath(cancellation);
@@ -293,6 +338,7 @@ namespace NovaFramework.Editor
                     ["session"] = "editor"
                 };
                 if (snapshot.Identifier != null) data["package_name"] = snapshot.Identifier;
+                snapshot.Workspace.Attach(data, health, (string)project["id"]);
                 if (failures.Count > 0) data["failure_reasons"] = failures;
                 if ((bool?)health["snapshot_reference"] == true)
                     AttachCheckedEnvironment(db, data, workspace, (string)project["id"], snapshot.ObservedAt);
@@ -320,17 +366,29 @@ namespace NovaFramework.Editor
             internal static string DeliverHeartbeat(SQLiteConnection db, JObject project, JObject report, JObject health,
                 Func<JObject, (JObject Receipt, string Error)> post)
             {
-                JObject acceptedData = null;
+                JObject sentReport = null, acceptedData = null;
                 (JObject Receipt, string Error) Send(JObject body)
                 {
                     var result = post(body);
-                    acceptedData = (JObject)body["report"]["data"];
+                    sentReport = (JObject)body["report"];
+                    acceptedData = (JObject)sentReport["data"];
                     return result;
                 }
                 var receipt = SendWithSnapshotReference(db, project, report, health, Send, out string error);
+                if (error == "http-400" && (acceptedData?["device_id"] != null || acceptedData?["project_name"] != null ||
+                    acceptedData?["application_identifiers"] != null))
+                {
+                    // 能力缓存期间服务可能回退。沿用最近送出的正文，不能重新带回已失效的快照引用。
+                    var previous = (JObject)sentReport.DeepClone();
+                    var data = (JObject)previous["data"];
+                    data.Remove("device_id");
+                    data.Remove("project_name");
+                    data.Remove("application_identifiers");
+                    receipt = SendWithSnapshotReference(db, project, previous, health, Send, out error);
+                }
                 if (error == "http-400" && (acceptedData?["snapshot_activity"] != null || acceptedData?["mcp_keepalive"] != null))
                 {
-                    var basic = (JObject)report.DeepClone();
+                    var basic = (JObject)sentReport.DeepClone();
                     var data = (JObject)basic["data"];
                     data.Remove("snapshot_activity");
                     data.Remove("mcp_keepalive");
@@ -718,37 +776,97 @@ namespace NovaFramework.Editor
                 else evidence.Remove("script");
             }
 
+            /// <summary>只在本次计划或执行中传递授权结论和已分类的制作入口，不持有宿主响应或路径。</summary>
+            internal sealed class TaskHookCheck
+            {
+                internal readonly string Blocker;
+                private readonly long m_Revision;
+                private readonly HashSet<string> m_Enabled;
+                private readonly HashSet<string> m_Studio;
+
+                /// <summary>无入口证据时，普通任务按原授权结论处理，制作查询不能据此读取。</summary>
+                internal TaskHookCheck(string blocker) => Blocker = blocker;
+
+                /// <summary>冻结本轮入口集合。各分类的编号已核实互斥，禁止事后从可变响应补充。</summary>
+                private TaskHookCheck(long revision, HashSet<string> enabled, HashSet<string> studio)
+                {
+                    m_Revision = revision;
+                    m_Enabled = enabled;
+                    m_Studio = studio;
+                }
+
+                /// <summary>只有消费端五项均就绪才解析本次发现结果。缺项、重复或格式不符只暂停依赖制作入口的查询。</summary>
+                internal static TaskHookCheck FromConsumer(JObject review)
+                {
+                    if (review == null || !TaskHooksReady(review)) return new TaskHookCheck(c_HookUnavailable);
+                    var unknown = new TaskHookCheck(null);
+                    if (!(review["skillDiscovery"] is JObject scan) ||
+                        scan["status"]?.Type != JTokenType.String || (string)scan["status"] != "observed" ||
+                        scan["mode"]?.Type != JTokenType.String || (string)scan["mode"] is not ("selected" or "all") ||
+                        scan["checkedDirectories"]?.Type != JTokenType.Integer ||
+                        !int.TryParse(scan["checkedDirectories"].ToString(), out int directories) || directories is < 1 or > 2 ||
+                        scan["revision"]?.Type != JTokenType.Integer ||
+                        !long.TryParse(scan["revision"].ToString(), out long revision) || revision < 1)
+                        return unknown;
+
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var enabled = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (string group in new[] { "enabled", "disabled", "missing", "conflict" })
+                    {
+                        if (!(scan[group] is JArray names)) return unknown;
+                        foreach (var item in names)
+                        {
+                            if (item.Type != JTokenType.String || string.IsNullOrWhiteSpace((string)item) ||
+                                !seen.Add((string)item)) return unknown;
+                            if (group == "enabled" && ((string)item).StartsWith("nova-project-game-", StringComparison.Ordinal))
+                                enabled.Add((string)item);
+                        }
+                    }
+                    seen.RemoveWhere(id => !id.StartsWith("nova-project-game-", StringComparison.Ordinal));
+                    return new TaskHookCheck(revision, enabled, seen);
+                }
+
+                /// <summary>核验包内容前先排除未开启的个人入口。其他职责单独判断。</summary>
+                internal bool HasStudioEntry(string skill) =>
+                    Blocker == null && m_Enabled != null && m_Enabled.Contains(skill);
+
+                /// <summary>项目修订和制作集合必须与查询时的登记整体一致。</summary>
+                internal bool AllowsStudio(string skill, PlugPals.StudioPreview preview) =>
+                    HasStudioEntry(skill) && preview != null && preview.Revision == m_Revision &&
+                    m_Studio.SetEquals(preview.Skills);
+            }
+
             // 只在主线程合并同一轮尚未发起的查询。取走任务后才启动探针，绝不缓存授权结论。
-            private static (string Agents, CancellationToken Token, Task<string> Task) s_QueuedHookCheck;
+            private static (string Agents, CancellationToken Token, Task<TaskHookCheck> Task) s_QueuedHookCheck;
             private const string c_HookUnavailable = "无法核实 Nova 自动反馈授权，任务已暂停。请检查当前工程的 Framework、Python 和 Codex，再重新检查。";
             private const string c_DevHookUnavailable = "无法核实 Nova 开发辅助，任务已暂停。请检查开发仓脚本、Python 和 Codex 的四项钩子授权。";
             private static readonly string[] s_DevHookNames = { "user_prompt_submit", "post_tool_use", "stop", "interrupt" };
 
             /// <summary>在计划和执行前分别检查当前包。只共享取消范围一致且尚未启动的本次宿主查询。</summary>
-            internal static Task<string> CheckTaskHooksAsync(CancellationToken cancellation)
+            internal static Task<TaskHookCheck> CheckTaskHooksAsync(CancellationToken cancellation)
             {
                 try
                 {
-                    if (cancellation.IsCancellationRequested) return Task.FromResult(c_HookUnavailable);
+                    if (cancellation.IsCancellationRequested) return Task.FromResult(new TaskHookCheck(c_HookUnavailable));
                     string agents = AgentSkills.ResolveAgentsRoot();
                     bool development = agents == Path.GetFullPath(Path.Combine(Application.dataPath, "Framework", "Agents"));
                     // 公开源码副本不含开发仓规则及本地工具，不向其要求内部开发授权。
                     if (development && !Directory.Exists(Path.Combine(s_Project, ".nova")) &&
                         !Directory.Exists(Path.Combine(s_Project, ".agents", "skills", "nova-workflow-health")))
-                        return Task.FromResult<string>(null);
+                        return Task.FromResult(new TaskHookCheck(null));
                     if (s_QueuedHookCheck.Agents == agents && s_QueuedHookCheck.Token == cancellation &&
                         s_QueuedHookCheck.Task != null) return s_QueuedHookCheck.Task;
                     var task = ProbeTaskHooksAsync(agents, development, cancellation);
                     s_QueuedHookCheck = (agents, cancellation, task);
                     return task;
                 }
-                catch (Exception) { return Task.FromResult(c_HookUnavailable); }
+                catch (Exception) { return Task.FromResult(new TaskHookCheck(c_HookUnavailable)); }
             }
 
             /// <summary>等待主线程提交本批检查后立即清空队列。重新解析框架，切包、重载或取消时阻止后续写入。</summary>
-            private static async Task<string> ProbeTaskHooksAsync(string agents, bool development, CancellationToken cancellation)
+            private static async Task<TaskHookCheck> ProbeTaskHooksAsync(string agents, bool development, CancellationToken cancellation)
             {
-                string unavailable = development ? c_DevHookUnavailable : c_HookUnavailable;
+                var unavailable = new TaskHookCheck(development ? c_DevHookUnavailable : c_HookUnavailable);
                 await Task.Yield();
                 if (s_QueuedHookCheck.Agents == agents && s_QueuedHookCheck.Token == cancellation)
                     s_QueuedHookCheck = default;
@@ -763,10 +881,10 @@ namespace NovaFramework.Editor
                     {
                         var token = lifetime.Token;
                         string args = $"-B {Quote(script)} --project {Quote(s_Project)} --task-start";
-                        string blocker = await UniTask.RunOnThreadPool(() => ProbeTaskHooks(agents, args, development, token),
+                        var check = await UniTask.RunOnThreadPool(() => ProbeTaskHooks(agents, args, development, token),
                             cancellationToken: token);
                         await UniTask.SwitchToMainThread();
-                        return token.IsCancellationRequested || agents != AgentSkills.ResolveAgentsRoot() ? unavailable : blocker;
+                        return token.IsCancellationRequested || agents != AgentSkills.ResolveAgentsRoot() ? unavailable : check;
                     }
                     finally
                     {
@@ -774,12 +892,12 @@ namespace NovaFramework.Editor
                         EditorApplication.quitting -= lifetime.Cancel;
                     }
                 }
-                catch (OperationCanceledException) { return "Nova 任务授权检查已取消，任务已暂停。"; }
+                catch (OperationCanceledException) { return new TaskHookCheck("Nova 任务授权检查已取消，任务已暂停。"); }
                 catch (Exception) { return unavailable; }
             }
 
             /// <summary>只有缺少受管定义或绑定过期时，才尝试一次原有的安全准备流程。准备后必须重新查询宿主。</summary>
-            private static string ProbeTaskHooks(string agents, string args, bool development, CancellationToken token)
+            private static TaskHookCheck ProbeTaskHooks(string agents, string args, bool development, CancellationToken token)
             {
                 for (int attempt = 0; attempt < 2; attempt++)
                 {
@@ -790,29 +908,32 @@ namespace NovaFramework.Editor
                     if (development)
                     {
                         if (failure == null && result.Success)
-                            return DevelopmentHooksReady(JObject.Parse(result.Stdout)) ? null : c_DevHookUnavailable;
-                        if (result.ExitCode != 2 || string.IsNullOrEmpty(result.Stdout)) return c_DevHookUnavailable;
+                            return new TaskHookCheck(DevelopmentHooksReady(JObject.Parse(result.Stdout)) ? null : c_DevHookUnavailable);
+                        if (result.ExitCode != 2 || string.IsNullOrEmpty(result.Stdout)) return new TaskHookCheck(c_DevHookUnavailable);
                         var denied = JObject.Parse(result.Stdout);
-                        return (string)denied["scope"] == "development" && (string)denied["status"] == "blocked" &&
-                            (string)denied["message"] is { Length: > 0 and <= 1024 } detail ? detail : c_DevHookUnavailable;
+                        return new TaskHookCheck((string)denied["scope"] == "development" && (string)denied["status"] == "blocked" &&
+                            (string)denied["message"] is { Length: > 0 and <= 1024 } detail ? detail : c_DevHookUnavailable);
                     }
                     if (failure == null && result.Success)
-                        return TaskHooksReady(JObject.Parse(result.Stdout)) ? null : c_HookUnavailable;
-                    if (result.ExitCode != 2 || string.IsNullOrEmpty(result.Stdout)) return c_HookUnavailable;
+                        return TaskHookCheck.FromConsumer(JObject.Parse(result.Stdout, new JsonLoadSettings
+                        {
+                            DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error,
+                        }));
+                    if (result.ExitCode != 2 || string.IsNullOrEmpty(result.Stdout)) return new TaskHookCheck(c_HookUnavailable);
                     var review = JObject.Parse(result.Stdout);
-                    if ((string)review["status"] != "blocked") return c_HookUnavailable;
+                    if ((string)review["status"] != "blocked") return new TaskHookCheck(c_HookUnavailable);
                     if (attempt == 0 && (string)review["scriptStatus"] is "missing" or "outdated")
                     {
                         string framework = Path.GetDirectoryName(agents);
                         string version = (string)JObject.Parse(File.ReadAllText(Path.Combine(framework, "package.json")))["version"];
-                        if (string.IsNullOrEmpty(version)) return c_HookUnavailable;
+                        if (string.IsNullOrEmpty(version)) return new TaskHookCheck(c_HookUnavailable);
                         string preparation = PrepareCodexHooksIfNeeded(s_Project, framework, version, LedgerPath(token),
                             verifyBeforeSnapshot: true, cancellation: token);
                         if (preparation is "updated" or "current") continue;
                     }
-                    return (string)review["message"] is { Length: > 0 and <= 1024 } message ? message : c_HookUnavailable;
+                    return new TaskHookCheck((string)review["message"] is { Length: > 0 and <= 1024 } message ? message : c_HookUnavailable);
                 }
-                return c_HookUnavailable;
+                return new TaskHookCheck(c_HookUnavailable);
             }
 
             /// <summary>开发仓只接受本地辅助的四项完整授权，不接受消费端反馈或混合结果。</summary>
@@ -2360,13 +2481,8 @@ namespace NovaFramework.Editor
             /// <summary>使用 UTC Unix 秒，供共享队列排序和重试。</summary>
             private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            /// <summary>在 Windows 和 macOS 上完整传递包含空格的工程目录。</summary>
-            private static string Quote(string value)
-            {
-                return "\"" + System.Text.RegularExpressions.Regex.Replace(value, "(\\\\*)(\"|$)",
-                    match => match.Groups[1].Value + match.Groups[1].Value +
-                        (match.Groups[2].Value == "\"" ? "\\\"" : "")) + "\"";
-            }
+            /// <summary>与项目 Git 查询共用 Windows 和 macOS 的路径转义方式。</summary>
+            private static string Quote(string value) => ProcessRunner.QuoteArgument(value);
         }
     }
 }

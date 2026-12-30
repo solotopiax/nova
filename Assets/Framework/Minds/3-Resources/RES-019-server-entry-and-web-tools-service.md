@@ -1,7 +1,7 @@
 ---
 id: RES-019
 title: 服务端入口形态与内部 Web 工具的新服务接入决定
-summary: 网页物料配置工具走新二级域名与独立新服务、轻鉴权；现有 Game 入口的统一网关形态待专门对齐
+summary: 网页工具用独立子域名与服务，Game 入口网关待确认
 category: network
 status: active
 type: resource

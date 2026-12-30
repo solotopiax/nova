@@ -363,11 +363,16 @@ namespace NovaFramework.Editor
                 /// </summary>
                 /// <param name="id">Skill id。</param>
                 /// <param name="relativePath">相对 Agents 根的目录路径。</param>
-                public CatalogSkill(string id, string relativePath)
+                /// <param name="requires">已按合同校验的操作依赖，只读供职责选择使用。</param>
+                public CatalogSkill(string id, string relativePath, IReadOnlyList<string> requires)
                 {
                     Id = id;
                     RelativePath = relativePath;
+                    Requires = requires;
                 }
+
+                /// <summary>精确到技能的必要依赖，不根据分组推导。</summary>
+                public IReadOnlyList<string> Requires { get; }
 
                 /// <summary>
                 /// 获取 Skill id。
@@ -447,6 +452,9 @@ namespace NovaFramework.Editor
                 /// 获取本轮解析的 Agents 根，不写入持久状态。
                 /// </summary>
                 public string AgentsRoot { get; }
+
+                /// <summary>规划时核验过的轻量入口。仅选择事务使用，不接受来自磁盘日志的正文。</summary>
+                internal byte[] EntryBytes { get; set; }
             }
 
             /// <summary>
@@ -630,6 +638,7 @@ namespace NovaFramework.Editor
             private static ReconcileResult ReconcileInternal(string projectRoot, string agentsRoot, bool dryRun)
             {
                 string normalizedProjectRoot = NormalizeDirectory(projectRoot, "消费项目根目录");
+                RequireLegacyProjection(normalizedProjectRoot);
                 ManagedPaths paths = GetManagedPaths(normalizedProjectRoot);
 
                 if (dryRun && File.Exists(paths.TransactionPath))
@@ -659,6 +668,7 @@ namespace NovaFramework.Editor
                     paths = GetManagedPaths(normalizedProjectRoot);
                     ResumeTransaction(normalizedProjectRoot, paths, normalizedAgentsRoot);
                     ReconcilePlan plan = BuildPlan(normalizedProjectRoot, normalizedAgentsRoot, false);
+                    RequireLegacyProjection(normalizedProjectRoot);
                     if (plan.Actions.Count == 0)
                     {
                         JObject currentState = ReadJsonObjectIfExists(plan.StatePath);
@@ -807,6 +817,15 @@ namespace NovaFramework.Editor
             /// <returns>冻结的 reconcile 计划。</returns>
             private static ReconcilePlan BuildPlan(string projectRoot, string agentsRoot, bool dryRun)
             {
+                // 已登记的旧事务由上一层先恢复。无日志的暂存不能作为新一轮全量同步的起点。
+                void CheckReady(ManagedPaths current)
+                {
+                    RequireLegacyProjection(projectRoot);
+                    if (File.Exists(current.TransactionPath) || Directory.Exists(current.StagingRoot))
+                        throw new InvalidOperationException("技能同步未完成，请保留事务日志和暂存目录，核对原选择与备份。");
+                }
+
+                CheckReady(GetManagedPaths(projectRoot));
                 JObject catalog;
                 JObject package;
                 List<CatalogSkill> catalogSkills = LoadAndValidateCatalog(agentsRoot, out catalog, out package);
@@ -896,6 +915,20 @@ namespace NovaFramework.Editor
                     added.Add(skill.Id);
                 }
 
+                // 主动删除和暂时缺失无法区分。完整扫描后再判断，避免目录顺序影响新增范围。
+                // 只推迟新增，保留原有未改动项的更新和下方已退役入口的处理。
+                if (added.Count > 0 && conflicts.Any(item => item.Reason == "missing-managed"))
+                {
+                    actions.RemoveAll(item => item.Action == "add");
+                    foreach (string skillId in added)
+                    {
+                        finalManaged.Remove(skillId);
+                        conflicts.Add(new ReconcileConflict(skillId, "addition-deferred"));
+                    }
+
+                    added.Clear();
+                }
+
                 var staleManagedIds = new List<string>();
                 foreach (JProperty property in managed.Properties())
                 {
@@ -963,6 +996,7 @@ namespace NovaFramework.Editor
                     unchanged.AsReadOnly(),
                     conflicts.AsReadOnly(),
                     dryRun);
+                CheckReady(GetManagedPaths(projectRoot));
                 return new ReconcilePlan(paths.TargetRoot, paths.StatePath, previousState, finalState, actions, result);
             }
 
@@ -1055,7 +1089,7 @@ namespace NovaFramework.Editor
                         replacements[skillId] = (string)entry["replacedBy"];
                     }
 
-                    result.Add(new CatalogSkill(skillId, relativePath));
+                    result.Add(new CatalogSkill(skillId, relativePath, requirements[skillId].AsReadOnly()));
                 }
 
                 foreach (KeyValuePair<string, List<string>> requirement in requirements)
@@ -2022,14 +2056,23 @@ namespace NovaFramework.Editor
             {
                 ManagedPaths paths = GetManagedPaths(projectRoot);
                 Directory.CreateDirectory(plan.TargetRoot);
+                // 暂存区与目标目录的权限可能不同。仅对已确认且确实要移动目录的新批次试写。
+                // 不以文件属性推断 ACL，也不替代移动前的校验。已有事务仍按原日志续传。
+                paths = GetManagedPaths(projectRoot);
+                string probe = Path.Combine(paths.TargetRoot, "." + Path.GetRandomFileName());
+                using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                           4096, FileOptions.DeleteOnClose)) { }
+                if (File.Exists(probe))
+                    throw new IOException("技能目录未能清理写入检查文件，请保留现场并检查目录权限。");
+                paths = GetManagedPaths(projectRoot);
                 Directory.CreateDirectory(paths.StagingRoot);
                 string transactionId = Guid.NewGuid().ToString("N");
                 string stagingDirectory = Path.Combine(paths.StagingRoot, transactionId);
                 string newRoot = Path.Combine(stagingDirectory, "new");
-                Directory.CreateDirectory(newRoot);
                 bool journalWritten = false;
                 try
                 {
+                    Directory.CreateDirectory(newRoot);
                     var pending = new JArray();
                     foreach (PlannedAction action in plan.Actions)
                     {
@@ -2038,7 +2081,16 @@ namespace NovaFramework.Editor
                             ["action"] = action.Action,
                             ["id"] = action.SkillId,
                         };
-                        if (action.Action == "add" || action.Action == "update")
+                        if (action.EntryBytes != null)
+                        {
+                            string stagedSkill = Path.Combine(newRoot, action.SkillId);
+                            Directory.CreateDirectory(stagedSkill);
+                            File.WriteAllBytes(Path.Combine(stagedSkill, "SKILL.md"), action.EntryBytes);
+                            EnsureDirectoryHash(stagedSkill, action.TargetHash, "轻量入口暂存校验失败。");
+                            pendingItem["sourceHash"] = action.SourceHash;
+                            pendingItem["targetHash"] = action.TargetHash;
+                        }
+                        else if (action.Action == "add" || action.Action == "update")
                         {
                             string stagedSkill = Path.Combine(newRoot, action.SkillId);
                             CopyDirectory(action.SourceDirectory, stagedSkill);
@@ -2074,7 +2126,8 @@ namespace NovaFramework.Editor
 
                     var transaction = new JObject
                     {
-                        ["schemaVersion"] = c_TransactionSchemaVersion,
+                        ["schemaVersion"] = (int)plan.FinalState["schemaVersion"] == c_SelectionSchema
+                            ? c_SelectionSchema : c_TransactionSchemaVersion,
                         ["transactionId"] = transactionId,
                         ["previousState"] = plan.PreviousState == null ? JValue.CreateNull() : plan.PreviousState.DeepClone(),
                         ["finalState"] = plan.FinalState.DeepClone(),
@@ -2100,16 +2153,19 @@ namespace NovaFramework.Editor
             /// <param name="projectRoot">消费项目根目录。</param>
             /// <param name="paths">当前已验证的受管路径。</param>
             /// <param name="agentsRoot">可用的当前真源；为空时尝试 Editor 解析结果，缺失不阻断旧快照恢复。</param>
+            /// <param name="selection">选择模式必须提供在锁内重新规划并确认的差量，旧桥只能恢复全量事务。</param>
             /// <returns>存在并完成事务时返回 true；没有事务时返回 false。</returns>
-            private static bool ResumeTransaction(string projectRoot, ManagedPaths paths, string agentsRoot = null)
+            private static bool ResumeTransaction(string projectRoot, ManagedPaths paths, string agentsRoot = null,
+                ReconcilePlan selection = null)
             {
+                if (selection == null) RequireLegacyProjection(projectRoot);
                 if (!File.Exists(paths.TransactionPath))
                 {
                     return false;
                 }
 
                 JObject transaction = ReadJsonObject(paths.TransactionPath);
-                if ((int?)transaction["schemaVersion"] != c_TransactionSchemaVersion)
+                if ((int?)transaction["schemaVersion"] != (selection == null ? c_TransactionSchemaVersion : c_SelectionSchema))
                 {
                     throw new InvalidOperationException($"受管事务 schemaVersion 不受支持：{paths.TransactionPath}。");
                 }
@@ -2126,15 +2182,14 @@ namespace NovaFramework.Editor
                     out previousState,
                     out finalState,
                     out finalManaged,
-                    out pending);
+                    out pending, selection);
 
-                VerifyTransactionProjectionBinding(projectRoot, paths.TargetRoot, pending, agentsRoot);
+                if (selection == null) VerifyTransactionProjectionBinding(projectRoot, paths.TargetRoot, pending, agentsRoot);
 
                 string stagingDirectory = Path.Combine(paths.StagingRoot, transactionId);
-                EnsureNormalDirectory(stagingDirectory, "受管事务 staging");
-                EnsureNoReparsePoints(stagingDirectory);
                 JObject currentState = ReadJsonObjectIfExists(paths.StatePath);
                 EnsureStateUnchanged(currentState, previousState, finalState, "中断事务期间");
+                VerifyRecoveryFiles(paths.TargetRoot, stagingDirectory, pending, false, selection != null);
                 Directory.CreateDirectory(paths.TargetRoot);
                 string newRoot = Path.Combine(stagingDirectory, "new");
                 string backupRoot = Path.Combine(stagingDirectory, "backup");
@@ -2152,21 +2207,180 @@ namespace NovaFramework.Editor
                         throw new InvalidOperationException($"受管事务 pending 包含非法动作：{paths.TransactionPath}。");
                     }
 
+                    CheckProjectionChoice(projectRoot, selection);
                     ApplyPendingAction(projectRoot, paths, newRoot, backupRoot, finalManaged, action, skillId, item);
                 }
 
                 JObject latestState = ReadJsonObjectIfExists(paths.StatePath);
                 EnsureStateUnchanged(latestState, currentState, finalState, "事务完成前");
+                CheckProjectionChoice(projectRoot, selection);
                 if (!JToken.DeepEquals(latestState, finalState))
                 {
                     WriteJsonAtomically(paths.StatePath, finalState);
                 }
 
                 GetManagedPaths(projectRoot);
-                File.Delete(paths.TransactionPath);
-                DeleteDirectorySafely(stagingDirectory);
-                TryDeleteEmptyDirectory(paths.StagingRoot);
+                if (!JToken.DeepEquals(ReadJsonObject(paths.TransactionPath), transaction)
+                    || !JToken.DeepEquals(ReadJsonObjectIfExists(paths.StatePath), finalState))
+                {
+                    throw new InvalidOperationException("事务日志或最终登记已变化，拒绝清理。");
+                }
+
+                var cleanup = VerifyRecoveryFiles(paths.TargetRoot, stagingDirectory, pending, true, selection != null);
+                // 团队选择可能在写入登记或核验备份期间变化，此时保留原事务供重新核对。
+                CheckProjectionChoice(projectRoot, selection);
+                FinishCleanup(projectRoot, paths, transaction, selection, cleanup);
                 return true;
+            }
+
+            /// <summary>只移除最终校验覆盖的条目，先文件后空目录，日志最后删除。占用时逆序补回本次移除项。</summary>
+            private static void FinishCleanup(string project, ManagedPaths paths, JObject transaction,
+                ReconcilePlan selection, Dictionary<string, byte[]> cleanup)
+            {
+                void CheckPath(string path)
+                {
+                    // 包括故障后写回时的父目录，不能沿清理期间换入的链接还原备份。
+                    string current = project;
+                    foreach (string part in GetRelativePath(AppendDirectorySeparator(project), path).Split(Path.DirectorySeparatorChar))
+                    {
+                        current = Path.Combine(current, part);
+                        EnsureNotReparsePoint(current, current);
+                    }
+                }
+
+                var removed = new Stack<string>();
+                try
+                {
+                    foreach (var entry in cleanup.OrderBy(pair => pair.Value == null).ThenByDescending(pair => pair.Key.Length))
+                    {
+                        string path = entry.Key;
+                        CheckPath(path);
+                        if (entry.Value == null)
+                        {
+                            Directory.Delete(path, false);
+                        }
+                        else
+                        {
+                            if (!File.ReadAllBytes(path).SequenceEqual(entry.Value))
+                                throw new InvalidOperationException($"清理期间备份已变化，保留事务：{path}。");
+                            File.Delete(path);
+                        }
+                        removed.Push(path);
+                    }
+                    GetManagedPaths(project);
+                    CheckProjectionChoice(project, selection);
+                    if (!JToken.DeepEquals(ReadJsonObject(paths.TransactionPath), transaction)
+                        || !JToken.DeepEquals(ReadJsonObjectIfExists(paths.StatePath), transaction["finalState"]))
+                        throw new InvalidOperationException("清理期间事务日志或最终登记已变化，保留现场。");
+                    File.Delete(paths.TransactionPath);
+                }
+                catch
+                {
+                    foreach (string path in removed)
+                    {
+                        CheckPath(path);
+                        byte[] content = cleanup[path];
+                        if (content == null)
+                        {
+                            if (Directory.Exists(path)) throw new IOException($"还原位置已被占用，保留事务：{path}。");
+                            Directory.CreateDirectory(path);
+                            continue;
+                        }
+                        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                            stream.Write(content, 0, content.Length);
+                    }
+                    throw;
+                }
+            }
+
+            /// <summary>
+            /// 恢复前检查整批目标和暂存内容，清理前再次检查最终副本及备份，保留中断后的人工编辑。
+            /// </summary>
+            /// <param name="targetRoot">受管副本所在目录。</param>
+            /// <param name="stagingDirectory">当前事务单独使用的暂存目录。</param>
+            /// <param name="pending">已通过动作、字段和登记一致性校验的事务条目。</param>
+            /// <param name="finished">清理前只允许已完成状态，恢复前还允许两次移动之间的状态。</param>
+            /// <param name="selection">职责入口不接管文件摘要无法证明归属的空目录。</param>
+            /// <returns>仅最终清理返回已校验的暂存文件字节和目录（值为空），不包含项目入口。</returns>
+            private static Dictionary<string, byte[]> VerifyRecoveryFiles(string targetRoot, string stagingDirectory, JArray pending, bool finished, bool selection)
+            {
+                EnsureNormalDirectory(stagingDirectory, "受管事务 staging");
+                var cleanup = finished ? new Dictionary<string, byte[]>(StringComparer.Ordinal)
+                {
+                    [Path.GetDirectoryName(stagingDirectory)] = null,
+                    [stagingDirectory] = null
+                } : null;
+                var items = pending.Cast<JObject>().ToDictionary(item => (string)item["id"], StringComparer.Ordinal);
+                foreach (string group in Directory.GetFileSystemEntries(stagingDirectory))
+                {
+                    string name = Path.GetFileName(group);
+                    if (name != "new" && name != "backup")
+                    {
+                        throw new InvalidOperationException($"事务暂存区存在未登记内容，保留现场：{group}。");
+                    }
+
+                    EnsureNormalDirectory(group, "受管事务暂存分组");
+                    cleanup?.Add(group, null);
+                    string field = name == "new" ? "targetHash" : "previousTargetHash";
+                    foreach (string directory in Directory.GetFileSystemEntries(group))
+                    {
+                        string skillId = Path.GetFileName(directory);
+                        if (!items.TryGetValue(skillId, out JObject item) || item[field] == null)
+                        {
+                            throw new InvalidOperationException($"事务暂存区存在未登记内容，保留现场：{directory}。");
+                        }
+
+                        string digest = ComputeDirectoryDigests(directory, null, null, false, out _, cleanup: cleanup);
+                        if (!string.Equals(digest, (string)item[field], StringComparison.Ordinal))
+                            throw new InvalidOperationException($"事务暂存内容或备份已变化，保留现场：{directory}。");
+                        if (selection && HasEmptySkillFolder(directory))
+                            throw new InvalidOperationException($"事务暂存或备份含未登记的空目录，保留现场：{directory}。");
+                    }
+                }
+
+                foreach (var entry in items)
+                {
+                    string skillId = entry.Key;
+                    JObject item = entry.Value;
+                    string action = (string)item["action"];
+                    string target = Path.Combine(targetRoot, skillId);
+                    if (IsReparsePoint(target) || File.Exists(target))
+                    {
+                        throw new InvalidOperationException($"中断事务目标不是普通目录：{target}。");
+                    }
+
+                    string actual = Directory.Exists(target) ? ComputeTreeHash(target) : null;
+                    if (selection && actual != null && HasEmptySkillFolder(target))
+                        throw new InvalidOperationException($"中断事务目标含未登记的空目录，保留现场：{target}。");
+                    if (string.Equals(actual, (string)item["targetHash"], StringComparison.Ordinal))
+                    {
+                        // 删除完成时均为空，新增和更新完成时均为最终副本摘要。
+                        continue;
+                    }
+
+                    bool betweenMoves = actual == null && action == "update";
+                    if (finished || (!betweenMoves && !string.Equals(actual, (string)item["previousTargetHash"], StringComparison.Ordinal)))
+                    {
+                        throw new InvalidOperationException($"中断事务目标已变化，保留现场：{target}。");
+                    }
+
+                    bool hasBackup = Directory.Exists(Path.Combine(stagingDirectory, "backup", skillId));
+                    if (betweenMoves && !hasBackup)
+                    {
+                        throw new InvalidOperationException($"中断更新缺少旧目标与备份：{skillId}。");
+                    }
+
+                    if (actual != null && hasBackup)
+                    {
+                        throw new InvalidOperationException($"中断事务同时存在旧目标与备份：{skillId}。");
+                    }
+
+                    if (action != "remove" && !Directory.Exists(Path.Combine(stagingDirectory, "new", skillId)))
+                    {
+                        throw new InvalidOperationException($"中断事务缺少待安装内容：{skillId}。");
+                    }
+                }
+                return cleanup;
             }
 
             /// <summary>
@@ -2179,6 +2393,7 @@ namespace NovaFramework.Editor
             /// <param name="finalState">输出最终受管 state。</param>
             /// <param name="finalManaged">输出规范化后的最终受管记录。</param>
             /// <param name="pending">输出已验证的动作数组。</param>
+            /// <param name="selection">当前重新解析的选择计划，逐项验证新格式事务的目标与动作。</param>
             private static void ValidateTransaction(
                 JObject transaction,
                 string transactionPath,
@@ -2186,10 +2401,11 @@ namespace NovaFramework.Editor
                 out JObject previousState,
                 out JObject finalState,
                 out JObject finalManaged,
-                out JArray pending)
+                out JArray pending,
+                ReconcilePlan selection)
             {
                 ValidateObjectFields(transaction, s_TransactionFields, s_TransactionFields, "受管事务");
-                if ((int?)transaction["schemaVersion"] != c_TransactionSchemaVersion)
+                if ((int?)transaction["schemaVersion"] != (selection == null ? c_TransactionSchemaVersion : c_SelectionSchema))
                 {
                     throw new InvalidOperationException($"受管事务 schemaVersion 不受支持：{transactionPath}。");
                 }
@@ -2207,14 +2423,17 @@ namespace NovaFramework.Editor
                 }
 
                 previousState = previousToken as JObject;
-                JObject previousManaged = ValidateTransactionState(previousState, "previousState", transactionPath);
+                JObject previousManaged = ValidateTransactionState(previousState, "previousState", transactionPath, selection != null);
                 finalState = transaction["finalState"] as JObject;
-                if (finalState == null || (int?)finalState["schemaVersion"] != c_StateSchemaVersion)
+                if (finalState == null || (int?)finalState["schemaVersion"] != (selection == null ? c_StateSchemaVersion : c_SelectionSchema))
                 {
                     throw new InvalidOperationException($"受管事务 finalState schemaVersion 不受支持：{transactionPath}。");
                 }
 
-                finalManaged = ValidateTransactionState(finalState, "finalState", transactionPath);
+                if (selection != null && (!JToken.DeepEquals(selection.PreviousState, previousState) ||
+                    !JToken.DeepEquals(selection.FinalState, finalState)))
+                    throw new InvalidOperationException("选择事务与当前预览或包内容不一致。");
+                finalManaged = ValidateTransactionState(finalState, "finalState", transactionPath, selection != null);
                 pending = transaction["pending"] as JArray;
                 if (pending == null || pending.Count == 0)
                 {
@@ -2235,6 +2454,19 @@ namespace NovaFramework.Editor
                         throw new InvalidOperationException($"受管事务 pending 包含非法动作或项目组 Skill id：{transactionPath}。");
                     }
 
+                    var fields = new HashSet<string>(StringComparer.Ordinal) { "action", "id" };
+                    if (action != "remove")
+                    {
+                        fields.Add("sourceHash");
+                        fields.Add("targetHash");
+                    }
+
+                    if (action != "add")
+                    {
+                        fields.Add("previousTargetHash");
+                    }
+
+                    ValidateObjectFields(item, fields, fields, $"受管事务 {skillId} 的 {action} 动作");
                     if (action == "add")
                     {
                         if (expectedManaged[skillId] != null)
@@ -2275,6 +2507,9 @@ namespace NovaFramework.Editor
                 {
                     throw new InvalidOperationException($"受管事务 finalState 与 previousState/pending 不一致：{transactionPath}。");
                 }
+                if (selection != null && !selection.Actions.Select(row => row.Action + "/" + row.SkillId)
+                        .SequenceEqual(pending.Select(row => (string)row["action"] + "/" + (string)row["id"])))
+                    throw new InvalidOperationException("选择事务的动作与当前预览不一致。");
             }
 
             /// <summary>
@@ -2283,19 +2518,27 @@ namespace NovaFramework.Editor
             /// <param name="state">待验证 state；null 表示首次投影前没有 state。</param>
             /// <param name="label">错误信息中的 journal 字段名。</param>
             /// <param name="transactionPath">事务日志物理路径。</param>
+            /// <param name="allowSelection">仅在显式选择路径中识别版本 2。</param>
             /// <returns>规范化后的受管记录；state 为 null 时返回空对象。</returns>
-            private static JObject ValidateTransactionState(JObject state, string label, string transactionPath)
+            private static JObject ValidateTransactionState(JObject state, string label, string transactionPath, bool allowSelection)
             {
                 if (state == null)
                 {
                     return new JObject();
                 }
 
-                ValidateObjectFields(state, s_StateFields, s_StateFields, $"受管事务 {label}");
-                ValidateStateHeader(state, c_StateSchemaVersion, transactionPath);
+                if (allowSelection && (int?)state["schemaVersion"] == c_SelectionSchema)
+                    ValidateSelectionHeader(state, transactionPath);
+                else
+                {
+                    ValidateObjectFields(state, s_StateFields, s_StateFields, $"受管事务 {label}");
+                    ValidateStateHeader(state, c_StateSchemaVersion, transactionPath);
+                }
                 ValidateHash((string)state["catalogHash"], $"事务 {label}.catalogHash");
 
                 JObject managed = ValidateManagedEntries(state["managed"], transactionPath);
+                if (allowSelection && !JToken.DeepEquals(managed, state["managed"]))
+                    throw new InvalidOperationException("技能登记含有未识别的内容，保留原状。");
                 state["managed"] = managed;
                 return managed;
             }
@@ -2369,6 +2612,7 @@ namespace NovaFramework.Editor
                             throw new InvalidOperationException($"中断更新同时存在旧目标与备份：{skillId}。");
                         }
 
+                        EnsureDirectoryHash(stagedDirectory, expectedHash, $"中断更新 staging 已变化：{stagedDirectory}");
                         Directory.CreateDirectory(backupRoot);
                         GetManagedPaths(projectRoot);
                         Directory.Move(targetDirectory, backupDirectory);
@@ -2648,8 +2892,10 @@ namespace NovaFramework.Editor
             /// <param name="sourceFile">包内原始文件的物理位置。</param>
             /// <param name="targetFile">投影完成后的文件位置，不能传 staging 路径。</param>
             /// <param name="agentsRoot">当前已解析的 Agents 真源根。</param>
+            /// <param name="linkRoot">仅重算旧入口摘要时替换链接的包根。存在性和边界检查始终使用当前包。</param>
             /// <returns>确定性转换后的文件字节，非 Markdown 文件原样返回。</returns>
-            private static byte[] ProjectMarkdown(byte[] data, string sourceFile, string targetFile, string agentsRoot)
+            private static byte[] ProjectMarkdown(byte[] data, string sourceFile, string targetFile, string agentsRoot,
+                string linkRoot = null)
             {
                 string extension = Path.GetExtension(sourceFile);
                 if (!string.Equals(extension, ".md", StringComparison.OrdinalIgnoreCase)
@@ -2660,8 +2906,10 @@ namespace NovaFramework.Editor
 
                 var utf8 = new UTF8Encoding(false, true);
                 string content = utf8.GetString(data);
-                MatchCollection protectedRanges = Regex.Matches(content,
-                    @"(?ms:^[ ]{0,3}(?<fence>(?<marker>`|~)\k<marker>{2,})[^\r\n]*(?:\r?\n|\z).*?(?:^[ ]{0,3}\k<fence>\k<marker>*[ \t]*\r?$|\z))|(?s:(?<ticks>`+)(?!`).*?(?<!`)\k<ticks>(?!`))");
+                // 目的链接与代码区间均按文本顺序遍历，避免每个链接重新扫描前面全部示例。
+                var protectedRanges = Regex.Matches(content,
+                    @"(?ms:^[ ]{0,3}(?<fence>(?<marker>`|~)\k<marker>{2,})[^\r\n]*(?:\r?\n|\z).*?(?:^[ ]{0,3}\k<fence>\k<marker>*[ \t]*\r?$|\z))|(?s:(?<ticks>`+)(?!`).*?(?<!`)\k<ticks>(?!`))").GetEnumerator();
+                Match range = null;
                 var destinations = new Regex(
                     @"(?:\]\([ \t]*|^[ ]{0,3}\[[^\]\r\n]+\]:[ \t]*)(?<destination><[^>\r\n]+>|(?:\\[^\r\n]|[^\s()<>\\]|\([^()\r\n]*\))+)",
                     RegexOptions.Multiline);
@@ -2669,13 +2917,13 @@ namespace NovaFramework.Editor
                 string skillsRoot = Path.Combine(agentsRoot, "Skills");
                 string projected = destinations.Replace(content, match =>
                 {
-                    foreach (Match range in protectedRanges)
+                    while (range == null || match.Index >= range.Index + range.Length)
                     {
-                        if (range.Index <= match.Index && match.Index < range.Index + range.Length)
-                        {
-                            return match.Value;
-                        }
+                        if (!protectedRanges.MoveNext()) break;
+                        range = (Match)protectedRanges.Current;
                     }
+                    if (range != null && range.Index <= match.Index && match.Index < range.Index + range.Length)
+                        return match.Value;
 
                     Group group = match.Groups["destination"];
                     string token = group.Value;
@@ -2707,7 +2955,9 @@ namespace NovaFramework.Editor
                         return match.Value;
                     }
 
-                    string relative = Path.GetRelativePath(Path.GetDirectoryName(targetFile), resolved).Replace('\\', '/');
+                    string destinationPath = linkRoot == null ? resolved :
+                        Path.Combine(linkRoot, Path.GetRelativePath(frameworkRoot, resolved));
+                    string relative = Path.GetRelativePath(Path.GetDirectoryName(targetFile), destinationPath).Replace('\\', '/');
                     if (Path.IsPathRooted(relative))
                     {
                         throw new InvalidOperationException("Framework 与 Skill 投影必须位于可用相对路径互达的位置。");
@@ -2745,28 +2995,53 @@ namespace NovaFramework.Editor
             /// <param name="targetDirectory">最终 Skill 目录。</param>
             /// <param name="agentsRoot">当前解析的 Agents 根。</param>
             /// <returns>与 Python 相同的投影 SHA-256 摘要。</returns>
-            private static string ComputeProjectedTreeHash(string sourceDirectory, string targetDirectory, string agentsRoot)
-            {
-                EnsureNormalDirectory(sourceDirectory, "投影真源目录");
-                EnsureNoReparsePoints(sourceDirectory);
-                string root = AppendDirectorySeparator(Path.GetFullPath(sourceDirectory));
-                var files = new List<string>();
-                CollectFiles(sourceDirectory, files);
-                files.Sort((left, right) => CompareUtf8Paths(GetRelativePath(root, left).Replace('\\', '/'), GetRelativePath(root, right).Replace('\\', '/')));
-                using (SHA256 sha256 = SHA256.Create())
-                {
-                    foreach (string file in files)
-                    {
-                        string relative = GetRelativePath(root, file);
-                        AppendHashBytes(sha256, Encoding.UTF8.GetBytes(relative.Replace('\\', '/')));
-                        AppendHashBytes(sha256, new byte[] { 0 });
-                        AppendHashBytes(sha256, ProjectMarkdown(File.ReadAllBytes(file), file, Path.Combine(targetDirectory, relative), agentsRoot));
-                        AppendHashBytes(sha256, new byte[] { 0 });
-                    }
+            private static string ComputeProjectedTreeHash(string sourceDirectory, string targetDirectory, string agentsRoot) =>
+                ComputeDirectoryDigests(sourceDirectory, targetDirectory, agentsRoot, false, out _);
 
-                    sha256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                    return BytesToLowerHex(sha256.Hash);
+            /// <summary>一次核对同一份源文件和重定位结果。不同计划、确认和恢复之间不共享摘要或打开的文件。</summary>
+            private static string ComputeDirectoryDigests(string directory, string target, string agentsRoot,
+                bool requireSource, out string source, string linkRoot = null, Dictionary<string, byte[]> cleanup = null,
+                Func<string, byte[], byte[]> normalizeProjection = null)
+            {
+                EnsureNormalDirectory(directory, "哈希目录");
+                EnsureNoReparsePoints(directory);
+                string root = AppendDirectorySeparator(Path.GetFullPath(directory));
+                var files = new List<string>();
+                CollectFiles(directory, files, cleanup);
+                var ordered = files.Select(file =>
+                {
+                    string relative = GetRelativePath(root, file);
+                    return new { FilePath = file, Relative = relative, Key = Encoding.UTF8.GetBytes(relative.Replace('\\', '/')) };
+                }).ToList();
+                ordered.Sort((left, right) => CompareUtf8Paths(left.Key, right.Key));
+                byte[] separator = { 0 };
+                using (var result = SHA256.Create())
+                using (var original = requireSource ? SHA256.Create() : null)
+                {
+                    foreach (var file in ordered)
+                    {
+                        byte[] bytes = File.ReadAllBytes(file.FilePath);
+                        cleanup?.Add(file.FilePath, bytes);
+                        byte[] projected = target == null ? bytes :
+                            ProjectMarkdown(bytes, file.FilePath, Path.Combine(target, file.Relative), agentsRoot, linkRoot);
+                        AppendTreeFile(result, file.Key, separator,
+                            normalizeProjection == null ? projected : normalizeProjection(file.Relative, projected));
+                        if (original != null) AppendTreeFile(original, file.Key, separator, bytes);
+                    }
+                    result.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                    original?.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                    source = original == null ? null : BytesToLowerHex(original.Hash);
+                    return BytesToLowerHex(result.Hash);
                 }
+            }
+
+            /// <summary>与 Python 保持同一条目格式，文件名和内容后分别追加一个零字节。</summary>
+            private static void AppendTreeFile(HashAlgorithm hash, byte[] key, byte[] separator, byte[] content)
+            {
+                AppendHashBytes(hash, key);
+                AppendHashBytes(hash, separator);
+                AppendHashBytes(hash, content);
+                AppendHashBytes(hash, separator);
             }
 
             /// <summary>
@@ -2798,31 +3073,8 @@ namespace NovaFramework.Editor
             /// </summary>
             /// <param name="directory">普通目录路径。</param>
             /// <returns>小写 SHA-256 十六进制 hash。</returns>
-            private static string ComputeTreeHash(string directory)
-            {
-                EnsureNormalDirectory(directory, "哈希目录");
-                EnsureNoReparsePoints(directory);
-                string root = AppendDirectorySeparator(Path.GetFullPath(directory));
-                var files = new List<string>();
-                CollectFiles(directory, files);
-                files.Sort((left, right) => CompareUtf8Paths(
-                    GetRelativePath(root, left).Replace('\\', '/'),
-                    GetRelativePath(root, right).Replace('\\', '/')));
-                using (SHA256 sha256 = SHA256.Create())
-                {
-                    foreach (string file in files)
-                    {
-                        byte[] relativePath = Encoding.UTF8.GetBytes(GetRelativePath(root, file).Replace('\\', '/'));
-                        AppendHashBytes(sha256, relativePath);
-                        AppendHashBytes(sha256, new byte[] { 0 });
-                        AppendHashBytes(sha256, File.ReadAllBytes(file));
-                        AppendHashBytes(sha256, new byte[] { 0 });
-                    }
-
-                    sha256.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                    return BytesToLowerHex(sha256.Hash);
-                }
-            }
+            private static string ComputeTreeHash(string directory) =>
+                ComputeDirectoryDigests(directory, null, null, false, out _);
 
             /// <summary>
             /// 计算单个文件的 SHA-256 内容 hash。
@@ -2847,8 +3099,10 @@ namespace NovaFramework.Editor
             /// </summary>
             /// <param name="directory">当前目录。</param>
             /// <param name="files">输出文件集合。</param>
-            private static void CollectFiles(string directory, List<string> files)
+            /// <param name="cleanup">仅最终清理时记录经过检查的目录，避免递归移除新增内容。</param>
+            private static void CollectFiles(string directory, List<string> files, Dictionary<string, byte[]> cleanup = null)
             {
+                cleanup?.Add(directory, null);
                 foreach (string entry in Directory.GetFileSystemEntries(directory))
                 {
                     if (IsReparsePoint(entry))
@@ -2858,7 +3112,7 @@ namespace NovaFramework.Editor
 
                     if (Directory.Exists(entry))
                     {
-                        CollectFiles(entry, files);
+                        CollectFiles(entry, files, cleanup);
                     }
                     else if (File.Exists(entry))
                     {
@@ -2880,13 +3134,11 @@ namespace NovaFramework.Editor
             /// <summary>
             /// 按 UTF-8 字节序比较已规范化的 POSIX 相对路径，保持与 Python bridge 一致。
             /// </summary>
-            /// <param name="left">左侧 POSIX 相对路径。</param>
-            /// <param name="right">右侧 POSIX 相对路径。</param>
+            /// <param name="leftBytes">左侧路径的 UTF-8 字节。</param>
+            /// <param name="rightBytes">右侧路径的 UTF-8 字节。</param>
             /// <returns>小于零表示左侧在前，零表示相同，大于零表示右侧在前。</returns>
-            private static int CompareUtf8Paths(string left, string right)
+            private static int CompareUtf8Paths(byte[] leftBytes, byte[] rightBytes)
             {
-                byte[] leftBytes = Encoding.UTF8.GetBytes(left);
-                byte[] rightBytes = Encoding.UTF8.GetBytes(right);
                 int commonLength = Math.Min(leftBytes.Length, rightBytes.Length);
                 for (int index = 0; index < commonLength; index++)
                 {
@@ -2955,14 +3207,18 @@ namespace NovaFramework.Editor
             /// </summary>
             /// <param name="path">目标 JSON 文件路径。</param>
             /// <param name="value">待写入 JSON 对象。</param>
-            private static void WriteJsonAtomically(string path, JObject value)
+            private static void WriteJsonAtomically(string path, JObject value) =>
+                WriteTextAtomically(path, value.ToString(Formatting.Indented) + "\n");
+
+            /// <summary>按原文以无 BOM 的 UTF-8 原子写入目标文件，不改变调用方已确定的换行。</summary>
+            private static void WriteTextAtomically(string path, string text)
             {
                 string directory = Path.GetDirectoryName(path);
                 Directory.CreateDirectory(directory);
                 string temporaryPath = Path.Combine(directory, $".{Path.GetFileName(path)}.{Guid.NewGuid():N}");
                 try
                 {
-                    File.WriteAllText(temporaryPath, value.ToString(Formatting.Indented) + "\n", new UTF8Encoding(false));
+                    File.WriteAllText(temporaryPath, text, new UTF8Encoding(false));
                     if (File.Exists(path))
                     {
                         File.Replace(temporaryPath, path, null);
@@ -2995,7 +3251,8 @@ namespace NovaFramework.Editor
 
                 try
                 {
-                    JObject result = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
+                    JObject result = JObject.Parse(File.ReadAllText(path, Encoding.UTF8),
+                        new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
                     return result;
                 }
                 catch (JsonException exception)
@@ -3057,6 +3314,19 @@ namespace NovaFramework.Editor
                 {
                     throw new InvalidOperationException(message);
                 }
+            }
+
+            /// <summary>文件摘要不含空目录。只检查具体技能，不处理允许为空的暂存分组。</summary>
+            private static bool HasEmptySkillFolder(string directory)
+            {
+                EnsureNormalDirectory(directory, "职责入口目录");
+                string[] entries = Directory.GetFileSystemEntries(directory);
+                foreach (string entry in entries)
+                {
+                    EnsureNotReparsePoint(entry, entry);
+                    if (Directory.Exists(entry) && HasEmptySkillFolder(entry)) return true;
+                }
+                return entries.Length == 0;
             }
 
             /// <summary>

@@ -49,6 +49,15 @@ def _name(value):
     return text if text.lower() != "unknown" else ""
 
 
+def device_groups(main):
+    """按项目给相同设备分配本轮编号。0 表示归属冲突，缺行表示未知，巡检库不保存设备摘要。"""
+    return {(pid, ws): group for pid, ws, group in main.execute("""
+        SELECT project_id,workspace,
+               CASE WHEN device_id IS NULL THEN 0
+                    ELSE DENSE_RANK() OVER (PARTITION BY project_id ORDER BY device_id NULLS LAST) END
+        FROM workspace_devices""")}
+
+
 def capture(main, now, settings):
     """所有查询都使用项目巡检正在读取的主库事务。"""
     identities = {(r[0], r[1]): (r[2], r[3]) for r in main.execute(
@@ -68,7 +77,7 @@ def capture(main, now, settings):
         key = MODULE_ALIASES.get(module, module)
         item = rows.setdefault((pid, ws, version), {}).setdefault("modules", {}).setdefault(key, [0, 0, 0])
         item[:] = max(at, item[0]), item[1] + (dev or 0), item[2] + (play or 0)
-    return identities, rows, version_health.issue_index(main, now)
+    return identities, rows, version_health.issue_index(main, now), device_groups(main)
 
 
 def _beat_fields(item, beat, now, calendar):
@@ -82,7 +91,7 @@ def _beat_fields(item, beat, now, calendar):
 
 def freeze(db, captured, now, latest, versions, fixes, settings, calendar):
     """合并同版真实心跳。只把精简证据留给维护台，不改变项目告警或其核销条件。"""
-    identities, rows, issues = captured
+    identities, rows, issues, devices = captured
     for beat in db.execute("SELECT * FROM patrol_beats WHERE observed_at<=?", (now,)):
         pid, ws, version = beat["project"], beat["workspace"], beat["framework"]
         if (pid, ws) not in identities or not _name(version):
@@ -103,7 +112,8 @@ def freeze(db, captured, now, latest, versions, fixes, settings, calendar):
         else:
             source = "usage"
         reporter, classification = identities[pid, ws]
-        item.update(workspace=ws, member=reporter, classification=classification, source=source,
+        item.update(workspace=ws, device_group=devices.get((pid, ws)), member=reporter,
+                    classification=classification, source=source,
                     observed_at=observed[0] if observed else max(m[0] for m in item["modules"].values()))
         groups[pid][version].append(item)
 
@@ -126,8 +136,8 @@ def freeze(db, captured, now, latest, versions, fixes, settings, calendar):
             yield pid, json.dumps(by_version, ensure_ascii=False, separators=(",", ":"))
 
 
-def refresh_heartbeats(db, now, calendar):
-    """轻量轮次只更新已有分组的心跳证据。新增工作区和换版随下一次完整巡检确认。"""
+def refresh_heartbeats(db, now, calendar, devices):
+    """轻量轮次同步已有工作区的设备归属和心跳。新增工作区和换版随下一次完整巡检确认。"""
     beats = {(b["project"], b["workspace"], b["framework"]): b
              for b in db.execute("SELECT * FROM patrol_beats WHERE observed_at<=?", (now,))}
     for pid, payload in db.execute("SELECT project,payload FROM patrol_versions"):
@@ -135,6 +145,11 @@ def refresh_heartbeats(db, now, calendar):
         changed = False
         for version, group in records.items():
             for item in group["workspaces"]:
+                # 同版心跳也可能首次携带设备或暴露冲突。整轮一起换编号，避免混用不同轮次的分组。
+                device = devices.get((pid, item["workspace"]))
+                if item.get("device_group") != device:
+                    item["device_group"] = device
+                    changed = True
                 beat = beats.get((pid, item["workspace"], version))
                 if not beat:
                     continue
@@ -157,13 +172,31 @@ def _current_sample(item, version, cutoff):
 
 
 def current_workspaces(records, now):
-    """给维护台两个列表提供同轮的工作区版本，不附带署名、告警及使用明细。"""
+    """为列表和版本健康提供同轮的当前版本与设备分组，不附带署名或设备摘要。"""
     cutoff = now - DAY * RECENT_DAYS
     rows = [dict(workspace=item["workspace"], framework=version, source=item["source"],
-                 observed_at=item["observed_at"])
+                 observed_at=item["observed_at"], device_group=item.get("device_group"))
             for version, group in records.items() for item in group["workspaces"]
             if _current_sample(item, version, cutoff)]
     return sorted(rows, key=lambda item: (-item["observed_at"], item["workspace"]))
+
+
+def device_coverage(workspaces, version):
+    """同项目的一台设备只计一次，任一当前工作区使用目标版本即覆盖。旧巡检无设备依据时不推算。"""
+    devices, covered = set(), set()
+    unknown = conflicts = 0
+    for row in workspaces:
+        device = row.get("device_group")
+        if device is None:
+            unknown += 1
+        elif device == 0:
+            conflicts += 1
+        else:
+            devices.add(device)
+            if row["framework"] == version:
+                covered.add(device)
+    return dict(unit="device", current=len(covered), total=len(devices),
+                unknown_workspaces=unknown, conflicting_workspaces=conflicts)
 
 
 def versions(records, now):
@@ -343,6 +376,7 @@ def report(records, version, now, settings, modules, notes, defects):
 
     ratio = f"跨组工作区 {external}/{len(active)}，占 {external/len(active):.1%}。" if active else "暂无活跃工作区。"
     add("cross-group", "跨组占比", "low", "复核工作区与团队归属。", access, summary=ratio)
-    health = version_health.evaluate(version, group, options, major, notes, defects.get(version))
+    coverage = device_coverage(current_workspaces(records, now), version)
+    health = version_health.evaluate(version, group, coverage, major, notes, defects.get(version))
     return dict(framework=version, framework_source=latest["source"], framework_observed_at=latest["observed_at"],
                 versions=options, checks=checks, version_health=health)

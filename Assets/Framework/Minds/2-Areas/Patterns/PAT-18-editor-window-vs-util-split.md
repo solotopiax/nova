@@ -40,6 +40,10 @@ related:
 | **EditorWindow**（[Scripts/Editor/Windows/](../../../Scripts/Editor/Windows)） | 仅 UI 交互：绘制、按钮、状态切换、焦点管理、弹框调用 |
 | **EditorUtil**（[Scripts/Editor/EditorUtil/](../../../Scripts/Editor/EditorUtil)） | 文件读写、反射扫描、数据校验、导入导出、数据转换、ScriptableObject 创建、Asset 查询、类型发现 |
 
+### 窗口层级与确认状态
+
+置顶由窗口负责，等待确认由工具层负责。以[重要升级说明](../../../Docs/Editor/Windows/ImportantUpdatesWindow.md)为例，普通窗口失焦后可能被主窗口盖住，模态窗口又会阻止用户切回场景核对内容。非模态工具窗口允许两者同时进行。验证时切回 Scene，检查浮窗仍可见，再核对关闭未产生已读记录。打开与复用方式见 [NA-014：授权范围、实时合同和恢复回执约束实际执行](../../../Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-014授权范围实时合同和恢复回执约束实际执行)。
+
 ### 命名规约
 
 EditorUtil 子模块：`EditorUtil.{FeatureName}`

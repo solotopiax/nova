@@ -2,10 +2,11 @@
   "samples": [
     {
       "displayName": "AdDemo",
-      "description": "com.solotopia.nova.framework.sdk.ad 演示示例：BaseDemoView 三段式骨架的 sample 工程",
+      "description": "广告演示：进入首页后完成适用的隐私流程，再初始化广告渠道，登录后可测试加载、展示和调试器。",
       "sampleName": "AdDemo",
       "sourceDir": "Assets/Samples/AdDemo",
       "sampleDependencies": [
+        "com.solotopia.nova.framework.sdk.ad.privacy",
         "com.solotopia.nova.framework.kit.network.gamelogin",
         "com.solotopia.nova.framework.sdk.max",
         "com.solotopia.nova.framework.sdk.tga",

@@ -55,6 +55,20 @@ class CapacityMonitorTests(unittest.TestCase):
         self.update(30 * 24 + 174)
         self.assertEqual(self.monitor.status()["sample_count"], 1)
 
+    def test_same_hour_recovery_uses_current_free_space_for_forecast(self):
+        for day in range(7):
+            self.update(day * 24, free=45)
+        self.update(168, free=6)
+        events = self.update(168.25, free=310)
+        self.assertEqual([(e["kind"], e["level"]) for e in events], [("disk", "recovered")])
+        state = CapacityMonitor(self.directory).status()
+        self.assertEqual(state["sample_count"], 8)
+        self.assertEqual(state["sampled_at"], self.start + 168 * HOUR + 900)
+        self.assertEqual(state["trend"]["free_change_bytes"], 265 * GIB)
+        self.assertIsNone(state["trend"]["days_to_critical"])
+        self.assertFalse(state["alerts"])
+        self.assertFalse(self.update(168.5, free=310))
+
     def test_backup_grace_failure_and_recovery_across_restart(self):
         self.update(0, last_backup_at=None)
         self.monitor = CapacityMonitor(self.directory)
@@ -66,6 +80,26 @@ class CapacityMonitorTests(unittest.TestCase):
         self.assertEqual(self.monitor.status()["alerts"][0]["level"], "critical")
         self.assertEqual(self.update(40)[0]["level"], "recovered")
         self.assertFalse(self.update(41))
+
+    def test_refresh_keeps_hourly_baseline_backup_warning_and_real_forecast(self):
+        for day in range(7):
+            self.update(day * 24, free=75)
+        self.update(168, free=8, backup_error="备份写入失败")
+        original = self.monitor.status()
+        disk = {**self.monitor.data["samples"][-1], "volume_free_bytes": 40 * GIB, "routine_reclaimable_bytes": 0}
+        with patch("capacity_monitor.time", return_value=self.start + 168 * HOUR + 120):
+            self.assertEqual([e["code"] for e in self.monitor.refresh_disk(disk)], ["forecast"])
+            disk["volume_free_bytes"] = 310 * GIB
+            self.assertEqual([e["level"] for e in self.monitor.refresh_disk(disk)], ["recovered"])
+            with patch.object(self.monitor, "_save") as save:
+                self.assertFalse(self.monitor.refresh_disk(disk))
+                save.assert_not_called()
+        state = self.monitor.status()
+        self.assertEqual([a["kind"] for a in state["alerts"]], ["backup"])
+        self.assertEqual(state["last_backup_at"], original["last_backup_at"])
+        self.assertEqual(state["required_bytes"], original["required_bytes"])
+        self.assertEqual(state["sample_count"], original["sample_count"])
+        self.assertEqual(self.monitor.data["samples"][-1]["volume_free_bytes"], 8 * GIB)
 
     def test_full_disk_retains_observations_and_retries_in_same_hour(self):
         with patch.object(self.monitor, "_save", side_effect=OSError(errno.ENOSPC, "磁盘已满")):

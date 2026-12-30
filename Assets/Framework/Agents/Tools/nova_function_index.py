@@ -25,6 +25,9 @@ OWNED_SOURCE_EXCLUDED = (EXCLUDED - {'Plugins'}) | {'test', 'tests', 'Tests', 'V
                                                  'ThirdParty', 'Third-Party', 'node_modules'}
 # 一般扫描外的自有输入按已核实的包与路径登记，不凭文件名猜归属或扩展厂商扫描。
 OWNED_EXTERNAL_INPUTS = {
+    'com.solotopia.nova.framework.sdk.facebook': (
+        'Nova/NetworkCmds.json',
+    ),
     'com.solotopia.nova.framework.sdk.max': (
         'Nova/Scripts/Editor/BuildProcessor/MaxIOSPodOwnership.rb',
     ),
@@ -38,10 +41,12 @@ OWNED_NATIVE_INPUTS = (
     'Assets/Framework/Plugins/Android/NovaNativeAppInstaller.androidlib/src/main/java/com/solotopia/nova/nativebridge/NovaNativeAppInstallerBridge.java',
     'Assets/Framework/Plugins/Android/NovaDeviceRegion.androidlib/src/main/java/com/solotopia/nova/nativebridge/NovaDeviceRegionBridge.java',
     'Assets/Framework/Plugins/iOS/NovaDeviceRegion.mm',
+    'Assets/Framework/Plugins/iOS/NovaNativeAppInfo.swift',
     'Assets/Framework/Plugins/iOS/NovaNativeInAppReview.swift',
     'Assets/Framework/Plugins/iOS/NovaNativeNotification.mm',
     'Assets/Framework/Scripts/Runtime/Core/Util/Util.SysIO/Plugins/WebGL/WebGLExtensions.jslib',
     'Assets/Framework/Scripts/Runtime/Modules/Network/Managers/WebSocketManager/WebSocket/Plugins/WebGL/WebSocket.jslib',
+    'UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Plugins/iOS/NovaFacebookReport.mm',
     'UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Plugins/Android/NovaThirdPayBillingBridge.java',
     'UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Plugins/Android/ThirdPayAuthTab.androidlib/src/main/java/com/solotopia/nova/thirdpay/NovaThirdPayAuthTabActivity.java',
     'UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Plugins/iOS/NovaThirdPayStorefrontRegion.mm',
@@ -66,6 +71,7 @@ OWNED_BUILD_INPUTS = (
     'UPMPackages/com.solotopia.nova.framework.sdk.iap.thirdpay/Nova/Plugins/Android/ThirdPayAuthTab.androidlib/build.gradle',
     'UPMPackages/com.solotopia.nova.framework.sdk.firebase/Nova/Plugins/Android/Firebase.androidlib/AndroidManifest.xml',
     'UPMPackages/com.solotopia.nova.framework.sdk.firebase/Nova/Plugins/Android/Firebase.androidlib/build.gradle',
+    'UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Editor/FacebookReportDependencies.xml',
     'UPMPackages/com.solotopia.nova.framework.sdk.googlesignin/Nova/Scripts/Editor/Dependencies/GoogleSignInDependencies.xml',
     'Assets/Samples/FirebaseDemo/Plugins/iOS/GoogleService-Info.plist',
     'Assets/Samples/FirebaseDemo/Plugins/Android/google-services.json',
@@ -453,13 +459,15 @@ def build_index(root: Path) -> dict:
     for record in functions + index['fields']:
         record['family'] = family_for(record['source'])
         record['sourceFileHash'] = file_hashes[record['source']]
-    # 条件编译替代实现同签名时，以分支正文指纹区分，不吞掉另一个实现。
+    # 同签名分支按统一换行的正文区分；共用正文时再按语法变体区分。
+    # Python 读取源码时已统一换行。C# 的原始 sourceHash 只用于精确核对源码区间。
     from collections import Counter
     duplicates = Counter(f['id'] for f in functions)
-    duplicate_bodies = Counter((f['id'], f['sourceHash']) for f in functions)
+    duplicate_bodies = Counter((f['id'], f.get('idHash', f['sourceHash'])) for f in functions)
     for f in functions:
+        body_hash = f.pop('idHash', f['sourceHash'])
         if duplicates[f['id']] > 1:
-            fingerprint = f.get('variantHash', f['sourceHash']) if duplicate_bodies[(f['id'], f['sourceHash'])] > 1 else f['sourceHash']
+            fingerprint = f.get('variantHash', body_hash) if duplicate_bodies[(f['id'], body_hash)] > 1 else body_hash
             f['id'] += '@' + fingerprint[:12]
     files = [{'source':p.relative_to(root).as_posix(),'sourceHash':hashlib.sha256(p.read_bytes()).hexdigest(),
               'family':family_for(p.relative_to(root).as_posix())} for p in paths]

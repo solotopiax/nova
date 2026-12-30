@@ -36,6 +36,8 @@
 
 - Google Mobile Ads 的原生依赖解析器由 Nova Framework 统一安装和升级，所需 Framework 版本为 `0.7.27` 或更高。
 
+- 更新独立 AdMob 与广告隐私插件配合时的启动说明。启动时 UMP 更新或表单失败后跳过 ATT，等适用的业务提示确认后尝试启动广告。
+
 ### Fixed
 
 - 移除已被实际实现取代的“仅骨架、无构建处理器”旧说明；明确 UMP 年龄配置、展开 ID 独立并发重试、统一组间隔和释放后不可复用，MAX 构建处理器不读取独立 AdMob 配置。
@@ -61,6 +63,8 @@
 - iOS Player 开启 Debug 日志后，开屏广告可通过 `[LoadedValueProbe] platform=iOS` 查看原生对象中的金额候选。
 
 - 支持在 Android 或 iOS 测试设备上通过广告聚合打开 Google Ad Inspector。打开失败时可在 Unity 主线程获取 Google 的错误消息。
+
+- 随包提供「广告聚合-AdMob」的运营物料规则，在 Config 窗口可核对最新发布的双服配置并确认导入。
 
 ## [0.0.5] - 2026-06-15
 

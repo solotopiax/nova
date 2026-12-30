@@ -12,6 +12,7 @@
  *               缺失工具自动补齐，失败自动重试；验证通过后引导脚本才自动删除。
  *
  *            已安装 Nova 的项目会先列出需调整的配置，点击“矫正配置”后才修改。
+ *            已选项目职责时，先恢复支持职责选择的原 Framework 和仓库配置，再用本脚本补齐其余依赖。
  *            使用 file: 引用 Framework 的源码工程会自动跳过。
  ***************************************************************/
 
@@ -25,6 +26,7 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.PackageManager;
 using UnityEngine;
+using UpmPackage = UnityEditor.PackageManager.PackageInfo;
 
 namespace NovaBootstrap
 {
@@ -69,6 +71,7 @@ namespace NovaBootstrap
         /// <summary>同一域中只请求一次自动安装；之后轮询实际结果，不反复重置重试间隔。</summary>
         private static bool s_ToolchainRequested;
         private static bool s_WaitWarningShown;
+        private static string s_LastPackageWarning;
 
         /// <summary>按秒等待，避免同一帧耗尽包注册和菜单就绪预算。</summary>
         private static double s_NextRunTime;
@@ -94,19 +97,19 @@ namespace NovaBootstrap
         private const string c_FrameworkKey = "com.solotopia.nova.framework";
 
         /// <summary>Nova 框架主包最低正式版本（经 Solotopia registry 解析，会传递安装一众 com.solotopia.* 核心子包）。</summary>
-        private const string c_FrameworkValue = "0.7.37";
+        private const string c_FrameworkValue = "0.7.38";
 
         /// <summary>默认显式安装的 Nova 内存防护扩展包键；不随之安装付费 Anti-Cheat Toolkit。</summary>
         private const string c_MemoryProtectionKey = "com.solotopia.nova.framework.memory.protection";
 
         /// <summary>Nova 内存防护扩展包的最低正式版本，经 Solotopia registry 解析。</summary>
-        private const string c_MemoryProtectionValue = "0.1.6";
+        private const string c_MemoryProtectionValue = "0.1.7";
 
         /// <summary>默认显式安装的 Nova MCP 中立契约包键，与 Unity MCP Provider 包分开管理。</summary>
         private const string c_NovaMcpKey = "com.solotopia.nova.framework.mcp";
 
         /// <summary>Nova MCP 中立契约包的最低正式版本；其 Unity MCP Provider 依赖经 OpenUPM 解析。</summary>
-        private const string c_NovaMcpValue = "0.1.11";
+        private const string c_NovaMcpValue = "0.1.12";
 
         /// <summary>PlugPals 配置文件相对工程根的路径。</summary>
         private const string c_PlugPalsRelativePath = "ProjectSettings/Nova/PlugPalsRegistries.json";
@@ -186,18 +189,29 @@ namespace NovaBootstrap
                     return;
                 }
 
-                // 接力：上一轮已补全并落下"待打开 PlugPals"标记。此处先于其它判断处理，
-                // 等框架编译完成、菜单可用后打开窗口，再功成身退；菜单暂不可用则下个 tick 续试。
-                if (EditorPrefs.GetBool(PendingOpenKey, false)
-                    || EditorPrefs.GetBool(PendingToolchainKey, false))
+                bool pending = EditorPrefs.GetBool(PendingOpenKey, false) || EditorPrefs.GetBool(PendingToolchainKey, false);
+                if (pending && (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorUtility.scriptCompilationFailed
+                    || EditorApplication.isPlayingOrWillChangePlaymode))
                 {
-                    if (EditorApplication.isCompiling || EditorApplication.isUpdating)
-                    {
-                        ScheduleRun();
-                        return;
-                    }
+                    ScheduleRun();
+                    return;
+                }
 
-                    if (!AreBootstrapPackagesReady())
+                // 接力标记可能来自切换为本地引用之前。file: 源工程连重试解析也应跳过。
+                string manifestPath = Path.Combine(ProjectRoot, "Packages/manifest.json");
+                if (!File.Exists(manifestPath)) return;
+                string originalManifest = File.ReadAllText(manifestPath);
+                var manifest = Json.Parse(originalManifest) as JObj;
+                if (manifest == null) return;
+                var deps = manifest.Get("dependencies") as JObj;
+                if ((deps?.Get(c_FrameworkKey) as string)?.StartsWith("file:", StringComparison.OrdinalIgnoreCase) == true)
+                    return;
+
+                // 包图检查本身可能补写旧依赖或重新解析，不能等到交接时才保护项目选择。
+                if (!CanStartBootstrap(manifest)) return;
+                if (pending)
+                {
+                    if (!AreBootstrapPackagesReady(deps))
                     {
                         return;
                     }
@@ -206,6 +220,11 @@ namespace NovaBootstrap
                     EditorPrefs.SetBool(PendingToolchainKey, true);
                     string state = SessionState.GetString("Nova.AgentSkills.Toolchain.State.v1", string.Empty);
                     string identity = SessionState.GetString("Nova.AgentSkills.Toolchain.CheckedIdentity.v1", string.Empty);
+                    if (state == "blocked")
+                    {
+                        WaitForHandoffCheck();
+                        return;
+                    }
                     bool toolchainReady = state == "success" && string.Equals(identity, s_FrameworkIdentity, StringComparison.Ordinal);
                     if (!toolchainReady && !s_ToolchainRequested)
                     {
@@ -220,16 +239,30 @@ namespace NovaBootstrap
                             ScheduleRun();
                             return;
                         }
-                        bool openReady = !EditorPrefs.GetBool(PendingOpenKey, false)
-                            || EditorApplication.ExecuteMenuItem(c_PlugPalsMenuPath);
-                        if (!openReady)
+                        if (!ConfirmHandoff(identity)) return;
+                        var script = CaptureBootstrapAsset();
+                        if (script.Body == null)
                         {
-                            SessionState.SetString("NovaSpark.Phase.v1", "waiting-plugpals");
-                            SessionState.SetString("NovaSpark.WaitingReason.v1", "工具链已就绪，等待 PlugPals 菜单注册。");
-                            ScheduleRun();
+                            KeepBootstrapAsset();
                             return;
                         }
-                        DeleteSelf();
+                        if (EditorPrefs.GetBool(PendingOpenKey, false))
+                        {
+                            if (!EditorApplication.ExecuteMenuItem(c_PlugPalsMenuPath))
+                            {
+                                SessionState.SetString("NovaSpark.Phase.v1", "waiting-plugpals");
+                                SessionState.SetString("NovaSpark.WaitingReason.v1", "工具链已就绪，等待 PlugPals 菜单注册。");
+                                ScheduleRun();
+                                return;
+                            }
+                            // 菜单会同步执行编辑器回调，不能沿用打开前的选择和安装状态。
+                            if (!ConfirmHandoff(identity)) return;
+                        }
+                        if (!TryDeleteSelf(script))
+                        {
+                            KeepBootstrapAsset();
+                            return;
+                        }
                         EditorPrefs.DeleteKey(PendingOpenKey);
                         EditorPrefs.DeleteKey(PendingToolchainKey);
                         SessionState.SetString("NovaSpark.Phase.v1", "complete");
@@ -261,22 +294,7 @@ namespace NovaBootstrap
                     return;
                 }
 
-                string manifestPath = Path.Combine(ProjectRoot, "Packages/manifest.json");
-                if (!File.Exists(manifestPath))
-                    return;
-
-                var manifest = Json.Parse(File.ReadAllText(manifestPath)) as JObj;
-                if (manifest == null)
-                    return;
-
-                // 已安装 / 框架源工程（含本主仓）：标记已装，继续向下检测配置是否过时（旧版 url 矫正）。
-                // 源工程（file: 引用 framework）仍跳过，避免改动主仓 manifest。
-                var deps = manifest.Get("dependencies") as JObj;
                 bool alreadyInstalled = deps != null && deps.ContainsKey(c_FrameworkKey);
-                bool isSourceProject = alreadyInstalled &&
-                    (deps.Get(c_FrameworkKey) as string)?.StartsWith("file:") == true;
-                if (isSourceProject)
-                    return;
 
                 bool preserveTemplates = ShouldPreserveAndroidTemplates(deps);
                 var missing = Detect(manifest, preserveTemplates);
@@ -324,6 +342,13 @@ namespace NovaBootstrap
                     return;
                 }
 
+                // 确认期间可能有其他窗口改包或团队刚同步了项目职责。不能沿用旧方案覆盖。
+                if (!File.Exists(manifestPath) || File.ReadAllText(manifestPath) != originalManifest)
+                {
+                    PauseBootstrap("确认期间 Packages/manifest.json 已变化。请核对依赖和项目职责后重新导入 NovaSpark.cs。");
+                    return;
+                }
+                if (!CanStartBootstrap(manifest)) return;
                 Apply(manifest, manifestPath, preserveTemplates);
                 EditorPrefs.SetBool(alreadyInstalled ? PendingToolchainKey : PendingOpenKey, true);
                 Client.Resolve();
@@ -349,8 +374,8 @@ namespace NovaBootstrap
         }
 
         /// <summary>查询 UPM 实际安装版本；正式版本达到目标下限且来源正确后才允许接力，不把主动升级视为需要降级。</summary>
-        /// <returns>实际 Framework 和配套直接包达到目标，且 Framework 列表与当前注册来源一致时返回 true。</returns>
-        private static bool AreBootstrapPackagesReady()
+        /// <returns>三项直接包的实际解析与注册一致，且已加载的 Framework 和解析器就绪时返回 true。</returns>
+        private static bool AreBootstrapPackagesReady(JObj dependencies)
         {
             s_FrameworkIdentity = null;
             if (s_InstalledPackagesRequest == null)
@@ -375,48 +400,81 @@ namespace NovaBootstrap
                 return false;
             }
 
-            UnityEditor.PackageManager.PackageInfo framework = null;
-            bool novaMcp = false, memory = false;
-            foreach (UnityEditor.PackageManager.PackageInfo package in s_InstalledPackagesRequest.Result)
+            if (TryVerifyPackages(dependencies, true, out string identity, out string reason))
             {
-                if (IsBootstrapPackageReady(package, c_FrameworkKey, c_FrameworkValue, s_PlugPalsExternalUrl)) framework = package;
-                if (IsBootstrapPackageReady(package, c_NovaMcpKey, c_NovaMcpValue, s_PlugPalsExternalUrl)) novaMcp = true;
-                if (IsBootstrapPackageReady(package, c_MemoryProtectionKey, c_MemoryProtectionValue, s_PlugPalsExternalUrl)) memory = true;
-            }
-            if (framework != null && novaMcp && memory)
-            {
-                // UPM 列表与 Editor 已注册包都达到目标，避免列表已更新而加载中的程序集仍属于旧包。
-                UnityEditor.PackageManager.PackageInfo[] registered = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
-                UnityEditor.PackageManager.PackageInfo current = registered == null ? null : Array.Find(registered,
-                    package => IsBootstrapPackageReady(package, c_FrameworkKey, c_FrameworkValue, s_PlugPalsExternalUrl));
-                if (current != null && current.version == framework.version
-                    && !string.IsNullOrEmpty(current.resolvedPath) && !string.IsNullOrEmpty(framework.resolvedPath)
-                    && string.Equals(Path.GetFullPath(current.resolvedPath), Path.GetFullPath(framework.resolvedPath), StringComparison.Ordinal)
-                    && IsEdmReadyForFramework(current, registered))
+                s_FrameworkIdentity = identity;
+                if (SessionState.GetString("NovaSpark.Phase.v1", "") == "waiting-packages")
                 {
-                    s_FrameworkIdentity = Path.GetFullPath(Path.Combine(current.resolvedPath, "Agents")) + "|" + current.version;
-                    return true;
+                    SessionState.EraseString("NovaSpark.Phase.v1");
+                    SessionState.EraseString("NovaSpark.WaitingReason.v1");
                 }
+                return true;
             }
+            WaitForPackages(reason, true);
+            return false;
+        }
 
-            // 包图可能仍处于重载切换窗口；有限次重查，耗尽后保留真实未完成状态。
+        /// <summary>核对同一份 UPM 查询和此刻的 Editor 注册。菜单返回后的复核不能补写旧依赖。</summary>
+        private static bool TryVerifyPackages(JObj dependencies, bool allowLegacyInstall, out string identity, out string reason)
+        {
+            identity = null;
+            var listed = s_InstalledPackagesRequest.Result;
+            var registered = UpmPackage.GetAllRegisteredPackages();
+            reason = "正在等待 Unity 返回安装清单和已注册的包。";
+            if (listed == null || registered == null) return false;
+            if (!MatchDirectPackage(dependencies, listed, registered, c_FrameworkKey, c_FrameworkValue, out var framework, out reason)
+                || !MatchDirectPackage(dependencies, listed, registered, c_NovaMcpKey, c_NovaMcpValue, out _, out reason)
+                || !MatchDirectPackage(dependencies, listed, registered, c_MemoryProtectionKey, c_MemoryProtectionValue, out _, out reason)
+                || !IsEdmReadyForFramework(framework, registered, allowLegacyInstall, out reason)) return false;
+            identity = Path.GetFullPath(Path.Combine(framework.resolvedPath, "Agents")) + "|" + framework.version;
+            return true;
+        }
+
+        /// <summary>每个直接依赖在两个来源中都应唯一，达到最低正式版本，且指向同一版本和目录。</summary>
+        private static bool MatchDirectPackage(JObj dependencies, IEnumerable<UpmPackage> listed, UpmPackage[] registered, string name,
+            string minimum, out UpmPackage current, out string reason)
+        {
+            current = null;
+            string declared = dependencies?.Get(name) as string;
+            reason = $"请核对 Packages/manifest.json 中的 {name}，需要正式版 {minimum} 或更高版本。";
+            if (!IsReleaseAtLeast(declared, minimum)) return false;
+            var resolved = listed.Where(p => p?.name == name).Take(2).ToArray();
+            var loaded = registered.Where(p => p?.name == name).Take(2).ToArray();
+            reason = $"请在 Package Manager 核对 {name} 的来源、版本和解析错误，需要外网仓库的正式版 {declared} 或更高版本。";
+            if (resolved.Length != 1 || !IsBootstrapPackageReady(resolved[0], name, declared, s_PlugPalsExternalUrl))
+                return false;
+            reason = $"正在等待 Unity 注册 {name}，请核对安装结果与当前注册的包来源、版本和目录是否一致。";
+            if (loaded.Length != 1 || !IsBootstrapPackageReady(loaded[0], name, declared, s_PlugPalsExternalUrl)
+                || loaded[0].version != resolved[0].version
+                || !Path.IsPathRooted(loaded[0].resolvedPath) || !Path.IsPathRooted(resolved[0].resolvedPath)
+                || Path.GetFullPath(loaded[0].resolvedPath) != Path.GetFullPath(resolved[0].resolvedPath)) return false;
+            current = loaded[0];
+            return true;
+        }
+
+        /// <summary>丢弃旧查询，保留引导文件和待办。持续不一致时沿用原重试间隔并提示具体缺项。</summary>
+        private static void WaitForPackages(string reason, bool allowResolve)
+        {
+            SessionState.SetString("NovaSpark.Phase.v1", "waiting-packages");
+            SessionState.SetString("NovaSpark.WaitingReason.v1", reason);
             s_InstalledPackagesRequest = null;
+            s_FrameworkIdentity = null;
             if (s_openAttempts++ < c_MaxOpenAttempts)
             {
                 ScheduleRun();
             }
             else
             {
-                if (!s_WaitWarningShown)
+                if (s_LastPackageWarning != reason)
                 {
-                    s_WaitWarningShown = true;
-                    Debug.LogWarning($"[{c_Name}] 实际安装包尚未达到目标，保留引导脚本并自动重新解析；不会仅凭旧菜单判断完成。");
+                    s_LastPackageWarning = reason;
+                    Debug.LogWarning($"[{c_Name}] {reason} 已保留引导脚本，稍后自动复查。");
                 }
                 s_openAttempts = 0;
-                Client.Resolve();
+                // 窗口回调期间清单可能已变为本地来源。先回到 Run 复核，再决定能否发起解析。
+                if (allowResolve) Client.Resolve();
                 ScheduleRun(30);
             }
-            return false;
         }
 
         /// <summary>已有旧解析器、解析设置或自定义包来源的项目沿用其 Android 模板和发布开关。</summary>
@@ -440,9 +498,12 @@ namespace NovaBootstrap
         /// <summary>新版的解析器随 Framework 依赖图安装，旧版仅在无任何项目解析器的首次引入中补原依赖。</summary>
         /// <param name="framework">本轮已注册、已核对来源的正式 Framework。</param>
         /// <param name="packages">当前 Editor 真实注册的包，用于核对 UPM 结果及识别已有解析器。</param>
-        private static bool IsEdmReadyForFramework(UnityEditor.PackageManager.PackageInfo framework,
-            UnityEditor.PackageManager.PackageInfo[] packages)
+        /// <param name="allowLegacyInstall">仅首次核对包图时允许为旧版空项目补解析器。</param>
+        /// <param name="reason">不含本机路径或原始报错的等待说明。</param>
+        private static bool IsEdmReadyForFramework(UpmPackage framework, UpmPackage[] packages, bool allowLegacyInstall,
+            out string reason)
         {
+            reason = $"正在等待 {c_FrameworkKey} 与当前载入的编辑器代码一致。";
             var skills = Type.GetType("NovaFramework.Editor.EditorUtil+AgentSkills, NovaFramework.Editor", false);
             var owner = skills == null ? null : UnityEditor.PackageManager.PackageInfo.FindForAssembly(skills.Assembly);
             if (owner == null || owner.name != framework.name || owner.version != framework.version ||
@@ -453,12 +514,19 @@ namespace NovaBootstrap
             var declared = framework.dependencies.Where(item => item.name == c_UnityEdmKey || item.name == c_GoogleEdmKey).ToArray();
             if (declared.Length != 0)
             {
-                return declared.All(item => packages.Any(package => package.name == item.name &&
-                    (package.errors == null || package.errors.Length == 0) &&
-                    framework.resolvedDependencies?.Any(resolved => resolved.name == item.name && resolved.version == package.version) == true));
+                foreach (var item in declared)
+                {
+                    reason = $"正在等待 {item.name} 完成注册，请核对 Framework 的依赖解析结果。";
+                    if (!packages.Any(package => package?.name == item.name &&
+                        (package.errors == null || package.errors.Length == 0) &&
+                        framework.resolvedDependencies?.Any(resolved => resolved.name == item.name && resolved.version == package.version) == true))
+                        return false;
+                }
+                return true;
             }
 
             if (!EditorPrefs.GetBool(PendingOpenKey, false)) return true;
+            reason = "正在核对项目已有的 Android 和 iOS 依赖解析器。";
             string manifestPath = Path.Combine(ProjectRoot, "Packages/manifest.json");
             var manifest = Json.Parse(File.ReadAllText(manifestPath)) as JObj;
             var dependencies = manifest?.Get("dependencies") as JObj;
@@ -468,7 +536,11 @@ namespace NovaBootstrap
             {
                 var installed = Array.Find(packages, package => package.name == name);
                 if (installed == null && !dependencies.ContainsKey(name)) continue;
-                if (installed == null || installed.errors?.Length > 0) return false;
+                if (installed == null || installed.errors?.Length > 0)
+                {
+                    reason = $"正在等待项目已有的 {name} 完成注册，请核对依赖解析结果。";
+                    return false;
+                }
                 hasResolver = true;
             }
             if (hasResolver || ShouldPreserveAndroidTemplates(dependencies)) return true;
@@ -477,6 +549,7 @@ namespace NovaBootstrap
                 item.name == c_UnityEdmKey || item.name == c_GoogleEdmKey) == true)) return false;
 
             // 已确认引入的是没有声明 EDM 的旧 Framework，且项目没有自己的解析器或设置。
+            if (!allowLegacyInstall) return false;
             dependencies.Set(c_GoogleEdmKey, c_GoogleEdmVersion);
             File.WriteAllText(manifestPath, Json.Write(manifest), new UTF8Encoding(false));
             Client.Resolve();
@@ -507,6 +580,149 @@ namespace NovaBootstrap
             return Regex.IsMatch(version ?? string.Empty, pattern) && Regex.IsMatch(minimum ?? string.Empty, pattern)
                 && Version.TryParse(version, out Version actual) && Version.TryParse(minimum, out Version target)
                 && actual.CompareTo(target) >= 0;
+        }
+
+        /// <summary>确认已通过包身份检查的 Framework 仍允许交接。独立脚本不直接依赖其程序集。</summary>
+        private static bool ConfirmHandoff(string identity)
+        {
+            try
+            {
+                if (!EditorApplication.isCompiling && !EditorApplication.isUpdating && !EditorUtility.scriptCompilationFailed
+                    && !EditorApplication.isPlayingOrWillChangePlaymode
+                    && !SessionState.GetBool("Nova.ImportantUpdates.PendingPresentation.v1", false)
+                    && !SessionState.GetBool("Nova.AgentSkills.Toolchain.Active.v1", false)
+                    && !SessionState.GetBool("Nova.AgentSkills.Toolchain.Pending.v1", false)
+                    && SessionState.GetString("Nova.AgentSkills.Toolchain.State.v1", string.Empty) == "success"
+                    && SessionState.GetString("Nova.AgentSkills.Toolchain.CheckedIdentity.v1", string.Empty) == identity)
+                {
+                    var skills = Type.GetType("NovaFramework.Editor.EditorUtil+AgentSkills, NovaFramework.Editor", true);
+                    var check = skills.GetMethod("VerifyNovaSparkHandoff", System.Reflection.BindingFlags.Static
+                        | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+                    if (check == null ? IsLegacyHandoff(skills) : check.Invoke(null, new object[] { identity }) is true)
+                    {
+                        // 打开菜单及执行检查都可能同步改变注册表。清理前重新取证，不触发安装。
+                        string path = Path.Combine(ProjectRoot, "Packages/manifest.json");
+                        var manifest = File.Exists(path) ? Json.Parse(File.ReadAllText(path)) as JObj : null;
+                        var dependencies = manifest?.Get("dependencies") as JObj;
+                        if (!TryVerifyPackages(dependencies, false, out string current, out string reason))
+                        {
+                            WaitForPackages(reason, false);
+                            return false;
+                        }
+                        if (identity == current) return true;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // 新版合同异常不能降级为旧版成功。等待编辑器稳定或使用菜单重检。
+            }
+            WaitForHandoffCheck();
+            return false;
+        }
+
+        /// <summary>引入、矫正及重载后接力共用的检查。旧版可能在安装工具时恢复已关闭的入口。</summary>
+        /// <param name="manifest">本次即将使用的清单。</param>
+        /// <returns>可以沿用旧版流程，或能保留当前支持职责选择的 Framework 时返回真。</returns>
+        private static bool CanStartBootstrap(JObj manifest)
+        {
+            try
+            {
+                var skills = Type.GetType("NovaFramework.Editor.EditorUtil+AgentSkills, NovaFramework.Editor", false);
+                if (IsLegacyHandoff(skills) || CanKeepFramework(skills, manifest))
+                {
+                    if (SessionState.GetString("NovaSpark.Phase.v1", string.Empty) == "waiting-framework")
+                    {
+                        SessionState.EraseString("NovaSpark.Phase.v1");
+                        SessionState.EraseString("NovaSpark.WaitingReason.v1");
+                    }
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                // 文件不可读、路径异常或接口不匹配时保留工程，不能以全新项目处理。
+            }
+            PauseBootstrap("无法确认现有项目职责能安全保留，引导已暂停。请保留选择与登记，恢复支持职责选择的原 Framework 和仓库配置，待编译完成后重新导入 NovaSpark.cs。");
+            return false;
+        }
+
+        /// <summary>同版号不保证具备职责能力。核对实际程序集归属、交接接口和清单，禁止借矫正切换包源。</summary>
+        /// <param name="skills">编辑器实际加载的工具链类型。</param>
+        /// <param name="manifest">待使用的项目清单。</param>
+        /// <returns>本次引导不会替换已核对的 Framework 时返回真。</returns>
+        private static bool CanKeepFramework(Type skills, JObj manifest)
+        {
+            var check = skills?.GetMethod("VerifyNovaSparkHandoff", System.Reflection.BindingFlags.Static
+                | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public,
+                null, new[] { typeof(string) }, null);
+            if (check == null || check.ReturnType != typeof(bool) || check.ContainsGenericParameters) return false;
+            var owner = UnityEditor.PackageManager.PackageInfo.FindForAssembly(skills.Assembly);
+            if (!IsBootstrapPackageReady(owner, c_FrameworkKey, c_FrameworkValue, s_PlugPalsExternalUrl)
+                || string.IsNullOrEmpty(owner.resolvedPath)) return false;
+
+            var registered = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
+            if (registered == null || !registered.Any(package =>
+                IsBootstrapPackageReady(package, c_FrameworkKey, c_FrameworkValue, s_PlugPalsExternalUrl)
+                && package.version == owner.version && package.resolvedPath == owner.resolvedPath)) return false;
+            var deps = manifest.Get("dependencies") as JObj;
+            if ((deps?.Get(c_FrameworkKey) as string) != owner.version) return false;
+            var registries = manifest.Get("scopedRegistries") as JArr;
+            if (registries == null) return false;
+            var source = FindRegistryByName(registries, s_PlugPalsExternalName);
+            if ((source?.Get("url") as string)?.TrimEnd('/') != s_PlugPalsExternalUrl ||
+                !ContainsString(source.Get("scopes") as JArr, "com.solotopia")) return false;
+            foreach (var item in registries.Items)
+            {
+                if (item == source) continue;
+                if (!(item is JObj other) || (other.Get("name") as string) == s_PlugPalsExternalName) return false;
+                if (other.Get("scopes") is JArr scopes && scopes.Items.OfType<string>().Any(scope =>
+                    scope == c_FrameworkKey || c_FrameworkKey.StartsWith(scope + ".", StringComparison.Ordinal))) return false;
+            }
+            return true;
+        }
+
+        /// <summary>停止本轮自动操作，保留接力标记与脚本，重复回调不重复提醒。</summary>
+        /// <param name="reason">说明保留原因及重新引导的操作。</param>
+        private static void PauseBootstrap(string reason)
+        {
+            if (SessionState.GetString("NovaSpark.WaitingReason.v1", string.Empty) != reason)
+                Debug.LogWarning($"[{c_Name}] {reason}");
+            SessionState.SetString("NovaSpark.Phase.v1", "waiting-framework");
+            SessionState.SetString("NovaSpark.WaitingReason.v1", reason);
+        }
+
+        /// <summary>无交接接口的旧 Framework 只适用于尚未启用项目职责的工程。发现迁移痕迹时保留现场。</summary>
+        /// <param name="skills">首装时允许尚未加载 Framework，但不能据此放行已有登记。</param>
+        /// <returns>无职责选择、无中断事务且没有登记或旧登记已通过校验时返回真。</returns>
+        private static bool IsLegacyHandoff(Type skills)
+        {
+            string agents = Path.Combine(ProjectRoot, ".agents");
+            string state = Path.Combine(agents, "nova-skills.lock.json");
+            foreach (string path in new[] { Path.Combine(ProjectRoot, "ProjectSettings/Nova/Collaboration.json"),
+                         Path.Combine(agents, "nova-skills.transaction.json"), Path.Combine(agents, ".nova-skills-staging") })
+            {
+                RequirePathWithoutLinks(path);
+                if (File.Exists(path) || Directory.Exists(path)) return false;
+            }
+            RequirePathWithoutLinks(state);
+            if (Directory.Exists(state) || File.Exists(agents) || File.Exists(Path.Combine(ProjectRoot, "ProjectSettings/Nova"))) return false;
+            if (!File.Exists(state)) return true;
+            // 旧 Framework 本身已有只读的全量登记校验。只接受它完整识别的旧登记，不能仅凭版本号继续。
+            if (new FileInfo(state).Length > 1024 * 1024) return false;
+            var reader = skills?.GetMethod("ReadManagedStateForReconcile",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            object[] args = { state, null };
+            try { return reader?.Invoke(null, args) != null && args[1] != null; }
+            catch (System.Reflection.TargetInvocationException) { return false; } // 新登记也不符合旧版格式。
+        }
+
+        /// <summary>保留待办和引导文件，仅等待真实复核，不通过安装菜单重置暂停状态。</summary>
+        private static void WaitForHandoffCheck()
+        {
+            SessionState.SetString("NovaSpark.Phase.v1", "waiting-toolchain");
+            SessionState.SetString("NovaSpark.WaitingReason.v1", "尚未通过当前工具链与项目职责复核。请核对 Framework 版本及职责登记，处理后使用 " + c_ToolchainMenuPath + " 重检。");
+            ScheduleRun(30);
         }
 
         /// <summary>有等待项时按秒继续推进；失败状态由 Framework 自动重试，不要求项目组补装。</summary>
@@ -823,7 +1039,7 @@ namespace NovaBootstrap
         private static AndroidTemplateFileState InspectAndroidTemplate(string path, string name)
         {
             foreach (string candidate in new[] { path, path + ".meta", path + ".DISABLED", path + ".DISABLED.meta" })
-                RequireAndroidTemplatePathWithoutLinks(candidate);
+                RequirePathWithoutLinks(candidate);
             bool present = File.Exists(path), disabled = File.Exists(path + ".DISABLED");
             if (present && disabled)
                 throw new InvalidOperationException("Android 模板与停用副本同时存在，请先处理：" + name);
@@ -833,14 +1049,14 @@ namespace NovaBootstrap
         }
 
         /// <summary>检查文件自身与祖先，包括悬空符号链接；真正不存在的路径留给后续模板准备。</summary>
-        private static void RequireAndroidTemplatePathWithoutLinks(string path)
+        private static void RequirePathWithoutLinks(string path)
         {
             for (string current = Path.GetFullPath(path); current != null; current = Path.GetDirectoryName(current))
             {
                 try
                 {
                     if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                        throw new InvalidOperationException("Android 模板路径包含链接，保留现场：" + current);
+                        throw new InvalidOperationException("安装路径包含链接，保留现场：" + current);
                 }
                 catch (FileNotFoundException) { }
                 catch (DirectoryNotFoundException) { }
@@ -863,27 +1079,47 @@ namespace NovaBootstrap
             }
         }
 
-        /// <summary>删除引导器自身（脚本与其 .meta）。</summary>
-        private static void DeleteSelf()
+        /// <summary>打开菜单前后只核对本项目 Assets 内的引导脚本和配套元数据，不接管链接或其他工程的文件。</summary>
+        private static (string Path, byte[] Body, byte[] Meta) CaptureBootstrapAsset()
         {
-            string assetPath = ToAssetPath(SelfFilePath());
-            if (!string.IsNullOrEmpty(assetPath) && AssetDatabase.DeleteAsset(assetPath))
+            try
             {
-                AssetDatabase.Refresh();
-                Debug.Log($"[{c_Name}] 火种已传递，新征程启程。");
-                return;
+                string path = Path.GetFullPath(SelfFilePath());
+                string asset = ToAssetPath(path);
+                if (asset == null || Path.GetFullPath(Path.Combine(ProjectRoot, asset)) != path) return default;
+                RequirePathWithoutLinks(path);
+                RequirePathWithoutLinks(path + ".meta");
+                if (new FileInfo(path).Length > 1024 * 1024 || Directory.Exists(path + ".meta")) return default;
+                var meta = new FileInfo(path + ".meta");
+                if (meta.Exists && meta.Length > 1024 * 1024) return default;
+                return (asset, File.ReadAllBytes(path), meta.Exists ? File.ReadAllBytes(meta.FullName) : null);
             }
+            catch (Exception) { return default; }
+        }
 
-            // 兜底：AssetDatabase 删除失败时直接删文件。
-            string abs = SelfFilePath();
-            if (File.Exists(abs))
+        /// <summary>只请 Unity 清理未变化的引导资源。删除失败、文件仍在或元数据残留时不宣布完成。</summary>
+        private static bool TryDeleteSelf((string Path, byte[] Body, byte[] Meta) previous)
+        {
+            var current = CaptureBootstrapAsset();
+            if (current.Body == null || current.Path != previous.Path || !current.Body.SequenceEqual(previous.Body)
+                || (current.Meta == null ? previous.Meta != null : previous.Meta == null || !current.Meta.SequenceEqual(previous.Meta)))
+                return false;
+            try
             {
-                File.Delete(abs);
-                if (File.Exists(abs + ".meta"))
-                    File.Delete(abs + ".meta");
+                if (!AssetDatabase.DeleteAsset(current.Path)) return false;
                 AssetDatabase.Refresh();
-                Debug.Log($"[{c_Name}] 火种已传递，新征程启程。");
+                return !File.Exists(SelfFilePath()) && !File.Exists(SelfFilePath() + ".meta");
             }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>交接中发现本地修改或未能确认删除时，保留接力标记，避免自动重试覆盖用户的处理。</summary>
+        private static void KeepBootstrapAsset()
+        {
+            const string reason = "引导文件或其 .meta 已变化，或 Unity 未能确认清理。请核对资源及写入权限，保留本地修改，处理后重新打开工程复查。";
+            SessionState.SetString("NovaSpark.Phase.v1", "waiting-cleanup");
+            SessionState.SetString("NovaSpark.WaitingReason.v1", reason);
+            Debug.LogWarning($"[{c_Name}] {reason}");
         }
 
         // ---------- 辅助方法 ----------

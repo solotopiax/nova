@@ -30,7 +30,12 @@
     {
       "kind": "agent-action",
       "entry": "nova.project.network.export",
-      "when": "仅本轮修改已实际使用的HostKey/NetCmd/Proto源时定向导出；既有单URL取消维护或不使用这些表的普通HTTP跳过。Proto不支持data，Verify按版本2 Receipt完整输出/路径/类型/Hash核验，旧或缺项partial；HostKey Value列必需且有效行必填，FallbackValue可空或缺列，旧表仍校验主域名；官方模板XXXXX占位必须先替换，模板自身不视作项目正式导出"
+      "when": "仅本轮修改已实际使用的HostKey/NetCmd/Proto源时定向导出；既有单URL取消维护或不使用这些表的普通HTTP跳过。Proto不支持data，Verify按版本2 Receipt完整输出/路径/类型/Hash核验，旧或缺项partial；HostKey Value列必需且有效行必填，RegionType在Value前且必填，通用行填Default，专用行填国家码。FallbackValue可空，多个国家码或备用地址用英文逗号分隔，逗号后可加空格，如RU, KZ。兼容旧版时保留通用行，旧表缺列仍校验主域名；官方模板XXXXX占位必须先替换，模板自身不视作项目正式导出"
+    },
+    {
+      "kind": "csharp-api",
+      "entry": "Nova.Network.CountryCode",
+      "when": "读取当前会话的出口国家码。有效业务响应头优先，内置 Network 启动时自动查询 Cloudflare Trace 补空。属性读取不发请求，缺值保持未知。"
     },
     {
       "kind": "csharp-api",

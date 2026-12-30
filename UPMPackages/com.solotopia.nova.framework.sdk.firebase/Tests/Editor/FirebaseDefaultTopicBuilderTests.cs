@@ -433,6 +433,64 @@ namespace NovaFramework.SDK.FirebasePlugin.Tests
             CollectionAssert.IsEmpty(GetStringListProperty(diff, "SubscribeTopics"));
         }
 
+        /// <summary>
+        /// #931：语言切换时旧 Topic 已退订、新 Topic 订阅失败，存档基线必须移除已退订 Topic；
+        /// 之后切回原语言，差异需包含重新订阅，不能因空差异跳过恢复。
+        /// </summary>
+        [Test]
+        public void BuildReconciledTopics_AllowsResubscribeAfterRevertFollowingPartialFailure()
+        {
+            string[] oldTopics =
+            {
+                "top_debug_all",
+                "top_debug_lang_zh-CN",
+                "top_debug_platform_iOS",
+                "top_debug_timezone_utc_plus_08",
+            };
+            string[] completedUnsubscribes = { "top_debug_lang_zh-CN" };
+            string[] completedSubscribes = Array.Empty<string>();
+
+            List<string> reconciled = InvokeBuildReconciledTopics(oldTopics, completedUnsubscribes, completedSubscribes);
+
+            CollectionAssert.DoesNotContain(reconciled, "top_debug_lang_zh-CN");
+
+            object desiredState = InvokeBuildBaseState(DevelopMode.Debug, "zh-CN", "iOS", TimeSpan.FromHours(8));
+            List<string> desiredTopics = GetStringListProperty(desiredState, "Topics");
+            object diff = InvokeBuildTopicDiff(reconciled.ToArray(), desiredTopics.ToArray());
+
+            CollectionAssert.Contains(GetStringListProperty(diff, "SubscribeTopics"), "top_debug_lang_zh-CN");
+            CollectionAssert.IsEmpty(GetStringListProperty(diff, "UnsubscribeTopics"));
+        }
+
+        /// <summary>
+        /// 部分订阅成功时，已完成的新 Topic 应进入修正基线。
+        /// </summary>
+        [Test]
+        public void BuildReconciledTopics_IncludesCompletedSubscriptions()
+        {
+            string[] oldTopics = { "top_debug_all", "top_debug_lang_zh-CN" };
+            string[] completedUnsubscribes = { "top_debug_lang_zh-CN" };
+            string[] completedSubscribes = { "top_debug_lang_en-US" };
+
+            List<string> reconciled = InvokeBuildReconciledTopics(oldTopics, completedUnsubscribes, completedSubscribes);
+
+            CollectionAssert.AreEquivalent(
+                new[] { "top_debug_all", "top_debug_lang_en-US" },
+                reconciled);
+        }
+
+        /// <summary>
+        /// 基础 Topic 同步部分失败时，调用方必须按已完成操作修正存档，而不是保留完全旧基线。
+        /// </summary>
+        [Test]
+        public void BaseTopicSync_PersistsReconciledBaselineAfterPartialFailure()
+        {
+            string source = File.ReadAllText(c_FirebaseDefaultTopicsSourcePath);
+
+            StringAssert.Contains("SaveReconciledBaseStateAfterPartialFailure", source);
+            StringAssert.Contains("BuildReconciledTopics", source);
+        }
+
         private static object InvokeBuildBaseState(DevelopMode developMode, string language, string platform, TimeSpan utcOffset)
         {
             return InvokeBuilderMethod("BuildBaseState", developMode, language, platform, utcOffset);
@@ -465,6 +523,22 @@ namespace NovaFramework.SDK.FirebasePlugin.Tests
         private static object InvokeBuildTopicDiff(string[] oldTopics, string[] currentTopics)
         {
             return InvokeBuilderMethod("BuildTopicDiff", oldTopics, currentTopics);
+        }
+
+        private static List<string> InvokeBuildReconciledTopics(
+            string[] oldTopics,
+            string[] completedUnsubscribeTopics,
+            string[] completedSubscribeTopics)
+        {
+            object result = InvokeBuilderMethod(
+                "BuildReconciledTopics", oldTopics, completedUnsubscribeTopics, completedSubscribeTopics);
+            List<string> topics = new List<string>();
+            foreach (object item in (IEnumerable)result)
+            {
+                topics.Add((string)item);
+            }
+
+            return topics;
         }
 
         private static object InvokeBuilderMethod(string methodName, params object[] args)

@@ -11,7 +11,7 @@ import shutil
 import sqlite3
 import stat
 import sys
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 import time
 from traceback import walk_tb
 from uuid import uuid4
@@ -441,6 +441,7 @@ class DatabaseMaintenance:
         self.verified_backup = None
         self.last_error = None
         self.capacity = CapacityMonitor(database.path.parent)
+        self.capacity_sample_lock = Lock()
         self.backup_failure = None
         self.backup_succeeded = False
         self.capacity_read_error = None
@@ -488,6 +489,16 @@ class DatabaseMaintenance:
             "routine_reclaimable_bytes": backups - newest + logs,
         }
 
+    def disk_report(self):
+        """串行读取并发布磁盘快照，避免较早的请求覆盖新结果。"""
+        with self.capacity_sample_lock:
+            disk = self.disk_status()
+            events = self.capacity.refresh_disk(disk)
+            monitor = self.capacity_status()
+        for event in events:
+            service_log(event["message"], sys.stdout)
+        return {**disk, "capacity_monitor": monitor}
+
     def clean_disk(self, scope):
         """先释放备份和日志空间，再执行选定的历史清空，返回实际文件变化。"""
         if scope not in ("routine", "all"):
@@ -520,7 +531,7 @@ class DatabaseMaintenance:
                     complete = False
                     notes.append(f"清空项目历史未完成：{error}")
             try:
-                after = self.disk_status()
+                after = self.disk_report()
                 fields = ("database_bytes", "wal_bytes", "backup_bytes", "log_bytes")
                 reclaimed = max(0, sum(before[key] - after[key] for key in fields))
             except OSError as error:
@@ -539,7 +550,6 @@ class DatabaseMaintenance:
     def observe_capacity(self):
         """按同一维护锁读取备份和占用，数据库暂时不可读时仍检查整盘余量。"""
         with maintenance_lock(self.database.path.parent):
-            disk = self.disk_status()
             directory = self.database.path.parent / "maintenance-backups"
             dated, _, _ = backup_files(directory)
             last_backup_at = None
@@ -562,8 +572,11 @@ class DatabaseMaintenance:
                     required = db.execute("PRAGMA page_count").fetchone()[0] * db.execute("PRAGMA page_size").fetchone()[0]
             except (sqlite3.Error, OSError):
                 required = None
-            events = self.capacity.update(disk, last_backup_at=last_backup_at, backup_error=backup_error,
-                                          required_bytes=required, backup_verified=self.backup_succeeded)
+            # 耗时的备份校验不阻塞页面刷新，完成后再取盘面读数。
+            with self.capacity_sample_lock:
+                events = self.capacity.update(self.disk_status(), last_backup_at=last_backup_at,
+                                              backup_error=backup_error, required_bytes=required,
+                                              backup_verified=self.backup_succeeded)
             self.backup_succeeded = False
         for event in events:
             service_log(event["message"], sys.stdout)

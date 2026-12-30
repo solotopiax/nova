@@ -984,6 +984,22 @@ function compilationGroup(group, onSaved) {
 }
 
 
+/** 主列表与最近历史都在成功打开详情后才确认该行已展示的未读记录。 */
+function issueTitle(item) {
+  const title = unreadButton("issues", String(item.id), `#${item.id}  ${item.title}`, ids => openIssue(item.id, ids));
+  title.dataset.liveKey = "issue-" + item.id;
+  return title;
+}
+
+/** 人工处理状态、复发提醒及编译复验结论分别展示。 */
+function issueStatus(item) {
+  const status = node("span");
+  status.append(statusPill(statusNames[item.status], item.status === "closed"));
+  if (item.recurred) status.append(" ", pill(item.area === "editor-compilation" ? "处理后有新记录" : "处理后有新发生", "warning"));
+  if (item.compilation) status.append(" ", compilationStatus(item.compilation));
+  return status;
+}
+
 /** 总览和问题列表共用同一张表，并标记有新发生记录的问题。 */
 function issueRows(issues, checkboxFor) {
   const headers = ["问题", "所属包 / 版本", "状态", "影响项目", "记录次数", "最近记录"];
@@ -991,12 +1007,7 @@ function issueRows(issues, checkboxFor) {
   const result = table(headers, issues.map((item) => {
     const projects = button(item.projects, () => openIssueProjects(item.id), "link issue-project-count");
     projects.setAttribute("aria-label", `查看问题 #${item.id} 影响的 ${item.projects} 个项目`);
-    const title = unreadButton("issues", String(item.id), `#${item.id}  ${item.title}`, ids => openIssue(item.id, ids));
-    const status = node("span");
-    status.append(statusPill(statusNames[item.status], item.status === "closed"));
-    if (item.recurred) status.append(" ", pill(item.area === "editor-compilation" ? "处理后有新记录" : "处理后有新发生", "warning"));
-    if (item.compilation) status.append(" ", compilationStatus(item.compilation));
-    const cells = [title, issueVersion(item), status, projects,
+    const cells = [issueTitle(item), issueVersion(item), issueStatus(item), projects,
       countWithUnread("issues", String(item.id), item.occurrences), preciseStamp(item.compilation?.at ?? item.last_seen)];
     if (checkboxFor) cells.unshift(checkboxFor(item));
     return cells;
@@ -1184,7 +1195,9 @@ function projectFramework(project, lag = "") {
   const version = reportedVersion(project.framework);
   const suffix = lag && !(mixed && project.release_count === 0) ? " · " + lag : "";
   const label = node("span", (lag ? "Framework " : "") + version + suffix);
-  if (info?.observed_at) label.title = `版本取自${frameworkSources[info.source]} · ${preciseStamp(info.observed_at)}`;
+  if (info?.observed_at) {
+    label.title = `各工作区当前使用的最高版本 · 取自${frameworkSources[info.source]} · ${preciseStamp(info.observed_at)}`;
+  }
   box.append(label);
   if (mixed) {
     const more = button("存在其他版本", () => openWorkspaceVersions(project.id), "link");
@@ -1195,20 +1208,21 @@ function projectFramework(project, lag = "") {
   return box;
 }
 
-/** 只展开当前巡检已确认的工作区版本，不打开项目详情或改变未读进度。 */
+/** 展开本轮工作区版本和匿名设备分组，便于核对同一台设备上的多个工程副本。 */
 function workspaceVersionDetails(id) {
   const info = data.project_frameworks?.[id];
   if (!info?.workspaces?.length) return [node("p", "暂无可核实的工作区版本。", "empty")];
   const counts = new Map();
   for (const { framework } of info.workspaces) counts.set(framework, (counts.get(framework) || 0) + 1);
   const summary = node("p", [...counts].map(([version, count]) => `${version}（${count} 个工作区）`).join("、"));
-  const scope = node("p", "每个工作区只显示近 30 天内最后确认的版本，时间为北京时间。", "muted");
+  const scope = node("p", "每个工作区显示近 30 天内最后确认的版本。设备编号仅用于本轮对照。同一设备只要有一个工作区使用所选版本，就计为已覆盖。时间为北京时间。", "muted");
   const rows = info.workspaces.map(row => {
     const key = node("code", row.workspace.slice(0, 10));
     key.title = row.workspace;
-    return [key, node("code", row.framework), frameworkSources[row.source], preciseStamp(row.observed_at)];
+    const device = row.device_group == null ? "设备未知" : row.device_group === 0 ? "设备标识有变更" : `设备 ${row.device_group}`;
+    return [key, device, node("code", row.framework), frameworkSources[row.source], preciseStamp(row.observed_at)];
   });
-  return [summary, scope, table(["工作区", "Framework", "来源", "上报时间"], rows)];
+  return [summary, scope, table(["工作区", "设备", "Framework", "来源", "上报时间"], rows)];
 }
 
 /** 恢复浏览器历史时按项目编号重读当前汇总，避免把工作区信息写入历史。 */
@@ -1361,28 +1375,39 @@ function projectHeartbeat(card) {
   return icon;
 }
 
-/** 总览与版本健康共用工作区计数，保留真实的零覆盖和分母。 */
+/** 明确哪些工作区未进入设备统计，避免把部分已识别设备的覆盖率当作全部工作区的升级进度。 */
+function coverageExclusions(coverage) {
+  const reasons = [];
+  if (coverage?.unknown_workspaces) reasons.push(`${coverage.unknown_workspaces} 个工作区设备未知`);
+  if (coverage?.conflicting_workspaces) reasons.push(`${coverage.conflicting_workspaces} 个工作区设备标识有变更`);
+  return reasons.length ? reasons.join("，") + "，未计入" : "";
+}
+
+/** 总览与版本健康共用设备计数，保留真实的零覆盖和分母。 */
 function versionCoverageBar(current, total) {
   const bar = node("progress");
   bar.max = total;
   bar.value = current;
   bar.setAttribute("aria-label", "版本覆盖率");
-  bar.setAttribute("aria-valuetext", `近 30 天，${total} 个工作区中有 ${current} 个使用此版本`);
+  bar.setAttribute("aria-valuetext", `近 30 天，${total} 台可识别设备中有 ${current} 台使用此版本`);
   return bar;
 }
 
-/** 用「存在其他版本」同一批已去重的工作区，对照卡片显示的版本统计。 */
+/** 只展示服务端为卡片版本计算的设备覆盖率，缺少设备依据时不以工作区数替代。 */
 function projectVersionCoverage(card) {
-  const rows = data?.project_frameworks?.[card.id]?.workspaces;
+  const info = data?.project_frameworks?.[card.id];
+  const coverage = info?.coverage;
   const box = node("div", null, "project-coverage muted");
   box.append(node("span", "版本覆盖率"));
-  if (!reportedVersion(card.framework, "") || !rows?.length) {
-    box.append(node("span", null, "coverage-empty"), node("span", "暂无数据"));
+  if (!reportedVersion(card.framework, "") || info?.framework !== card.framework || coverage?.unit !== "device" || !coverage.total) {
+    box.append(node("span", "暂无设备数据"));
     return box;
   }
-  const current = rows.filter(row => row.framework === card.framework).length;
-  box.append(versionCoverageBar(current, rows.length), node("span", `${current}/${rows.length}`),
-    node("strong", `${Math.round(current / rows.length * 100)}%`));
+  const { current, total } = coverage;
+  box.append(versionCoverageBar(current, total), node("span", `${current}/${total} 台`),
+    node("strong", `${Math.round(current / total * 100)}%`));
+  const excluded = coverageExclusions(coverage);
+  if (excluded) box.append(node("small", excluded));
   return box;
 }
 
@@ -2036,10 +2061,10 @@ function diagnosisSummary(report, { expanded = new Set(), filters = new Map() } 
   return [heading, balance, rows, facts];
 }
 
-/** 只将可核对到目标版本的证据放入升级建议，工作区问题在各自页面处理。 */
+/** 版本健康与总览按设备展示覆盖率，工作区问题在各自页面处理。 */
 function versionHealthSummary(report, scope, inProject) {
   const info = report.version_health;
-  const { current, total } = info.coverage;
+  const { current, total } = info.coverage?.unit === "device" ? info.coverage : {};
   const percent = total ? Math.round(current / total * 100) : null;
   const banner = node("div", null, "version-advice");
   banner.append(pill(info.conclusion, { high:"urgent", medium:"warning", low:"info", healthy:"success" }[info.level] || "quiet"),
@@ -2057,8 +2082,11 @@ function versionHealthSummary(report, scope, inProject) {
     info.major.length ? "涉及 " + info.major.join("、") : "核对重要修复清单和本项目 P0 / P1 问题");
   metric("已知缺陷", info.issues ? `${info.issues.length} 项` : "待核实",
     info.advisory ? "另有发行包提示，需核实" : "本项目该版本的框架问题");
-  const coverage = metric("版本覆盖率", total ? percent + "%" : "暂无数据", `近 30 天 · ${current}/${total} 个工作区`);
+  const coverage = metric("版本覆盖率", total ? percent + "%" : "暂无设备数据",
+    total ? `近 30 天 · ${current}/${total} 台设备` : "近 30 天无可识别设备");
   if (total) coverage.append(versionCoverageBar(current, total));
+  const excluded = coverageExclusions(info.coverage);
+  if (excluded) coverage.append(node("small", excluded, "muted"));
   const body = node("div", null, "version-info");
   if (info.advisory) body.append(node("p", "发行包提示 · " + info.advisory, "version-notice"));
   if (info.issues?.length) {
@@ -2361,7 +2389,41 @@ async function openWorkspaceEditor(workspace, field) {
   }
 }
 
-/** 近 30 天的项目内和跨组工作区都能直接修改归属，未识别成员先绑定。 */
+/** 按首次出现的顺序分组，保留服务端按最近活动排序的工作区明细。 */
+function groupWorkspaces(rows, keyFor) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = keyFor(row);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return groups;
+}
+
+/** 每个工作区只计一次。旧响应缺少次数时不把缺失项按零计入合计。 */
+function workspaceSummary(rows, title, caption, badge) {
+  const summary = node("summary");
+  const heading = node("span", null, "workspace-heading");
+  heading.append(node("strong", title));
+  if (badge) heading.append(badge);
+  heading.append(node("span", caption, "muted"));
+  summary.append(heading);
+  for (const [label, field] of [["开发", "development_calls"], ["Play", "play_calls"],
+                                ["最近调用", "last_used"], ["最近出现", "last_seen"]]) {
+    const metric = node("span", null, "workspace-metric");
+    metric.append(node("span", label, "muted"));
+    if (field.startsWith("last_")) {
+      metric.append(tableTime(rows.reduce((last, w) => Math.max(last, w[field] || 0), 0)));
+    } else {
+      const total = rows.every(w => Number.isFinite(w[field])) ? rows.reduce((n, w) => n + w[field], 0) : null;
+      metric.append(total === null ? "—" : usageNumber.format(total));
+    }
+    summary.append(metric);
+  }
+  return summary;
+}
+
+/** 近 30 天先按成员再按设备展开。工作区仍是绑定和改绑的最小单位，跨组单列。 */
 function projectActivityPanel(path, environment = node("div")) {
   const box = node("div", "正在读取工作区和告警…");
   const calls = value => Number.isFinite(value) ? usageNumber.format(value) : "—";
@@ -2385,18 +2447,62 @@ function projectActivityPanel(path, environment = node("div")) {
     if (rows.length) result.classList.add("workspace-table");
     return result;
   };
+  // 刷新时按完整分组键保留展开状态和键盘焦点，完整设备标识仅用于内存比较。
+  let folds = new Map(), serial = 0;
+  const fold = (next, key, style, summary) => {
+    const prior = folds.get(key);
+    const section = node("details", null, style);
+    section.open = prior?.open || false;
+    section.dataset.liveKey = prior?.dataset.liveKey || `workspace-fold-${++serial}`;
+    section.append(summary);
+    next.set(key, section);
+    return section;
+  };
+  const grouped = (rows, scope, next) => {
+    if (!rows.length) return tableFor(rows);
+    const list = node("div", null, "workspace-groups");
+    // 别名可能相同或被修改。无成员编号的旧版用原署名，缺署名的只作为待认领集合。
+    const members = groupWorkspaces(rows, w => w.member_id ?? (w.reporter || null));
+    for (const [member, entries] of members) {
+      const first = entries[0];
+      // 多设备工作区的调用无法拆分。用两个独立标记区分冲突和未上报，两者都不推算设备数。
+      const devices = groupWorkspaces(entries, w => w.device_conflict ? false : w.device_id || null);
+      const known = [...devices.keys()].filter(Boolean).length;
+      const caption = [first.member_team, `${entries.length} 个工作区`];
+      if (known) caption.push(`已识别 ${known} 台设备`);
+      for (const [key, label] of [[null, "设备未知"], [false, "设备标识有变更"]]) {
+        if (devices.has(key)) caption.push(devices.size === 1 ? label : `${devices.get(key).length} 个工作区${label}`);
+      }
+      const group = fold(next, JSON.stringify([scope, member]), "workspace-member",
+        workspaceSummary(entries, member === null ? "待认领工作区" : memberLabel(first), caption.filter(Boolean).join(" · "),
+          member === null ? null : pill(...(badges[first.classification] || ["未知", "quiet"]))));
+      for (const [device, workspaces] of devices) {
+        const systems = [...new Set(workspaces.map(w => operatingSystemNames[w.os]).filter(Boolean))];
+        const title = device ? `设备 ${device.slice(0, 8)}` : device === false ? "设备标识有变更" : "设备未知";
+        const detail = [...systems, `${workspaces.length} 个工作区`].join(" · ");
+        const item = fold(next, JSON.stringify([scope, member, device]), "workspace-device",
+          workspaceSummary(workspaces, title, detail));
+        item.append(tableFor(workspaces));
+        group.append(item);
+      }
+      list.append(group);
+    }
+    return list;
+  };
   let run = 0;
   box.refreshActivity = async () => {
     const current = ++run;
     const { workspaces, alerts } = await request(path + "/activity");
     if (current !== run || !box.isConnected) return;
+    const next = new Map();
     replaceResults(box, panel("成员与工作区 · 近 30 天",
-      node("p", "按工作区当前归属汇总。待认领计入项目，跨组单列。无法逐次确认操作人。", "muted"),
-      environment, tableFor(workspaces.filter(w => w.classification !== "cross-group"))),
-      panel("跨组访问 · 近 30 天", tableFor(workspaces.filter(w => w.classification === "cross-group"))),
+      node("p", "展开成员和设备可查看或改绑工作区。按工作区当前归属统计，无法逐次确认操作人。待认领计入项目，跨组单列。", "muted"),
+      environment, grouped(workspaces.filter(w => w.classification !== "cross-group"), "project", next)),
+      panel("跨组访问 · 近 30 天", grouped(workspaces.filter(w => w.classification === "cross-group"), "cross", next)),
       panel("告警记录", table(["规则", "级别", "状态", "最近变化", "记录"], alerts.map(a =>
         [a.title, severityNames[a.severity], alertGroups[a.group], stamp(a.updated_at),
           button("时间线", () => openAlertTimeline(a), "link")]))));
+    folds = next;
   };
   void box.refreshActivity().catch(error => { if (run === 1) box.textContent = error.message; });
   return box;
@@ -3937,7 +4043,11 @@ function selectableIssueRows(items, onSaved, selectLabel = "全选本页") {
   const edit = button("批量处理", () => {
     const issues = targets();
     const editor = issueForm(null, data.assignees, async (changes, form) => {
+      const ids = issues.flatMap(({ id }) => unreadRows.issues?.get(String(id)) || []);
+      const receipt = detailReceipt("issues", null, ids);
       const result = await request("/api/maintainer/issues/batch", { action: "update", issues, changes });
+      if (!receipt.current()) return;
+      receipt.confirm();
       if (form.isConnected && byId("details").open) byId("details").close();
       onSaved(`已处理 ${result.count} 个问题。`);
     });
@@ -3949,8 +4059,11 @@ function selectableIssueRows(items, onSaved, selectLabel = "全选本页") {
     deleting = true;
     sync();
     showError(error, "");
+    const ids = issues.flatMap(({ id }) => unreadRows.issues?.get(String(id)) || []);
+    const receipt = detailReceipt("issues", null, ids);
     try {
       const result = await request("/api/maintainer/issues/batch", { action: "delete", issues });
+      if (receipt.current()) receipt.confirm();
       onSaved(`已删除 ${result.count} 个问题。`);
     } catch (failure) {
       showError(error, failure.message);
@@ -3997,6 +4110,15 @@ function selectableIssueRows(items, onSaved, selectLabel = "全选本页") {
   return wrapper;
 }
 
+/** 最近历史按问题展示最后一次处理，只提供详情入口，不参与上方的批量选择。 */
+function recentIssueRows(issues) {
+  if (!issues.length) return node("p", "暂无符合条件的已处理问题", "empty");
+  return table(["问题", "处理记录", "状态", "处理人", "处理时间"], issues.map(item => [
+    issueTitle(item), node("span", item.note || "—", "recent-issue-note"), issueStatus(item),
+    item.actor, preciseStamp(item.handled_at),
+  ]));
+}
+
 /** 将筛选条件和排序一起交给服务端查询问题。 */
 function issuesPage() {
   const fields = node("div", null, "issue-filter-fields");
@@ -4009,19 +4131,45 @@ function issuesPage() {
   const receipt = node("p", "", "muted");
   receipt.hidden = true;
   receipt.setAttribute("role", "status");
+  const scope = () => ({ q: filters.search.trim(), project: filters.issueProject });
+  const recent = node("div", null, "recent-issues");
+  let recentTimer, recentRun = 0;
+
+  /** 历史单独处理失败与过期响应，重试不重置主列表的勾选。 */
+  function paintRecent({ background = false, delay = 0 } = {}) {
+    const run = ++recentRun;
+    clearTimeout(recentTimer);
+    if (!background) recent.replaceChildren(node("p", "正在读取最近历史…", "empty"));
+    recentTimer = setTimeout(async () => {
+      if (!recent.isConnected) return;
+      try {
+        const result = await request(`/api/maintainer/issues/recent?${new URLSearchParams(scope())}`);
+        if (run === recentRun && recent.isConnected) replaceResults(recent, recentIssueRows(result.issues));
+      } catch (error) {
+        if (run !== recentRun || !recent.isConnected) return;
+        recent.replaceChildren(node("p", error.message, "error"), button("重试", () => paintRecent()));
+      }
+    }, delay);
+  }
+
+  /** 只有范围、数据或处理结果变化时才同时刷新两张表。 */
+  function paintScope(options) {
+    list.paint(options);
+    paintRecent(options);
+  }
+
   const list = paginatedList("issues", "问题", 50, (page, size) => remoteListPage("issues", {
-    group: filters.issueGroup,
-    sort: filters.issueSort, q: filters.search.trim(), project: filters.issueProject, status: filters.status,
+    ...scope(), group: filters.issueGroup, sort: filters.issueSort, status: filters.status,
     include_recurred: filters.status === "open" && filters.includeRecurred ? "1" : "0",
   }, page, size, unreadOnly.has("issues")), items => selectableIssueRows(items, message => {
     if (!receipt.isConnected) return;
     receipt.textContent = message;
     receipt.hidden = false;
-    list.paint();
+    paintScope();
   }));
   input.addEventListener("input", () => {
     filters.search = input.value;
-    list.paint({ reset: true, delay: 180 });
+    paintScope({ reset: true, delay: 180 });
   });
   search.append(input);
   const applyFilters = () => list.paint({ reset: true });
@@ -4035,7 +4183,7 @@ function issuesPage() {
     filters.includeRecurred = include.checked;
     applyFilters();
   });
-  const project = filter("issueProject", "项目", [], applyFilters);
+  const project = filter("issueProject", "项目", [], () => paintScope({ reset: true }));
   fields.append(search, project,
     filter("status", "状态", [["", "全部"], ...Object.entries(statusNames)], () => {
       include.checked = filters.includeRecurred = false;
@@ -4054,11 +4202,11 @@ function issuesPage() {
       resetListPage("issues");
     }
     project.syncOptions([["", "全部项目"], ...choices], filters.issueProject);
-    list.paint(options);
+    paintScope(options);
   };
   const box = panel(null, fields, options, receipt, list.element);
   box.classList.add("issues-panel");
-  return box;
+  return [box, panel("最近历史", recent)];
 }
 
 function usageReporter(record, snapshotAt = record.snapshot_at) {
@@ -5035,11 +5183,16 @@ function updateDiskSummary(summary) {
   replaceResults(summary, ...children);
 }
 
+function capacityAlertCount(monitor) {
+  return monitor.alerts.length + Number(Boolean(monitor.read_error));
+}
+
 function acceptDiskStatus(stats) {
   disk.stats = stats;
-  disk.monitor = stats.capacity_monitor;
   disk.updated = Date.now() / 1000;
-  updateCapacityBadge((disk.monitor?.alerts.length || 0) + Number(Boolean(disk.monitor?.read_error)));
+  if (!stats.capacity_monitor) return;
+  disk.monitor = stats.capacity_monitor;
+  updateCapacityBadge(capacityAlertCount(disk.monitor));
 }
 
 /** 磁盘操作只更新设置页的本区，保留凭据输入和一次性显示的凭据。 */
@@ -5161,8 +5314,7 @@ async function previewDisk(scope) {
     const preview = await request(diskCleanupPath + "/preview", { scope });
     if (!content.isConnected) return;
     if (preview.scope !== scope || !preview.token) throw new Error("未取得所选范围的清理预览，请重新预览。");
-    disk.stats = preview;
-    disk.updated = Date.now() / 1000;
+    acceptDiskStatus(preview);
     confirmDisk(preview, content);
   } catch (error) {
     if (content.isConnected) disk.error = error.message;
@@ -5200,8 +5352,7 @@ function confirmDisk(preview, content) {
       if (disk !== owner) return;
       disk.receipt = result;
       disk.lastScope = scope;
-      disk.stats = result.after;
-      disk.updated = Date.now() / 1000;
+      acceptDiskStatus(result.after);
     } catch (error) {
       if (disk === owner) disk.error = `${error.message}。请刷新磁盘占用，重新预览后再操作。`;
     } finally {
@@ -5264,6 +5415,7 @@ function needsUpdate(latest, changed) {
 /** 仅首次打开栏目需要挂载。手动刷新与轮询共享已有视图。 */
 async function refresh(refreshPage = false) {
   if (!session || (!refreshPage && (refreshing || document.hidden))) return;
+  const previousMonitor = disk.monitor;
   if (view === "settings" && !refreshPage) void loadDisk(true);
   const run = ++loadCounter;
   refreshing = true;
@@ -5287,6 +5439,10 @@ async function refresh(refreshPage = false) {
     latest.activity.sections = { ...oldActivity?.sections, ...changed };
     if (!changed.projects) latest.activity.project_changes = oldActivity?.project_changes || {};
     data = page ? latest : { ...data, ...latest };
+    // 同轮磁盘请求可能先返回，不能用采样前的计数重新点亮告警。
+    if (view === "settings" && disk.monitor && disk.monitor !== previousMonitor) {
+      data.capacity_alert_count = capacityAlertCount(disk.monitor);
+    }
     updateCapacityBadge(data.capacity_alert_count);
     if (page || Object.keys(changed).length || latest.activity.latest !== oldActivity?.latest) {
       updateUnread({ sidebarOnly: !page });
@@ -5358,7 +5514,7 @@ function recordActions(path, message, { screenProject, restore, label = "删除"
   error.hidden = true;
   error.setAttribute("role", "alert");
   const remove = button(label, () => {
-    if (!window.confirm(message)) return;
+    if (!window.confirm(typeof message === "function" ? message() : message)) return;
     return submit(() => request(path, undefined, "DELETE"));
   }, "danger");
   if (ariaLabel) remove.setAttribute("aria-label", ariaLabel);
@@ -6331,6 +6487,16 @@ function projectImplementationFields(changes) {
   return new Set([...changes.values()].flatMap((change) => change.fields).filter(field => field !== "coordinate"));
 }
 
+/** 当前包名按平台来自新版心跳，旧项目只标注最近一份快照的现场值。 */
+function paintProjectPackages(target, result) {
+  const identifiers = result.application_identifiers;
+  const snapshot = result.snapshots?.[0]?.data?.application_identifiers;
+  if (identifiers) target.replaceChildren(gamePackageNames(identifiers));
+  else if (snapshot) target.replaceChildren(gamePackageNames(snapshot), "（最近快照）");
+  else target.replaceChildren("暂未采集");
+}
+
+/** 更新已打开项目的基本信息和变化提示，保留阅读位置。 */
 function paintProjectChanges(current, result) {
   // 详情可能比列表更新，只同步该项目的配置单元格，保留列表分页和阅读位置。
   if ((view === "overview" || view === "projects") && Array.isArray(result.configured_tools) &&
@@ -6344,6 +6510,7 @@ function paintProjectChanges(current, result) {
     }
   }
   const changes = [...current.changes.values()];
+  paintProjectPackages(current.packageField, result);
   current.hookField.textContent = preciseStamp(result.hook_activity?.[0]?.last_run);
   current.hookField.title = "汇总项目下各工作区的独立运行上报，每个工作区每小时最多一次。逐项执行时间请展开项目快照。";
   markProjectChange(current.basics.querySelector('[data-project-change="hook"]'),
@@ -6397,8 +6564,12 @@ async function refreshProjectDetail() {
     }
     paintProjectChanges(current, result);
     current.snapshots.paint({ background: true, live: true });
-    if (current.team !== result.project.team) current.teamField.replaceChildren(teamControl(result.project, true));
-    current.team = result.project.team;
+    // 详情下的协作记录、屏蔽和删除确认都持有原对象，保留引用并同步工程现名。
+    if (current.project.name !== result.project.name) byId("detail-title").textContent = result.project.name;
+    if (current.project.team !== result.project.team || current.project.name !== result.project.name) {
+      Object.assign(current.project, result.project);
+      current.teamField.replaceChildren(teamControl(current.project, true));
+    }
     current.revision = revision;
     current.nextExpiry = projectDetailExpiry(result);
   } catch (failure) {
@@ -6435,6 +6606,7 @@ async function openProject(id, receiptIds, section = 0, initialVersion = "") {
     const changedFields = projectImplementationFields(changes);
     const snapshots = projectSnapshotList(id, path, changes);
     const teamField = node("span");
+    const packageField = node("span");
     const hookField = node("span");
     const hookChecks = node("div");
     const environment = node("div");
@@ -6450,12 +6622,13 @@ async function openProject(id, receiptIds, section = 0, initialVersion = "") {
       render(hookChecks, ["hook-trust"]);
     };
     const current = {
-      id, path, revision, team: result.project.team, nextExpiry: projectDetailExpiry(result),
+      id, path, revision, project: result.project, packageField, nextExpiry: projectDetailExpiry(result),
       changes, implementationChanges: changedFields, implementation: implementationPanel(result, changedFields),
       rankings: projectUsageBoard(result), patrolAt: data.patrol_at,
       diagnosis: diagnosisPanel([result.project], id, distribute, initialVersion), activity: projectActivityPanel(path, environment),
       snapshots, snapshotSection: panel("项目快照", hookChecks, snapshots.element), teamField, hookField,
-      basics: fields([["标识", id, "registration"], ["团队", teamField], ["最近钩子独立上报", hookField, "hook"]]),
+      basics: fields([["标识", id, "registration"], ["团队", teamField], ["游戏包名", packageField],
+                      ["最近钩子独立上报", hookField, "hook"]]),
       evidence: implementationEvidence(result),
     };
     teamField.append(teamControl(result.project, true));
@@ -6495,7 +6668,7 @@ async function openProject(id, receiptIds, section = 0, initialVersion = "") {
       profile, diagnosis, activity, current.rankings,
       current.implementation,
       current.snapshotSection,
-      recordActions(path, projectDeletionMessage(result.project.name, id), { screenProject: result.project }),
+      recordActions(path, () => projectDeletionMessage(result.project.name, id), { screenProject: result.project }),
     ], { ...options, navigation });
     projectLive = current;
     current.snapshots.paint();

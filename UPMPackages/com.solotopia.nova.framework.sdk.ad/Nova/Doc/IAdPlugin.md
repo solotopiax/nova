@@ -128,17 +128,17 @@ if (Nova.SDK.TryGet<IAdPlugin>(out var ad) && ad.TryGetCountryCode(out string co
 
 广告隐私授权状态是同步缓存值。多渠道场景按配置顺序采用第一个已经取得明确决定的渠道：`IsUserConsentSet()` 为 `false` 表示尚未设置或渠道不支持查询；只有它为 `true` 时，`HasUserConsent()` 的 `false` 才表示明确拒绝。
 
-业务启动页应先等待 `Nova.SDK.InitializeTask`，再等待 `WaitForPrivacyFlowAsync(ct)`。MAX 会结算其隐私流程，独立 AdMob 暂不执行 UMP，立即完成。需要授权状态时另查 `IsUserConsentSet()`，需要广告时按格式查询 Ready。自定义渠道须处理正常结束、取消和释放。持续轮询授权状态可能让未展示弹窗的用户一直等待。
+需要等待授权界面结束时，先等待 `Nova.SDK.InitializeTask`。启用 Nova 广告隐私的项目通过 `WaitForPrivacyFlowAsync(ct)` 等待共享流程首次结束。授权在插件初始化时自动开始，首页无需接管启动。使用 MAX 原厂模式时，由渠道处理隐私等待。广告请求资格由插件同步给渠道，播放前按广告格式查询就绪状态。
 
 ```csharp
+// 启用自管广告隐私时，按需等待插件自动发起的首轮流程。
 await Nova.SDK.InitializeTask;
 if (Nova.SDK.TryGet<IAdPlugin>(out IAdPlugin adPlugin))
 {
     await adPlugin.WaitForPrivacyFlowAsync(ct);
 }
 
-// 游戏内容加载与隐私流程都完成后再进入业务场景。
-EnterGame();
+// 此时首轮授权流程已结束，广告素材仍可能在加载中。
 ```
 
 ---

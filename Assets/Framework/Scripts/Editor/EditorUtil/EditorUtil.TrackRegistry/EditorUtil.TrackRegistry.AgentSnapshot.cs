@@ -15,7 +15,6 @@ using System.Linq;
 using System.Threading;
 using System.Xml.Linq;
 using NovaFramework.Runtime;
-using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace NovaFramework.Editor
 {
@@ -61,8 +60,15 @@ namespace NovaFramework.Editor
             /// <summary>复用汇总器真实扫描规则，冻结所有工作簿、meta、包清单和解析元数据；不写任何文件。</summary>
             internal static AgentRegistrySnapshot CaptureAgentSnapshot(string projectRoot, CancellationToken token)
             {
+                return CaptureAgentSnapshot(projectRoot, token, ReadRegisteredPackages(projectRoot));
+            }
+
+            /// <summary>按同一批注册记录冻结来源与清单；先解析文件路径，再按实际身份去重。</summary>
+            internal static AgentRegistrySnapshot CaptureAgentSnapshot(string projectRoot, CancellationToken token,
+                IEnumerable<AgentPackageState> registrations)
+            {
                 string root = IOPath.GetFullPath(projectRoot).TrimEnd(IOPath.DirectorySeparatorChar, IOPath.AltDirectorySeparatorChar);
-                TrackWorkbookScanContext context = CreateScanContext(root);
+                TrackWorkbookScanContext context = CreateScanContext(root, registrations);
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var paths = new List<string>();
                 foreach (TrackWorkbookScanRule rule in s_WorkbookScanRules)
@@ -72,26 +78,19 @@ namespace NovaFramework.Editor
                     if (TryRegisterWorkbookPath(seen, path)) paths.Add(NormalizeWorkbookPath(path));
                 }
                 if (paths.Count == 0) throw new InvalidOperationException("未找到正式 Tracks 登记源。");
-                AgentPackageState[] packages = IsCurrentUnityProject(root)
-                    ? PackageInfo.GetAllRegisteredPackages().OrderBy(p => p.name, StringComparer.Ordinal).Select(p => new AgentPackageState
-                    {
-                        name = p.name ?? "", version = p.version ?? "", assetPath = p.assetPath ?? "",
-                        resolvedPath = string.IsNullOrEmpty(p.resolvedPath) ? "" : IOPath.GetFullPath(p.resolvedPath).Replace('\\', '/'),
-                        source = p.source.ToString(),
-                    }).ToArray()
-                    : Array.Empty<AgentPackageState>();
                 var metadata = new List<string>
                 {
                     IOPath.Combine(root, "Packages/manifest.json"), IOPath.Combine(root, "Packages/packages-lock.json"),
                 };
                 metadata.AddRange(paths.Select(p => p + ".meta"));
                 metadata.AddRange(context.UpmPackageRoots.Concat(context.PackageRoots)
-                    .Distinct(StringComparer.Ordinal).Select(p => IOPath.Combine(p, "package.json")));
+                    .Select(p => IOPath.Combine(p, "package.json")));
                 return new AgentRegistrySnapshot
                 {
-                    projectRootHash = GenerateActionCommon.ComputeTextHash(root), registeredPackages = packages,
+                    projectRootHash = GenerateActionCommon.ComputeTextHash(root), registeredPackages = context.RegisteredPackages,
                     sources = paths.Select(p => CaptureAgentFile(p, token)).ToArray(),
-                    metadata = metadata.Distinct(StringComparer.Ordinal).Select(p => CaptureAgentFile(p, token)).ToArray(),
+                    metadata = metadata.Select(p => IOPath.GetFullPath(p).Replace('\\', '/')).Distinct(s_PackagePathComparer)
+                        .Select(p => CaptureAgentFile(p, token)).ToArray(),
                 };
             }
 

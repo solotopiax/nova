@@ -2,7 +2,7 @@
 
 > 首次接入 Nova、接手陌生项目或开始场景/资源/构建任务，先读 [Nova Agent 快速入口](START_HERE.md)。
 >
-> 对于当前 Skills 已覆盖的 Nova 日常项目任务，直接用自然语言说明目标、范围和约束。安装或升级 Nova 后首次打开 Unity，包内全部 Nova Project Skills 会自动投影到项目 `.agents/skills/` 供 Agent 发现，不需要执行 `sync` 或手工复制；当前 44 项能力、渐进式披露与 Action Adapter 边界见 [Nova Project Skills](../Agents/INDEX.md)，消费者 Git 边界见 [START_HERE.md](START_HERE.md)。
+> 对于当前 Skills 已覆盖的 Nova 日常项目任务，直接用自然语言说明目标、范围和约束。安装或升级 Nova 后首次打开 Unity，默认按完整目录向项目 `.agents/skills/` 同步入口，不需要执行 `sync` 或手工复制。参加职责选择预览的工程按已应用的选择核对。当前 44 项能力、渐进式披露与 Action Adapter 边界见 [Nova Project Skills](../Agents/INDEX.md)，本机检查、会话复核和消费者 Git 边界见 [START_HERE.md](START_HERE.md)。
 >
 > 架构总览、设计规范、陷阱说明见 [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -29,6 +29,8 @@
 | **新增业务 UI 界面**（UIView 子类） | [UIComponent.md · 泛型 Open API + 注册表](Runtime/Modules/UI/UIComponent.md) → [UIView.md · UIView 继承模板](Runtime/Modules/UI/Definitions/UIView.md) → [UIManager.md · OpenUIView 流程](Runtime/Modules/UI/UIManager/UIManager.md) |
 | **新增全局事件** | [EventManager.md · EventData模板 + 订阅/发布](Runtime/Modules/Event/EventManager.md) |
 | **新增 Runtime 模块**（Component + Manager） | [Runtime.md · 模块导航](Runtime/Runtime.md) → [FrameworkComponent.md](Runtime/Modules/FrameworkComponent.md) → [FrameworkManager.md · 三层继承规范](Runtime/Modules/FrameworkManager.md) |
+| **读取网络出口国家码、排查启动时国家未知** | [Nova.Network.CountryCode · Cloudflare Trace、业务响应头优先级与验收](Runtime/Modules/Network/NetworkComponent.md#读取本次运行的国家码) |
+| **读取应用构建号、查询系统广告追踪状态（含 iOS ATT）** | [NativeComponent · 只读查询与广告标识获取条件](Runtime/Modules/Native/NativeComponent.md#读取应用构建号和广告追踪状态) |
 | **读取手机地区、时区、SIM 或 VPN，查询指定外部应用，立即取广告国家码** | [NativeComponent · 按来源选择、平台结果与配置](Runtime/Modules/Native/NativeComponent.md#读取手机地区时区和外部应用) |
 | **查询 / 请求系统通知权限或应用内评价**（Native） | [NativeComponent.md · 显式请求、状态与平台边界](Runtime/Modules/Native/NativeComponent.md) → [NativeManager.md · Android / iOS 分发与并发语义](Runtime/Modules/Native/Managers/Implements/NativeManager.md) |
 | **新增 Inspector 面板** | [Editor.md · 开发规范](Editor/Editor.md) → [BaseComponentInspector.md · 子类模板](Editor/Inspectors/BaseComponentInspector.md) |
@@ -40,6 +42,7 @@
 | **大版本检查 / APP 强更** | [AppComponent.md · CheckAsync+推荐放弃记录+DownloadAsync+OpenStoreAsync](Runtime/Modules/App/AppComponent.md) → [AppManagerConfig.md · 超时+下载路由+规则](Runtime/Modules/App/Definitions/AppManagerConfig.md) |
 | **加载运行时配置（AB 加载 ConfigRuntimeSO）** | [ConfigComponent.md](Runtime/Modules/Config/ConfigComponent.md) → [ConfigManager.md · AB加载+解析+PluginConfig索引](Runtime/Modules/Config/ConfigManager.md) |
 | **加载 Excel/CSV 表格数据（Luban Project）** | [TableManager.md · 多 Binding 加载](Runtime/Modules/Table/TableManager.md) → [TableComponentInspector.md · 多 Project 与导出描述](Editor/Inspectors/TableComponentInspector/TableComponentInspector.md) → [EditorUtil.Table.Exporter.md · 多导出描述透传](Editor/EditorUtil/EditorUtil.Table/EditorUtil.Table.Exporter.md) |
+| **从运营物料填充 ConfigMaster** | [用自然语言同步线上配置](../Agents/Skills/nova-project-configure-runtime/SKILL.md#线上物料) · [获取双服物料、预览差异并确认导入](Editor/Windows/ConfigWindow.md#从运营物料导入) · [接口、完整回包示例及联调验收](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.MaterialService.md) · [Materials 脚本分工与规则位置](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.MaterialService.md#实现定位) |
 | **编辑 Config SO / 导出 ConfigRuntime**（ConfigWindow 流程） | [ConfigWindow.md · 可选编辑平台+Active BuildTarget 导出门禁](Editor/Windows/ConfigWindow.md) → [ConfigMasterSO.md · Editor 设计态数据](Editor/Config/ConfigMasterSO.md) → [SchemaGuard.md · 当前结构版本保护](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.SchemaGuard.md) → [ConfigRuntimeSO.md · Runtime 快照](Runtime/Modules/Config/ConfigRuntimeSO.md) → [EditorUtil.Config.Exporter.md](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.Exporter.md) → [EditorUtil.Config.WorkspaceActive.md · 激活 Master 锚点](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.WorkspaceActive.md) → [EditorUtil.Config.YooAssetInjector.md · YooAsset 注入](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.YooAssetInjector.md) |
 | **配置资源加解密 / 密钥轮换** | [资源加解密 · 方案、缓存与发布文件、客户端密钥](Runtime/Modules/Asset/ResourceEncryption.md) → [ConfigWindow · 密钥配置与源码导出](Editor/Windows/ConfigWindow.md#资源加解密配置) → [Pipify · 与 Bundle Builder 同源的构建字段](Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md#bundle-加解密字段) |
 | **Config 面板按平台/渠道/模式分别配置**（per-panel 可勾选维度） | [PanelDimensionMask.md · Editor 掩码三轴+IsGlobal](Editor/Config/Definitions/PanelDimensionMask.md) → [EditorUtil.Config.DimensionProjector.md · 维度切换、广播与保存归一](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DimensionProjector.md) → [EditorUtil.Config.DimensionalResolver.md · 只读取数+回落逻辑](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DimensionalResolver.md) |
@@ -50,8 +53,10 @@
 | **检查 UPM 包是否有新版本（自动提醒 / 手动打开）** | [EditorUtil.CheckUpdate.md · 版本检查工具](Editor/EditorUtil/EditorUtil.CheckUpdate/EditorUtil.CheckUpdate.md) → [CheckUpdateWindow.md · 更新提示窗口](Editor/Windows/CheckUpdateWindow.md) |
 | **升级后强制确认重要内容（CHANGELOG Important / 单包与批量 / 本地已读）** | [EditorUtil.ImportantUpdates.md](Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) → [ImportantUpdatesWindow.md](Editor/Windows/ImportantUpdatesWindow.md) |
 | **安装或升级后自动补齐 AI 开发工具** | [Nova Skills 与 AI 工具链安装](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)包含自动安装、绑定、重检和连接说明。新项目接着做[入口场景交接](Onboarding/PROJECT_STRUCTURE.md#首装后的入口场景交接)。 |
+| **技能同步中断，备份或暂存文件已变化** | [核对中断现场并恢复](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#同步中断后如何恢复)。先保留人工改动和日志，再区分占锁、冲突和可续做的事务。 |
 | **查看制作方法使用情况、登记专业评审和交付** | [制作观测授权与范围](Onboarding/NOVA_ISSUES.md#制作体系能力使用观测) → [按已有任务确认制作交付](Onboarding/STUDIO_TASK.md)。 |
 | **自动反馈项目中的 Nova 问题** | [Nova 问题自动反馈](Onboarding/NOVA_ISSUES.md)说明 Codex 任务开始时的审查检查、Editor 的发现入口及本地补发。 |
+| **同一成员有多个工作区，或立项后改了项目名和包名** | [按设备查看工作区与同步工程信息](Onboarding/NOVA_ISSUES.md#按设备查看工作区与同步工程信息) |
 | **查看问题影响哪些项目、哪些工作区仍需升级** | [核对受影响项目和修复版本](Onboarding/NOVA_ISSUES.md#核对受影响项目和修复版本) |
 | **进入 Play 或重新编译时卡在 Reloading Domain** | [保留现场、判断是否与自动反馈有关并复验](Onboarding/NOVA_ISSUES.md#进入-play-或重新编译时卡在-reloading-domain) |
 | **Inspector GUI 绘制工具** | [EditorUtil.Draw.md · 全方法签名](Editor/EditorUtil/EditorUtil.Draw/EditorUtil.Draw.md) |
@@ -76,7 +81,7 @@
 | **Alibaba Cloud OSS Runtime 上传/下载** | Alibaba Cloud OSS C# SDK v2 包文档（包 `com.solotopia.alibabacloud.oss`，包内 [按包定位：Nova/Docs/INDEX.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） |
 | **编辑器 CDN 部署与缓存清理** | [ConfigWindow.md · CDN 内容分发网络部署](Editor/Windows/ConfigWindow.md) → [EditorUtil.CDN.md · OSS 上传+Cloudflare 清理传输引擎](Editor/EditorUtil/EditorUtil.CDN/EditorUtil.CDN.md) → [ConfigMasterSO.md · Editor-only 配置](Editor/Config/ConfigMasterSO.md) → [CDNEditorConfigs.md · 12 字段定义](Editor/Config/Definitions/CDNEditorConfigs.md) → Alibaba Cloud OSS C# SDK v2 包文档（包 `com.solotopia.alibabacloud.oss`，包内 [按包定位：Nova/Docs/INDEX.md](Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)） |
 | **WebSocket 长连接（认证/心跳/重连）** | [NetworkComponent.md · ConnectServer/SendMessage](Runtime/Modules/Network/NetworkComponent.md) → [WebSocketManager.md · 状态机+协程链](Runtime/Modules/Network/WebSocketManager/WebSocketManager.md) |
-| **NetCmd URL 路由配置（Host+Path）** | [NetworkManager.md · Luban 加载+URL 路由算法](Runtime/Modules/Network/NetworkManager/NetworkManager.md) → [NetworkSettings.md · HostKeySettings/NetCmdSettings](Runtime/Modules/Network/Definitions/NetworkSettings.md) |
+| **NetCmd URL 路由配置（区域域名、多个备用与 Path）** | [NetworkManager.md · Luban 加载+URL 路由算法](Runtime/Modules/Network/NetworkManager/NetworkManager.md) → [NetworkSettings.md · HostKeySettings/NetCmdSettings](Runtime/Modules/Network/Definitions/NetworkSettings.md) |
 | **随 SDK 安装、卸载更新内置网络指令，保留项目修改** | [Network Inspector · 使用内置网络指令](Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#使用内置网络指令) |
 | **把旧项目已有的包指令移入内置表** | [Network Inspector · 迁移预览、备份及项目改值](Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#迁移旧项目的网络指令) |
 | **新增 SDK 插件**（UPM 拔插式） | [SDK/INDEX.md · 模块入口与目录导航](Runtime/Modules/SDK/INDEX.md) → [ARCHITECTURE.md · 当前结构与分层](Runtime/Modules/SDK/ARCHITECTURE.md) → [Definitions/SDKPluginBase.md · 纯C#抽象基类+模板方法](Runtime/Modules/SDK/Definitions/SDKPluginBase.md) → [SDKComponent.md · InitializeAsync+使用示例](Runtime/Modules/SDK/SDKComponent.md) → [Definitions/ISDKPlugin.md · 接口契约](Runtime/Modules/SDK/Definitions/ISDKPlugin.md) |
@@ -194,7 +199,7 @@
 | [AssetManagerConfig.md](Runtime/Modules/Asset/AssetManager/Definitions/AssetManagerConfig.md) | Asset Manager 配置类（运行模式、热更总开关、启动白名单、主备 URL、超时与并发） |
 | [AssetDownloader.md](Runtime/Modules/Asset/AssetManager/Definitions/AssetDownloader.md) | IAssetDownloader 实现（YooAsset ResourceDownloaderOperation 包装） |
 | [AssetDownloadUrlPolicy.md](Runtime/Modules/Asset/AssetManager/Definitions/AssetDownloadUrlPolicy.md) | YooAsset 候选 URL 轮换策略（传输失败与内容校验失败统一推进且去重） |
-| [AssetRemoteService.md](Runtime/Modules/Asset/AssetManager/Definitions/AssetRemoteService.md) | YooAsset 远端寻址服务（常规主备 + 白名单 metadata-only 路由 + 占位符替换） |
+| [AssetRemoteService.md](Runtime/Modules/Asset/AssetManager/Definitions/AssetRemoteService.md) | YooAsset 远端寻址服务（多个备用地址、白名单元数据路由与占位符替换） |
 | [WebGLAssetStrategies.md](Runtime/Modules/Asset/WebGLAssetStrategies.md) | WebGL 首包布局、三种资源策略、微信原生预下载与平台缓存边界 |
 | [WebGLAssetStrategy.md](Runtime/Modules/Asset/Definitions/WebGLAssetStrategy.md) | WebGL 启动资源策略枚举（TagsOnLaunch / OnDemand / AllOnLaunch） |
 | [IAssetWarmupGroup.md](Runtime/Modules/Asset/AssetManager/Interfaces/IAssetWarmupGroup.md) | 有明确 Handle 所有权的 Bundle 批量预热接口 |
@@ -332,7 +337,7 @@
 
 | 文档 | 说明 |
 |------|------|
-| [NetworkComponent.md](Runtime/Modules/Network/NetworkComponent.md) | 网络 Component（标准 SendProtoAsync 门面及 Http / Network / WebSocket 三管理器入口） |
+| [NetworkComponent.md](Runtime/Modules/Network/NetworkComponent.md) | 网络 Component（启动查询与业务响应国家码 CountryCode、标准 SendProtoAsync 门面及 Http / Network / WebSocket 三管理器入口） |
 | [NetworkSettings.md](Runtime/Modules/Network/Definitions/NetworkSettings.md) | 网络设置：HostKeySettings（HostKeyUnits 单套列表）/ NetCmdSettings（NetCmdUnits 单套列表），实现 IDataTableSettings |
 | [ProtoSettings.md](Runtime/Modules/Network/Definitions/ProtoSettings.md) | Protobuf 编辑器设置：ProtoSourceDirPath + ProtoUnits 列表（SourcePath / CSharpExportPath），仅 Editor 工具链使用 |
 | [HttpSettings.md](Runtime/Modules/Network/Definitions/HttpSettings.md) | HTTP 管理器配置 |
@@ -528,7 +533,7 @@
 | [EditorUtil.Excel.md](Editor/EditorUtil/EditorUtil.Excel/EditorUtil.Excel.md) | ExcelDataReader 读取工作簿与派生 CSV 写入；不编辑权威 xlsx 源表 |
 | [EditorUtil.Environment.md](Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.md) | 编辑器环境检测与统一刷新；新增检测通过标记自动接入 Config 激活刷新 |
 | [EditorUtil.Environment.Python3.md](Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.Python3.md) | Python3 运行环境多路径探测检查器（5 策略：ExplicitPath/PATH/PyLauncher/Where/PythonFallback；SessionState 缓存；33 候选路径） |
-| [EditorUtil.Environment.LubanChecker.md](Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md) | Luban 运行环境检查器（dotnet-sdk 路径/版本≥8.0/Luban.dll 检测，SessionState 缓存；由 Pipeline 和 ConfigWindow 调用） |
+| [EditorUtil.Environment.LubanChecker.md](Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md) | 导表环境检测，核对实际 dotnet 宿主、SDK 版本、工具文件及 Luban 启动结果 |
 | [EditorUtil.Luban.Pipeline.md](Editor/EditorUtil/EditorUtil.Luban/EditorUtil.Luban.Pipeline.md) | 非 Table 专用模块的 Unit/SchemaManifest Luban 导出流水线 |
 | [EditorUtil.Luban.CliRunner.md](Editor/EditorUtil/EditorUtil.Luban/EditorUtil.Luban.CliRunner.md) | Luban CLI 外部进程调用器（代码生成/数据导出/protobuf3 schema 生成） |
 | [EditorUtil.Proto.CliRunner.md](Editor/EditorUtil/EditorUtil.Proto/EditorUtil.Proto.CliRunner.md) | protoc CLI 外部进程调用器（Mac + Win 跨平台，Luban→protoc 闭环管线） |
@@ -547,7 +552,7 @@
 | [EditorUtil.Pipify.md](Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.md) | [PipifyStep] 反射注册 Step + Batch 可视化配置 + UI/CLI 双入口的自动化流水线 |
 | [EditorUtil.SpriteAtlasGeneration.md](Editor/EditorUtil/EditorUtil.SpriteAtlasGeneration.md) | 可选的目录图集预演、增量生成和恢复；原流程不自动启用 |
 | [EditorUtil.UIBindings.md](Editor/EditorUtil/EditorUtil.UIBindings.md) | 既有普通 Prefab 精确字段绑定与可选 partial 生成 |
-| [EditorUtil.AgentActions.md](Editor/EditorUtil/EditorUtil.AgentActions/EditorUtil.AgentActions.md) | Nova Project Skills 的受控 C# Action Registry、Plan/Execute/Verify/Recovery 调度层；当前注册并显式开放 41 项，实际集合以 live describe 为准 |
+| [EditorUtil.AgentActions.md](Editor/EditorUtil/EditorUtil.AgentActions/EditorUtil.AgentActions.md) | Nova Project Skills 的受控 C# Action Registry、Plan/Execute/Verify/Recovery 调度层；当前注册并显式开放 44 项，实际集合以 live describe 为准 |
 | [EditorUtil.Build.md](Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md) | BuildPipeline.BuildPlayer 薄封装，统一异常与日志 |
 | [EditorUtil.CDN.md](Editor/EditorUtil/EditorUtil.CDN/EditorUtil.CDN.md) | CDN 内容部署与缓存清理工具（阿里云 OSS 批量上传 + Cloudflare purge 分批清理；编排/传输适配器分层；无 public API，仅 internal，程序集外经 ConfigWindow「CDN 内容分发网络部署」面板触发） |
 | [EditorUtil.Asset.Operator.md](Editor/EditorUtil/EditorUtil.Asset/EditorUtil.Asset.Operator.md) | 通用 ScriptableObject 资产查找/创建/按路径加载（泛型 `Find<T>` / `CreateAt<T>` / `LoadAt<T>`） |
@@ -563,6 +568,7 @@
 | [EditorUtil.Config.WorkspaceActive.md](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.WorkspaceActive.md) | 工程级激活 ConfigMaster 锚点；通过 Globals.json 持久化 GUID，四段回退策略，根除多 Sample 共存命中歧义 |
 | [EditorUtil.Config.YooAssetInjector.md](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.YooAssetInjector.md) | Asset 模块编辑期注入层；按 ConfigMaster 路径字段注入 YooAssetSettings / 加载 BundleCollectorSetting，替代全工程扫描 |
 | [EditorUtil.Config.DesignTimeEditing.md](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md) | ConfigWindow 与固定字段批量 Action 共用保存链；逐函数参数、掩码逻辑组、精确叶子写集、草稿和只读验证边界。 |
+| [EditorUtil.Config.MaterialService.md](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.MaterialService.md) | 双服运营物料的服务连接、模块声明、SDK 开关同步、差异预览和保存复核。 |
 | [EditorUtil.Config.PanelEditing.md](Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.PanelEditing.md) | 十类面板字段、严格值转换、维度与物理写集、Custom/资源密钥、单资产保存和只读验证。 |
 | [SerializedTargetEditing.md](Editor/EditorUtil/EditorUtil.AgentActions/SerializedTargetEditing.md) | 普通 SO/Prefab 组件精确字段编辑；场景、变体、嵌套和事件复用共享 Unity MCP。 |
 | [EditorObjectJson.md](Editor/EditorUtil/EditorUtil.AgentActions/EditorObjectJson.md) | Settings JSON 包裹兼容解析；导出工具与真实 resolver 共用。 |
@@ -594,7 +600,7 @@
 |------|------|
 | [ConfigWindow.md](Editor/Windows/ConfigWindow.md) | Nova 全局配置窗口：三段布局、独立编辑坐标、各面板三维开关、WorkingCopy 全局保存与自动维度整理、ConfigRuntime 及客户端密钥源码导出；生产导出与 YooAsset 生效受 Active BuildTarget 门禁约束。 |
 | [CheckUpdateWindow.md](Editor/Windows/CheckUpdateWindow.md) | Nova 包版本更新提示窗口（支持「今日不再提示这些版本」） |
-| [ImportantUpdatesWindow.md](Editor/Windows/ImportantUpdatesWindow.md) | 升级后重要声明模态确认窗口，无手动菜单 |
+| [ImportantUpdatesWindow.md](Editor/Windows/ImportantUpdatesWindow.md) | 升级后重要声明的非模态置顶确认窗口，无手动菜单 |
 | [PipifyWindow.md](Editor/Windows/PipifyWindow.md) | Pipify 流水线配置与执行窗口（Nova/Open Pipify） |
 | [EnvironmentWindow.md](Editor/Windows/EnvironmentWindow.md) | Config 窗口的环境检测入口及使用说明。检测逻辑由 `EditorUtil.Environment` |
 
@@ -611,7 +617,7 @@
 |------|------|
 | [Inspectors.md](Editor/Inspectors/Inspectors.md) | Inspector 模块索引概览 |
 | [BaseComponentInspector.md](Editor/Inspectors/BaseComponentInspector.md) | 所有 Inspector 抽象基类 |
-| [AssetComponentInspector.md](Editor/Inspectors/AssetComponentInspector/AssetComponentInspector.md) | 资源加载 Inspector |
+| [AssetComponentInspector.md](Editor/Inspectors/AssetComponentInspector/AssetComponentInspector.md) | 资源加载 Inspector（CDN、白名单文件及版本文件备用地址列表） |
 | [ConfigComponentInspector.md](Editor/Inspectors/ConfigComponentInspector/ConfigComponentInspector.md) | 配置 Inspector（Luban 驱动导出 UI：目录树 + per-unit 导出按钮 + 运行时配置展示） |
 | [TableComponentInspector.md](Editor/Inspectors/TableComponentInspector/TableComponentInspector.md) | 表格 Inspector |
 | [EventComponentInspector.md](Editor/Inspectors/EventComponentInspector/EventComponentInspector.md) | 事件 Inspector |
@@ -627,7 +633,7 @@
 | [LocalizationComponentInspector.md](Editor/Inspectors/LocalizationComponentInspector/LocalizationComponentInspector.md) | 本地化 Inspector（文本多语言投影 + 字体暂存事务导出） |
 | [VibrateComponentInspector.md](Editor/Inspectors/VibrateComponentInspector/VibrateComponentInspector.md) | 振动 Inspector |
 | [SoundComponentInspector.md](Editor/Inspectors/SoundComponentInspector/SoundComponentInspector.md) | 声音 Inspector |
-| [AppComponentInspector.md](Editor/Inspectors/AppComponentInspector/AppComponentInspector.md) | App Inspector（Manager 选择器 + 3 组 Foldout 配置） |
+| [AppComponentInspector.md](Editor/Inspectors/AppComponentInspector/AppComponentInspector.md) | App Inspector（版本检查和 APK 备用地址列表） |
 | [PrefabComponentInspector.md](Editor/Inspectors/PrefabComponentInspector/PrefabComponentInspector.md) | Prefab 实例化 Inspector（Manager 选择器 + 单路径回收说明 + 运行时实例列表） |
 
 ### CustomInspectors（非 FrameworkComponent 的自定义 Inspector 与编辑器工具）
@@ -646,7 +652,7 @@
 | [LocalizationExcelPreFilter.md](Editor/DataPipeline/Implements/Localizations/LocalizationExcelPreFilter.md) | Localization 模块：Excel 预过滤器（多语言列拆分为按语言 Name+Value 临时 Excel） |
 | [LocalizationTextExporter.md](Editor/DataPipeline/Implements/Localizations/LocalizationTextExporter.md) | Localization 模块：数据、代码、Map 与语言列表的内部导出编排 |
 | [UIExporter.md](Editor/DataPipeline/Implements/UIs/UIExporter.md) | UI 模块：Excel 契约校验、Luban 暂存导出与发布编排 |
-| [NetworkExcelPreFilter.md](Editor/DataPipeline/Implements/Networks/NetworkExcelPreFilter.md) | Network Excel 输入投影（HostKeys 模式配对与选择，NetCmds 独立单元与跨表重名校验） |
+| [NetworkExcelPreFilter.md](Editor/DataPipeline/Implements/Networks/NetworkExcelPreFilter.md) | Network Excel 输入投影（HostKeys 区域与多备用的兼容导出，NetCmds 独立单元与跨表重名校验） |
 | [NetworkExporter.md](Editor/DataPipeline/Implements/Networks/NetworkExporter.md) | Network 模块：预处理、Luban 暂存生成、验证与事务发布编排 |
 
 ## Editor — Menus / Tools

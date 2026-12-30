@@ -6,6 +6,8 @@
 
 新建项目先准备基础环境、固定启动资源和本地配置，跑通最小启动闭环，再开展依赖这些前置的业务制作。前期没有 App 后台或服务器物料也必须遵守 [NA-002：先核对当前能力，再选择接口或提出补充](DEVELOPMENT_CONSTRAINTS.md#na-002先核对当前能力再选择接口或提出补充) 的启动底线；App 远端服务可以未配置或失败，本地游戏仍须能启动。准备工作本身可以创建必要配置、预加载代码和真实可加载的占位资源；尚未开发的业务内容先明确来源与接入阶段，在消费前补齐。已有工程仅核对本次相关项，不自动迁移启动架构。
 
+已有项目 ConfigMaster 后，若 App 参数、广告位、SDK 参数或支付商品待填，主动提示项目组可以说“先对比运营后台已发布的配置”。通过[线上物料](../../Agents/Skills/nova-project-configure-runtime/SKILL.md#线上物料)取得授权后预览，按实际差异确认保存。没有发布、没有绑定或服务不可用时继续本地准备。导入没有代替后续正式导出。
+
 ### 首装后的入口场景交接
 
 首次安装或初始化收尾时，先沿[项目就绪检查](../../Agents/Skills/nova-project-check-readiness/SKILL.md)核对启用的构建场景、实际入口、承载 Nova 的场景和实例来源。单场景、独立 Bootstrap 和多场景项目都按现有拓扑判断。缺少证据时交接待确认或待核验的具体项。Console 的工具链成功通知可作为场景核对的起点。
@@ -86,10 +88,12 @@ Android、iOS、WebGL 的完整本地打包 Batch 以当前 MainDemo 的全量�
 
 仓内 MainDemo 与其他 Demo 的网络步骤统一先检查网络表加载结果，再等待本次启动的 GM 应用配置拉取；等待成功、失败或未配置都继续后续步骤。该等待属于第 3 步，使用当前流程的取消令牌，不增加步骤或另发刷新请求；各 Demo 专用的 SDK 就绪判断仍独立保留。
 
+需要演示广告授权时，从广告聚合包导入 AdDemo。预加载检查配置并等待 SDK 调度。广告隐私插件初始化时自动更新 UMP，按规则加载 Resources 预弹框、官方表单和适用的 iOS ATT。编辑器默认中文面板与自定义预制体共用一次预览。[广告隐私接口](../Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.md) · [编辑器重看步骤](../Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.md#addemo-编辑器预览)
+
 | 顺序 | 标准动作 | 产品接线与最低判断 |
 | --- | --- | --- |
 | 1 | `Nova.Persist.LoadAsync()` | 按目标平台准备受支持的持久化后端；任务完成不等于所有后端可读写，不把不支持的后端警告当成功。后续存取继续遵守 Component 消费边界，缺门面时准确报告缺口。 |
-| 2 | `Nova.Localization.LoadAsync()`，随后 `InitCurrentLanguageAsync()` | 准备产品文本、支持语言与字体，核对实际生效语言和必需文本/字体；启动面板自用的语言 JSON 不替代业务本地化。 |
+| 2 | `Nova.Localization.LoadAsync()`，随后 `InitCurrentLanguageAsync()` | 准备产品文本、支持语言与字体，首次运行前在已保存的入口场景执行[本地化首启检查](../Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md#本地化首启检查)，发现必需数据或读表类型缺失时按[本地化操作](../../Agents/Skills/nova-project-update-localization/SKILL.md)补齐并验证。运行时核对实际生效语言和必需文本/字体；启动面板自用的语言 JSON 不替代业务本地化。 |
 | 3 | `Nova.Network.LoadAsync()`，成功后等待 `Nova.Config.WaitForStartupAppConfigAsync(CancellationToken)` | 准备并正式加载本地网络配置，缺外部物料时不伪造 HostKey/NetCmd 或后台参数。GM 未配置、信息拉取/服务器连接失败或超时，按有限等待结束后沿用缓存/本地默认值继续；首次启动须有本地默认值，重复等待不重拉。网络表加载成功与服务器可用分别判断，离线不能删除节点。当前超时、共享结果及取消边界见 [ConfigComponent](../Runtime/Modules/Config/ConfigComponent.md)。 |
 | 4 | 等待 `Nova.SDK.InitializeTask` | 按公司产品及目标渠道要求确认启用清单和配置；全局任务完成、`IsInitialized` 均不代表所有插件成功。必需插件通过现有状态查询/等待接口核实为 `Ready`，服务及厂商行为另验。 |
 | 5 | `Nova.Table.LoadAsync()` | 准备产品权威表、正式数据/代码和加载映射；检查结果及必需表类型可查询，不能只看计数或流程完成。 |
@@ -114,7 +118,7 @@ Android、iOS、WebGL 的完整本地打包 Batch 以当前 MainDemo 的全量�
 
 | 层级 | 进入依赖它的业务阶段前必须具备的事实 | 复用入口 |
 | --- | --- | --- |
-| 工程与工具 | 精确工程路径、Unity/Framework 解析版本、目标平台 Build Support；Editor 无阻塞窗口、无阻断编译错误；所需 MCP/CLI、Python、Luban/dotnet 实际可用 | `nova-project-check-readiness`；[环境检查边界](../Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.md) |
+| 工程与工具 | 精确工程路径、Unity/Framework 解析版本、目标平台 Build Support；Editor 无阻塞窗口、无阻断编译错误；所需 MCP/CLI、Python 实际可用，导表前确认[当前 dotnet 能启动 Luban](../Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md) | `nova-project-check-readiness`；[环境检查边界](../Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.md) |
 | 平台构建环境 | Android 的 SDK/NDK/JDK、IL2CPP 与 ABI，或本次目标的对应工具；实际使用的原生依赖解析和必要签名配置，不用另一平台的成功代替 | `nova-project-preflight-build`、`nova-project-resolve-android-dependencies`、构建 Skill |
 | 场景与显示 | canonical connected instance、唯一运行拓扑、启用场景和 Content 所有者；方向、设计分辨率、支持比例和安全区方案已确定 | `nova-project-setup-entry-scene`；[屏幕适配](../Runtime/Modules/UI/UIComponent.md#屏幕适配与安全区) |
 | 固定启动资源 | 三面板、字体/材质、闪屏贴图、所需启动语言 JSON 已导入并绑定；Resources 键唯一，启动前可读，无业务 DLL/Bundle 反依赖 | 启动场景 Skill 的固定资源分支；[资源工作流](RESOURCE_WORKFLOW.md) |

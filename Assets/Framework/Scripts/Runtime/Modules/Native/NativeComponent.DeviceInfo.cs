@@ -5,13 +5,37 @@
  * filename:  NativeComponent.DeviceInfo.cs
  * author:    taoye
  * created:   2026/11/30
- * descrip:   读取本机地区信息与指定外部应用状态
+ * descrip:   读取应用构建版本、广告追踪状态、本机地区与指定外部应用状态
  ***************************************************************/
+
+using System.Threading;
+using Cysharp.Threading.Tasks;
 
 namespace NovaFramework.Runtime
 {
     public sealed partial class NativeComponent
     {
+        /// <summary>
+        /// 读取 Android versionCode 或 iOS CFBundleVersion，保留构建号的原始格式。
+        /// </summary>
+        public NativeReadResult<string> GetAppBuildNumber() =>
+            m_NativeManager is INativeAppInfo reader ? reader.GetAppBuildNumber()
+                : new NativeReadResult<string>(NativeReadStatus.Unsupported);
+
+        /// <summary>
+        /// 在主线程查询系统广告追踪状态。不会申请权限或弹出 ATT 窗口。
+        /// </summary>
+        /// <param name="includeAdvertisingId">默认只读状态。应用已取得明确许可时可同时读取有效广告标识。</param>
+        /// <param name="ct">取消本次等待，不修改系统状态。</param>
+        public UniTask<AdvertisingTrackingInfo> GetAdvertisingTrackingStatus(bool includeAdvertisingId = false,
+            CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            return m_NativeManager is INativeAppInfo reader
+                ? reader.GetAdvertisingTrackingStatus(includeAdvertisingId, ct)
+                : UniTask.FromResult(new AdvertisingTrackingInfo(AdvertisingTrackingStatus.Unsupported));
+        }
+
         /// <summary>在主线程按需读取当前设备信息，不请求权限或网络，不提供国家分组结论。</summary>
         public DeviceRegionInfo ReadDeviceRegionInfo(DeviceRegionFields fields)
         {

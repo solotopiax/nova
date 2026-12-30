@@ -112,6 +112,22 @@ class FrameworkUpgradeTests(unittest.TestCase):
         shutil.copytree(self.root, copy)
         self.assertEqual("attempt_or_project_mismatch", self.cli("inspect", root=copy)["reason"])
 
+    def test_default_registry_receipt_follows_the_longest_applicable_scope(self):
+        attempt = self.begin()
+        self.submitted(attempt)
+        self.install(TARGET)
+        manifest = self.root / "Packages/manifest.json"
+        other = "https://different.example"
+        exact = dict(scopes=[PACKAGE], url=REGISTRY + "/")
+        for default, scopes, allowed in ((other, [], False), (REGISTRY, [], True),
+                (other, [exact], True), (REGISTRY, [exact, dict(exact, url=other)], False)):
+            manifest.write_text(json.dumps(dict(dependencies={PACKAGE: TARGET}, registry=default, scopedRegistries=scopes)))
+            before = self.snapshot()
+            result = self.cli("inspect")
+            self.assertEqual(result["status"], "success" if allowed else "partial")
+            self.assertNotIn(".example", str(result))
+            self.assertEqual(before, self.snapshot())
+
     def test_failed_job_and_reused_job_remain_distinguishable(self):
         attempt = self.begin()
         self.submitted(attempt, status="failed")

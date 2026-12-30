@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.kit.network.gamemail",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "license": "MIT",
   "coreVersion": "1.0.0",
   "displayName": "Nova Framework - Kit - Network - GameMail",
@@ -25,6 +25,6 @@
     "com.solotopia.luban": "10.1.1"
   },
   "nova": {
-    "releaseTime": "2026-12-10T09:49:47Z"
+    "releaseTime": "2026-12-30T11:22:51Z"
   }
 }

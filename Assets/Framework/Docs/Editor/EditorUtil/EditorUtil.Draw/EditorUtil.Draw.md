@@ -80,6 +80,8 @@ void Draw.ClearAllFoldoutCache()
 
 ## Draw.Property — 字段绘制
 
+App 和 Asset 面板用 `Draw.FallbackUrls` 绘制可排序的备用地址列表。传入与同组主地址相同的标签宽度，让备用输入框在面板缩放时保持左对齐。标题、数量和地址使用常规字重，随所属配置一起禁用变灰，保留预制体覆盖标记和撤销操作。
+
 ```csharp
 // 标签文本
 void Draw.Label(string text, bool disableOnPlaying = true, params GUILayoutOption[] options)

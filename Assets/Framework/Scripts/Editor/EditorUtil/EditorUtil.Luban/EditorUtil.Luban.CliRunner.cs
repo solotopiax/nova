@@ -44,7 +44,11 @@ namespace NovaFramework.Editor
                 /// <returns>Luban.dll 路径，不存在时返回 null。</returns>
                 public static string GetLubanDllPath()
                 {
-                    string packagePath = Util.SysIO.Path.GetFullPath($"Packages/{c_PackageName}");
+                    // 注册包可能位于外部本地目录或包缓存，Packages/ 下的虚拟路径不能直接交给 dotnet。
+                    var package = UnityEditor.PackageManager.PackageInfo.FindForAssetPath($"Packages/{c_PackageName}/package.json");
+                    string packagePath = package?.name == c_PackageName && !string.IsNullOrEmpty(package.resolvedPath)
+                        ? package.resolvedPath
+                        : Util.SysIO.Path.GetFullPath($"Packages/{c_PackageName}");
                     string dllPath = Util.SysIO.Path.Combine(packagePath, c_LubanDllRelPath);
                     if (Util.SysIO.File.Exists(dllPath))
                     {
@@ -277,16 +281,8 @@ namespace NovaFramework.Editor
                 /// <returns>进程退出码为 0 时返回 true。</returns>
                 private static bool RunLuban(string arguments)
                 {
-                    string dllPath = GetLubanDllPath();
-                    if (dllPath == null)
+                    if (!Environment.LubanChecker.TryGetLaunchPaths(out string dotnetPath, out string dllPath))
                     {
-                        return false;
-                    }
-
-                    string dotnetPath = ResolveDotnetPath();
-                    if (dotnetPath == null)
-                    {
-                        Log.Error(LogTag.Editor, "未找到 dotnet，请确保已安装 .NET SDK。");
                         return false;
                     }
 

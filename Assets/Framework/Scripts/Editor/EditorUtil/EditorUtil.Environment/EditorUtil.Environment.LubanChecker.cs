@@ -5,10 +5,11 @@
  * filename:  EditorUtil.Environment.LubanChecker.cs
  * author:    taoye
  * created:   2026/4/27
- * descrip:   Luban 运行环境检查器，检测 dotnet-sdk 版本是否落在 [8.0.127, 10.0.203] 建议区间
+ * descrip:   Luban 运行环境检查器，检查 SDK 建议版本和导表工具实际启动情况
  ***************************************************************/
 
 using SIO = System.IO;
+using System.Text.RegularExpressions;
 using NovaFramework.Runtime;
 using UnityEditor;
 
@@ -19,7 +20,7 @@ namespace NovaFramework.Editor
         public static partial class Environment
         {
             /// <summary>
-            /// Luban 运行环境检查器，检测 dotnet-sdk 版本是否落在 [8.0.127, 10.0.203] 建议区间。
+            /// 在实际导表使用的宿主上检查 SDK 和 Luban 的启动情况。
             /// </summary>
             [InitializeOnLoad]
             internal static class LubanChecker
@@ -63,6 +64,12 @@ namespace NovaFramework.Editor
                 /// SessionState 缓存结构版本；独立状态字段加入后用于淘汰旧缓存。
                 /// </summary>
                 private const string c_SessionKeyCacheVersion = "Nova.Luban.EnvCheckCacheVersion";
+
+                /// <summary>当前宿主、工具与运行时配置的缓存标识。</summary>
+                private const string c_SessionKeyInputs = "Nova.Luban.EnvCheckInputs";
+
+                /// <summary>每条环境检查命令的时限，单位为毫秒，不改变正式导出时限。</summary>
+                private const int c_ProbeTimeoutMs = 5000;
 
                 /// <summary>
                 /// dotnet 建议版本下限（闭区间）。
@@ -108,6 +115,9 @@ namespace NovaFramework.Editor
                     /// 未找到 Luban.dll，UPM 包可能未安装。
                     /// </summary>
                     LubanDllNotFound,
+
+                    /// <summary>已找到工具和宿主，但无法确认 Luban 启动。</summary>
+                    LubanStartupFailed,
                 }
 
                 /// <summary>
@@ -149,6 +159,10 @@ namespace NovaFramework.Editor
                     /// Luban.dll 是否存在。
                     /// </summary>
                     public readonly bool IsLubanDllReady;
+
+                    /// <summary>SDK 版本与工具启动分开判断，直调 CLI 的路径只要求工具确实能启动。</summary>
+                    public bool CanStartLuban => IsLubanDllReady && !string.IsNullOrEmpty(DotnetPath) &&
+                        Issue != EnvironmentIssue.LubanStartupFailed && Issue != EnvironmentIssue.DotnetNotFound;
 
                     /// <summary>
                     /// 构造环境检查结果。
@@ -202,20 +216,59 @@ namespace NovaFramework.Editor
                 }
 
                 /// <summary>
-                /// 检查环境，结果缓存到 SessionState；同一会话不重复检查。
+                /// 检查实际导出环境，供 Config 和通用导出流水线使用。
                 /// </summary>
                 /// <returns>环境检查结果。</returns>
-                public static EnvironmentCheckResult Check()
+                public static EnvironmentCheckResult Check() => CheckCurrent(out _);
+
+                /// <summary>支持语言、协议和 Table 等直接调用也要使用已探测的宿主和工具路径。</summary>
+                /// <param name="dotnetPath">本次实际检查的 dotnet 可执行文件。</param>
+                /// <param name="dllPath">本次实际检查的 Luban.dll。</param>
+                /// <returns>确认工具启动后才可使用这对路径。失败只记录原因，不从 CLI 打开窗口。</returns>
+                internal static bool TryGetLaunchPaths(out string dotnetPath, out string dllPath)
                 {
-                    // 读取缓存
+                    EnvironmentCheckResult result = CheckCurrent(out dllPath);
+                    dotnetPath = result.DotnetPath;
+                    if (result.CanStartLuban) return true;
+                    Log.Error(LogTag.Editor, "Luban 导出前检查未通过：{0}", result.ErrorMessage);
+                    return false;
+                }
+
+                /// <summary>同一批导出复用结果。工具或运行时配置变化时失效，系统运行时的外部变动由短有效期兜底。</summary>
+                /// <param name="dllPath">当前注册包内的工具路径，缺失时为空。</param>
+                /// <returns>同一对宿主和工具的实际结果或可复用的最近一次结果。</returns>
+                private static EnvironmentCheckResult CheckCurrent(out string dllPath)
+                {
+                    dllPath = Luban.CliRunner.GetLubanDllPath();
+                    string dotnetPath = Luban.CliRunner.ResolveDotnetPath();
+                    string inputs = GetInputKey(dotnetPath, dllPath);
                     bool cached = SessionState.GetBool(c_SessionKeyReady + "_cached", false) &&
-                                  SessionState.GetInt(c_SessionKeyCacheVersion, 0) == 2;
+                                  SessionState.GetInt(c_SessionKeyCacheVersion, 0) == 3 &&
+                                  SessionState.GetString(c_SessionKeyInputs, "") == inputs;
                     if (cached)
                     {
                         return ReadFromSession();
                     }
 
-                    return RunCheck();
+                    EnvironmentCheckResult result = CheckSdk(dotnetPath, dllPath != null);
+                    if (dotnetPath != null && dllPath != null)
+                    {
+                        var probe = ProcessRunner.RunSync(dotnetPath, $"\"{dllPath}\" --version", c_ProbeTimeoutMs);
+                        result = WithStartupCheck(result, probe);
+                    }
+                    WriteToSession(result, inputs);
+                    return result;
+                }
+
+                /// <summary>用宿主、工具及相邻运行时配置的路径和写入时间构造当前分钟的缓存标识。</summary>
+                private static string GetInputKey(string dotnetPath, string dllPath)
+                {
+                    // runtimeconfig.json 由 dotnet 自行读取，不按运行时列表猜测跨版本选择策略。
+                    static long Stamp(string path) => string.IsNullOrEmpty(path) ? 0 : SIO.File.GetLastWriteTimeUtc(path).Ticks;
+                    return $"{dotnetPath}|{Stamp(dotnetPath)}|{dllPath}|{Stamp(dllPath)}|" +
+                           $"{Stamp(SIO.Path.ChangeExtension(dllPath, ".runtimeconfig.json"))}|" +
+                           $"{System.Environment.GetEnvironmentVariable("DOTNET_ROLL_FORWARD")}|" +
+                           $"{System.DateTime.UtcNow.Ticks / System.TimeSpan.TicksPerMinute}";
                 }
 
                 /// <summary>
@@ -226,7 +279,7 @@ namespace NovaFramework.Editor
                 public static EnvironmentCheckResult Recheck()
                 {
                     SessionState.SetBool(c_SessionKeyReady + "_cached", false);
-                    return RunCheck();
+                    return Check();
                 }
 
                 /// <summary>
@@ -237,40 +290,55 @@ namespace NovaFramework.Editor
                     EnvironmentCheckResult result = Check();
                     if (!result.IsReady)
                     {
-                        Log.Warning(LogTag.Editor, "Luban 环境未就绪：{0}。请通过 Nova/Luban 环境检查 打开引导窗口。", result.ErrorMessage);
+                        Log.Warning(LogTag.Editor, "Luban 环境提示：{0}\n请打开 Nova/Open Config → 环境检测 → Luban 环境检测。", result.ErrorMessage);
                     }
                 }
 
                 /// <summary>
-                /// 执行完整环境检查并写入 SessionState。
+                /// 只识别版本查询的有效输出。正式导出仍要求零退出码。
                 /// </summary>
-                /// <returns>检查结果。</returns>
-                private static EnvironmentCheckResult RunCheck()
+                /// <param name="sdk">同一宿主的 SDK 版本与工具文件检查结果。</param>
+                /// <param name="probe">宿主实际启动 Luban 并查询版本的退出状态与输出。</param>
+                /// <returns>成功时保留 SDK 判断，失败时将启动问题列为主因，并保留 SDK 独立状态。</returns>
+                internal static EnvironmentCheckResult WithStartupCheck(EnvironmentCheckResult sdk, ProcessRunner.ProcessResult probe)
                 {
-                    EnvironmentCheckResult result = DoCheck();
-                    WriteToSession(result);
-                    return result;
+                    // 当前 Luban 4.11.0 的 --version 把版本写入 stderr 并返回 1，普通参数错误也会返回 1。
+                    string output = (probe.Stdout + "\n" + probe.Stderr).Trim();
+                    if (!probe.TimedOut && (probe.ExitCode == 0 || probe.ExitCode == 1) &&
+                        Regex.IsMatch(output, @"\ALuban \d+\.\d+\.\d+(?:[-+][\w.+-]+)?\z"))
+                    {
+                        return sdk;
+                    }
+
+                    string reason = probe.TimedOut ? "Luban 启动检测超时，请稍后重新检测。"
+                        : output.Contains("Microsoft.NETCore.App") && output.Contains("framework_version=")
+                            ? "当前 dotnet 未找到 Luban 所需的 .NET 运行时。请核对下方版本、架构和安装位置，使用兼容的导表环境后重新检测。"
+                            : $"未能确认 Luban 启动（退出码 {probe.ExitCode}）。请检查工具包和运行时后重新检测。";
+                    // 保留主机诊断中的实际架构、目标框架和已发现版本，避免把官网链接和冗长异常堆栈塞入面板。
+                    int link = output.IndexOf("Learn more:", System.StringComparison.Ordinal);
+                    if (link >= 0) output = output.Substring(0, link).TrimEnd();
+                    if (output.Length > 800) output = output.Substring(0, 800) + "…";
+                    string message = $"{reason}\ndotnet：{sdk.DotnetPath}\n{output}".TrimEnd();
+                    return new EnvironmentCheckResult(false, sdk.DotnetPath, sdk.DotnetVersion, message,
+                        EnvironmentIssue.LubanStartupFailed, sdk.DotnetIssue, sdk.IsLubanDllReady);
                 }
 
                 /// <summary>
-                /// 实际执行检查逻辑的核心方法。
+                /// 执行宿主的 SDK 版本查询，独立保留建议区间与工具文件存在性。
                 /// </summary>
-                /// <returns>检查结果。</returns>
-                private static EnvironmentCheckResult DoCheck()
+                /// <param name="dotnetPath">导表宿主路径，未找到时为 null。</param>
+                /// <param name="isLubanDllReady">当前已定位 Luban.dll 时为 true。</param>
+                /// <returns>仅包含 SDK 和文件检测结果，尚需通过工具启动检测。</returns>
+                private static EnvironmentCheckResult CheckSdk(string dotnetPath, bool isLubanDllReady)
                 {
-                    // Luban.dll 与 dotnet 独立检测，避免 dotnet 版本异常时停留在“待检测”。
-                    string dllPath = Luban.CliRunner.GetLubanDllPath();
-                    bool isLubanDllReady = dllPath != null && SIO.File.Exists(dllPath);
-
                     // 步骤 1：检测 dotnet 路径
-                    string dotnetPath = Luban.CliRunner.ResolveDotnetPath();
                     if (dotnetPath == null)
                     {
                         return new EnvironmentCheckResult(false, null, null, $"未找到 dotnet 可执行文件，请安装 .NET SDK {c_MinDotnetVersion} ~ {c_MaxDotnetVersion}。", EnvironmentIssue.DotnetNotFound, EnvironmentIssue.DotnetNotFound, isLubanDllReady);
                     }
 
                     // 步骤 2：执行 dotnet --version 获取版本号
-                    ProcessRunner.ProcessResult versionResult = ProcessRunner.RunSync(dotnetPath, "--version");
+                    ProcessRunner.ProcessResult versionResult = ProcessRunner.RunSync(dotnetPath, "--version", c_ProbeTimeoutMs);
                     if (versionResult.TimedOut || !versionResult.Success)
                     {
                         string errMsg = versionResult.TimedOut
@@ -332,7 +400,8 @@ namespace NovaFramework.Editor
                 /// 将检查结果写入 SessionState 缓存。
                 /// </summary>
                 /// <param name="result">检查结果。</param>
-                private static void WriteToSession(EnvironmentCheckResult result)
+                /// <param name="inputs">本次实际使用的宿主与工具标识。</param>
+                private static void WriteToSession(EnvironmentCheckResult result, string inputs)
                 {
                     SessionState.SetBool(c_SessionKeyReady, result.IsReady);
                     SessionState.SetString(c_SessionKeyDotnetPath, result.DotnetPath ?? "");
@@ -341,7 +410,8 @@ namespace NovaFramework.Editor
                     SessionState.SetInt(c_SessionKeyIssue, (int)result.Issue);
                     SessionState.SetInt(c_SessionKeyDotnetIssue, (int)result.DotnetIssue);
                     SessionState.SetBool(c_SessionKeyLubanDllReady, result.IsLubanDllReady);
-                    SessionState.SetInt(c_SessionKeyCacheVersion, 2);
+                    SessionState.SetString(c_SessionKeyInputs, inputs);
+                    SessionState.SetInt(c_SessionKeyCacheVersion, 3);
                     SessionState.SetBool(c_SessionKeyReady + "_cached", true);
                 }
 

@@ -26,9 +26,12 @@ namespace NovaFramework.Runtime
         public string AppDownloadCheckUrl;
 
         /// <summary>
-        /// CDN 版本检查 JSON 备用地址。
+        /// 兼容旧配置的单个版本检查备用地址，组件注入时同步首项。
         /// </summary>
         public string AppDownloadCheckUrlFallback;
+
+        /// <summary>当前模式的版本检查备用地址，按配置顺序尝试，未提供时兼容单值。</summary>
+        public string[] AppDownloadCheckUrlFallbacks;
 
         /// <summary>
         /// 版本检查每次物理请求的超时秒数，默认 5；不是整条主备链的总超时。
@@ -68,9 +71,12 @@ namespace NovaFramework.Runtime
         public string PrimaryDownloadUrl;
 
         /// <summary>
-        /// 备用下载地址（用于 APK 下载）。
+        /// 兼容旧配置的单个 APK 备用地址，组件注入时同步首项。
         /// </summary>
         public string FallbackDownloadUrl;
+
+        /// <summary>APK 下载备用地址，按配置顺序尝试，未提供时兼容单值。</summary>
+        public string[] FallbackDownloadUrls;
 
         /// <summary>
         /// Android 商店地址（DownloadRoute = Store 时跳转 Google Play / Android 商店）。

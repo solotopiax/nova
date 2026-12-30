@@ -1,6 +1,6 @@
 ---
 name: nova-project-onboard-sdk-kit
-description: Use when 项目组要接入已发布的 Nova SDK/Kit 或已有 Framework Native 系统能力（手机地区、时区、SIM、VPN、指定外部应用）、立即读取广告国家码，完成配置与业务接入、受控提交已导出的 IAP 商品目录，或定向维护项目自有 Tracks 权威表及本地汇总时使用。
+description: Use when 项目组要只读排查云存档配置、激励广告回调或支付渠道问题，接入已发布的 Nova SDK/Kit 或已有 Framework Native 系统能力（应用构建号、广告追踪状态、手机地区、时区、SIM、VPN、指定外部应用）、立即读取广告国家码，完成配置与业务接入、受控提交已导出的 IAP 商品目录，或定向维护项目自有 Tracks 权威表及本地汇总时使用。
 ---
 
 # Nova 接入 SDK、Kit 与已有系统能力
@@ -8,6 +8,10 @@ description: Use when 项目组要接入已发布的 Nova SDK/Kit 或已有 Fram
 触发后先读取当前 Framework 的 [Docs/START_HERE.md](../../../Docs/START_HERE.md)，作为所有 `nova-project-*` Skill 的共同底线。
 
 ## 渐进式披露
+
+只要求排查已有异常时，先核对当前工程的包、平台和已有脱敏证据。通过[随包排障说明](../../../Docs/Runtime/Modules/SDK/INDEX.md#随包的只读排障说明)按准确包名查标题，命中后再读对应小节。支付问题先区分核心路由与移动商店。仅报告本次能定位的环节、依据和缺口。缺包、版本变化或小节不可用时保留通用诊断，不代为安装、配置、请求广告、查询存档、下单或补单。
+
+发现缺广告位、SDK 参数、支付商品或其他运营配置时，先提示可从[线上物料](../nova-project-configure-runtime/SKILL.md#线上物料)预览双服差异。接入单个 SDK 不自动授权读取或导入其他模块。只要求同步后台配置时直接转该配置操作，避免重复安装包。
 
 SDK/Kit 随带 Excel 模板或项目自有配表同样遵守 [Docs/Onboarding/RESOURCE_WORKFLOW.md](../../../Docs/Onboarding/RESOURCE_WORKFLOW.md) 的样式约束：先定位实际安装包的模板或已确认同类源，沿用原格式，再走其专用导入/源编辑入口。Framework 模板复制工具的白名单不代替子包模板，不为未支持来源编造 ID；缺少保真入口时停止相关写入。Tracks 继续其 Network 样式及专门源维护链，不套用 UI/Sound 或其他配表风格。
 
@@ -18,6 +22,7 @@ SDK/Kit 随带 Excel 模板或项目自有配表同样遵守 [Docs/Onboarding/RE
 | 用户目标 | 按需引用 |
 |---|---|
 | 游客/三方登录、账号绑定、云存档、排行榜、游戏邮箱 | [身份、云存档、排行榜与邮箱](references/identity-and-save.md) |
+| 读取应用构建号、查询系统广告追踪或 iOS ATT 状态 | [构建号和广告追踪](references/service-capabilities.md#构建号和广告追踪) |
 | 读取手机地区和时区、查 SIM 或 VPN、查指定 Android 应用、问 iOS 能否打开外部 App、立即拿广告国家码 | [按来源选择地区和外部应用查询](references/service-capabilities.md#地区时区和指定外部应用) |
 | 广告、支付、统计归因、推送、客服、ABTest、Native 通知权限/评价/设置 | [服务能力](references/service-capabilities.md) |
 | 提交已正式导出的完整 IAP 商品目录、核对一次提交结果 | [商品目录上传](references/product-catalog-upload.md) |

@@ -10,6 +10,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using NovaFramework.Runtime;
@@ -48,17 +49,22 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 发起远程包列表请求入口。
+        /// 发起远程包列表请求入口。新列表按当前注册信息构建，取消旧列表的待核对记录。
         /// 取消上一个未完成的请求后新建令牌，委托 EditorUtil.PlugPals 完成网络和数据处理。
         /// </summary>
         private void FetchPackages()
         {
+            EditorApplication.delayCall -= FetchIfEmpty;
             if (m_IsFetching)
             {
                 return;
             }
 
             m_IsFetching = true;
+            ++m_IdentityRequest;
+            m_CheckingIdentity = m_ReleaseDeveloper = false;
+            CancelPackageChange();
+            m_RegistrationChanges.Clear();
             m_ErrorMessage = null;
             m_ExternalErrorMessage = null;
             m_InternalErrorMessage = null;
@@ -110,6 +116,9 @@ namespace NovaFramework.Editor
         {
             try
             {
+                bool developer = await EditorUtil.PlugPals.CanViewReleaseCandidatesAsync(token);
+                token.ThrowIfCancellationRequested();
+                m_ReleaseDeveloper = developer;
                 var pending = new List<Task<RegistryFetchResult>>
                 {
                     FetchRegistryAsync(m_ExternalUrl, false, token),
@@ -126,6 +135,8 @@ namespace NovaFramework.Editor
                         return;
                     }
 
+                    if (!m_ReleaseDeveloper)
+                        result.Entries.RemoveAll(entry => EditorUtil.PlugPals.IsReleaseCandidate(entry.LatestVersion));
                     ApplyRegistryFetchResult(result);
                     RefreshReleaseTimesInBackgroundAsync(result, token);
                 }
@@ -256,15 +267,63 @@ namespace NovaFramework.Editor
         {
             if (result.IsInternal)
             {
+                m_LoadedInternalUrl = result.RegistryUrl;
                 m_InternalPackages = result.Entries;
                 m_InternalErrorMessage = result.ErrorMessage;
             }
             else
             {
+                m_LoadedExternalUrl = result.RegistryUrl;
                 m_ExternalPackages = result.Entries;
                 m_ExternalErrorMessage = result.ErrorMessage;
             }
 
+            ApplyFilter();
+            Repaint();
+        }
+
+        /// <summary>注册通知中仅记录包名，避免在 UPM 回调中访问磁盘或请求仓库。</summary>
+        private void OnRegisteredPackages(UnityEditor.PackageManager.PackageRegistrationEventArgs args)
+        {
+            if (args == null) return;
+            QueueRegistrationRefresh(args.added.Concat(args.removed).Concat(args.changedFrom).Concat(args.changedTo)
+                .Select(package => package?.name));
+        }
+
+        /// <summary>立即撤销旧确认。仅在职责来源发生变化时作废对应的草稿和预览，保留本地页与筛选。</summary>
+        private void QueueRegistrationRefresh(IEnumerable<string> names)
+        {
+            m_RegistrationChanges.UnionWith(names.Where(name => !string.IsNullOrEmpty(name)));
+            if (m_RegistrationChanges.Count == 0) return;
+            CancelPackageChange();
+            if (!m_RegistrationChanges.Contains(c_NovaFrameworkPackagePrefix) &&
+                !m_RegistrationChanges.Contains(EditorUtil.PlugPals.c_StudioPackageName)) return;
+            CancelRoleAction();
+            m_Roles = null;
+            m_RolePlan = null;
+            m_RoleStatus = "已安装的包有变化，请重新检查。";
+        }
+
+        /// <summary>核对当前已返回的两仓，沿用实际加载地址和行对象。无法核验时停止展示可操作的旧列表。</summary>
+        private void RefreshRegistration()
+        {
+            var changed = new HashSet<string>(m_RegistrationChanges);
+            m_RegistrationChanges.Clear();
+            if (!(m_ExternalPackages?.Count > 0) && !(m_InternalPackages?.Count > 0)) return;
+            CancelPackageChange();
+            try
+            {
+                EditorUtil.PlugPals.RefreshRegisteredPackages(m_ExternalPackages, m_LoadedExternalUrl,
+                    m_InternalPackages, m_LoadedInternalUrl, changed);
+            }
+            catch (Exception)
+            {
+                CancelFetchRequest();
+                m_IsFetching = false;
+                m_ExternalPackages = null;
+                m_InternalPackages = null;
+                m_ErrorMessage = "包注册已变化，暂时无法核对安装结果。请等待 Package Manager 就绪后重试。";
+            }
             ApplyFilter();
             Repaint();
         }
@@ -351,6 +410,8 @@ namespace NovaFramework.Editor
             else
             {
                 AppendEntries(externalEntries, true);
+                if (selectedCategory == EditorUtil.PlugPals.PackageCategory.Collaboration)
+                    AppendEntries(internalEntries, true);
             }
 
             var internalEntrySet = internalEntries != null
@@ -739,19 +800,20 @@ namespace NovaFramework.Editor
                     if (!string.IsNullOrEmpty(entry.LockedVersion) &&
                         !string.Equals(entry.LocalVersion, entry.LockedVersion, StringComparison.Ordinal))
                     {
-                        DrawInfoField("Locked Version", entry.LockedVersion, false);
+                        DrawInfoField("Locked Version", ReleaseText(entry.LockedVersion), false);
                     }
                     DrawInfoField("Latest Version", entry.LatestVersion, ShouldHighlightLatestVersion(entry), ShouldAnimateLatestVersion(entry));
                     if (!string.IsNullOrEmpty(entry.CoreVersion))
                     {
-                        DrawInfoField("Core Version", entry.CoreVersion, false);
+                        DrawInfoField("Core Version", ReleaseText(entry.CoreVersion), false);
                     }
                     DrawInfoField("Release Time", EditorUtil.PlugPals.FormatReleaseTime(entry.LatestReleaseTime), false);
-                    DrawInfoField("Description", entry.Description, false);
+                    DrawInfoField("Description", ReleaseText(entry.Description), false);
                     EditorUtil.Draw.Space(4f);
                     DrawRowActionButtons(entry);
 
                     EditorUtil.Draw.RestoreIndentLevel(savedIndent);
+                    DrawStudioChoices(entry);
                     EditorUtil.Draw.Space(4f);
                 });
             }
@@ -870,7 +932,7 @@ namespace NovaFramework.Editor
         /// </summary>
         /// <param name="entry">包条目。</param>
         /// <returns>实际版本、解析中或解析失败文案。</returns>
-        private static string GetLocalVersionLabel(EditorUtil.PlugPals.PackageDisplayEntry entry)
+        private string GetLocalVersionLabel(EditorUtil.PlugPals.PackageDisplayEntry entry)
         {
             if (entry == null)
             {
@@ -887,6 +949,7 @@ namespace NovaFramework.Editor
                 return "解析中";
             }
 
+            if (!m_ReleaseDeveloper && EditorUtil.PlugPals.IsReleaseCandidate(entry.LocalVersion)) return "已安装";
             return entry.LocalVersion ?? "-----";
         }
 
@@ -955,7 +1018,7 @@ namespace NovaFramework.Editor
 
             if (entry.Status == EditorUtil.PlugPals.PackageStatus.ResolutionFailed)
             {
-                return !entry.IsNonRegistry;
+                return !entry.IsNonRegistry && !IsCollaborationEntry(entry);
             }
 
             if (entry.Status == EditorUtil.PlugPals.PackageStatus.NotInstalled)
@@ -1015,47 +1078,114 @@ namespace NovaFramework.Editor
             EditorUtil.Draw.Space(2f);
         }
 
-        /// <summary>
-        /// 将用户确认的可见条目及各自来源一次交给工具层，预检失败时不提交任何包。
-        /// </summary>
-        private void UpgradeAll(IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries)
-        {
-            if (IsFetchingExternalRegistry || entries == null || entries.Count == 0 ||
-                !EditorUtility.DisplayDialog("确认一键升级", $"确认升级当前页面中的 {entries.Count} 个可升级包？所有包通过检查后将一起提交。", "确定", "取消"))
-            {
-                return;
-            }
+        /// <summary>一键升级仅提交点击时当前筛选页的目标，不将后来加载的新条目加入本批。</summary>
+        private void UpgradeAll(IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries) =>
+            QueuePackageChange(entries, true);
 
-            SubmitUpgrades(entries);
+        private int m_PackageChangeRequest;
+        private string m_LoadedExternalUrl;
+        private string m_LoadedInternalUrl;
+
+        /// <summary>地址输入框是草稿。旧列表与依赖映射均不得用尚未重新查询的地址提交。</summary>
+        internal bool MatchesLoadedRegistries() =>
+            (m_ExternalPackages == null || m_ExternalUrl == m_LoadedExternalUrl) &&
+            (m_InternalPackages == null || m_InternalUrl == m_LoadedInternalUrl);
+
+        /// <summary>弹窗前后都需要同一批目标和同一来源。等待列表回填时不扩大已确认范围。</summary>
+        internal static bool MatchesVisibleTargets(IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries,
+            IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> visible, bool batch)
+        {
+            if (visible == null || entries == null || entries.Count == 0) return false;
+            if (!batch)
+                return entries.Count == 1 && CanInstallOrUpgrade(entries[0]) && visible.Any(e => ReferenceEquals(e, entries[0]));
+            var current = GetUpgradeableEntries(visible);
+            var selected = new HashSet<EditorUtil.PlugPals.PackageDisplayEntry>(entries);
+            return selected.Count == entries.Count && current.Count == entries.Count && selected.SetEquals(current);
         }
 
-        /// <summary>保留每个条目对应的仓库来源，仅在整批清单提交后提示已提交数量。</summary>
-        private void SubmitUpgrades(IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries)
-        {
-            m_IsOperating = true;
-            try
+        /// <summary>按所选行确定各自的来源，保留用户看到的顺序。</summary>
+        private List<EditorUtil.PlugPals.RegistryPackageCandidate> PackageTargets(
+            IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries) =>
+            entries.Select(entry => new EditorUtil.PlugPals.RegistryPackageCandidate
             {
-                var targets = new List<EditorUtil.PlugPals.RegistryPackageCandidate>(entries.Count);
-                foreach (var entry in entries)
-                {
-                    targets.Add(new EditorUtil.PlugPals.RegistryPackageCandidate
-                    {
-                        entry = entry,
-                        source = new EditorUtil.PlugPals.RegistrySource { Url = GetRegistryUrl(entry), Name = GetRegistryName(entry) }
-                    });
-                }
+                entry = entry,
+                source = new EditorUtil.PlugPals.RegistrySource { Url = GetRegistryUrl(entry), Name = GetRegistryName(entry) }
+            }).ToList();
 
-                bool submitted = EditorUtil.PlugPals.InstallPackages(GetManifestFullPath(), targets, BuildKnownRegistryPackages());
-                ShowNotification(new GUIContent(submitted ? $"已提交 {entries.Count} 个包的升级" : "预检未通过，本次未升级任何包"));
-            }
-            catch (Exception e)
+        /// <summary>撤销尚未执行的包操作，同时使已打开的旧确认框失效。</summary>
+        private void CancelPackageChange()
+        {
+            m_PackageChangeRequest++;
+            if (m_PendingPackageChange != null) EditorApplication.update -= m_PendingPackageChange;
+            m_PendingPackageChange = null;
+        }
+
+        /// <summary>下一次编辑器更新再读项目登记。关闭、刷新、切换列表或成功提交后，旧点击不得继续。</summary>
+        private void QueuePackageChange(IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries, bool batch = false)
+        {
+            if (m_IsOperating || IsFetchingExternalRegistry || entries == null || entries.Count == 0) return;
+            if (!MatchesLoadedRegistries())
             {
-                m_ErrorMessage = "批量升级失败: " + e.Message;
+                ShowNotification(new GUIContent("仓库地址已编辑，请恢复原地址或刷新列表后再操作。"));
+                return;
             }
-            finally
+            bool retry = !batch && entries[0].Status == EditorUtil.PlugPals.PackageStatus.ResolutionFailed;
+            CancelPackageChange();
+            int request = m_PackageChangeRequest;
+            var targets = PackageTargets(entries);
+            var versions = entries.Select(e => (e.Name, e.LocalVersion, e.LatestVersion)).ToArray();
+            bool Current() => this && request == m_PackageChangeRequest && !IsFetchingExternalRegistry &&
+                !EditorApplication.isCompiling && !EditorApplication.isUpdating &&
+                MatchesLoadedRegistries() && retry == (entries[0].Status == EditorUtil.PlugPals.PackageStatus.ResolutionFailed) &&
+                !EditorApplication.isPlayingOrWillChangePlaymode && !m_LocalRoles && (!batch || m_ShowInstalledOnly) &&
+                MatchesVisibleTargets(entries, m_FilteredPackages, batch) &&
+                versions.SequenceEqual(entries.Select(e => (e.Name, e.LocalVersion, e.LatestVersion))) &&
+                targets.All(t => t.source.Url == GetRegistryUrl(t.entry) && t.source.Name == GetRegistryName(t.entry));
+
+            m_PendingPackageChange = Run;
+            EditorApplication.update += m_PendingPackageChange;
+
+            void Run()
             {
-                m_IsOperating = false;
-                Repaint();
+                EditorApplication.update -= Run;
+                if (!this || request != m_PackageChangeRequest || m_PendingPackageChange == null) return;
+                m_PendingPackageChange = null;
+                if (m_IsOperating) return;
+                m_IsOperating = true;
+                try
+                {
+                    if (!Current()) throw new InvalidOperationException("可见包或编辑器状态已变化，请重新选择。");
+                    foreach (var target in targets)
+                    {
+                        string issue = EditorUtil.PlugPals.StudioTargetIssue(target.entry);
+                        if (issue != null) throw new InvalidOperationException(issue);
+                    }
+                    string manifest = GetManifestFullPath();
+                    var impact = retry ? null : EditorUtil.PlugPals.PreviewUpgrade(manifest, targets);
+                    var prompt = VersionConfirmation(entries, batch, impact);
+                    if (!EditorUtility.DisplayDialog(prompt.Title, ReleaseText(prompt.Message), prompt.Confirm, "取消")) return;
+                    if (!Current()) throw new InvalidOperationException("包列表已变化，请重新确认。");
+                    if (retry)
+                    {
+                        EditorUtil.PlugPals.RetryResolution(entries[0]);
+                        ShowNotification(new GUIContent("已请求按现有清单重新解析，请稍后刷新。"));
+                        return;
+                    }
+                    bool submitted = EditorUtil.PlugPals.InstallPackages(manifest, targets, BuildKnownRegistryPackages(), impact);
+                    if (this) ShowNotification(new GUIContent(submitted ?
+                        $"已提交 {entries.Count} 个包，等待 Unity 解析" : "预检未通过，未提交任何包"));
+                }
+                catch (Exception e)
+                {
+                    if (!this) return;
+                    m_ErrorMessage = e is InvalidOperationException ? ReleaseText(e.Message) : "无法核实包或项目状态，请刷新后重试。";
+                    ShowNotification(new GUIContent(m_ErrorMessage));
+                }
+                finally
+                {
+                    m_IsOperating = false;
+                    if (this) Repaint();
+                }
             }
         }
 
@@ -1079,7 +1209,7 @@ namespace NovaFramework.Editor
 
             if (entry.Status == EditorUtil.PlugPals.PackageStatus.ResolutionFailed)
             {
-                return entry.IsNonRegistry ? "解析失败" : "重试";
+                return entry.IsNonRegistry || IsCollaborationEntry(entry) ? "解析失败" : "重试";
             }
 
             if (entry.Status == EditorUtil.PlugPals.PackageStatus.ResolutionPending)
@@ -1090,29 +1220,26 @@ namespace NovaFramework.Editor
             return HasRemoteUpgrade(entry) && entry.Status != EditorUtil.PlugPals.PackageStatus.NonRegistry ? "升级" : "已安装";
         }
 
-        /// <summary>
-        /// 安装/升级前弹确认框。返回 true 表示用户确认继续，取消则不执行。
-        /// </summary>
-        /// <param name="entry">包条目。</param>
-        /// <returns>用户点确定返回 true，取消返回 false。</returns>
-        private bool ConfirmInstall(EditorUtil.PlugPals.PackageDisplayEntry entry)
+        /// <summary>沿用一个原生确认框。只提示受本批影响的项目职责，不读取个人授权。</summary>
+        internal static (string Title, string Message, string Confirm) VersionConfirmation(
+            IReadOnlyList<EditorUtil.PlugPals.PackageDisplayEntry> entries, bool batch, EditorUtil.PlugPals.UpgradeImpact impact)
         {
-            string displayName = string.IsNullOrEmpty(entry.DisplayName) ? entry.Name : entry.DisplayName;
-            if (entry.Status == EditorUtil.PlugPals.PackageStatus.ResolutionFailed)
+            if (batch)
             {
-                return EditorUtility.DisplayDialog(
-                    "确认重新解析",
-                    string.Format("{0} 的清单或锁文件已更新，但 Unity 未注册到完整可用的包。是否重新触发 Package Manager 解析？", displayName),
-                    "重新解析",
-                    "取消");
+                string summary = $"确认升级当前页面中的 {entries.Count} 个可升级包？所有包通过检查后将一起提交。";
+                summary += "\n\n" + string.Join("\n", entries.Select(e => $"{e.Name}  {e.LocalVersion} → {e.LatestVersion}"));
+                return ("确认一键升级", impact == null ? summary : summary + "\n\n" + impact.Message, "确定");
             }
 
+            var entry = entries[0];
+            string displayName = string.IsNullOrEmpty(entry.DisplayName) ? entry.Name : entry.DisplayName;
+            if (entry.Status == EditorUtil.PlugPals.PackageStatus.ResolutionFailed)
+                return ("确认重新解析", $"{displayName} 尚未正常加载。按现有项目清单重新请求 Unity 解析吗？PlugPals 不会写入最新版。", "重新解析");
+
             bool isUpgrade = entry.Status == EditorUtil.PlugPals.PackageStatus.Upgradeable;
-            string title = isUpgrade ? "确认升级" : "确认安装";
-            string message = isUpgrade
-                ? string.Format("确认将 {0} 从 v{1} 升级到 v{2}？", displayName, entry.LocalVersion, entry.LatestVersion)
-                : string.Format("确认安装 {0} v{1}？", displayName, entry.LatestVersion);
-            return EditorUtility.DisplayDialog(title, message, "确定", "取消");
+            string message = isUpgrade ? $"确认将 {displayName} 从 v{entry.LocalVersion} 升级到 v{entry.LatestVersion}？" :
+                $"确认安装 {displayName} v{entry.LatestVersion}？";
+            return (isUpgrade ? "确认升级" : "确认安装", impact?.Message ?? message, "确定");
         }
 
         /// <summary>
@@ -1123,7 +1250,30 @@ namespace NovaFramework.Editor
         private bool ConfirmUninstall(EditorUtil.PlugPals.PackageDisplayEntry entry)
         {
             string displayName = string.IsNullOrEmpty(entry.DisplayName) ? entry.Name : entry.DisplayName;
+            if (entry.Name == EditorUtil.PlugPals.c_StudioPackageName)
+            {
+                return EditorUtility.DisplayDialog("确认卸载", $"确认卸载 {displayName} {GetLocalVersionLabel(entry)}？\n{entry.Name}\n制作资料将不可用。项目选择、工程入口和个人授权会保留。卸载后请刷新当前会话。", "卸载", "取消");
+            }
             return EditorUtility.DisplayDialog("确认卸载", string.Format("确认卸载 {0}？", displayName), "确定", "取消");
+        }
+
+        /// <summary>折叠行和展开卡片共用确认与反馈。工具层保存确认前的状态，窗口不缓存卸载许可。</summary>
+        private void RequestUninstall(EditorUtil.PlugPals.PackageDisplayEntry entry)
+        {
+            if (m_IsOperating || IsFetchingExternalRegistry) return;
+            m_IsOperating = true;
+            try
+            {
+                EditorUtil.PlugPals.UninstallPackageCore(GetManifestFullPath(), GetRegistryUrl(entry), entry,
+                    EditorUtil.PlugPals.CollectRegistryUrlsDeclaredByOtherInstalled(EnumerateAllRemoteEntries(), entry.Name),
+                    () => ConfirmUninstall(entry));
+            }
+            catch (Exception e)
+            {
+                ShowNotification(new GUIContent(e is InvalidOperationException ? e.Message : "无法核实卸载结果，请刷新列表并检查项目包状态。"));
+            }
+            finally { m_IsOperating = false; }
+            Repaint();
         }
 
         /// <summary>
@@ -1150,10 +1300,8 @@ namespace NovaFramework.Editor
         private void DrawRowActionButtons(EditorUtil.PlugPals.PackageDisplayEntry entry)
         {
             bool canInstallOrUpgrade = CanInstallOrUpgrade(entry);
-            bool canUninstall = !string.IsNullOrEmpty(entry.LocalVersion);
+            bool canUninstall = EditorUtil.PlugPals.CanRequestUninstall(entry);
             string installLabel = GetInstallActionLabel(entry);
-            string registryUrl = GetRegistryUrl(entry);
-            string registryName = GetRegistryName(entry);
 
             EditorUtil.Draw.DisabledGroup(m_IsOperating, () =>
             {
@@ -1162,46 +1310,13 @@ namespace NovaFramework.Editor
                     EditorUtil.Draw.Space(c_LabelWidth + 4f);
                     EditorUtil.Draw.DisabledGroup(IsFetchingExternalRegistry || !canInstallOrUpgrade, () =>
                     {
-                        EditorUtil.Draw.SuccessButton(installLabel, false, () =>
-                        {
-                            if (!ConfirmInstall(entry))
-                            {
-                                return;
-                            }
-                            m_IsOperating = true;
-                            try
-                            {
-                                EditorUtil.PlugPals.InstallPackage(GetManifestFullPath(), registryUrl, registryName, entry, BuildKnownRegistryPackages());
-                            }
-                            catch (Exception e)
-                            {
-                                m_ErrorMessage = "安装失败: " + e.Message;
-                            }
-                            finally { m_IsOperating = false; }
-                            Repaint();
-                        }, GUILayout.Width(c_ColBtnWidth), GUILayout.Height(c_RowBtnHeight));
+                        EditorUtil.Draw.SuccessButton(installLabel, false, () => QueuePackageChange(new[] { entry }),
+                            GUILayout.Width(c_ColBtnWidth), GUILayout.Height(c_RowBtnHeight));
                     });
                     EditorUtil.Draw.DisabledGroup(IsFetchingExternalRegistry || !canUninstall, () =>
                     {
-                        EditorUtil.Draw.DangerButton("卸载", false, () =>
-                        {
-                            if (!ConfirmUninstall(entry))
-                            {
-                                return;
-                            }
-                            m_IsOperating = true;
-                            try
-                            {
-                                EditorUtil.PlugPals.UninstallPackage(GetManifestFullPath(), registryUrl, entry,
-                                    EditorUtil.PlugPals.CollectRegistryUrlsDeclaredByOtherInstalled(EnumerateAllRemoteEntries(), entry.Name));
-                            }
-                            catch (Exception e)
-                            {
-                                m_ErrorMessage = "卸载失败: " + e.Message;
-                            }
-                            finally { m_IsOperating = false; }
-                            Repaint();
-                        }, GUILayout.Width(c_ColBtnWidth), GUILayout.Height(c_RowBtnHeight));
+                        EditorUtil.Draw.DangerButton("卸载", false, () => RequestUninstall(entry),
+                            GUILayout.Width(c_ColBtnWidth), GUILayout.Height(c_RowBtnHeight));
                     });
                     EditorUtil.Draw.WarningButton("UPM", false, () => OpenPackageManager(entry.Name), GUILayout.Width(c_ColBtnUpmWidth), GUILayout.Height(c_RowBtnHeight));
 
@@ -1210,7 +1325,7 @@ namespace NovaFramework.Editor
                         IReadOnlyList<Sample> samples = EditorUtil.PlugPals.GetPackageSamples(entry.Name, entry.LocalVersion);
                         if (samples != null && samples.Count > 0)
                         {
-                            string samplesBtnLabel = "导入 Samples (v" + entry.LocalVersion + ")";
+                            string samplesBtnLabel = "导入 Samples (" + GetLocalVersionLabel(entry) + ")";
                             EditorUtil.Draw.Button(samplesBtnLabel, c_ColSamplesBtnWidth, false, () => ShowSamplesMenu(entry, samples), GUILayout.Height(c_RowBtnHeight));
                         }
                     }
@@ -1224,25 +1339,49 @@ namespace NovaFramework.Editor
             });
         }
 
+        /// <summary>仅使用产生当前行的仓库。编辑地址未刷新、行已替换或归属不唯一时不查询日志。</summary>
+        internal string ChangelogRegistry(EditorUtil.PlugPals.PackageDisplayEntry entry)
+        {
+            if (entry == null) return null;
+            bool external = m_ExternalPackages?.Contains(entry) == true;
+            bool cloud = IsInternalRepoEntry(entry);
+            if (external == cloud) return null;
+            string loaded = cloud ? m_LoadedInternalUrl : m_LoadedExternalUrl;
+            return loaded == GetRegistryUrl(entry) ? loaded : null;
+        }
+
         /// <summary>
         /// 异步获取并用系统默认程序打开指定包的更新日志。
-        /// version 优先取本地已安装版本，未安装时取最新版本。
+        /// 优先使用当前行的最新版本，缺失时使用本地版本。
         /// 失败或包内无 CHANGELOG.md 时显示气泡通知，不污染 m_ErrorMessage。
         /// </summary>
         /// <param name="entry">包条目。</param>
         private async void OpenChangelogAsync(EditorUtil.PlugPals.PackageDisplayEntry entry)
         {
             if (m_IsFetchingChangelog) return;
+            string registry = ChangelogRegistry(entry);
+            if (string.IsNullOrEmpty(registry))
+            {
+                ShowNotification(new GUIContent("请先刷新仓库列表，再查看更新日志。"));
+                return;
+            }
             m_IsFetchingChangelog = true;
             m_FetchingChangelogKey = GetFoldoutKey(entry);
             Repaint();
             try
             {
                 string version = !string.IsNullOrEmpty(entry.LatestVersion) ? entry.LatestVersion : entry.LocalVersion;
-                string path = await EditorUtil.PlugPals.FetchChangelogAsync(GetRegistryUrl(entry), entry.Name, version, CancellationToken.None);
+                string path = await EditorUtil.PlugPals.FetchChangelogAsync(registry, entry.Name, version, CancellationToken.None);
+                if (this == null) return;
+                if (ChangelogRegistry(entry) != registry ||
+                    version != (!string.IsNullOrEmpty(entry.LatestVersion) ? entry.LatestVersion : entry.LocalVersion))
+                {
+                    ShowNotification(new GUIContent("包列表或仓库已变化，请刷新后重新查看。"));
+                    return;
+                }
                 if (path == null)
                 {
-                    ShowNotification(new GUIContent("该包未发布更新日志"));
+                    ShowNotification(new GUIContent("未能读取更新日志，请检查仓库连接和包内日志。"));
                     return;
                 }
                 EditorUtility.OpenWithDefaultApp(path);
@@ -1251,7 +1390,7 @@ namespace NovaFramework.Editor
             {
                 m_IsFetchingChangelog = false;
                 m_FetchingChangelogKey = null;
-                Repaint();
+                if (this != null) Repaint();
             }
         }
 
@@ -1295,10 +1434,8 @@ namespace NovaFramework.Editor
         private void DrawRowActionArea(EditorUtil.PlugPals.PackageDisplayEntry entry, Rect area)
         {
             bool canInstallOrUpgrade = CanInstallOrUpgrade(entry);
-            bool canUninstall = !string.IsNullOrEmpty(entry.LocalVersion);
+            bool canUninstall = EditorUtil.PlugPals.CanRequestUninstall(entry);
             string installLabel = GetInstallActionLabel(entry);
-            string registryUrl = GetRegistryUrl(entry);
-            string registryName = GetRegistryName(entry);
 
             float x = area.x + 4f;
             float btnH = area.height - 2f;
@@ -1311,39 +1448,14 @@ namespace NovaFramework.Editor
             {
                 GUI.enabled = prevEnabled && !IsFetchingExternalRegistry && !m_IsOperating && canInstallOrUpgrade;
                 GUI.color = GUI.enabled ? new Color(0.3f, 0.7f, 0.35f) : new Color(0.2f, 0.4f, 0.22f);
-                if (GUI.Button(new Rect(x, btnY, c_ColBtnWidth, btnH), installLabel) && ConfirmInstall(entry))
-                {
-                    m_IsOperating = true;
-                    try
-                    {
-                        EditorUtil.PlugPals.InstallPackage(GetManifestFullPath(), registryUrl, registryName, entry, BuildKnownRegistryPackages());
-                    }
-                    catch (Exception e)
-                    {
-                        m_ErrorMessage = "安装失败: " + e.Message;
-                    }
-                    finally { m_IsOperating = false; }
-                    Repaint();
-                }
+                if (GUI.Button(new Rect(x, btnY, c_ColBtnWidth, btnH), installLabel))
+                    QueuePackageChange(new[] { entry });
 
                 x += c_ColBtnWidth + 2f;
                 GUI.enabled = prevEnabled && !IsFetchingExternalRegistry && !m_IsOperating && canUninstall;
                 GUI.color = GUI.enabled ? new Color(0.75f, 0.25f, 0.25f) : new Color(0.45f, 0.2f, 0.2f);
-                if (GUI.Button(new Rect(x, btnY, c_ColBtnWidth, btnH), "卸载") && ConfirmUninstall(entry))
-                {
-                    m_IsOperating = true;
-                    try
-                    {
-                        EditorUtil.PlugPals.UninstallPackage(GetManifestFullPath(), registryUrl, entry,
-                            EditorUtil.PlugPals.CollectRegistryUrlsDeclaredByOtherInstalled(EnumerateAllRemoteEntries(), entry.Name));
-                    }
-                    catch (Exception e)
-                    {
-                        m_ErrorMessage = "卸载失败: " + e.Message;
-                    }
-                    finally { m_IsOperating = false; }
-                    Repaint();
-                }
+                if (GUI.Button(new Rect(x, btnY, c_ColBtnWidth, btnH), "卸载"))
+                    RequestUninstall(entry);
 
                 x += c_ColBtnWidth + 2f;
                 GUI.enabled = prevEnabled && !m_IsOperating;
@@ -1470,6 +1582,9 @@ namespace NovaFramework.Editor
                 DrawCategoryButton(EditorUtil.PlugPals.PackageCategory.SDK, "SDK");
                 DrawCategoryButton(EditorUtil.PlugPals.PackageCategory.Kit, "业务核心");
                 DrawCategoryButton(EditorUtil.PlugPals.PackageCategory.Framework, "框架核心");
+                if (m_SelectedCategory == EditorUtil.PlugPals.PackageCategory.Collaboration ||
+                    m_ExternalPackages?.Exists(IsCollaborationEntry) == true || m_InternalPackages?.Exists(IsCollaborationEntry) == true)
+                    DrawCategoryButton(EditorUtil.PlugPals.PackageCategory.Collaboration, "协作");
                 DrawCategoryButton(EditorUtil.PlugPals.PackageCategory.Other, "其他");
                 DrawInternalCategoryButton();
                 GUILayout.FlexibleSpace();
@@ -1498,6 +1613,9 @@ namespace NovaFramework.Editor
                 ApplyFilter();
             }
         }
+
+        private static bool IsCollaborationEntry(EditorUtil.PlugPals.PackageDisplayEntry entry) =>
+            entry?.Category == EditorUtil.PlugPals.PackageCategory.Collaboration;
 
         /// <summary>
         /// 绘制"内部云仓库"独立页签，仅展示内部仓库条目。

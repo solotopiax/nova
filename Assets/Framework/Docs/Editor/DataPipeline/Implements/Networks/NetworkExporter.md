@@ -21,8 +21,8 @@ Network 直接复用 `FileSystem.AcquireWorkspace` 的当前 Editor 进程内租
 
 ```text
 读取当前 ConfigRuntimeSO.DevelopMode
-  -> NetworkExcelPreFilter 校验全部 Debug/Release Sheet 配对
-  -> 只把当前模式投影到源目录 _temp
+  -> NetworkExcelPreFilter 校验全部 Debug/Release 工作页的配对、区域和主备地址
+  -> 只把当前模式的区域与多备用配置转换为兼容旧版的域名行，写到源目录 _temp
   -> Luban 输出当前格式数据/C# 到 _temp/_publish
   -> 验证目标数据、SchemaManifest 与预期 C# 文件
   -> Luban.GeneratedOutput 写入第一行单行所有权标记并登记安全过期删除

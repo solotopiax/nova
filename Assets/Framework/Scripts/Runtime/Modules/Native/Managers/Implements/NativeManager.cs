@@ -40,6 +40,7 @@ namespace NovaFramework.Runtime
         {
             if (config == null) throw new ArgumentNullException(nameof(config));
             CancelAppInstall();
+            CancelTrackingQueries();
             m_Config = config;
             m_IsShutdown = false;
             InitializePlatform();
@@ -59,6 +60,7 @@ namespace NovaFramework.Runtime
         public override void Shutdown()
         {
             CancelAppInstall();
+            CancelTrackingQueries();
             UniTaskCompletionSource<NotificationPermissionResult> pending;
             UniTaskCompletionSource<InAppReviewRequestResult> inAppReviewPending;
             lock (m_RequestLock)

@@ -99,6 +99,14 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
                         PublishData(SDKDataKeys.FirebaseAnalyticsInstanceId, m_AnalyticsInstanceId);
                         Log.Debug(LogTag.Firebase, $"AnalyticsInstanceId : {m_AnalyticsInstanceId} 。");
                     }
+                    else
+                    {
+                        // 失败、取消或空结果也必须结束数据槽等待，否则登录标识上报会永久挂起；
+                        // 以空标识发布作为可观察的失败状态，后续登录直接取空值，不再无效等待。
+                        string failureReason = idTask.Exception?.GetBaseException()?.Message;
+                        Log.Warning(LogTag.Firebase, $"获取 AnalyticsInstanceId 失败、被取消或结果为空，本次登录上报将不带分析实例标识。{failureReason}");
+                        PublishData(SDKDataKeys.FirebaseAnalyticsInstanceId, string.Empty);
+                    }
                 });
                 Log.Debug(LogTag.Firebase, "初始化完成。");
 #else
@@ -419,16 +427,18 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
 
             try
             {
-                object pushTokenObj = await FetchDataAsync(SDKDataKeys.FirebasePushToken, default);
-                object instanceIdObj = await FetchDataAsync(SDKDataKeys.FirebaseAnalyticsInstanceId, default);
+                // 先等待两个标识槽位完成首次发布（获取失败时也会发布空值）。
+                await FetchDataAsync(SDKDataKeys.FirebasePushToken, default);
+                await FetchDataAsync(SDKDataKeys.FirebaseAnalyticsInstanceId, default);
                 if (!m_InitOver || m_IsDisposed || sessionId != m_LoginSessionId) return;
-                string pushToken = pushTokenObj as string ?? string.Empty;
-                string instanceId = instanceIdObj as string ?? string.Empty;
                 string resolvedCountryCode = await ResolveFirebaseCountryCodeAsync(default);
                 if (!m_InitOver || m_IsDisposed || sessionId != m_LoginSessionId) return;
                 string country = FirebaseDefaultTopicBuilder.NormalizeReportCountryCode(resolvedCountryCode);
                 TimeSpan utcOffset = TimeZoneInfo.Local.GetUtcOffset(DateTime.Now);
                 string timezoneOffset = FirebaseDefaultTopicBuilder.FormatReportTimezoneOffset(utcOffset);
+                // 等待国家码期间推送令牌可能刷新；发送前重新读取槽位最新值，避免提交等待前的旧令牌覆盖设备绑定。
+                string pushToken = (await FetchDataAsync(SDKDataKeys.FirebasePushToken, default)) as string ?? string.Empty;
+                string instanceId = (await FetchDataAsync(SDKDataKeys.FirebaseAnalyticsInstanceId, default)) as string ?? string.Empty;
                 m_ReportNetService.Async(m_RuntimeConfig.ReportCmdName, pushToken, instanceId, country, timezoneOffset).Forget();
             }
             catch (OperationCanceledException)

@@ -4,7 +4,7 @@
 
 `NetService` 是网络请求静态编排器，封装固定的 Protobuf + AES-128-CBC 请求全流程（URL 解析 → 序列化 → 使用 `Nova.Config.AppConfigs.AppAesKey/AppAesIV` 加密 → HTTP POST → 使用同一配置解密 → BaseResponse 解析 → 业务 Proto 解析），并持有全局 UID、OpenID。
 
-发送时会一次性冻结请求字节与请求头，底层使用 UnityWebRequest 与系统 DNS 按主域名、备用域名顺序请求；业务 Service 不需要感知或决定切换策略。
+发送前按当前国家码选择域名行，冻结该行的完整地址列表、请求字节和请求头。底层使用 UnityWebRequest 与系统 DNS。默认依次尝试主域名和各个备用域名，开启最近成功优先时只在当前行内调整顺序。业务 Service 无需自行切换。
 
 **所在文件：** [Scripts/Runtime/Modules/Network/Kit/NetService.cs](../../../../Scripts/Runtime/Modules/Network/Kit/NetService.cs)
 **命名空间：** `NovaFramework.Runtime`
@@ -74,6 +74,12 @@ var resp = await NetService.SendAsync(
 - UTF-8 16 字节不是 16 个字符，也不限定 ASCII；本地长度合法不能证明服务器使用相同凭据。
 
 ---
+
+### 业务响应中的可选国家码
+
+`SendAsync` 在 HTTP 成功、解密成功、外层业务码为成功且响应 Proto 解析完成后，归还响应对象之前，从本次业务回包的 `X-Country-Code` 更新 [NetworkComponent.CountryCode](NetworkComponent.md#读取本次运行的国家码)。应用配置中的 `value` 由上层稍后解析，空配置或损坏的 JSON 不影响已收到的有效国家码。有效业务国家码优先于启动时的 Cloudflare Trace 结果，无需增加 Proto 字段。
+
+取消、管理器切换、旧会话回包和业务失败均不更新国家码。空响应仍走原网络错误路径。成功回包缺少有效国家头时，业务照常成功，保留已有国家码，不重发请求。普通 HTTP 和第三方请求不经过此入口。主备域名可分别核对[响应头配置与验收](NetworkComponent.md#cloudflare-侧配置与验收)。
 
 ## 5. 关联
 

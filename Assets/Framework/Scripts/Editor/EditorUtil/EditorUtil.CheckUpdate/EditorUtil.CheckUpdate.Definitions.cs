@@ -27,14 +27,32 @@ namespace NovaFramework.Editor
                 public string PackageName { get; }
 
                 /// <summary>
-                /// 当前已安装版本号。
+                /// 当前已安装版本号。当前版本不可展示时为 null，升级资格仍按实际版本判定。
                 /// </summary>
                 public string CurrentVersion { get; }
+
+                /// <summary>已核实可以升级，但不向当前用户展示已安装版本号。</summary>
+                internal bool CurrentVersionHidden { get; private set; }
 
                 /// <summary>
                 /// 远端最新版本号。
                 /// </summary>
                 public string LatestVersion { get; }
+
+                /// <summary>查询时的仓库与日志目标摘要。直接构造的外部条目保留原有的来源分组语义。</summary>
+                internal string ChangelogKey { get; }
+
+                /// <summary>记录一次查询或会话恢复的目标身份。只在本地比较，不保存仓库地址。</summary>
+                internal UpdateInfo(string packageName, string currentVersion, string latestVersion, string changelogKey)
+                    : this(packageName, currentVersion, latestVersion)
+                {
+                    ChangelogKey = changelogKey;
+                }
+
+                /// <summary>已查过仓库的条目必须与当前地址一致。旧会话缺少来源摘要时需要重新检查。</summary>
+                internal bool MatchesChangelog(string registryUrl) =>
+                    !string.IsNullOrWhiteSpace(registryUrl) && (ChangelogKey == null ||
+                        ChangelogKey == PlugPals.ChangelogKey(registryUrl, PackageName, LatestVersion));
 
                 /// <summary>
                 /// 构造包版本更新信息。
@@ -48,6 +66,10 @@ namespace NovaFramework.Editor
                     CurrentVersion = currentVersion;
                     LatestVersion = latestVersion;
                 }
+
+                /// <summary>隐藏本地版本号时仍保留目标日志所属的仓库，避免把内部云结果引向公网。</summary>
+                internal UpdateInfo WithoutCurrentVersion() =>
+                    new UpdateInfo(PackageName, null, LatestVersion, ChangelogKey) { CurrentVersionHidden = true };
             }
 
             /// <summary>

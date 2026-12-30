@@ -138,9 +138,11 @@ Firebase 依赖检查通过后，`FirebasePlugin` 会启动默认 FCM topic 同�
 | 维度 | Topic 示例 | 来源 |
 |---|---|---|
 | 全量 | `top_debug_all` / `top_release_all` | 固定值 + `IConfigManager.DevelopMode` |
-| 语言 | `top_debug_lang_en` / `top_release_lang_zh-CN` | `LocalizationRefreshEventData.NewLanguage` 或已初始化的 `ILocalizationManager.Language` |
+| 语言 | `top_debug_lang_en-US` / `top_release_lang_zh-CN` | `LocalizationRefreshEventData.NewLanguage` 或已初始化的 `ILocalizationManager.Language` |
 | 平台 | `top_debug_platform_iOS` / `top_release_platform_Android` | 编译平台 |
 | 时区 | `top_debug_timezone_utc_plus_08` / `top_release_timezone_utc_plus_05_30` | `TimeZoneInfo.Local.GetUtcOffset(DateTime.Now)` |
+
+语言片段直接取自 `LanguageMetadata.GetFlag` 返回的 BCP 47 标记，保留地区、大小写与连字符（如 English 为 `en-US`、简体中文为 `zh-CN`、巴西葡萄牙语为 `pt-BR`）；连字符属于 Firebase Topic 合法字符，不会被替换为下划线。
 
 Localization Manager 的 `LoadAsync()` 只准备支持语言和字体数据，不代表当前语言已初始化。Firebase 因此不会在 `ILocalizationManager.Language == Language.Unspecified` 时生成新的语言 topic；全量、平台和时区 topic 仍会先同步。等 `LocalizationRefreshEventData` 发布真实 `NewLanguage` 后，Firebase 再同步 `top_debug_lang_*` 或 `top_release_lang_*`，并通过存档差异退订旧语言 topic、订阅新语言 topic。若语言未就绪但旧存档里已有有效语言 topic，本轮基础同步会暂时保留旧语言 topic，避免启动早期误退订。
 

@@ -1361,6 +1361,16 @@
           "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory [--feature <id>] [--kind fields|files|entries|functions|features] [--json]; py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> describe <feature-id> [--json]",
           "kind": "cli",
           "when": "Windows需要只读查询既有功能、参数声明、源码/Docs/Skill/Adapter来源与已知限制时；仅使用消费项目已解析随包快照，不推断effective值"
+        },
+        {
+          "entry": "nova.project.config.preview-materials",
+          "kind": "agent-action",
+          "when": "Plan 在 Unity 内先核对本地绑定，缺少或暂停时引导用户到 Nova Admin 项目配置获取客户端令牌。仅已有有效绑定且授权读取后才执行预览，不写配置或令牌。"
+        },
+        {
+          "entry": "nova.project.config.import-materials",
+          "kind": "agent-action",
+          "when": "把已发布的线上配置一键同步到 ConfigMaster，按已确认的双服物料预览写入并读回核对，不导出运行配置"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -1395,7 +1405,9 @@
       "taskScope": "consumer",
       "taskRefs": [
         "project.config.coordinate",
-        "project.config.panels"
+        "project.config.panels",
+        "project.config.materials.preview",
+        "project.config.materials.import"
       ]
     },
     {
@@ -2378,6 +2390,7 @@
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
       "limitations": [
+        "域名表支持按国家选路和多个有序备用。编辑器为场景已登记的标准项目表自动补列，具体国家和地址由项目配置，兼容旧客户端时要保留通用行。",
         "旧网络指令表的升级提醒在 Hierarchy 选中 Network，沿用当前 Inspector。预览区分已安装包有效行、未安装包停止导出的已知行及普通表保留行。项目组点击绿色迁移预览核对影响，处理冲突后在面板确认。普通导出或组件设置的授权不包含迁移。",
         "接口语义见所属源码/XML与Docs；查询不执行任务，实际操作按当前Skill及live Action契约验收。",
         "源码声明默认值不能代表项目资产当前值；执行前读取实际配置，MCP Action 以 live describe 为准。"
@@ -3334,6 +3347,7 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Delivery/IapProductCatalogUploadAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigEnsurePanelReferencesAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigEnsurePluginInstancesAction.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigImportMaterialsAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigNormalizeMasterAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigPatchCoordinateAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigPatchPanelsAction.cs",
@@ -3388,7 +3402,9 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigInspectBundleCollectorAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigInspectPanelAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigInspectPluginTypesAction.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigPreviewMaterialsAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigValidateCoordinateAction.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/LocalizationReadiness.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/PersistenceInspectDataAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/PipifyInspectSettingsAction.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/Psd2UguiInspectAction.cs",
@@ -3522,6 +3538,16 @@
           "entry": "nova.project.ui.configure-bindings",
           "kind": "agent-action",
           "when": "明确选mode=bind或generate，live Schema经Plan/单次Execute/只读Verify；bind只填空或同引用no-op不改事件/层级，generate只工具归属字段partial与首次meta，本次编译重载后重新Inspect并新Plan绑定。不接管旧页，恢复不完整保留回执和目录，不重放或任意代码恢复。"
+        },
+        {
+          "entry": "nova.project.config.preview-materials",
+          "kind": "agent-action",
+          "when": "Plan 在 Unity 内先核对本地绑定，缺少或暂停时引导用户到 Nova Admin 项目配置获取客户端令牌。仅已有有效绑定且授权读取后才执行预览，不写配置或令牌。"
+        },
+        {
+          "entry": "nova.project.config.import-materials",
+          "kind": "agent-action",
+          "when": "把已发布的线上配置一键同步到 ConfigMaster，按已确认的双服物料预览写入并读回核对，不导出运行配置"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -3579,7 +3605,9 @@
         "psd2ugui.nine-slice",
         "psd2ugui.ai",
         "ui.bindings.bind",
-        "ui.bindings.generate"
+        "ui.bindings.generate",
+        "project.config.materials.preview",
+        "project.config.materials.import"
       ]
     },
     {
@@ -4222,6 +4250,15 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.KitConfigScanner.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.PanelEditing.PrivacyInitialization.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.PanelEditing.References.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialDelivery.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialImportFields.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialImportFiles.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialImportPlan.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialPreviewSession.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialRuleCatalog.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialService.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialServiceSettings.cs",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialTokenStore.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.PanelEditing.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.RuntimeProvider.cs",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.SDKPluginScanner.cs",
@@ -4245,7 +4282,9 @@
         "Assets/Framework/Docs/Editor/Config/Definitions/DllMasterAssetEntry.md",
         "Assets/Framework/Docs/Editor/Config/Definitions/NamespaceOverride.md",
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md",
+        "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.MaterialService.md",
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.PanelEditing.md",
+        "Assets/Framework/Docs/Editor/Windows/ConfigWindow.md",
         "Assets/Framework/Agents/Skills/nova-project-integrate-persistence/references/memory-protection.md"
       ],
       "skills": [
@@ -4310,6 +4349,16 @@
           "entry": "nova.project.config.patch-panels",
           "kind": "agent-action",
           "when": "按配置Skill的普通面板字段合同编辑，或选择互斥initialize-privacy-aes首次准备分支；只保存Master，Runtime正式导出与启动另验，具体参数/锁/恢复以live describe及既有contract为准。"
+        },
+        {
+          "entry": "nova.project.config.preview-materials",
+          "kind": "agent-action",
+          "when": "Plan 在 Unity 内先核对本地绑定，缺少或暂停时引导用户到 Nova Admin 项目配置获取客户端令牌。仅已有有效绑定且授权读取后才执行预览，不写配置或令牌。"
+        },
+        {
+          "entry": "nova.project.config.import-materials",
+          "kind": "agent-action",
+          "when": "把已发布的线上配置一键同步到 ConfigMaster，按已确认的双服物料预览写入并读回核对，不导出运行配置"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -4358,7 +4407,9 @@
       "taskRefs": [
         "project.config.coordinate",
         "project.config.panels",
-        "project.config.runtime.export"
+        "project.config.runtime.export",
+        "project.config.materials.preview",
+        "project.config.materials.import"
       ]
     },
     {
@@ -4552,7 +4603,7 @@
       "limitations": [
         "接口语义见所属源码/XML与Docs；查询不执行任务，实际操作按当前Skill及live Action契约验收。",
         "源码声明默认值不能代表项目资产当前值；执行前读取实际配置，MCP Action 以 live describe 为准。",
-        "环境Check/Ready只是当前探测范围；新项目准备按PROJECT_STRUCTURE逐项核验，HybridCLR解析包/本地安装/启用/产物/运行分别报告，普通APK不证明HybridCLR安装。"
+        "环境Check/Ready只是当前探测范围；导表前检查实际宿主能否启动 Luban，不能代替正式导出；新项目准备按PROJECT_STRUCTURE逐项核验，HybridCLR解析包/本地安装/启用/产物/运行分别报告，普通APK不证明HybridCLR安装。"
       ],
       "semanticInputs": [
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md",
@@ -5049,6 +5100,7 @@
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Network/EditorUtil.Network.HostKeyExporter.md",
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Network/EditorUtil.Network.NetCmdExporter.md",
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Network/EditorUtil.Network.ProtoExporter.md",
+        "Assets/Framework/Docs/Editor/DataPipeline/Implements/Networks/NetworkExcelPreFilter.md",
         "Assets/Framework/Docs/Editor/DataPipeline/Implements/Networks/NetworkExporter.md"
       ],
       "skills": [
@@ -5347,11 +5399,22 @@
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.PlugPals/EditorUtil.PlugPals.md"
       ],
       "skills": [
+        "nova-project-check-readiness",
         "nova-project-manage-upm-package",
         "nova-project-upgrade-framework",
         "nova-project-router"
       ],
       "adapters": [
+        {
+          "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> package-impact <packageName>",
+          "kind": "cli",
+          "when": "macOS/Linux 只读核对当前工程已从仓库解析的 Nova 包依赖和反向依赖"
+        },
+        {
+          "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> package-impact <packageName>",
+          "kind": "cli",
+          "when": "Windows 只读核对当前工程已从仓库解析的 Nova 包依赖和反向依赖"
+        },
         {
           "entry": "nova.project.upm.manage-latest",
           "kind": "agent-action",
@@ -6293,10 +6356,13 @@
         "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.cs",
         "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/ConfigWindow.TopBar.cs",
         "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/ConfigWindow.Visitors.cs",
-        "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/ConfigWindow.cs"
+        "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/ConfigWindow.cs",
+        "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/MaterialImportWindow.Sources.cs",
+        "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/MaterialImportWindow.cs"
       ],
       "docs": [
         "Assets/Framework/Docs/Editor/Windows/ConfigWindow.md",
+        "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.MaterialService.md",
         "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md",
         "Assets/Framework/Agents/Skills/nova-project-integrate-persistence/references/memory-protection.md"
       ],
@@ -6352,6 +6418,16 @@
           "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> inventory [--feature <id>] [--kind fields|files|entries|functions|features] [--json]; py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> describe <feature-id> [--json]",
           "kind": "cli",
           "when": "Windows需要只读查询既有功能、参数声明、源码/Docs/Skill/Adapter来源与已知限制时；仅使用消费项目已解析随包快照，不推断effective值"
+        },
+        {
+          "entry": "nova.project.config.preview-materials",
+          "kind": "agent-action",
+          "when": "Plan 在 Unity 内先核对本地绑定，缺少或暂停时引导用户到 Nova Admin 项目配置获取客户端令牌。仅已有有效绑定且授权读取后才执行预览，不写配置或令牌。"
+        },
+        {
+          "entry": "nova.project.config.import-materials",
+          "kind": "agent-action",
+          "when": "把已发布的线上配置一键同步到 ConfigMaster，按已确认的双服物料预览写入并读回核对，不导出运行配置"
         }
       ],
       "exposure": "Navigation to existing Skill/Action contracts; source declarations do not grant execution permission.",
@@ -6378,7 +6454,9 @@
       "taskRefs": [
         "project.config.coordinate",
         "project.config.panels",
-        "project.config.runtime.export"
+        "project.config.runtime.export",
+        "project.config.materials.preview",
+        "project.config.materials.import"
       ]
     },
     {
@@ -7253,6 +7331,76 @@
       ]
     },
     {
+      "id": "package.sdk.ad.privacy",
+      "sources": [
+        "Assets/Framework/Scripts/Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/Config/AttUsageConfig.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Editor/Config/AttUsageConfigDrawer.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Editor/Config/AttLocalizationSettings.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Editor/BuildProcessor/AdPrivacyBuildProcessor.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Editor/BuildProcessor/AttLocalizedResources.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/AdPrivacy.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/AdPrivacyPlugin/AdPrivacyPlugin.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/AdPrivacyPlugin/AdPrivacyPlugin.Methods.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/Consent/AdPrivacyRules.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/Platform/iOS/IosAdPrivacyPlatform.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/Platform/Android/AndroidAdPrivacyPlatform.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Editor/Config/AdPrivacyFieldDrawer.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/Presentation/AdPrivacyPrompt.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/Presentation/AdPrivacyPrePromptView/AdPrivacyPrePromptView.Methods.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/Config/AdPrivacyPluginConfig.cs"
+      ],
+      "docs": [
+        "Assets/Framework/Docs/Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.md",
+        "Assets/Framework/Docs/Editor/Windows/ConfigWindow.md",
+        "Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Doc/INDEX.md",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Doc/AdPrivacy.md",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Doc/AdRequestEligibility.md",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Doc/PrePromptExample.md"
+      ],
+      "skills": [
+        "nova-project-onboard-sdk-kit",
+        "nova-project-configure-runtime",
+        "nova-project-manage-upm-package",
+        "nova-project-router"
+      ],
+      "adapters": [
+        {
+          "entry": "nova.project.config.validate-coordinate",
+          "kind": "agent-action",
+          "when": "只读校验当前广告隐私配置和 MAX 原厂开关冲突"
+        },
+        {
+          "entry": "nova.project.config.export-runtime",
+          "kind": "agent-action",
+          "when": "只对已确认平台、渠道和模式导出已保存的广告隐私配置"
+        },
+        {
+          "entry": "AdPrivacy.RequiresPrivacyOptions / AdPrivacy.PrivacyOptionsRequirementChanged / AdPrivacy.ShowPrivacyOptionsAsync",
+          "kind": "csharp-api",
+          "when": "插件初始化时自动启动各地区的 UMP 流程，业务按要求刷新隐私入口，只在用户点击后打开官方隐私选项"
+        }
+      ],
+      "exposure": "Navigation to existing Skill and Action contracts.",
+      "limitations": [
+        "Android/iOS 需按当前应用已发布的 AdMob 消息和真机状态验收。地区模拟仅适用于开发构建的 UMP 测试设备。",
+        "所有地区更新 UMP。普通启动表单按本轮 Network 已取得的国家码筛选，未知时交给 UMP。名单外保留 Required，跳过普通表单并等待适用的 ATT，隐私选项独立。",
+        "业务预弹总开关只控制业务页与预览，无需首页注册。开启时，移动端构建检查已导出的预制体和按钮。iOS 默认说明与本地化分别配置，关闭本地化保留翻译。重新导出、构建后核对主应用资源。",
+        "GDPR 适用时只有明确同意 Purpose 1 才检查 ATT。UMP 报错仍核对 TCF。系统操作结束后，仍未决定或调用异常不会继续阻塞广告。首次待选时可从设置补选。",
+        "MAX 双开检查由配套 MAX 适配包 Editor 提供。"
+      ],
+      "navigationInputs": [
+        "Assets/Framework/Docs/Runtime/Modules/SDK/INDEX.md",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Doc/INDEX.md"
+      ],
+      "taskScope": "consumer",
+      "taskRefs": [
+        "sdk-kit.install.enable",
+        "sdk-kit.ad.business"
+      ]
+    },
+    {
       "id": "package.sdk.admob",
       "sources": [
         "UPMPackages/com.solotopia.nova.framework.sdk.admob/Nova/Scripts/Editor/AdMobAdPluginBuildProcessor.cs",
@@ -7666,6 +7814,10 @@
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookGraphPaths.cs",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookGraphService.cs",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookProfileService.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookReport/FacebookReportDevice.Android.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookReport/FacebookReportDevice.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookReport/FacebookReportDevice.iOS.cs",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookReport/FacebookReportNetService.cs",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/Services/FacebookShareService.cs"
       ],
       "docs": [
@@ -7740,6 +7892,10 @@
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Doc/FacebookSdkUsage.md",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Doc/FacebookUserData.md",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Doc/OpenSourceCompliance.md",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/NetworkCmds.json",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Plugins/iOS/NovaFacebookReport.mm",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Protos/pb_net_facebook_report.proto",
+        "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Editor/FacebookReportDependencies.xml",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Editor/NovaFramework.SDK.Facebook.Editor.asmdef",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/NovaFramework.SDK.Facebook.Runtime.asmdef",
         "UPMPackages/com.solotopia.nova.framework.sdk.facebook/package.json",
@@ -9635,6 +9791,7 @@
     {
       "id": "runtime.Native",
       "sources": [
+        "Assets/Framework/Scripts/Runtime/Modules/Native/Definitions/AdvertisingTrackingInfo.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Definitions/DeviceRegionFields.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Definitions/DeviceRegionInfo.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Definitions/InAppReviewRequestResult.cs",
@@ -9647,6 +9804,7 @@
         "Assets/Framework/Scripts/Runtime/Modules/Native/Definitions/NotificationPermissionStatus.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Definitions/NativeManagerConfig.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeApkInstallPath.cs",
+        "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeManager.AppInfo.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeManager.AppInstall.Android.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeManager.AppInstall.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeManager.DeviceInfo.cs",
@@ -9655,6 +9813,7 @@
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeManager.Platform.iOS.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeManager.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Implements/NativeManagerBase.cs",
+        "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Interfaces/INativeAppInfo.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Interfaces/INativeAppInstaller.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Interfaces/INativeDeviceInfo.cs",
         "Assets/Framework/Scripts/Runtime/Modules/Native/Managers/Interfaces/INativeManager.cs",
@@ -9735,6 +9894,7 @@
         "Assets/Framework/Plugins/Android/NovaNativeReview.androidlib/build.gradle",
         "Assets/Framework/Plugins/Android/NovaNativeReview.androidlib/consumer-rules.pro",
         "Assets/Framework/Plugins/Android/NovaNativeReview.androidlib/src/main/java/com/solotopia/nova/nativebridge/NovaNativeReviewBridge.java",
+        "Assets/Framework/Plugins/iOS/NovaNativeAppInfo.swift",
         "Assets/Framework/Plugins/iOS/NovaNativeInAppReview.swift",
         "Assets/Framework/Plugins/iOS/NovaNativeNotification.mm",
         "Assets/Framework/Plugins/Android/NovaNativeAppInstaller.androidlib/src/main/java/com/solotopia/nova/nativebridge/NovaNativeAppInstallerBridge.java",
@@ -15267,7 +15427,7 @@
       "limitations": [
         "只从实际安装包CHANGELOG正式版本的Important取内容；内部解析/状态/调度不是新增用户Action。",
         "复用包管理/Framework升级Skill解释等待与恢复；无手动菜单，Agent不得调用确认函数、自动勾选或改Library确认记录。",
-        "静态审查不证明真实UPM重载、离线查询终态、模态GUI或人工阅读完成；batchmode不弹窗、不确认。",
+        "静态审查不证明真实UPM重载、离线查询终态、窗口置顶或人工阅读完成；batchmode不弹窗、不确认。",
         "窗口内各包的重要版本按完整 SemVer 从新到旧展示；包范围、版本过滤和已读判定保持不变。"
       ],
       "semanticInputs": [
@@ -15284,7 +15444,7 @@
         "package.manage",
         "package.framework.upgrade"
       ],
-      "nonUserReason": "升级后的内部自动检查、解析、持久化恢复与人工阅读模态展示基础设施；复用包管理/Framework升级Skill解释状态，不提供单独用户Operation或可调度确认Action，Agent不得代替人确认。"
+      "nonUserReason": "升级后自动检查并展示重要说明。包管理和 Framework 升级 Skill 可解释等待与恢复状态，阅读确认仅由用户完成，不提供自动确认入口。"
     },
     {
       "id": "editor.window.ImportantUpdatesWindow",
@@ -15304,7 +15464,7 @@
       "limitations": [
         "只从实际安装包CHANGELOG正式版本的Important取内容；内部解析/状态/调度不是新增用户Action。",
         "复用包管理/Framework升级Skill解释等待与恢复；无手动菜单，Agent不得调用确认函数、自动勾选或改Library确认记录。",
-        "静态审查不证明真实UPM重载、离线查询终态、模态GUI或人工阅读完成；batchmode不弹窗、不确认。",
+        "静态审查不证明真实UPM重载、离线查询终态、窗口置顶或人工阅读完成；batchmode不弹窗、不确认。",
         "窗口内各包的重要版本按完整 SemVer 从新到旧展示；包范围、版本过滤和已读判定保持不变。"
       ],
       "semanticInputs": [
@@ -15321,7 +15481,7 @@
         "package.manage",
         "package.framework.upgrade"
       ],
-      "nonUserReason": "升级后的内部自动检查、解析、持久化恢复与人工阅读模态展示基础设施；复用包管理/Framework升级Skill解释状态，不提供单独用户Operation或可调度确认Action，Agent不得代替人确认。"
+      "nonUserReason": "升级后自动检查并展示重要说明。包管理和 Framework 升级 Skill 可解释等待与恢复状态，阅读确认仅由用户完成，不提供自动确认入口。"
     },
     {
       "id": "package.memory.protection",
@@ -15613,7 +15773,8 @@
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/BuildInspectReadinessAction.cs#NovaFramework.Editor.BuildInspectReadinessAction.PlanAsync(Request,AgentActionExecutionContext)",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/BuildInspectReadinessAction.cs#NovaFramework.Editor.BuildInspectReadinessAction.ExecuteAsync(object,AgentActionExecutionContext)",
         "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/BuildInspectReadinessAction.cs#NovaFramework.Editor.BuildInspectReadinessAction.VerifyAsync(string,AgentActionExecutionContext)",
-        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/BuildInspectReadinessAction.cs#NovaFramework.Editor.BuildInspectReadinessAction.VerifyPayloadAsync(string)"
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/BuildInspectReadinessAction.cs#NovaFramework.Editor.BuildInspectReadinessAction.VerifyPayloadAsync(string)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/LocalizationReadiness.cs#NovaFramework.Editor.LocalizationReadiness.Inspect(string)"
       ],
       "execution": {
         "mode": "read-only",
@@ -15626,8 +15787,9 @@
         ],
         "conditions": [
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
-          "只读当前平台、启用场景、配置坐标与渠道、YooAsset和HybridCLR前置；ready仅表示本次前置快照，不代替实际构建或运行。",
-          "HybridCLR禁用分支未阻断不表示已安装/热更可用，构建ready不替代新项目完整开工准备。"
+          "只读检查当前平台、配置坐标、启用场景中 Asset/App 的渠道和开发模式，以及 YooAsset 和 HybridCLR 前置条件。ready 仅表示本次前置快照，不代替实际构建或运行。",
+          "HybridCLR禁用分支未阻断不表示已安装/热更可用，构建ready不替代新项目完整开工准备。",
+          "首启前可按当前合同传 localizationLanguage，单独查看 localization.ready 和 issues。该静态结果不验证实际资源加载和字形。"
         ],
         "gaps": []
       },
@@ -15721,6 +15883,81 @@
       }
     },
     {
+      "id": "project.config.materials.preview",
+      "goal": "从运营物料导入前只读预览双服差异，使用项目已有绑定拉取最新物料，不写配置或令牌",
+      "skill": "nova-project-configure-runtime",
+      "profile": "materials-preview",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-configure-runtime/SKILL.md",
+      "functions": [
+        "Assets/Framework/Scripts/Editor/Config/ConfigMasterSO.cs#NovaFramework.Editor.ConfigMasterSO.GetAllEntries()",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigPreviewMaterialsAction.cs#NovaFramework.Editor.ConfigPreviewMaterialsAction.ExecuteAsync(object,AgentActionExecutionContext)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigPreviewMaterialsAction.cs#NovaFramework.Editor.ConfigPreviewMaterialsAction.PlanAsync(Request,AgentActionExecutionContext)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigPreviewMaterialsAction.cs#NovaFramework.Editor.ConfigPreviewMaterialsAction.Prepare(Request,Settings)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/ConfigPreviewMaterialsAction.cs#NovaFramework.Editor.ConfigPreviewMaterialsAction.VerifyAsync(string,AgentActionExecutionContext)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialImportPlan.cs#NovaFramework.Editor.EditorUtil.Config.MaterialImportPlan.PreviewOnline(ConfigMasterSO,JObject,Coord)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialService.cs#NovaFramework.Editor.EditorUtil.Config.MaterialService.VerifyTarget(ConfigMasterSO,Receipt)",
+        "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/MaterialImportWindow.Sources.cs#NovaFramework.Editor.MaterialImportWindow.RequestLatest()"
+      ],
+      "execution": {
+        "mode": "controlled",
+        "adapters": [
+          {
+            "entry": "nova.project.config.preview-materials",
+            "kind": "agent-action",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "从当前工程确认唯一 ConfigMaster，核对 live describe。物料按实际发布范围处理，无需导出坐标或 Runtime 路径。",
+          "先由 Unity 检查当前项目的本地绑定。缺少、暂停或被拒绝时，引导用户从 https://t-nova-admin.ahameet.com/#/project/settings 复制对应项目的客户端令牌，在 Config 窗口完成验证。已绑定且取得读取授权后才联网预览。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
+      "id": "project.config.materials.import",
+      "goal": "把已发布的线上配置一键同步到 ConfigMaster，按确认的双服物料差异写入并读回核对",
+      "skill": "nova-project-configure-runtime",
+      "profile": "materials-import",
+      "reference": "Assets/Framework/Agents/Skills/nova-project-configure-runtime/SKILL.md",
+      "functions": [
+        "Assets/Framework/Scripts/Editor/Config/ConfigMasterSO.cs#NovaFramework.Editor.ConfigMasterSO.GetAllEntries()",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigImportMaterialsAction.cs#NovaFramework.Editor.ConfigImportMaterialsAction.ExecuteAsync(object,AgentActionExecutionContext)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigImportMaterialsAction.cs#NovaFramework.Editor.ConfigImportMaterialsAction.PlanAsync(Request,AgentActionExecutionContext)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Ensure/ConfigImportMaterialsAction.cs#NovaFramework.Editor.ConfigImportMaterialsAction.VerifyAsync(string,AgentActionExecutionContext)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialImportPlan.cs#NovaFramework.Editor.EditorUtil.Config.MaterialImportPlan.Confirm(ConfigMasterSO)",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialImportPlan.cs#NovaFramework.Editor.EditorUtil.Config.MaterialImportPlan.RecompareSaved()",
+        "Assets/Framework/Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/EditorUtil.Config.MaterialPreviewSession.cs#NovaFramework.Editor.EditorUtil.Config.MaterialPreviewSession.Take()",
+        "Assets/Framework/Scripts/Editor/Windows/ConfigWindow/MaterialImportWindow.cs#NovaFramework.Editor.MaterialImportWindow.RequestConfirmation()"
+      ],
+      "execution": {
+        "mode": "controlled",
+        "adapters": [
+          {
+            "entry": "nova.project.config.preview-materials",
+            "kind": "agent-action",
+            "relation": "prerequisite"
+          },
+          {
+            "entry": "nova.project.config.import-materials",
+            "kind": "agent-action",
+            "relation": "direct"
+          }
+        ],
+        "conditions": [
+          "从当前工程确认唯一 ConfigMaster，核对 live describe。物料按实际发布范围处理，无需导出坐标或 Runtime 路径。",
+          "先核对同一预览的发布时间、双服范围、开关变化和完整文件清单。无差异不写。仅确认实际写集后提交一次，过期或目标漂移须重新预览，断线只读 Verify。"
+        ],
+        "gaps": []
+      },
+      "verification": {
+        "additionalRequired": []
+      }
+    },
+    {
       "id": "project.config.panels",
       "goal": "解释和定向修改 App、Privacy、SDK、Kit 与资源配置面板",
       "skill": "nova-project-configure-runtime",
@@ -15794,7 +16031,7 @@
     },
     {
       "id": "project.config.runtime.export",
-      "goal": "从权威配置正式导出当前坐标的运行配置",
+      "goal": "从权威配置按当前坐标正式导出运行配置",
       "skill": "nova-project-configure-runtime",
       "reference": "Assets/Framework/Agents/Skills/nova-project-configure-runtime/SKILL.md",
       "functions": [
@@ -16967,6 +17204,11 @@
             "relation": "direct"
           },
           {
+            "entry": "Nova.Network.CountryCode",
+            "kind": "csharp-api",
+            "relation": "direct"
+          },
+          {
             "entry": "nova.project.network.export",
             "kind": "agent-action",
             "relation": "prerequisite"
@@ -16974,6 +17216,7 @@
         ],
         "conditions": [
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
+          "读取当前出口国家码使用 Nova.Network.CountryCode。内置 Network 启动时异步查询 Cloudflare Trace，失败最多重试三次，有效 X-Country-Code 优先。读取不发请求，不等待广告渠道，无有效值时按未知处理。",
           "Standard Proto project Service uses public Nova.Network.SendProtoAsync with formal HTTP_POST row, once-only side-effect-free Header mapping and parser; original AES/primary-backup/ct/response ownership reused; no hidden NetService identity write or generated Service implied.",
           "已有普通单 URL 的 Owner 取消/响应维护先核实际 IHttpManager 是否支持可选 ICancellableHttpManager，使用原参数全部必填的 ct-last 重载；预取消不发送/埋点，进行中 Update Abort 后继续接收失败池化 HttpResponse 并 finally 唯一 Put。单 URL 不自动主备/重试；仅新协议/路由/认证变化才要求对应 HostKey/NetCmd、导出/加载与账号。未知交付副作用不得盲重放；物理取消不撤销服务端状态。",
           "本次current验收仅上述已冻结MainDemo普通GET页面生命周期分支；新协议/HostKey/NetCmd/ProtoAES/主备/WS/POST/真实外部后台和设备及pool复用范围未验，原完整task/额外external要求保于userTaskSupersessions及DEMO_HTTP_LIFECYCLE_LOCAL_VALIDATION.originalCompleteBroadTask；其他目标重新按同Skill分支冻结证据。"
@@ -17950,6 +18193,7 @@
         "conditions": [
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
           "平台与构建方式以当前 Action Plan 为准；Player 构建产物不证明安装、真机或商店结果",
+          "有活动 Build Profile 时独立核对临时开关的内存值和磁盘文件。无法确认恢复时保留草稿并报告相对路径。",
           "nova.project.player.build当前仅与activeBuildTarget一致的Standalone桌面/WebGL、精确target/outputPath/developmentBuild/buildMode；Android/iOS复用经审查平台Batch。缺适用Batch先在同授权本地目标/当前Settings内经configure-pipeline创建或修正、保存Verify，再重新Plan run；缺Batch本身不永久阻塞，不扩大平台/Scene/输出/远端Step。Batch Plan不冻结Scene闭包/Master/PlayerSettings，须独立快照及preflight；缺真实宿主/Settings、无法消歧选择或外部权限只阻断对应缺项，不用任意C#。BuildReport不代安装/设备/商店。"
         ],
         "gaps": []
@@ -18320,7 +18564,7 @@
         ],
         "conditions": [
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
-          "出现CHANGELOG Important模态提示时等待用户亲自阅读确认；Agent不得自动确认或修改Library/Nova/ImportantUpdates；安装后验与人工阅读状态分别报告，不重放升级。"
+          "出现 CHANGELOG Important 置顶提示时等待用户亲自阅读确认；Agent不得自动确认或修改Library/Nova/ImportantUpdates；安装后验与人工阅读状态分别报告，不重放升级。"
         ],
         "gaps": []
       },
@@ -18377,7 +18621,7 @@
         "conditions": [
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
           "Framework 更新后本域 Action 可能失效，不能用其更新自身；宿主 capability 和重新发现要实测",
-          "出现CHANGELOG Important模态提示时等待用户亲自阅读确认；Agent不得自动确认或修改Library/Nova/ImportantUpdates；安装后验与人工阅读状态分别报告，不重放升级。",
+          "出现 CHANGELOG Important 置顶提示时等待用户亲自阅读确认；Agent不得自动确认或修改Library/Nova/ImportantUpdates；安装后验与人工阅读状态分别报告，不重放升级。",
           "安装升级后自动补齐并绑定缺失工具；包、插件启用、CLI及本项目连接、Skills分别核验，失败自动重试；外部聊天MCP现场执行只读describe，不能用本地配置推定当前聊天工具已刷新",
           "新请求通过当前工程五项反馈检查后冻结同源精确更高版本，只提交一次。原始包外持久回执可复用；Coplay 在新升级的 begin 和 submitted 两步保存项目本地记录。",
           "Codex 升级收尾用新解析包核对五项反馈授权、启用和脚本状态，未通过或无法核实时保留安装结果并暂停，不重放升级。"
@@ -18465,6 +18709,7 @@
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamesave/Nova/Scripts/Runtime/Save.cs#NovaFramework.Kit.Network.GameSave.Runtime.Save.GetAsync(string[])",
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamesave/Nova/Scripts/Runtime/Save.cs#NovaFramework.Kit.Network.GameSave.Runtime.Save.SetAsync(string,string)",
         "UPMPackages/com.solotopia.nova.framework.kit.network.gamesave/Nova/Scripts/Runtime/Save.cs#NovaFramework.Kit.Network.GameSave.Runtime.Save.SetAsync(string[],string[])",
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/AdPrivacyPlugin/AdPrivacyPlugin.cs#NovaFramework.SDK.AdPrivacy.Runtime.AdPrivacyPlugin.OnInitializeAsync(ISDKPluginConfig,CancellationToken)",
         "UPMPackages/com.solotopia.nova.framework.sdk.ad/Nova/Scripts/Runtime/AdChannelPluginBase/AdChannelPluginBase.cs#NovaFramework.SDK.AdPlugin.Runtime.AdChannelPluginBase.InitializeAsync(IAdChannelConfig,CancellationToken)",
         "UPMPackages/com.solotopia.nova.framework.sdk.ad/Nova/Scripts/Runtime/AdChannelPluginBase/AdChannelPluginBase.cs#NovaFramework.SDK.AdPlugin.Runtime.AdChannelPluginBase.RequestAsync(AdFormat,AdRequestReason,Dictionary<string, object>,CancellationToken)",
         "UPMPackages/com.solotopia.nova.framework.sdk.ad/Nova/Scripts/Runtime/AdPlugin.cs#NovaFramework.SDK.AdPlugin.Runtime.AdPlugin.RequestAsync(AdFormat,Dictionary<string, object>,CancellationToken)",
@@ -18535,6 +18780,7 @@
         "com.solotopia.nova.framework.kit.network.gamerank",
         "com.solotopia.nova.framework.kit.network.gamesave",
         "com.solotopia.nova.framework.sdk.ad",
+        "com.solotopia.nova.framework.sdk.ad.privacy",
         "com.solotopia.nova.framework.sdk.admob",
         "com.solotopia.nova.framework.sdk.aihelp",
         "com.solotopia.nova.framework.sdk.applesignin",
@@ -18806,6 +19052,7 @@
       "skill": "nova-project-onboard-sdk-kit",
       "reference": "Assets/Framework/Agents/Skills/nova-project-onboard-sdk-kit/SKILL.md",
       "functions": [
+        "UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy/Nova/Scripts/Runtime/AdPrivacy.cs#NovaFramework.SDK.AdPrivacy.Runtime.AdPrivacy.ShowPrivacyOptionsAsync(CancellationToken)",
         "UPMPackages/com.solotopia.nova.framework.sdk.ad/Nova/Scripts/Runtime/AdPlugin.cs#NovaFramework.SDK.AdPlugin.Runtime.AdPlugin.TryOpenChannelDebugger(AdChannelType,Action<string>)",
         "UPMPackages/com.solotopia.nova.framework.sdk.max/Nova/Scripts/Runtime/MaxAdPlugin.cs#NovaFramework.SDK.MaxAdPlugin.Runtime.MaxAdPlugin.TryOpenDebugger(Action<string>)",
         "UPMPackages/com.solotopia.nova.framework.sdk.ad/Nova/Scripts/Runtime/AdChannelPluginBase/AdChannelPluginBase.cs#NovaFramework.SDK.AdPlugin.Runtime.AdChannelPluginBase.DisposeAsync(CancellationToken)",
@@ -18841,6 +19088,11 @@
         "mode": "business-integration",
         "adapters": [
           {
+            "entry": "AdPrivacy.RequiresPrivacyOptions / AdPrivacy.PrivacyOptionsRequirementChanged / AdPrivacy.ShowPrivacyOptionsAsync",
+            "kind": "csharp-api",
+            "relation": "direct"
+          },
+          {
             "entry": "confirmed project-owned business source and existing SDK/Kit entry, lifecycle, identity and idempotency integration",
             "kind": "workspace-edit",
             "relation": "direct"
@@ -18852,6 +19104,7 @@
           }
         ],
         "conditions": [
+          "启用可选广告隐私插件时，插件在初始化时自动更新 UMP，按配置的 Resources 路径展示适用的预弹框。普通启动表单按本轮国家范围和 UMP 结果处理，设置入口独立，渠道等待本轮适用步骤结束。",
           "从实际消费项目冻结目标、归属和现存配置；当前宿主通过 live describe 核对入口",
           "仅实现冻结的项目自有入口、匹配版本公开API、会话/订阅/取消、业务身份与幂等；按需复用Network/UI/Event/Procedure/Persistence，实际写集和验收独立，Ready/Mock不证明厂商结果，真实外部调用须精确授权",
           "Banner 专用 RequestBannerAsync 默认加载并显示，可指定渠道或只预加载，加载中隐藏保留缓存、销毁结束请求。业务通过IAdPlugin/IBannerControl及既有UI/Event/Procedure/Config复用，渠道由SDKManager→AdPlugin内嵌配置托管；页面ct只取消等待且配对释放自身订阅/会话回写，SDK退出先失效准确退订、取消等待实际渠道init结束再dispose，旧/排队回调不回写后轮；可选IAdChannelLifecycle保旧实现，未实现生命周期的旧channel无自动init。MAX默认base实例释放不可重用，原生全屏取消/收入/隐私/设备效果不由Editor5tests证明。",
@@ -18867,6 +19120,7 @@
       },
       "packageCandidates": [
         "com.solotopia.nova.framework.sdk.ad",
+        "com.solotopia.nova.framework.sdk.ad.privacy",
         "com.solotopia.nova.framework.sdk.max"
       ]
     },
@@ -20822,10 +21076,12 @@
     },
     {
       "id": "native.device-region.read",
-      "goal": "读取手机地区和时区、系统语言，查 SIM 归属国、运营商、卡状态、蜂窝网络国家码或 VPN，查指定 Android 应用、判断 iOS 能否打开外部 App",
+      "goal": "读取应用构建号、系统广告追踪状态或 iOS ATT 状态，读取手机地区和时区、系统语言，查 SIM 归属国、运营商、卡状态、蜂窝网络国家码或 VPN，查指定 Android 应用、判断 iOS 能否打开外部 App",
       "skill": "nova-project-onboard-sdk-kit",
       "reference": "Assets/Framework/Agents/Skills/nova-project-onboard-sdk-kit/SKILL.md",
       "functions": [
+        "Assets/Framework/Scripts/Runtime/Modules/Native/NativeComponent.DeviceInfo.cs#NovaFramework.Runtime.NativeComponent.GetAppBuildNumber()",
+        "Assets/Framework/Scripts/Runtime/Modules/Native/NativeComponent.DeviceInfo.cs#NovaFramework.Runtime.NativeComponent.GetAdvertisingTrackingStatus(bool,CancellationToken)",
         "Assets/Framework/Scripts/Runtime/Modules/Native/NativeComponent.DeviceInfo.cs#NovaFramework.Runtime.NativeComponent.ReadDeviceRegionInfo(DeviceRegionFields)",
         "Assets/Framework/Scripts/Runtime/Modules/Native/NativeComponent.DeviceInfo.cs#NovaFramework.Runtime.NativeComponent.QueryPackageAvailability(string)",
         "Assets/Framework/Scripts/Runtime/Modules/Native/NativeComponent.DeviceInfo.cs#NovaFramework.Runtime.NativeComponent.CanOpenUrl(string)",
@@ -20841,12 +21097,13 @@
             "relation": "direct"
           },
           {
-            "entry": "Nova.Native.ReadDeviceRegionInfo(DeviceRegionFields) / QueryPackageAvailability(string) / CanOpenUrl(string)",
+            "entry": "Nova.Native.ReadDeviceRegionInfo(DeviceRegionFields) / QueryPackageAvailability(string) / CanOpenUrl(string) / GetAppBuildNumber() / GetAdvertisingTrackingStatus(bool, CancellationToken)",
             "kind": "csharp-api",
             "relation": "direct"
           }
         ],
         "conditions": [
+          "构建号取自已安装应用。广告追踪查询只读系统状态，不发起 ATT 申请。默认不取广告标识，应用内已获明确许可且需要标识时才传 includeAdvertisingId: true。依赖和实际读值按目标平台验证。",
           "读取项目已解析的 Native 文档，复用项目业务入口和已初始化的 Nova.Native。只请求所需字段、区分状态；外部应用只查明确目标。如请求获取已安装的应用列表，先说明整机列表不可用，按指定 Android 包名或 iOS URL 作答。",
           "问“没登记的 Android 包名可以直接查吗”时，传合法包名直接查询；包名格式无效返回 Unavailable。需要扩展指定包可见性、启用 VPN 或登记 iOS scheme 时才维护生效配置并重建。设备读值按目标平台验收。国家分组、名单、重试归项目。",
           "如需在手机上实测或查看结果，进入 MainDemo → 2.Modules 模块库 → 2.17 Native 原生能力组件。选择字段后点查询，或输入合法 Android 包名／已登记 scheme 的 iOS URL；MainDemo 场景配置只供演示。"

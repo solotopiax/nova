@@ -23,7 +23,9 @@ public interface IAdPlugin : ISDKPlugin, IBannerControl
 
 ## 即时读取广告国家码
 
-项目需要马上取值时，先找已注册的广告插件，再读它本次运行最近一次发布的国家码。
+在广告渠道初始化前，如需判断当前网络出口地区，请读取 [Nova.Network.CountryCode](../../../Network/NetworkComponent.md#读取本次运行的国家码)。[广告隐私流程](IAdPrivacyFlow.md)使用这个值，无需提前初始化 MAX。
+
+如需广告渠道自己的判定结果，先找已注册的广告插件，再读它本次运行最近一次发布的国家码。
 
 ```csharp
 using NovaFramework.Runtime;
@@ -49,7 +51,7 @@ if (Nova.SDK.TryGet<IAdPlugin>(out var ad) && ad.TryGetCountryCode(out string co
 - Banner 的显示、隐藏、销毁与位置更新不走 `ShowAsync()`，而是走 `IBannerControl`。
 - `IsUserConsentSet()` 表示用户是否已经作出广告隐私授权决定；只有它为 `true` 时，`HasUserConsent()` 的结果才表示明确同意或拒绝。
 - 尚未设置、没有支持查询的渠道以及明确拒绝时，`HasUserConsent()` 都返回 `false`。
-- `WaitForPrivacyFlowAsync()` 等待渠道初始化期间触发的隐私流程结束，不保证一定获得个性化同意，也不表示广告已就绪。调用前应先等待 `Nova.SDK.InitializeTask` 或确认广告插件已创建；等待与取消能力须按实际渠道实现核对。
+- `WaitForPrivacyFlowAsync()` 等待隐私流程结算。启用 Nova 广告隐私时，插件初始化时自动发起授权，其他模块可通过共享的 [IAdPrivacyFlow](IAdPrivacyFlow.md) 等待首轮结束。使用原厂流程时观察渠道初始化期间的隐私等待。调用前先等待 `Nova.SDK.InitializeTask` 或确认广告插件已创建，广告是否可播单独通过 `IsReady` 查询。
 
 `ShowAsync()` 返回 `UniTask`，不返回广告结果；展示、关闭和奖励通知由具体广告实现的事件 API 提供。业务取消只结束实现支持的本地等待，不能据此推断原生广告已关闭。
 

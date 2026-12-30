@@ -1,0 +1,45 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.firebase",
+  "moduleId": "fire",
+  "contractRevision": 1,
+  "displayName": "Firebase",
+  "kind": "files",
+  "platforms": [
+    "Android",
+    "iOS"
+  ],
+  "global": true,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.FirebasePlugin.Runtime.FirebasePluginConfig"
+  },
+  "fields": [
+    {
+      "key": "google-services.json",
+      "label": "Android 配置文件",
+      "description": "Firebase 控制台为 Android 应用生成的配置文件",
+      "type": "string",
+      "format": "firebaseAndroid",
+      "required": false,
+      "sensitive": true,
+      "platform": "Android",
+      "binding": {
+        "kind": "handler"
+      }
+    },
+    {
+      "key": "GoogleService-Info.plist",
+      "label": "iOS 配置文件",
+      "description": "Firebase 控制台为 iOS 应用生成的配置文件",
+      "type": "string",
+      "format": "firebaseIos",
+      "required": false,
+      "sensitive": true,
+      "platform": "iOS",
+      "binding": {
+        "kind": "handler"
+      }
+    }
+  ]
+}

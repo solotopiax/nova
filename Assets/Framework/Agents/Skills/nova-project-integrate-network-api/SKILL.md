@@ -14,6 +14,8 @@ description: Use when 项目组需要导出 HostKey、NetCmd 或已确认的 Pro
 
 业务统一使用 `Nova.Network` / `NetworkComponent` 当前已提供的入口；下文 Manager 接口文档仅用于核对底层契约与实现能力，不授权业务取得、持有、传递或转换 Manager。缺少合规门面时按 [NA-001：正常业务通过 Component 使用框架](../../../Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-001正常业务通过-component-使用框架) 与 [NA-002：先核对当前能力，再选择接口或提出补充](../../../Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-002先核对当前能力再选择接口或提出补充) 报告具体缺口，保留不依赖它的已授权工作。
 
+查询网络出口 IP 所在国家时，先读 [NetworkComponent.CountryCode](../../../Docs/Runtime/Modules/Network/NetworkComponent.md#读取本次运行的国家码)。内置 Network 在游戏启动时自动查询 Cloudflare Trace，业务响应头 `X-Country-Code` 优先。两者均无有效结果时按未知处理。核对请求时机、主备域名和编辑器、真机响应，不在调用方重复查询，不用设备地区或广告渠道默认值替代。
+
 涉及启动 GM 配置等待时，按 [HttpSettings](../../../Docs/Runtime/Modules/Network/Definitions/HttpSettings.md) 区分两项超时：普通业务与启动专属配置均约束每次物理请求，启动专属配置默认 5 秒，主备请求与重试分别计时，整轮总耗时可能超过该值。新字段通过现有 Inspector 设置入口维护，不为缩短启动而修改全局业务超时或新增平行网络加载链。
 
 再读取 [references/contract.json](references/contract.json)。执行确定性导出时先通过 `nova_project_action` 对 `nova.project.network.export` 执行 `describe`；只有 Action 报告配置问题时才读取对应 Exporter 文档。仅在检查 HostKey、NetCmd 源和导出边界时读 [Docs/Editor/DataPipeline/Implements/Networks/NetworkExporter.md](../../../Docs/Editor/DataPipeline/Implements/Networks/NetworkExporter.md)；更新 Inspector 设置时读 [Docs/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md](../../../Docs/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md)；运行时加载、路由和 HTTP 验证时读 [Docs/Runtime/Modules/Network/NetworkComponent.md](../../../Docs/Runtime/Modules/Network/NetworkComponent.md) 与 [Docs/Runtime/Modules/Network/NetworkManager/NetworkManager.md](../../../Docs/Runtime/Modules/Network/NetworkManager/NetworkManager.md)。不要递归加载全部 Network、Proto 或 Pipify 文档。
@@ -42,9 +44,9 @@ Plan 必须记录上述身份与命名空间期望，Execute 在任何写入前�
 
 HTTP先区分既有请求生命周期维护与新协议接入，并确认是否实际使用HostKey / NetCmd。既有单URL请求只补页面退出取消时，冻结当前 `NetworkComponent` 与管理器、原URL/方法/编码/响应处理、请求拥有者/退出代际、允许写入的业务入口和受控延迟取消探针；从当前源码复核既有协议，保留认证与请求体，不要求新路由表、表导出或新账号，不修改协议或发出未经授权的外部请求。新协议接入才冻结协议、请求字段、认证方式（可明确为无认证）、响应成功/业务失败和重放语义、测试端点与所需账号；使用路由表的请求再冻结HostKey / NetCmd唯一源、行、Path与主备。Agent先从项目事实取得已有路径、类型和配置，用户只补无法读取的协议或业务决策。适用分支的必要输入不明时返回 `blocked`；仅有域名与 Path 时不能声称新协议已接入。
 
-HostKey 表的 `Value` 主域名列必须存在且有效行必须填写。`FallbackValue` 可为空，旧表缺少备用列时仍校验主域名；不要为兼容旧表批量改 schema。使用官方模板时先替换 `XXXXX` 主域名占位符，再从项目正式表源导出。模板的备用列默认空，不推测备用地址，也不把模板读取当作项目导出成功。
+HostKey 表的 `Value` 主域名列必须存在且有效行必须填写，官方模板的 `XXXXX` 必须替换。`RegionType` 在 `Value` 前，有效行必填。保留 `Default` 通用行供未知地区及旧客户端使用，另增同名行填 `RU` 或 `RU, KZ`。多个国家码或 `FallbackValue` 中的多个备用地址用英文逗号分隔，逗号后可加空格。第 4 行有示例批注。同一标识的区域不能重叠。命中区域后只尝试该行的主备地址。旧表缺少区域列时按通用行读取。编辑器会为场景已登记的标准旧表更新列序、补齐批注并将旧通用行改为 `Default`。核对[区域与多备用示例](../../../Docs/Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#设置区域专用域名和多个备用地址)，不要猜测项目地址或把模板读取当作正式导出。
 
-按表内名称读取时，NetCmd 使用 `Nova.Network.ResolveNetCmdRow(cmdName)`，HostKey 使用 `ResolveHostKeyRow(hostKeyName)`；二者的名称都对应各自行的 `Name`。HostKey 查询返回已加载原始行、缺失返回 null，不自动加载、校验或改写路由；发送继续复用原路由链。旧 `GetNetCmd<T>()` / `GetNetCmd(tbName)` 同时支持 HostKey 与 NetCmd 生成表；`GetNetCmdUrl(tbName, dtName)` 的 `tbName` 是表类型短名，`dtName` 是指令行 Name，不能以空表名代替单行名查询。标准 Proto 仍先解析行再传入 `SendProtoAsync`。
+按表内名称读取时，NetCmd 使用 `Nova.Network.ResolveNetCmdRow(cmdName)`，HostKey 使用 `ResolveHostKeyRow(hostKeyName)`；二者的名称都对应各自行的 `Name`。HostKey 查询优先返回当前区域的原始行，其次返回通用行，缺失返回 null。区域行名称含内部后缀，备用字段只含首个备用，不自动加载、校验或改写路由；发送继续复用原路由链。旧 `GetNetCmd<T>()` / `GetNetCmd(tbName)` 同时支持 HostKey 与 NetCmd 生成表；`GetNetCmdUrl(tbName, dtName)` 的 `tbName` 是表类型短名，`dtName` 是指令行 Name，不能以空表名代替单行名查询。标准 Proto 仍先解析行再传入 `SendProtoAsync`。
 
 - 不猜测协议：Proto + AES、JSON、form、raw body 与既有业务 Kit 是不同路径。Proto Schema、生成范围或服务端字段不明确时不导出、不改写业务代码。
 - 业务代码复用已有适用 Service；缺少 Service 时可在已授权项目源中创建业务入口，使用已确认的 `Nova.Network` 公开 API。缺协议、认证、成功定义或重放语义仍阻断；没有现成 Service 不构成永久阻断。不得直接调用面向 Sibling Kit 的隐藏 `NetService` / `NetBuilder` 或身份写入接口。

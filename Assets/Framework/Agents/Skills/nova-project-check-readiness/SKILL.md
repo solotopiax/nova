@@ -1,6 +1,6 @@
 ---
 name: nova-project-check-readiness
-description: Use when 项目组需评估 Unity 工程能否接入或继续使用 Nova、只读检查 Nova 自动反馈授权入口，或在修改前确认阻塞项与所需证据时使用。
+description: Use when 项目组需评估 Unity 工程能否接入或继续使用 Nova、只读检查反馈授权、核对 UPM 包依赖或清理前查哪些包引用了它，或在修改前确认阻塞项时使用。
 ---
 
 # Nova 项目就绪检查
@@ -11,11 +11,19 @@ description: Use when 项目组需评估 Unity 工程能否接入或继续使用
 
 ## 渐进式披露
 
+只读检查发现缺少 App 参数、广告位、SDK 参数或支付商品时，在缺项旁主动提示“如果运营后台已发布，可以先预览双服差异，再确认导入 ConfigMaster”。指向[线上物料](../nova-project-configure-runtime/SKILL.md#线上物料)。检查阶段不访问令牌、不联网拉取、不写配置，缺少外部物料时继续判断本地启动条件。
+
 - L0：先用 frontmatter、Catalog 与共同底线判断是否是项目就绪评估。
 - L1：只读取本 Skill 与 [references/contract.json](references/contract.json)，锁定用户声明的项目范围。
 - L2：仅在目标已明确时读取对应的项目文件、包解析结果和所需模块 Docs；若已安装或本次范围点名 Nova SDK/Kit，先定向读取其解析元数据与包内 [Nova/{Doc,Docs,DOCS}/INDEX.md（包内定位）](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)，再按该 INDEX 路由所需资料；需要 Unity 证据时再确认并连接 Unity。
 - L3：只调用只读检查 Adapter，不把诊断变成修复。
 - L4：按实际取得的静态、Unity 或 Play 证据分级报告，缺口保持 `partial`。
+
+## 只查包依赖
+
+完成共同检查并核对当前会话入口后，若只查一个包依赖谁、谁还依赖它，按[清理前核对依赖](../../../Docs/Editor/EditorUtil/EditorUtil.PlugPals/EditorUtil.PlugPals.md#清理前核对依赖)运行本合同的 `package-impact`。仅有简称时，先在本项目声明和锁文件中确认唯一包名。目标不明确就停下说明缺什么。
+
+只交付本轮取得的静态关系，至此结束。点名 SDK 或 Kit 不要求接入、配置、连接 Editor 或运行卸载计划。受阻时说明停在入口核对、工具执行、包身份还是锁文件，并列出已有证据。原因不明时保留未知，不用重新授权代替诊断。
 
 ## 检查步骤
 
@@ -42,6 +50,10 @@ description: Use when 项目组需评估 Unity 工程能否接入或继续使用
 6. 缺少包内 INDEX、Config 类型、路由、资源、平台前置或 Unity 扫描证据时，逐项列为 `unknown` 或 `partial`，不猜测、不安装包、不改版本、不补配置或尝试修复。包未安装也不是默认 Hard Error，除非它是用户已冻结目标的必需前置。
 7. 仅在 Unity 已打开且用户允许时收集编译、场景层级、受控类型扫描或 Play 证据；区分确定错误、建议与证据缺口，不把静态检查写成运行验证。
 8. 对“接入 Nova”额外确认目标 Nova 版本、替换还是并存既有框架、私有依赖可用性、目标平台和允许的迁移范围；这些信息不足时保持 `blocked`。
+
+准备导表时，核对[实际启动检测](../../../Docs/Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md)。已安装 SDK 或找到了 DLL 仍不足以判断工具可用。
+
+新项目接入或重建预加载时，在第一次 Play 前按[本地化首启检查](../../../Docs/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md#本地化首启检查)核对入口场景。先用 `describe` 确认当前 `nova.project.build.inspect-readiness` 支持 `localizationLanguage`，传入当前平台和目标语言，按只读计划执行并复核。单独查看 `localization.ready` 和 `issues`。确认缺项交给[本地化操作](../nova-project-update-localization/SKILL.md)，缺少报告或使用自定义实现时保留待核验并按项目实现检查。不要用构建结论或启动界面文字代替业务本地化验收。
 
 Android 新工程交接时，读取 `nova.project.build.inspect-readiness` 的 `NOVA-BUILD-013` 和实际配置路径。缺少项目自有的 Android Build Profile 列为首装待准备，交给[入口场景操作](../nova-project-setup-entry-scene/SKILL.md)。活动目标、Pipify 批次和 Profile 资产分别核对。
 

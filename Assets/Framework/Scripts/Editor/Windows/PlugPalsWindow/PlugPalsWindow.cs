@@ -9,6 +9,7 @@
  ***************************************************************/
 
 using UnityEditor;
+using PackageEvents = UnityEditor.PackageManager.Events;
 using UnityEngine;
 
 namespace NovaFramework.Editor
@@ -27,6 +28,7 @@ namespace NovaFramework.Editor
         {
             s_Instance = GetWindow<PlugPalsWindow>(utility: true, title: c_WindowTitle, focus: true);
             s_Instance.minSize = new Vector2(1000f, 400f);
+            s_Instance.ResetStudioView();
             s_Instance.FetchPackages();
         }
 
@@ -39,6 +41,7 @@ namespace NovaFramework.Editor
         {
             s_Instance = GetWindow<PlugPalsWindow>(utility: true, title: c_WindowTitle, focus: true);
             s_Instance.minSize = new Vector2(1000f, 400f);
+            s_Instance.ResetStudioView();
             s_Instance.m_ShowInstalledOnly = showInstalledOnly;
             s_Instance.FetchPackages();
         }
@@ -50,6 +53,7 @@ namespace NovaFramework.Editor
         {
             s_Instance = GetWindow<PlugPalsWindow>(utility: true, title: c_WindowTitle, focus: true);
             s_Instance.minSize = new Vector2(1000f, 400f);
+            s_Instance.ResetStudioView();
             s_Instance.m_SelectedCategory = EditorUtil.PlugPals.PackageCategory.All;
             s_Instance.m_ShowInstalledOnly = false;
             s_Instance.m_ShowInternalOnly = true;
@@ -57,12 +61,16 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 窗口启用时加载 registry 配置并检查是否需要拉取包列表。
+        /// 窗口启用时监听注册变化，加载 registry 配置并检查是否需要拉取包列表。
         /// </summary>
         private void OnEnable()
         {
-            EditorApplication.update -= RepaintAnimatedUpgradeVersion;
-            EditorApplication.update += RepaintAnimatedUpgradeVersion;
+            EditorApplication.focusChanged -= OnEditorFocusChanged;
+            EditorApplication.focusChanged += OnEditorFocusChanged;
+            PackageEvents.registeredPackages -= OnRegisteredPackages;
+            PackageEvents.registeredPackages += OnRegisteredPackages;
+            EditorApplication.update -= UpdatePackageList;
+            EditorApplication.update += UpdatePackageList;
 
             EditorUtil.PlugPals.RegistriesConfig registries = EditorUtil.PlugPals.LoadRegistries();
             m_ExternalUrl = registries.externalUrl;
@@ -70,25 +78,66 @@ namespace NovaFramework.Editor
             m_InternalUrl = registries.internalUrl;
             m_InternalName = registries.internalName;
 
-            if (m_ExternalPackages == null && m_InternalPackages == null)
-            {
+            // 菜单会在设置初始页签后主动查询。仅在窗口重载且仍无列表时补查，关闭后不再发请求。
+            EditorApplication.delayCall -= FetchIfEmpty;
+            EditorApplication.delayCall += FetchIfEmpty;
+        }
+
+        private void FetchIfEmpty()
+        {
+            if (this && !m_IsFetching && m_ExternalPackages == null && m_InternalPackages == null)
                 FetchPackages();
-            }
         }
 
         /// <summary>
-        /// 窗口禁用时取消动画刷新回调。
+        /// 窗口禁用时停止监听并丢弃本次尚未处理的注册变更。
         /// </summary>
         private void OnDisable()
         {
-            EditorApplication.update -= RepaintAnimatedUpgradeVersion;
+            EditorApplication.delayCall -= FetchIfEmpty;
+            EditorApplication.focusChanged -= OnEditorFocusChanged;
+            ++m_IdentityRequest;
+            m_CheckingIdentity = m_ReleaseDeveloper = m_IsFetching = false;
+            CancelFetchRequest();
+            m_ExternalPackages = m_InternalPackages = m_FilteredPackages = null;
+            ResetStudioView();
+            PackageEvents.registeredPackages -= OnRegisteredPackages;
+            EditorApplication.update -= UpdatePackageList;
+            m_RegistrationChanges.Clear();
         }
 
-        /// <summary>
-        /// 有包条目时，按编辑器更新帧刷新最新版本号颜色。
-        /// </summary>
-        private void RepaintAnimatedUpgradeVersion()
+        /// <summary>返回本窗口时重新核对可见范围。</summary>
+        private void OnFocus() => OnEditorFocusChanged(true);
+
+        /// <summary>从外部回到编辑器时异步复核。身份改变后舍弃列表和待确认操作。</summary>
+        private async void OnEditorFocusChanged(bool focused)
         {
+            if (!focused || m_CancellationTokenSource == null || m_CheckingIdentity) return;
+            int request = ++m_IdentityRequest;
+            m_CheckingIdentity = true;
+            bool developer = await EditorUtil.PlugPals.CanViewReleaseCandidatesAsync();
+            if (!this || request != m_IdentityRequest) return;
+            m_CheckingIdentity = false;
+            if (m_ReleaseDeveloper != developer)
+            {
+                CancelFetchRequest();
+                m_IsFetching = false;
+                ResetStudioView();
+                FetchPackages();
+            }
+            Repaint();
+        }
+
+        /// <summary>在本轮可见范围内展示版本文字，不在绘制时调用 Git。</summary>
+        private string ReleaseText(string value) => EditorUtil.PlugPals.DisplayReleaseText(value, m_ReleaseDeveloper);
+
+        /// <summary>
+        /// 在编辑器空闲后合并核对注册变更。没有变更时仅刷新最新版本号颜色。
+        /// </summary>
+        private void UpdatePackageList()
+        {
+            if (m_RegistrationChanges.Count != 0 && !m_IsOperating && !EditorApplication.isCompiling && !EditorApplication.isUpdating)
+                RefreshRegistration();
             if (m_FilteredPackages != null && m_FilteredPackages.Count > 0)
             {
                 Repaint();
@@ -96,12 +145,18 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 绘制窗口界面；仅在公网包列表请求未结束时显示等待提示，保留工具栏，后台时间查询不阻塞交互。
+        /// 本地职责入口独立于两侧仓库的加载和失败状态。进入后只绘制职责页，不显示包变更或仓库配置操作。
         /// </summary>
         private void OnGUI()
         {
             EnsureStyles();
             DrawMainTitle();
+            if (m_CheckingIdentity && m_ReleaseDeveloper)
+            {
+                DrawLoadingMessage("正在核对可用版本…");
+                return;
+            }
+            if (DrawLocalRolePage()) return;
             DrawToolbar();
 
             if (IsFetchingExternalRegistry)
@@ -157,7 +212,7 @@ namespace NovaFramework.Editor
         private void OnDestroy()
         {
             CancelFetchRequest();
-            s_Instance = null;
+            if (s_Instance == this) s_Instance = null;
         }
     }
 }

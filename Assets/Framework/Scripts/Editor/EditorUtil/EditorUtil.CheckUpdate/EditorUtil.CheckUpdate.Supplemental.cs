@@ -37,6 +37,7 @@ namespace NovaFramework.Editor
             /// <summary>回到前台时重算仓库新鲜度；实际查询仍由更新队列和门禁调度。</summary>
             private static void OnAutomaticFocusChanged(bool focused)
             {
+                if (s_AutomaticSnapshot != null) s_AutomaticSnapshot.VisibilityCheck = null;
                 s_ForegroundCheckRequested = focused;
                 if (focused) s_NextSupplementalPoll = 0;
             }
@@ -83,6 +84,8 @@ namespace NovaFramework.Editor
                 finally
                 {
                     s_AutomaticQueryRunning = false;
+                    // 重查没有留下快照时，同日的下一轮独立查询仍有一次身份变化补查机会。
+                    if (s_AutomaticSnapshot == null) s_RetriedVisibility = false;
                 }
             }
 
@@ -100,6 +103,7 @@ namespace NovaFramework.Editor
             {
                 s_AutomaticSnapshot = null;
                 s_AutomaticCheckQueued = false;
+                s_RetriedVisibility = false;
             }
 
             /// <summary>仓库配置与当前安装资格都一致时，才从额外检查中提示尚未展示的更高版本。</summary>
@@ -112,14 +116,17 @@ namespace NovaFramework.Editor
                 var remote = candidates.Select(item => new PlugPals.VerdaccioPackageInfo { Name = item.PackageName, Version = item.LatestVersion }).ToArray();
                 return PlugPals.BuildDisplayEntries(remote, queriedUrl)
                     .Where(item => item.Status == PlugPals.PackageStatus.Upgradeable)
-                    .Select(item => new UpdateInfo(item.Name, item.LocalVersion, item.LatestVersion)).ToList();
+                    .Select(item => new UpdateInfo(item.Name, item.LocalVersion, item.LatestVersion,
+                        PlugPals.ChangelogKey(queriedUrl, item.Name, item.LatestVersion) ?? string.Empty)).ToList();
             }
 
             /// <summary>额外提示只保留高于本日已展示目标版本的条目，公网和内部云独立。</summary>
             private static List<UpdateInfo> FilterUnpresentedUpdates(IEnumerable<UpdateInfo> updates, bool isInternal,
                 IReadOnlyDictionary<string, string> presented)
             {
-                return updates.Where(item => !presented.TryGetValue(BuildSkipKey(item.PackageName, isInternal), out string version) ||
+                // 旧会话可能把候选版本写在正式版本的键下；不允许它挡住本轮正式提醒。
+                return updates.Where(item => !presented.TryGetValue(ReminderKey(item, isInternal), out string version) ||
+                    PlugPals.IsReleaseCandidate(item.LatestVersion) != PlugPals.IsReleaseCandidate(version) ||
                     PlugPals.CompareSemVer(item.LatestVersion, version) > 0).ToList();
             }
 
@@ -149,7 +156,7 @@ namespace NovaFramework.Editor
                 void Remember(IEnumerable<UpdateInfo> items, bool isInternal)
                 {
                     foreach (UpdateInfo item in FilterUnpresentedUpdates(items, isInternal, presented))
-                        presented[BuildSkipKey(item.PackageName, isInternal)] = item.LatestVersion;
+                        presented[ReminderKey(item, isInternal)] = item.LatestVersion;
                 }
                 Remember(external, false);
                 Remember(internalItems, true);

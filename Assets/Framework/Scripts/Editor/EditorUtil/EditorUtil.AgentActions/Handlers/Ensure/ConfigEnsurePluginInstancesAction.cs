@@ -73,6 +73,7 @@ namespace NovaFramework.Editor
             public string kind;
             public bool currentEnabled;
             public int currentOccurrences;
+            public string[] changingDevelopModes;
             public bool targetEnabled;
         }
 
@@ -424,13 +425,20 @@ namespace NovaFramework.Editor
             int enableChanges = 0;
             foreach (ResolvedKind kind in kinds)
             {
-                List<string> enabled = kind.Name == "sdk" ? master.EnabledSDKs : master.EnabledKits;
+                if (kind.Name == "sdk")
+                {
+                    int count = master.EnabledSDKs?.Count(value => value == typeFullName) ?? 0;
+                    if (count != (enable ? 1 : 0) || SDKModeChanges(master, typeFullName, enable).Length > 0)
+                        enableChanges++;
+                    master.SetSDKEnabledGlobally(typeFullName, enable);
+                    continue;
+                }
+                List<string> enabled = master.EnabledKits;
                 if (enabled == null)
                 {
                     if (!enable) continue;
                     enabled = new List<string>();
-                    if (kind.Name == "sdk") master.EnabledSDKs = enabled;
-                    else master.EnabledKits = enabled;
+                    master.EnabledKits = enabled;
                 }
                 int oldCount = enabled.Count(value => value == typeFullName);
                 enabled.RemoveAll(value => value == typeFullName);
@@ -439,6 +447,13 @@ namespace NovaFramework.Editor
             }
             return new MutationSummary(addedInstances, addedRows, enableChanges);
         }
+
+        /// <summary>
+        /// 列出全局启用或停用 SDK 时实际会变化的开发模式，供预演、计数和保存后回读使用。
+        /// </summary>
+        private static string[] SDKModeChanges(ConfigMasterSO master, string typeName, bool enabled) =>
+            Enum.GetValues(typeof(DevelopMode)).Cast<DevelopMode>().Where(mode => master.IsSDKEnabled(typeName, mode) != enabled)
+                .Select(mode => mode.ToString()).ToArray();
 
         /// <summary>
         /// 启用 SDK / Kit 类型前确认当前枚举全集的每个物理坐标都有对应实例，
@@ -518,6 +533,9 @@ namespace NovaFramework.Editor
                 {
                     enableMismatches.Add($"{kind}: expected={(receipt.enable ? 1 : 0)}, actual={count}");
                 }
+                if (kind == "sdk")
+                    foreach (string mode in SDKModeChanges(master, receipt.typeFullName, receipt.enable))
+                        enableMismatches.Add($"sdk/{mode}: expected={receipt.enable}");
             }
 
             bool success = missing.Count == 0 && enableMismatches.Count == 0;
@@ -577,10 +595,11 @@ namespace NovaFramework.Editor
                         kind = kind.Name,
                         currentEnabled = count > 0,
                         currentOccurrences = count,
+                        changingDevelopModes = kind.Name == "sdk" ? SDKModeChanges(master, typeFullName, enable) : Array.Empty<string>(),
                         targetEnabled = enable,
                     };
                 })
-                .Where(change => change.currentOccurrences != (change.targetEnabled ? 1 : 0))
+                .Where(change => change.currentOccurrences != (change.targetEnabled ? 1 : 0) || change.changingDevelopModes.Length > 0)
                 .OrderBy(change => change.kind, StringComparer.Ordinal)
                 .ToArray();
 

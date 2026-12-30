@@ -157,23 +157,18 @@ namespace NovaFramework.Runtime
                     return;
                 }
 
-                string primaryUrl = ResolveStartupUrl(m_Config.StartupWhitelistUrl, package);
-                string fallbackUrl = ResolveStartupUrl(m_Config.StartupWhitelistUrlFallback, package);
-                string metadataRoot = ResolveStartupUrl(m_Config.StartupWhitelistMetadataRootUrl, package);
-                string metadataRootFallback = ResolveStartupUrl(m_Config.StartupWhitelistMetadataRootUrlFallback, package);
-                if (string.IsNullOrEmpty(primaryUrl) && string.IsNullOrEmpty(fallbackUrl))
+                HttpFallbackExecutionPlan fallbackPlan = BuildStartupWhitelistPlan(package);
+                if (fallbackPlan.CandidateCount == 0)
                 {
                     Log.Debug(LogTag.Asset, "启动白名单跳过：当前 DevelopMode 未配置有效白名单文件 URL。");
                     return;
                 }
-                if (string.IsNullOrEmpty(metadataRoot) && string.IsNullOrEmpty(metadataRootFallback))
+                if (!Array.Exists(GetWhitelistMetadataUrls(), template => ResolveStartupUrl(template, package) != null))
                 {
                     Log.Debug(LogTag.Asset, "启动白名单跳过：当前 DevelopMode 未配置有效白名单版本元数据根 URL。");
                     return;
                 }
 
-                HttpFallbackExecutionPlan fallbackPlan = BuildStartupWhitelistPlan(
-                    package, primaryUrl, fallbackUrl);
                 HttpFallbackExecutionCursor cursor = fallbackPlan.CreateCursor();
                 bool shouldTrack = m_Config.StartupWhitelistEnableUWRTracks
                                    && m_HttpManager is IPhysicalHttpManager;
@@ -191,9 +186,7 @@ namespace NovaFramework.Runtime
                 while (cursor.TryBeginNext(out HttpFallbackStep step))
                 {
                     string url = step.Candidate.Url;
-                    string sourceLabel = string.Equals(url, primaryUrl, StringComparison.OrdinalIgnoreCase)
-                        ? "主"
-                        : "备用";
+                    string sourceLabel = step.Candidate.OriginalIndex == 0 ? "主" : "备用";
                     Stopwatch sendStopwatch = Stopwatch.StartNew();
                     attemptsStarted++;
                     StartupWhitelistDownloadResult result;
@@ -403,21 +396,26 @@ namespace NovaFramework.Runtime
         /// <summary>
         /// 按 Asset 配置构造启动白名单的完整主备、轮次与重试执行计划。
         /// </summary>
-        private HttpFallbackExecutionPlan BuildStartupWhitelistPlan(
-            string package, string primaryUrl, string fallbackUrl)
+        private HttpFallbackExecutionPlan BuildStartupWhitelistPlan(string package)
         {
+            string[] urls = HttpFallbackUrls.Combine(m_Config.StartupWhitelistUrl,
+                m_Config.StartupWhitelistUrlFallbacks, m_Config.StartupWhitelistUrlFallback);
+            for (int i = 0; i < urls.Length; i++)
+            {
+                urls[i] = ResolveStartupUrl(urls[i], package);
+            }
+
             string scope = GetStartupWhitelistPreferenceScope(package);
             HttpFallbackPreferenceSnapshot preference = m_StartupWhitelistPreferenceStore.Capture(scope);
             var policy = new HttpFallbackPolicy(
                 Math.Max(1, m_Config.StartupWhitelistFallbackRoundCount),
                 Math.Max(0, m_Config.StartupWhitelistRetryRequestCount),
                 m_Config.StartupWhitelistPreferLastSuccessfulHost);
-            HttpFallbackExecutionPlan plan = HttpFallbackPlanner.Build(
-                new[] { primaryUrl, fallbackUrl }, policy, preference);
+            HttpFallbackExecutionPlan plan = HttpFallbackPlanner.Build(urls, policy, preference);
             if (preference.HasValue && !PlanContainsEndpoint(plan, preference.EndpointId))
             {
                 m_StartupWhitelistPreferenceStore.ClearIfUnchanged(preference);
-                plan = HttpFallbackPlanner.Build(new[] { primaryUrl, fallbackUrl }, policy);
+                plan = HttpFallbackPlanner.Build(urls, policy);
             }
             return plan;
         }
@@ -468,19 +466,23 @@ namespace NovaFramework.Runtime
                 : null;
         }
 
+        /// <summary>白名单有效性检查与版本路由使用同一组主备根地址模板，兼容旧单地址配置。</summary>
+        private string[] GetWhitelistMetadataUrls()
+        {
+            return HttpFallbackUrls.Combine(m_Config.StartupWhitelistMetadataRootUrl,
+                m_Config.StartupWhitelistMetadataRootUrlFallbacks, m_Config.StartupWhitelistMetadataRootUrlFallback);
+        }
+
         /// <summary>
-        /// 按当前包的白名单命中状态创建 YooAsset 远端服务。
+        /// 按当前包的白名单命中状态创建远端服务。白名单地址仅参与版本元数据请求。
         /// </summary>
         private AssetRemoteService CreateRemoteService(string package)
         {
             bool matched = m_StartupWhitelistMatchedPackages.Contains(package);
-            return new AssetRemoteService(
-                m_Config.HostServerUrl,
-                m_Config.HostServerUrlFallback,
-                package,
-                m_Config.Channel,
-                matched ? m_Config.StartupWhitelistMetadataRootUrl : null,
-                matched ? m_Config.StartupWhitelistMetadataRootUrlFallback : null);
+            return new AssetRemoteService(package, m_Config.Channel,
+                HttpFallbackUrls.Combine(m_Config.HostServerUrl, m_Config.HostServerUrlFallbacks,
+                    m_Config.HostServerUrlFallback),
+                matched ? GetWhitelistMetadataUrls() : Array.Empty<string>());
         }
 
         /// <summary>

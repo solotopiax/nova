@@ -3,7 +3,7 @@
     "cn.efunstudio.psd2ugui": "file:../../Nova-internal/UPMPackages/cn.efunstudio.psd2ugui",
     "com.boxqkrtm.ide.cursor": "https://github.com/boxqkrtm/com.unity.ide.cursor.git",
     "com.codestage.anti.cheat.tookit": "file:../../Nova-internal/UPMPackages/com.codestage.anti.cheat.tookit",
-    "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.3.0",
+    "com.coplaydev.unity-mcp": "https://github.com/CoplayDev/unity-mcp.git?path=/MCPForUnity#v10.4.1",
     "com.da-assets.figma-converter": "file:../../Nova-internal/UPMPackages/com.da-assets.figma-converter",
     "com.singularitygroup.hotreload": "file:../../Nova-internal/UPMPackages/com.singularitygroup.hotreload",
     "com.solotopia.alibabacloud.oss": "file:../UPMPackages/com.solotopia.alibabacloud.oss",
@@ -20,6 +20,7 @@
     "com.solotopia.nova.framework.mcp": "file:../UPMPackages/com.solotopia.nova.framework.mcp",
     "com.solotopia.nova.framework.memory.protection": "file:../UPMPackages/com.solotopia.nova.framework.memory.protection",
     "com.solotopia.nova.framework.sdk.ad": "file:../UPMPackages/com.solotopia.nova.framework.sdk.ad",
+    "com.solotopia.nova.framework.sdk.ad.privacy": "file:../UPMPackages/com.solotopia.nova.framework.sdk.ad.privacy",
     "com.solotopia.nova.framework.sdk.admob": "file:../UPMPackages/com.solotopia.nova.framework.sdk.admob",
     "com.solotopia.nova.framework.sdk.aihelp": "file:../UPMPackages/com.solotopia.nova.framework.sdk.aihelp",
     "com.solotopia.nova.framework.sdk.applesignin": "file:../UPMPackages/com.solotopia.nova.framework.sdk.applesignin",
@@ -90,12 +91,13 @@
     "com.unity.modules.xr": "1.0.0",
     "com.unity.pipeline": "0.9.1-exp.1",
     "com.demigiant.dotween": "1.0.0",
-    "com.esotericsoftware.spine.urp-shaders": "1.0.0",
     "com.esotericsoftware.spine.spine-csharp": "1.0.0",
     "com.esotericsoftware.spine.spine-unity": "1.0.0",
     "com.onevcat.uniwebview": "5.11.1"
   },
   "testables": [
+    "com.starlus.sdk.datamaster",
+    "com.solotopia.nova.framework.sdk.ad.privacy",
     "com.solotopia.nova.framework.memory.protection",
     "com.solotopia.nova.framework.sdk.admob",
     "com.solotopia.nova.framework.sdk.wechat.minigame"

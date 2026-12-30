@@ -1,0 +1,84 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.appsflyer",
+  "moduleId": "af",
+  "contractRevision": 1,
+  "displayName": "AppsFlyer归因",
+  "kind": "fields",
+  "platforms": [
+    "Android",
+    "iOS"
+  ],
+  "global": true,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.AppsFlyerPlugin.Runtime.AppsFlyerPluginConfig"
+  },
+  "fields": [
+    {
+      "key": "DevKey",
+      "label": "开发密钥",
+      "description": "AppsFlyer 后台分配的开发密钥",
+      "type": "string",
+      "format": "text",
+      "required": true,
+      "sensitive": true,
+      "binding": {
+        "kind": "property",
+        "path": "m_DevKey"
+      }
+    },
+    {
+      "key": "AppID",
+      "label": "Apple ID（iOS 应用 ID）",
+      "description": "App Store Connect 中该应用的纯数字 Apple ID",
+      "type": "string",
+      "format": "digits",
+      "required": false,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "m_AppId"
+      }
+    },
+    {
+      "key": "OneLinkHost",
+      "label": "OneLink 域名",
+      "description": "OneLink 回流链接使用的域名",
+      "type": "string",
+      "format": "text",
+      "required": false,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "m_OneLinkHost"
+      }
+    },
+    {
+      "key": "OneLinkFallbackName",
+      "label": "备用 URL Scheme",
+      "description": "备用唤起方式使用的自定义 URL scheme",
+      "type": "string",
+      "format": "text",
+      "required": false,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "m_OneLinkFallbackName"
+      }
+    },
+    {
+      "key": "OneLinkPathPrefix",
+      "label": "OneLink 路径前缀",
+      "description": "匹配 OneLink 回流链接的路径前缀",
+      "type": "string",
+      "format": "text",
+      "required": false,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "m_OneLinkPathPrefix"
+      }
+    }
+  ]
+}

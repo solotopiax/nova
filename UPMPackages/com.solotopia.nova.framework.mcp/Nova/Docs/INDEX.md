@@ -20,7 +20,7 @@
 
 ## 安装前置
 
-当前完整安装入口是 NovaSpark。它先向消费工程 `Packages/manifest.json` 写入 OpenUPM registry 与精确 scope `com.coplaydev.unity-mcp`，再安装 Framework；UPM 依赖链随后自动解析 `Framework -> 本包 -> com.coplaydev.unity-mcp@10.3.0`。Unity MCP 不需要成为项目顶层 Git 依赖；绕过 NovaSpark 直接安装 Framework 时，工程必须已经配置可解析该包的 registry。Nova 开发工程可另外安装其他 Provider 用于开发态验证，不改变对外包的默认选型。
+NovaSpark 在消费工程 `Packages/manifest.json` 中配置 OpenUPM 的 `com.coplaydev.unity-mcp` 作用域，并直接安装 Framework 和 Nova MCP。Framework 声明配套的 Nova MCP 版本，UPM 再按 [本包清单](../../package.json) 从 OpenUPM 解析 `com.coplaydev.unity-mcp@10.4.1`。无需额外添加项目顶层 Git 依赖。绕过 NovaSpark 安装时，工程须已配置可解析该包的仓库。
 
 安装调度现在会自动准备服务与当前项目 Codex 绑定；安装包存在、端口监听、Editor 连接和当前聊天工具可见性仍是不同层级的证据。
 
@@ -124,10 +124,13 @@ Verify 使用独立的 `Nova.ProjectActions.VerifyJobs.v1` SessionState 命名�
 
 ## 当前开放边界
 
-Adapter 目前显式允许 Registry 中全部 41 个 Action：
+Adapter 当前显式开放 Registry 中的全部 44 个 Action。Framework 和 MCP 必须使用相同操作集合。缺项会阻止整个网关，升级和回退均需配对核验。制作查询要求当前已注册的内容包、有效的项目选择和入口。`skill` 填制作入口的稳定标识，省略 `workflow` 查本职责目录，指定时只读该方法。只使用本轮执行内容。
 
+- `nova.project.studio.read-guide`
 - `nova.project.upm.manage-latest`
 - `nova.project.upm.uninstall-direct`
+- `nova.project.config.preview-materials`
+- `nova.project.config.import-materials`
 - `nova.project.config.validate-coordinate`
 - `nova.project.config.patch-coordinate`
 - `nova.project.config.inspect-panel`
@@ -171,6 +174,12 @@ Adapter 目前显式允许 Registry 中全部 41 个 Action：
 Nova Project Skills 与 MCP Tool 不是一张清单：34 个 `nova-project-*` 由 Agent 从项目 `.agents/skills/` 发现；当前默认 Adapter 只注册一个 `nova_project_action`，然后由 `describe` 返回上述当前开放 Action。
 
 能力发现继续使用 `describe`；原能力总览视图专用的 `NovaProjectActionGateway.GetExposureSnapshot` 与 `NovaProjectActionExposureSnapshot` 已移除，外部 C# 调用方需改用现有 `describe` 协议。
+
+同步线上配置时，先用目标 `masterGuid` 调用 `preview-materials` 的 Plan。Unity 只在本地检查当前 ConfigMaster 与物料服务的令牌绑定。仅当 `bindingStatus=bound` 时才可确认执行。Execute 复核绑定后联网读取双服物料，返回脱敏差异和有效期为 5 分钟的 `previewId`。
+
+若 Plan 返回 `missing`（未填写）或 `paused`（已暂停），或 Execute 返回 `rejected`（服务拒绝令牌），请在 [Nova Admin 项目配置](https://t-nova-admin.ahameet.com/#/project/settings) 选择对应项目，复制 **客户端令牌**，粘贴到 Unity 的 **Nova → Open Config → 从运营物料导入 → 项目读取令牌**，点击 **获取最新物料**。验证成功后重新发起预览。请勿将令牌发到聊天中。
+
+需要保存时，用同一目标及 `previewId` 计划 `import-materials`，确认完整写入范围后保存。预览和导入分别要求确认，均不接受令牌、服务地址或物料正文。导入不重新下载物料，也不自动导出运行配置。
 
 该清单用于说明当前包版本，不替代 live Registry。运行时必须先调用 `describe`；未注册、Registry 存在 issue、Schema 无效，或 Registry 与 ExposurePolicy 不完全一致时整个 Action 面都会 fail-closed。高风险副作用不会隐藏 Action，但仍必须由 Descriptor 准确声明并经过完整执行协议。
 

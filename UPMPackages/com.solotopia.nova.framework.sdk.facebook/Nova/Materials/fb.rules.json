@@ -1,0 +1,46 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.facebook",
+  "moduleId": "fb",
+  "contractRevision": 1,
+  "displayName": "Facebook",
+  "kind": "fields",
+  "platforms": [
+    "Android",
+    "iOS",
+    "WebGL"
+  ],
+  "global": true,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.Facebook.FacebookPluginConfig"
+  },
+  "fields": [
+    {
+      "key": "AppID",
+      "label": "Facebook App ID",
+      "description": "Meta 开发者后台登记的应用 ID",
+      "type": "string",
+      "format": "digits",
+      "required": true,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "m_FacebookAppId"
+      }
+    },
+    {
+      "key": "ClientToken",
+      "label": "客户端口令",
+      "description": "Meta 后台为 Facebook SDK 提供的客户端口令",
+      "type": "string",
+      "format": "text",
+      "required": true,
+      "sensitive": true,
+      "binding": {
+        "kind": "property",
+        "path": "m_FacebookClientToken"
+      }
+    }
+  ]
+}

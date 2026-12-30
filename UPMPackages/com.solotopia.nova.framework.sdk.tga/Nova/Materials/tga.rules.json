@@ -1,0 +1,33 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.tga",
+  "moduleId": "tga",
+  "contractRevision": 1,
+  "displayName": "TGA",
+  "kind": "fields",
+  "platforms": [
+    "Android",
+    "iOS",
+    "WebGL"
+  ],
+  "global": false,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.TGAPlugin.Runtime.TGAPluginConfig"
+  },
+  "fields": [
+    {
+      "key": "AppID",
+      "label": "数数项目 ID",
+      "description": "数数科技后台中当前环境的项目 ID",
+      "type": "string",
+      "format": "text",
+      "required": true,
+      "sensitive": true,
+      "binding": {
+        "kind": "property",
+        "path": "m_AppID"
+      }
+    }
+  ]
+}

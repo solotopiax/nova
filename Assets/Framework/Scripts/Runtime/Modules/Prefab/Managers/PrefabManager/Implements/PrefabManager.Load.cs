@@ -58,7 +58,7 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
-        /// 同步实例化 Prefab 并取出指定 Component；组件缺失时记录错误日志。
+        /// 同步实例化 Prefab 并取出指定 Component；组件缺失时记录错误日志，并销毁本次实例、释放资源句柄。
         /// </summary>
         /// <typeparam name="T">目标组件类型。</typeparam>
         /// <param name="location">Prefab location。</param>
@@ -71,12 +71,17 @@ namespace NovaFramework.Runtime
             if (comp == null)
             {
                 Log.Error(LogTag.Prefab, "PrefabManager: Prefab '{0}' 缺少组件 {1}。", location, typeof(T).Name);
+                if (go != null)
+                {
+                    // 调用方拿到 null 组件后无法定位本次实例，立即销毁并经 PrefabInstanceTag 释放句柄，避免物体与引用计数残留。
+                    Destroy(go);
+                }
             }
             return comp;
         }
 
         /// <summary>
-        /// 异步实例化 Prefab 并取出指定 Component；组件缺失时记录错误日志。
+        /// 异步实例化 Prefab 并取出指定 Component；组件缺失时记录错误日志，并销毁本次实例、释放资源句柄。
         /// </summary>
         /// <typeparam name="T">目标组件类型。</typeparam>
         /// <param name="location">Prefab location。</param>
@@ -90,6 +95,11 @@ namespace NovaFramework.Runtime
             if (comp == null)
             {
                 Log.Error(LogTag.Prefab, "PrefabManager: Prefab '{0}' 缺少组件 {1}。", location, typeof(T).Name);
+                if (go != null)
+                {
+                    // 调用方拿到 null 组件后无法定位本次实例，立即销毁并经 PrefabInstanceTag 释放句柄，避免物体与引用计数残留。
+                    Destroy(go);
+                }
             }
             return comp;
         }

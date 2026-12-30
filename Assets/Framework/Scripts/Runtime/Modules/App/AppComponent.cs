@@ -20,8 +20,19 @@ namespace NovaFramework.Runtime
     /// 桥接 IAppManager，向 Procedure 层暴露大版本检查、APK 下载、跳商店与启动配置加载能力。
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed partial class AppComponent : FrameworkComponent
+    public sealed partial class AppComponent : FrameworkComponent, ISerializationCallbackReceiver
     {
+        /// <summary>序列化时保留当前列表，不回填已消费的旧字段，允许用户清空列表。</summary>
+        void ISerializationCallbackReceiver.OnBeforeSerialize() { }
+
+        /// <summary>将旧预制体和场景中的三个单值分别迁入列表，不在序列化线程访问 Unity API。</summary>
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            HttpFallbackUrls.Migrate(ref m_AppDownloadCheckUrlFallbackDebug, ref m_AppDownloadCheckUrlFallbacksDebug);
+            HttpFallbackUrls.Migrate(ref m_AppDownloadCheckUrlFallbackRelease, ref m_AppDownloadCheckUrlFallbacksRelease);
+            HttpFallbackUrls.Migrate(ref m_FallbackDownloadUrl, ref m_FallbackDownloadUrls);
+        }
+
         /// <summary>
         /// 唤醒：反射创建 IAppManager。
         /// </summary>
@@ -40,11 +51,14 @@ namespace NovaFramework.Runtime
         /// </summary>
         private void Start()
         {
+            string[] checkFallbacks = ResolveFallbackCheckUrls();
+            string[] downloadFallbacks = FallbackDownloadUrls;
             m_AppManager.Initialize(new AppManagerConfig
             {
                 EnableAppUpdate = EnableAppUpdate,
                 AppDownloadCheckUrl = ResolvePrimaryCheckUrl(),
-                AppDownloadCheckUrlFallback = ResolveFallbackCheckUrl(),
+                AppDownloadCheckUrlFallback = HttpFallbackUrls.First(checkFallbacks, null),
+                AppDownloadCheckUrlFallbacks = checkFallbacks,
                 TimeoutSeconds = m_TimeoutSeconds,
                 VersionCheckFallbackRoundCount = m_VersionCheckFallbackRoundCount,
                 RetryRequestCount = m_RetryRequestCount,
@@ -52,7 +66,8 @@ namespace NovaFramework.Runtime
                 EnableUWRTracks = m_EnableUWRTracks,
                 DownloadRoute = m_DownloadRoute,
                 PrimaryDownloadUrl = m_PrimaryDownloadUrl,
-                FallbackDownloadUrl = m_FallbackDownloadUrl,
+                FallbackDownloadUrl = HttpFallbackUrls.First(downloadFallbacks, null),
+                FallbackDownloadUrls = downloadFallbacks,
                 AndroidStoreUrl = m_AndroidStoreUrl,
                 AppStoreUrl = m_AppStoreUrl,
                 UseRecommendedDownloadRule = m_UseRecommendedDownloadRule,
@@ -72,14 +87,22 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
-        /// 根据当前场景快照中的开发模式，解析当前应使用的备用版本检查地址。
+        /// 保留单值读取入口，返回当前模式下的首个备用版本检查地址。
         /// </summary>
         private string ResolveFallbackCheckUrl()
         {
-            string template = DevelopMode == DevelopMode.Debug
-                ? m_AppDownloadCheckUrlFallbackDebug
-                : m_AppDownloadCheckUrlFallbackRelease;
-            return ResolveCheckUrlTemplate(template);
+            return HttpFallbackUrls.First(ResolveFallbackCheckUrls(), null);
+        }
+
+        /// <summary>仅解析当前模式的备用地址快照，不改写序列化的模板内容。</summary>
+        private string[] ResolveFallbackCheckUrls()
+        {
+            string[] urls = DevelopMode == DevelopMode.Debug
+                ? HttpFallbackUrls.Values(m_AppDownloadCheckUrlFallbacksDebug, m_AppDownloadCheckUrlFallbackDebug)
+                : HttpFallbackUrls.Values(m_AppDownloadCheckUrlFallbacksRelease, m_AppDownloadCheckUrlFallbackRelease);
+            for (int i = 0; i < urls.Length; i++)
+                urls[i] = ResolveCheckUrlTemplate(urls[i]);
+            return urls;
         }
 
         /// <summary>

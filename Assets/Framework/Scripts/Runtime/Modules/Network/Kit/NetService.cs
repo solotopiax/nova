@@ -258,6 +258,10 @@ namespace NovaFramework.Runtime
                 return NetResponse<TResp>.Fail(NetErrorCode.AES_ENCRYPT_FAILED, $"AES encrypt failed: {e.Message}");
             }
 
+            // 只接收这次业务请求所属管理器的回包，避免场景切换或重新初始化后污染新会话。
+            var countrySource = Nova.Network.NetworkManager as INetworkCountrySource;
+            // 记录请求发出时的生命周期编号。
+            int generation = countrySource?.CountryGeneration ?? 0;
             HttpResponse httpResponse = null;
             try
             {
@@ -271,9 +275,9 @@ namespace NovaFramework.Runtime
                     cancellationToken
                 );
 
-                if (!httpResponse.IsSuccess || httpResponse.RawData == null)
+                if (httpResponse == null || !httpResponse.IsSuccess || httpResponse.RawData == null)
                 {
-                    string error = httpResponse.Error ?? "Network request failed";
+                    string error = httpResponse?.Error ?? "Network request failed";
                     Log.Warning(LogTag.Network, "NetService.SendAsync：HTTP 请求失败，name={0}，error={1}。", netCmdName, error);
                     return NetResponse<TResp>.Fail(NetErrorCode.NETWORK_ERROR, error);
                 }
@@ -331,6 +335,11 @@ namespace NovaFramework.Runtime
                     Log.Error(LogTag.Network, "NetService.SendAsync：业务 Proto 解析失败，name={0}，error={1}。", netCmdName, e.Message);
                     return NetResponse<TResp>.Fail(NetErrorCode.PROTO_PARSE_FAILED, $"Response parse failed: {e.Message}");
                 }
+
+                // 解密和协议解析都已成功，配置 value 等业务内容的解析不影响国家码。
+                if (countrySource != null && !cancellationToken.IsCancellationRequested &&
+                    Nova.Network != null && ReferenceEquals(countrySource, Nova.Network.NetworkManager))
+                    countrySource.UpdateCountryCode(generation, httpResponse.Headers);
 
                 return NetResponse<TResp>.Success(responseData);
             }

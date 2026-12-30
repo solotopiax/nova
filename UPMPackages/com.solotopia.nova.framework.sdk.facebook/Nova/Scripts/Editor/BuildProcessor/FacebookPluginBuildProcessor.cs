@@ -42,6 +42,9 @@ namespace NovaFramework.SDK.Facebook.Editor
         /// </summary>
         private const string c_AndroidProguardRules =
             "-keep class com.facebook.** { *; }\n" +
+            // 转化资料通过 JNI 按名称查询广告标识，保留客户端及结果类型。
+            "-keep class com.google.android.gms.ads.identifier.AdvertisingIdClient { public static *** getAdvertisingIdInfo(...); }\n" +
+            "-keep class com.google.android.gms.ads.identifier.AdvertisingIdClient$Info { public *; }\n" +
             "-keepattributes Signature\n" +
             "-keepattributes *Annotation*\n" +
             "-dontwarn com.facebook.**";

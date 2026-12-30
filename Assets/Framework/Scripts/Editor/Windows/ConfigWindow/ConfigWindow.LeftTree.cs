@@ -257,7 +257,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 绘制 SDK Plugin 左树节点：圆点 + Toggle 控制 EnabledSDKs，未勾选时名字置灰但数据保留。
+        /// 绘制 SDK Plugin 左树节点。分服配置时，启用开关作用于顶部选定的开发模式。
         /// 名称显示 DisplayName（中文）。
         /// </summary>
         /// <param name="entry">要绘制的 Plugin Config 条目（类型 + 展示名）。</param>
@@ -266,28 +266,28 @@ namespace NovaFramework.Editor
             Type pluginType = entry.ConfigType;
             string typeName = pluginType.FullName;
             ConfigMasterSO workingSrc = m_WorkingCopy != null ? m_WorkingCopy : m_Master;
-            bool enabled = workingSrc.EnabledSDKs.Contains(typeName);
+            DevelopMode mode = workingSrc.CurrentDevelopMode;
+            bool enabled = workingSrc.IsSDKEnabled(typeName, mode);
             EditorUtil.Draw.Layout.Horizontal(() =>
             {
                 bool newEnabled = EditorUtil.Draw.Toggle(enabled, GUILayout.Width(18f));
                 if (newEnabled != enabled)
                 {
+                    bool byMode = workingSrc.SDKMasks?.Find(item => item?.TypeName == typeName)?.Mask?.ByDevelopMode == true;
+                    if (byMode) workingSrc.SetSDKEnabled(typeName, mode, newEnabled);
+                    else workingSrc.SetSDKEnabledGlobally(typeName, newEnabled);
                     if (newEnabled)
                     {
-                        workingSrc.EnabledSDKs.Add(typeName);
                         IReadOnlyList<PlatformChannelEntry> allEntries = workingSrc.GetAllEntries();
                         DevelopMode[] allModes = (DevelopMode[])System.Enum.GetValues(typeof(DevelopMode));
                         for (int i = 0; i < allEntries.Count; i++)
                         {
                             for (int m = 0; m < allModes.Length; m++)
                             {
-                                EditorUtil.Config.SDKPluginScanner.EnsureInstance(allEntries[i], allModes[m], pluginType);
+                                if (!byMode || allModes[m] == mode)
+                                    EditorUtil.Config.SDKPluginScanner.EnsureInstance(allEntries[i], allModes[m], pluginType);
                             }
                         }
-                    }
-                    else
-                    {
-                        workingSrc.EnabledSDKs.Remove(typeName);
                     }
                     m_IsDirty = true;
                 }

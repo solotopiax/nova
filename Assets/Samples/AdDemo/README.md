@@ -6,13 +6,57 @@ AdDemo 默认使用 MAX，可在 Android 或 iOS 上测试加载、就绪、全�
 
 Android 和 iOS 共用示例内的 `GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset`。通过 Unity 移动它可保留 GUID，文件名须保持为 `GoogleMobileAdsSettings.asset`，并直接放在某个 `Resources` 目录下。Google SDK 构建前会检查项目根下的 `Assets/GoogleMobileAds/link.xml`，缺失时复制。Nova 开发仓已将这个自动生成目录和目录的 `.meta` 加入 Git 忽略规则。示例随附的两份资产可在这里查看。[Settings](GoogleMobileAds/Resources/GoogleMobileAdsSettings.asset) · [示例裁剪规则](GoogleMobileAds/link.xml)
 
+## 加载时自动处理广告隐私授权
+
+新建广告隐私配置时，默认勾选「显示业务预弹框」，不勾选「显示 GDPR 页面前先弹出业务预弹框」。按此配置运行 AdDemo 时，需要展示 GDPR 表单的用户直接看到官方表单，范围外的用户仍可看到首次业务提示。已有配置会保留上次保存的选择，修改后请按目标平台、渠道和模式重新导出。
+
+取消勾选顶部的总开关并重新导出后，AdDemo 跳过默认页、自定义页和编辑器预览。插件继续按规则处理 UMP、ATT 和广告初始化等待。
+
+在 Nova Config 的「SDK 配置 → 广告隐私授权」填写「用户协议网址」和「隐私政策网址」，保存并按目标平台、渠道和模式导出。使用 MAX 时，先保存原协议链接及各语言的 iOS 跟踪用途说明，再到 MAX Integration Manager 关闭 `Enable MAX Terms and Privacy Policy Flow`。这是工程级开关，双开时 Android 和 iOS 构建均会中止。使用项目自己的 AdMob App ID 和已发布的欧洲法规消息。iOS 在同一插件内填写实际的跟踪用途说明，并停用由 Google 消息触发的重复 ATT 请求。广告隐私包的 `Nova/Doc/INDEX.md` 提供迁移步骤。
+
+预加载第 4 步检查配置并等待 SDK 调度。广告隐私插件在初始化时自动更新 UMP，同时继续加载数据表、UI 等模块。开启「显示业务预弹框」且满足展示条件时，插件按「业务预弹框预制体路径」加载独立面板。默认路径为 `NovaAdPrivacy/AdPrivacyPrePromptView`，项目可填自己的 Resources 相对路径，如 `Privacy/StudioPanel`。无需 UI 表、手动注册或首页调用。面板可覆盖后打开的首页，玩家确认继续后才进入适用的官方表单和 ATT。勾选「显示 GDPR 页面前先弹出业务预弹框」时，符合首次展示条件的玩家先看业务提示，再看 GDPR 页。直接看过 GDPR 页也会消耗首次机会。
+
+**打包后未看到预弹框**　若直接出现 Google 表单，先检查两个业务预弹开关是否都已勾选并导出到本次构建的配置。首次安装无需已有 TCF 标记。若之前已经展示业务页、展示过 Google 表单或 UMP 已收集选择，覆盖安装不会再次预弹。编辑器的预览记录与手机独立。启用 Nova Debug 日志后，搜索 `广告隐私预弹判定` 核对实际路径、表单可用性及展示记录。若未取得国家码且 UMP 更新失败，或表单预加载失败，本轮不会预弹。
+
+全球投放时，隐私插件用 `Nova.Network.CountryCode` 判断普通表单范围。EEA、英国、瑞士、巴西和国家未知时由 UMP 决定。已知在名单外时，普通首次提示只看总开关和首次记录，即使 UMP 更新失败或返回 `Unknown` 也可显示。返回 `Required` 时跳过普通表单，保留原状态和隐私选项。无 Cloudflare 响应头且本轮没有其他有效回包时按未知处理。详见广告隐私包 `Nova/Doc/INDEX.md` 的「普通启动表单与国家范围」。
+
+每次冷启动都更新 UMP，Nova 只保存预弹框展示记录。用 iOS 澳大利亚网络测试 AdMob 全球消息时，先核对 `网络国家=AU`、`更新成功=True`、`UMP=Required`、`路径=OutsideTarget`。首次启动尚无目的 1 选择时，关闭业务提示后应跳过普通表单，在「广告隐私 ATT 判定」看到 `结果=检查系统权限`，即使 `GDPR 标记=True`。已看过或关闭业务提示的用户无需清档。目的 1 明确拒绝时仍跳过 ATT，系统权限已决定时不会重复弹窗。
+
+手机端的广告渠道等待业务提示确认、必要的 UMP 表单和首次适用的 ATT 请求结束。用户拒绝也算结束。UMP 更新、预加载或展示失败时跳过 ATT，仍等适用的业务提示确认后尝试启动广告。断网时无法保证填充。若 iOS 返回未决定，下一次恢复前台时最多再检查一次，广告不会重复初始化。[设置页入口](Scripts/Runtime/UIs/DemoAdView/DemoAdView.cs) · [启动调用](Scripts/Runtime/UIs/DemoAdView/DemoAdView.Methods.cs)
+
+### iOS 跟踪授权的多语言说明
+
+在 **Nova → Open Config** 选择 iOS，进入 **SDK 配置 → 广告隐私授权**。协议网址下方的「覆盖默认用户跟踪用途说明」控制默认文案。AdDemo 沿用原中文说明，取消覆盖后使用英语参考文案。下方 8 种语言始终可见，默认灰显。勾选「本地化用户跟踪用途说明」后均可编辑，不需要的语言留空。保存并导出目标渠道和模式的 iOS 配置后重新构建。
+
+在归档的应用中核对各语言的 `InfoPlist.strings`，再用系统尚未记录 ATT 决定的设备检查弹框。编辑器的「条款与隐私」只预览业务页面。迁移已有翻译及处理冲突见广告隐私包 `Nova/Doc/INDEX.md` 的「iOS ATT 多语言」。
+
+### 美国州级消息与隐私选项
+
+首页交互列表中的「隐私选项」按 `AdPrivacy.RequiresPrivacyOptions` 显示，登录前后都可使用。每次打开页面时读取一次，前台重试或选择变化时通过 `AdPrivacy.PrivacyOptionsRequirementChanged` 刷新，退出页面时解除订阅。点击后由 `AdPrivacy.ShowPrivacyOptionsAsync(scope.Token)` 打开适用的官方页面。用户可以多次修改选择，首次业务预弹框存档不会隐藏入口。[按钮绑定](Prefabs/UIs/DemoAdView/DemoAdView.prefab) · [页面逻辑](Scripts/Runtime/UIs/DemoAdView/DemoAdView.Methods.cs)
+
+1. 在 AdMob 为当前应用发布[美国州级法规消息](https://support.google.com/admob/answer/10860309?hl=zh-Hans)。美国州级表单从玩家主动点击的入口打开。欧洲消息如定向全球，也可能在美国启动时显示。
+2. 需要模拟时，在测试用的「SDK 配置 → 广告隐私授权」填写 UMP 日志提供的测试设备哈希，选择「美国受监管州」，保存并导出当前平台的配置。开启 Unity Development Build 后在对应设备冷启动。Android 仅在 Google 确认测试设备后同步本地范围。iOS 的模拟参数只交给 Google，Nova 仍按网络国家筛选普通表单。请对照检查同包的未登记真机。测试完成后选「关闭（真实地区）」并清空哈希，发布配置中不保留测试设备数据。
+3. 核对未登录也能打开官方隐私选项、重复点击不会叠加、返回后按 UMP 最新结果刷新。不要用隐私选项按钮是否可见判断所在国家或广告许可。编辑器没有真实 UMP 地区判定，默认不显示该按钮。
+
+### 编辑器首次预览与重看
+
+打开 AdDemo 场景并点击 Play。隐私包在「条款与隐私」首次可见时保存预览记录，再次 Play 或重启 Unity 会跳过。配置自定义预制体时共用这条记录。预览期间广告渠道保持关闭，UMP 和系统 ATT 的实际流程在手机上验证。
+
+要重看默认面板或切换到自定义页预览，可以清除这一条预览记录。
+
+1. 停止 Play，在 AdDemo 场景的 Hierarchy 中选中 `Nova/Persist`。
+2. 在 Inspector 展开「FileFragment（Editor）」和 `AdDemoEditorPreview` 分类，点击 **`PrivacyPromptShown` 条目行**右侧的「清除」。
+3. 再次 Play，插件初始化时即可重看。默认预制体位于广告隐私包的 `Nova/Resources/NovaAdPrivacy/AdPrivacyPrePromptView.prefab`。项目改文案时使用自己的字体，组件绑定见该包的 `Nova/Doc/PrePromptExample.md`。
+
+这条记录只表示在编辑器看过业务面板。手机使用独立的 CMP 展示记录，广告启动取决于本轮隐私流程是否完成。
+
 ## 先登录，再操作广告
 
 页面打开时只显示交互区的“登录”按钮，广告渠道、请求、就绪检查、展示及 Banner 控件全部隐藏。点击登录会调用 `Nova.Network.Kit<Login>().Async(string.Empty, string.Empty, false)`；成功后隐藏登录按钮并显示广告控件，失败时保留登录按钮供重试。标题栏与反馈区仍可使用。关闭再打开页面需要重新点击登录；关闭页面不会取消 GameLogin 的身份请求，旧页面的迟到结果不会修改新页面。
 
-登录成功后开放页面广告操作。已启用的 MAX 和独立 AdMob 会在各自初始化成功后后台预加载已配置的全屏广告，预加载可能早于登录按钮出现。 [业务调用与参数](#业务调用与参数)
+登录成功后开放页面广告操作。广告隐私流程与登录各自独立。放行后，MAX 和独立 AdMob 在各自初始化成功时预加载已配置的全屏广告。 [业务调用与参数](#业务调用与参数)
 
-导入 AdDemo 前，打开 **Nova → Open PlugPals**。按原样使用示例时，在外网仓库的「SDK」分类安装 MAX（`com.solotopia.nova.framework.sdk.max`）、TGA（`com.solotopia.nova.framework.sdk.tga`）、AppsFlyer（`com.solotopia.nova.framework.sdk.appsflyer`）和 Firebase（`com.solotopia.nova.framework.sdk.firebase`），在「业务核心」分类安装 GameLogin（`com.solotopia.nova.framework.kit.network.gamelogin`）。示例的默认配置启用了这四个 SDK，GameLogin 用于页面登录；正式构建还会按示例清单复制 MAX、TGA 和 GameLogin 的 AOT 元数据。GameLogin 固定使用内置指令 `GameAccountLogin`。示例通过 `GameServer` 向 `/v1/user/loginV1` 发送 POST 请求，项目可以在 `NetworkCmdsBuiltin.xlsx` 调整该指令的路由。Prefab 的 `m_LoginButton` 已绑定 `LoginButton`，广告交互区默认隐藏。广告 SDK 初始化仍由现有预加载流程负责。维护预制体时，登录按钮须正确赋给 `m_LoginButton`，且为 `m_InteractionRoot` 的直接子节点；代码以这个关系互斥显示登录按钮和其他广告控件，不能只新增脚本字段而漏掉 Prefab 绑定。
+导入 AdDemo 前，打开 **Nova → Open PlugPals**。按原样使用示例时，在外网仓库的「SDK」分类安装广告隐私授权（`com.solotopia.nova.framework.sdk.ad.privacy`）、MAX（`com.solotopia.nova.framework.sdk.max`）、TGA（`com.solotopia.nova.framework.sdk.tga`）、AppsFlyer（`com.solotopia.nova.framework.sdk.appsflyer`）和 Firebase（`com.solotopia.nova.framework.sdk.firebase`），在「业务核心」分类安装 GameLogin（`com.solotopia.nova.framework.kit.network.gamelogin`）。示例的默认配置启用了广告聚合、广告隐私、TGA、AppsFlyer 和 Firebase，GameLogin 用于页面登录；正式构建还会按示例清单复制 MAX、TGA 和 GameLogin 的 AOT 元数据。GameLogin 固定使用内置指令 `GameAccountLogin`。示例通过 `GameServer` 向 `/v1/user/loginV1` 发送 POST 请求，项目可以在 `NetworkCmdsBuiltin.xlsx` 调整该指令的路由。Prefab 的 `m_LoginButton` 已绑定 `LoginButton`，广告交互区默认隐藏。原生广告初始化由隐私插件放行。维护预制体时，登录按钮须正确赋给 `m_LoginButton`，且为 `m_InteractionRoot` 的直接子节点；代码以这个关系互斥显示登录按钮和其他广告控件，不能只新增脚本字段而漏掉 Prefab 绑定。
 
 ## 广告组配置
 
@@ -155,5 +199,6 @@ MAX Banner 的 `ad_ilrd` 和后台收益协议共用一份累计。当前阈值�
 |---|---|---|
 | `com.solotopia.nova.framework` | `Docs/INDEX.md` | `Docs/Onboarding/PROJECT_STRUCTURE.md` |
 | `com.solotopia.nova.framework.sdk.ad` | `Nova/Doc/INDEX.md` | `Nova/Doc/AdPluginConfig.md`<br>`Nova/Doc/AdPluginEvents.md`<br>`Nova/Doc/INDEX.md`<br>`Nova/Doc/INDEX.md#广告收益上报-proto-协议层` |
+| `com.solotopia.nova.framework.sdk.ad.privacy` | `Nova/Doc/INDEX.md` | `Nova/Doc/AdRequestEligibility.md`<br>`Nova/Doc/PrePromptExample.md`<br>`Nova/Resources/NovaAdPrivacy/AdPrivacyPrePromptView.prefab` |
 | `com.solotopia.nova.framework.sdk.admob` | `Nova/Doc/INDEX.md` | `README.md`<br>`Nova/Doc/AdMobAdPlugin.md#插屏和激励的加载价格` |
 | `com.solotopia.nova.framework.sdk.max` | `Nova/Doc/INDEX.md` | `Nova/Doc/MaxAdPlugin.md`<br>`Nova/Doc/MaxAdPluginBuildProcessor.md` |

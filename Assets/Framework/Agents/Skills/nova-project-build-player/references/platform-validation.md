@@ -29,7 +29,7 @@ Agent 在 Batch 外独立记录：原 active Target/development、完整启用�
 
 按单写者串行准备 Android、iOS、WebGL，目标切换稳定后重新解析并 Plan。每平台构建前、执行后、最终清场复核状态与产物；授权的本次写入作为预期差异记录，发现其它漂移即停止后续平台，不假称批次内每一时刻都被完整冻结。异步 Job 只提交一次；断线/重载后用 recovery token 查询，Interrupted/Failed/未知状态不自动重放。
 
-Config Export Action 与 Pipify `export.config` 不修改 Master 当前 Channel/DevelopMode，也不写场景快照。需要时在本地授权范围内通过 ConfigWindow/受控 Unity 编辑准备当前坐标并保存目标场景；ConfigWindow 导出写的是活动场景，不能替代全部启用场景检查。每平台构建前复用 `nova-project-preflight-build` 的 `nova.project.build.inspect-readiness`，确认 Runtime 与 Asset/App 场景渠道一致。Pipify `build.package` 不自动调用该完整探针；`ready=true` 仍只代表当前静态前置。
+Config Export Action 与 Pipify `export.config` 不修改 Master 当前 Channel/DevelopMode，也不写场景快照。需要时在本地授权范围内通过 ConfigWindow/受控 Unity 编辑准备当前坐标并保存目标场景；ConfigWindow 导出写的是活动场景，不能替代全部启用场景检查。每平台构建前复用 `nova-project-preflight-build` 的 `nova.project.build.inspect-readiness`，确认各启用场景中 Asset/App 的渠道和开发模式与 Runtime 一致。Pipify `build.package` 不自动调用该完整探针；`ready=true` 仍只代表当前静态前置。
 
 ## 平台证据
 

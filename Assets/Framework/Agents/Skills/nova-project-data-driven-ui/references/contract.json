@@ -129,7 +129,7 @@
     {
       "name": "screenAdaptationPlan",
       "required": false,
-      "constraint": "按 Docs/Runtime/Modules/UI/UIComponent.md 的屏幕适配与安全区章节由Agent读取并冻结；创建页面必需，更新/Workflow仅布局、画布、方向或安全区分支必需。包含平台方向、设计尺寸/比例和支持范围、缩放/安全区唯一拥有者、有效配置/原目标值、变化刷新与验收；纯数据/事件且布局不变记录沿用及影响范围，不要求用户重复填写可读事实。"
+      "constraint": "按 Docs/Runtime/Modules/UI/UIComponent.md 的屏幕适配与安全区章节由Agent读取并冻结；创建页面必需，更新/Workflow仅布局、画布、方向或安全区分支必需。包含平台方向、设计尺寸/比例和支持范围、缩放/安全区唯一拥有者、有效配置/原目标值、变化刷新与验收；纯数据/事件且布局不变记录沿用及影响范围，不要求用户重复填写可读事实。 记录设计稿与生效根画布尺寸的用途。存在自定义点击时核对绘制矩形、输入原点与留白处理。"
     },
     {
       "name": "officialTemplateCopySourceAndTarget",
@@ -283,7 +283,7 @@
     "表加载与公开 API 可用性",
     "字段绑定与入口行为",
     "打开、显示、关闭的 Play smoke",
-    "布局分支实施前已有 screenAdaptationPlan，实际 UIComponent/CanvasScaler 配置与唯一安全区拥有者符合计划；实际入口的参考/边界比例、安全区、支持方向及重开 Play 布局证据，移动端交付按目标补 Player/设备证据，缺失保持 partial。纯数据/事件且布局不变不扩大验收。",
+    "布局分支实施前已有 screenAdaptationPlan，实际 UIComponent/CanvasScaler 配置与唯一安全区拥有者符合计划，自定义输入已核对中心、边界与留白的命中结果；实际入口的参考/边界比例、安全区、支持方向及重开 Play 布局证据，移动端交付按目标补 Player/设备证据，缺失保持 partial。纯数据/事件且布局不变不扩大验收。",
     "将 screenAdaptationPlan 和布局验收透传所选 create/update Operation；表/数据验证不能替代布局证据。UIComponent配置只经页面分支与edit-settings的精确写集；方向修改另核对宿主真实Player Settings通道及授权，不假装普通资产Action覆盖任意ProjectSettings。",
     "所选页面Operation的可选scope/await/控件生成绑定输入、精确写集、锁和条件验收已透传；未选分支不执行。生成、编译重载、新计划绑定与数据/页面Play分别验收，不能因Workflow降低任一确认/恢复/证据门。"
   ]

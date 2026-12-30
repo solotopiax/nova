@@ -64,7 +64,7 @@ namespace NovaFramework.Runtime
         /// 根据指令行数据解析主备完整 URL；无效或重复地址会被过滤，主域名保持在前。
         /// </summary>
         /// <param name="cmdRow">网络指令行数据。</param>
-        /// <returns>零到两个完整 URL。</returns>
+        /// <returns>当前地区的主地址及有序备用地址，未命中时为空列表。</returns>
         IReadOnlyList<string> ResolveNetCmdUrls(INetworkCmdRow cmdRow);
 
         /// <summary>
@@ -75,7 +75,7 @@ namespace NovaFramework.Runtime
         INetworkCmdRow ResolveNetCmdRow(string cmdName);
 
         /// <summary>
-        /// 按域名标识名称查询已加载的 HostKey 原始配置行，不改变或重新校验路由缓存。
+        /// 按逻辑名称优先查询当前地区的 HostKey 原始行，未匹配时查询通用行，不改变或重新校验路由缓存。
         /// </summary>
         /// <param name="hostKeyName">域名表的 INetworkHostKeyRow.Name，忽略大小写；空值不匹配。</param>
         /// <returns>原始配置行；未命中时返回 null，同名行按已加载表的遍历顺序取最后一条。</returns>
@@ -136,5 +136,28 @@ namespace NovaFramework.Runtime
         /// 服务器时间戳（UTC0，毫秒）。
         /// </summary>
         long ServerTime { get; }
+    }
+
+    /// <summary>
+    /// 内置网络管理器提供的可选会话能力，已有项目的 INetworkManager 实现无需扩展。
+    /// </summary>
+    internal interface INetworkCountrySource
+    {
+        /// <summary>
+        /// 当前会话的有效国家码，业务响应头优先于启动查询，未知时为空字符串。
+        /// </summary>
+        string CountryCode { get; }
+
+        /// <summary>
+        /// 请求发出时的管理器生命周期编号，用于排除旧会话回包。
+        /// </summary>
+        int CountryGeneration { get; }
+
+        /// <summary>
+        /// 从成功的业务响应中读取可选国家码。
+        /// </summary>
+        /// <param name="generation">发起请求时的生命周期编号。</param>
+        /// <param name="headers">HTTP 响应头，允许为空。</param>
+        void UpdateCountryCode(int generation, Dictionary<string, string> headers);
     }
 }

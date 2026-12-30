@@ -233,6 +233,11 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
                 return UniTask.FromCanceled<AdLoadResult>(ChannelLifetimeToken);
             }
 
+            if (!CanUseAdSdk)
+            {
+                return UniTask.FromResult(BuildLoadFailure(format, null, -13, "当前隐私状态暂不可请求广告。"));
+            }
+
             if (m_AdConfigFailures.TryGetValue(format, out string error))
             {
                 return UniTask.FromResult(BuildLoadFailure(format, null, -10, error));
@@ -703,6 +708,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         private void ScheduleGroupRetry(AdGroup group)
         {
             CancelGroupRetry(group);
+            if (!CanUseAdSdk) return;
 
             // 只有整组耗尽才取间隔并推进一次；重新注入较短配置时仍保持有效下标。
             var intervals = GroupRetryIntervalsSeconds;

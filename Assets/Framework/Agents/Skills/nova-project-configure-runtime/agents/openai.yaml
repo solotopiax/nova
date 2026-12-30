@@ -1,4 +1,4 @@
 interface:
-  display_name: "Nova 配置运行时快照"
-  short_description: "配置单一三维坐标及已安装 SDK/Kit 运行时快照"
-  default_prompt: "使用 $nova-project-configure-runtime 在单一三维坐标配置已安装 Nova SDK/Kit 并导出运行时快照。"
+  display_name: "Nova 项目配置与运行时快照"
+  short_description: "预览和导入线上运营物料，编辑 ConfigMaster 或按坐标导出运行配置"
+  default_prompt: "使用 $nova-project-configure-runtime 处理当前项目配置。同步后台物料时先预览双服差异，确认后再保存。仅在要求导出时生成运行配置。"

@@ -38,7 +38,7 @@ class DiskCleanupHttpTest(unittest.TestCase):
         disk = worker.disk_status()
         with patch.object(worker, "disk_status", return_value={**disk, "volume_free_bytes": 8 * 1024**3}):
             worker.observe_capacity()
-        code, payload, _ = self.service.http(self.route, headers=self.session)
+            code, payload, _ = self.service.http(self.route, headers=self.session)
         self.assertEqual(code, 200)
         monitor = payload["capacity_monitor"]
         self.assertGreater(disk["monitor_bytes"], 0)
@@ -49,10 +49,16 @@ class DiskCleanupHttpTest(unittest.TestCase):
         self.assertEqual(monitor["sample_count"], 1)
         changes = "/api/maintainer/changes"
         self.assertEqual(self.service.http(changes, headers=self.session)[1]["capacity_alert_count"], 1)
-        with patch.object(worker, "disk_status", return_value={**disk, "volume_free_bytes": 40 * 1024**3}):
-            worker.observe_capacity()
+        current = {**disk, "volume_free_bytes": 310 * 1024**3, "monitor_bytes": 7654321}
+        with patch.object(worker, "disk_status", return_value=current), \
+                patch("maintenance.check_backup", side_effect=AssertionError("刷新不应校验备份")):
+            monitor = self.service.http(self.route, headers=self.session)[1]["capacity_monitor"]
+            again = self.service.http(self.route, headers=self.session)[1]["capacity_monitor"]
+        self.assertFalse(monitor["alerts"])
+        self.assertEqual(monitor["sample_count"], 1)
+        self.assertEqual(monitor["database_history"][-1]["monitor_bytes"], current["monitor_bytes"])
+        self.assertEqual(again["events"], monitor["events"])
         self.assertEqual(self.service.http(changes, headers=self.session)[1]["capacity_alert_count"], 0)
-        monitor = self.service.http(self.route, headers=self.session)[1]["capacity_monitor"]
         self.assertEqual(monitor["events"][0]["level"], "recovered")
         self.assertEqual(worker.disk_status()["backup_count"], 1)
 
@@ -75,6 +81,21 @@ class DiskCleanupHttpTest(unittest.TestCase):
         self.assertFalse(any(item["kind"] == "backup" for item in monitor["alerts"]))
         self.assertGreater(monitor["last_backup_at"], 0)
         self.assertTrue(any(item["kind"] == "backup" and item["level"] == "recovered" for item in monitor["events"]))
+
+    def test_cleanup_reports_recovery_without_another_get_or_background_check(self):
+        worker = self.service.server.maintenance
+        disk = worker.disk_status()
+        low = {**disk, "volume_free_bytes": 6 * 1024**3}
+        healthy = {**disk, "volume_free_bytes": 310 * 1024**3}
+        with patch.object(worker, "disk_status", side_effect=[low, low, healthy]):
+            token = self.preview("routine")
+            self.assertEqual(worker.capacity.active_alert_count(), 1)
+            code, receipt = self.submit("routine", token)
+        self.assertEqual(code, 200)
+        monitor = receipt["after"]["capacity_monitor"]
+        self.assertFalse(monitor["alerts"])
+        self.assertEqual([e["level"] for e in monitor["events"]], ["recovered", "critical"])
+        self.assertEqual(worker.capacity.active_alert_count(), 0)
 
     def test_cleanup_is_bound_to_signed_in_session_scope_and_one_confirmation(self):
         self.assertEqual(self.service.http(self.route)[0], 401)

@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -1575,6 +1577,12 @@ class NovaSkillsToolTests(unittest.TestCase):
                         'Agents/Tools/nova_hook_review.py" --project <projectRoot>',
                         cli_entry,
                     )
+                elif "nova_capabilities.py" in cli_entry:
+                    self.assertEqual(skill_id, "nova-project-check-readiness")
+                    self.assertIn(cli_entry, {
+                        f'{python} -B "<resolved Framework package>/Agents/Tools/nova_capabilities.py" '
+                        '--root <projectRoot> package-impact <packageName>' for python in ("python3", "py -3")
+                    })
                 else:
                     self.fail("CLI Adapter 必须指向已识别的随包工具")
             self.assertTrue(any(entry.startswith("python3 ") for entry in cli_entries))
@@ -1921,6 +1929,441 @@ class NovaSkillsToolTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "非项目组 Skill id"):
             load_tool().reconcile(self.project_root)
 
+    def test_orphan_staging_is_reported_and_blocks_new_full_projection(self):
+        """首轮迁移未能落下日志时，既不补建入口也不清空暂存。"""
+        self._write_consumer_manifest()
+        tool = load_tool()
+        agents = self.project_root / ".agents"
+        staging = agents / tool.STAGING_DIRECTORY_NAME
+        for initialized in (False, True):
+            if initialized:
+                tool.reconcile(self.project_root)
+            staging.mkdir(parents=True)
+            marker = staging / "unregistered"
+            marker.write_bytes(b"preserve")
+            self.assertEqual(tool.doctor(self.project_root)["interrupted"], [staging.name])
+            for dry in (True, False):
+                with self.assertRaisesRegex(tool.NovaSkillsError, "暂存"):
+                    tool.reconcile(self.project_root, dry_run=dry)
+            self.assertEqual(marker.read_bytes(), b"preserve")
+            self.assertFalse((agents / tool.TRANSACTION_FILE_NAME).exists())
+            self.assertEqual((agents / tool.STATE_FILE_NAME).exists(), initialized)
+            self.assertEqual((agents / "skills").exists(), initialized)
+            marker.unlink()
+            staging.rmdir()
+
+    def test_selection_blocks_legacy_reconcile_and_stale_handbook(self):
+        """关闭、损坏及断链的选择均不可触发旧版补装或沿用旧手册。"""
+        tool = load_tool()
+        policy = self.project_root / "ProjectSettings/Nova/Collaboration.json"
+        policy.parent.mkdir(parents=True)
+        for text in ('{"projection":{"mode":"off"}}', '{', None):
+            if text is None:
+                if not hasattr(os, "symlink") or os.name == "nt":
+                    continue
+                policy.symlink_to(policy.parent / "absent")
+            else:
+                policy.write_text(text, encoding="utf-8")
+            for dry in (True, False):
+                with self.assertRaisesRegex(tool.NovaSkillsError, "PlugPals"):
+                    tool.reconcile(self.project_root, self.agents_root, dry)
+            with self.assertRaisesRegex(tool.NovaSkillsError, "PlugPals"):
+                tool.verified_studio_entries(self.project_root, self.agents_root)
+            self.assertFalse((self.project_root / ".agents").exists())
+            policy.unlink()
+
+    def _make_selection(self, tool, off=False, *, selected=None):
+        """用临时工程构造已关闭或指定工程入口的选择。"""
+        self._write_consumer_manifest()
+        tool.reconcile(self.project_root)
+        state = self.project_root / ".agents" / tool.STATE_FILE_NAME
+        doc = json.loads(state.read_bytes())
+        choice = self.project_root / "ProjectSettings/Nova/Collaboration.json"
+        choice.parent.mkdir(parents=True)
+        selected = ["nova-project-router"] if selected is None else selected
+        keep = [] if off else selected
+        choice.write_text(json.dumps({
+            "schemaVersion": 1, "profile": "custom", "enabledModules": [], "disabledModules": [],
+            "projection": {"mode": "off" if off else "selected", "newModules": "disabled", "respectManualDeletion": True},
+            "frameworkSkills": selected}), encoding="utf-8")
+        for skill in list(doc["managed"]):
+            if skill not in keep:
+                shutil.rmtree(state.parent / "skills" / skill)
+                del doc["managed"][skill]
+        doc.update(schemaVersion=2, revision=1, selectionHash=tool._file_hash(choice),
+                   studioVersion="0.0.0-preview.2", studioDigest="a" * 64)
+        state.write_text(json.dumps(doc), encoding="utf-8")
+        return state, choice
+
+    def test_selected_workflow_requires_explicit_operations_before_discovery_and_recommendation(self):
+        """选项与登记同步减少时，仍须对照真源依赖；验证提取后的独立提示脚本。"""
+        tool = load_tool()
+        bundle = runpy.run_path(str(TOOL_PATH.with_name("nova_hook_bundle.py")))
+        source = TOOL_PATH.with_name("nova_issues_agent.py")
+        script = bundle["hook_scripts"](source.read_bytes())["UserPromptSubmit"]
+        hook = {"__name__": "test_prompt", "__file__": str(source)}
+        exec(compile(script, "UserPromptSubmit", "exec"), hook)
+        workflow = "nova-project-data-driven-ui"
+        required = ["nova-project-ui-create-view", "nova-project-integrate-table"]
+        self._append_skill(required[1])
+        self._append_workflow(workflow, required)
+        project, agents = self.project_root.resolve(), self.agents_root.resolve()
+        state, choice = self._make_selection(tool, selected=[workflow, *required])
+        saved, policy = state.read_bytes(), choice.read_bytes()
+
+        def available():
+            """按实际提示路径先确定范围，再复核候选。"""
+            scope = hook["prompt_framework_scope"](project, agents.parent)
+            return hook["prompt_entry_valid"](project, agents.parent, scope, workflow)
+
+        expected = tool.selection_inventory(project, agents)
+        self.assertTrue(available())
+        for missing in required:
+            with self.subTest(missing=missing):
+                entry = state.parent / "skills" / missing
+                moved = self.root / missing
+                entry.rename(moved)
+                self.assertFalse(available())
+                self.assertEqual(tool.doctor(project)["missing"], [missing])
+                rules, lock = json.loads(policy), json.loads(saved)
+                rules["frameworkSkills"].remove(missing)
+                del lock["managed"][missing]
+                choice.write_bytes(json.dumps(rules).encode())
+                lock["selectionHash"] = tool._file_hash(choice)
+                state.write_bytes(json.dumps(lock).encode())
+                before = tool._tree_hash(project)
+                report = tool.doctor(project)
+                self.assertEqual(report["resolutionChanged"], [f"dependency:{workflow}->{missing}"])
+                self.assertIn("补选", report["needsEditor"][0])
+                with self.assertRaises(tool.FrameworkBindingError):
+                    tool.selection_inventory(project, agents)
+                self.assertFalse(available())
+                self.assertEqual(tool._tree_hash(project), before)
+                moved.rename(entry)
+                state.write_bytes(saved)
+                choice.write_bytes(policy)
+                self.assertTrue(available())
+                self.assertEqual(tool.selection_inventory(project, agents), expected)
+
+    def test_studio_package_mismatch_stops_discovery_with_binding_diagnosis(self):
+        """制作包升级前后声明、锁或登记错位时，指向包来源复核，不读取旧正文或改写项目。"""
+        tool = load_tool()
+        record, choice = self._make_selection(tool)
+        project = self.project_root.resolve()
+        manifest = project / "Packages/manifest.json"
+        lock = project / "Packages/packages-lock.json"
+        studio = "com.solotopia.nova.collaboration.studio"
+        state = json.loads(record.read_bytes())
+        state["studioSourceHash"] = "c" * 64
+        record.write_text(json.dumps(state), encoding="utf-8")
+        current, other = state["studioVersion"], "0.0.0-preview.1"
+        row = dict(version=current, source="registry", depth=0)
+        data = json.loads(manifest.read_bytes())
+        for reason, requested, entries in (
+            ("manifest", other, {studio: row}),
+            ("installed", other, {studio: dict(row, version=other)}),
+            ("removed", None, {}),
+            ("local", current, {studio: dict(row, source="local")}),
+            ("indirect", current, {studio: dict(row, depth=1)}),
+            ("invalid", current, {studio: None}),
+        ):
+            with self.subTest(reason=reason):
+                if requested is None:
+                    data["dependencies"].pop(studio, None)
+                else:
+                    data["dependencies"][studio] = requested
+                manifest.write_text(json.dumps(data), encoding="utf-8")
+                lock.write_text(json.dumps({"dependencies": entries}), encoding="utf-8")
+                files = (manifest, lock, record, choice)
+                before = [p.read_bytes() for p in files]
+                with mock.patch.object(tool, "_studio_installation") as read_package:
+                    with self.assertRaises(tool.StudioBindingError):
+                        tool.selection_inventory(project, self.agents_root.resolve())
+                    read_package.assert_not_called()
+                self.assertEqual(before, [p.read_bytes() for p in files])
+
+    def test_selected_framework_source_is_checked_before_discovery(self):
+        """即使版本号和项目副本没有变化，已选技能也必须与当前包一致，未选项不参与。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool)
+        project, agents = self.project_root.resolve(), self.agents_root.resolve()
+        skill = "nova-project-router"
+        target = state.parent / "skills" / skill / "SKILL.md"
+        source = agents / "Skills" / skill / "SKILL.md"
+        original = source.read_bytes()
+        before = (state.read_bytes(), choice.read_bytes(), target.read_bytes())
+        (agents / "Skills/nova-project-ui-create-view/SKILL.md").unlink()
+        inventory = tool.selection_inventory(project, agents)
+        self.assertEqual(inventory.managed, {skill})
+        for change in ("changed", "missing"):
+            with self.subTest(change=change):
+                if change == "changed":
+                    source.write_bytes(original + b"\nnew\n")
+                else:
+                    source.unlink()
+                self.assertEqual(tool.doctor(project)["sourceChanged"], [skill])
+                with self.assertRaises(tool.NovaSkillsError):
+                    tool.selection_inventory(project, agents)
+                source.write_bytes(original)
+        self.assertEqual(inventory, tool.selection_inventory(project, agents))
+        self.assertEqual(before, (state.read_bytes(), choice.read_bytes(), target.read_bytes()))
+
+    def test_selected_framework_projection_must_match_current_package(self):
+        """旧副本和本地登记相符也不能证明其中的包链接适用于现在的安装位置。"""
+        tool = load_tool()
+        skill = "nova-project-router"
+        source = self.agents_root / "Skills" / skill / "SKILL.md"
+        source.write_bytes(source.read_bytes() + b"\n[Start](../../../Docs/START_HERE.md)\n")
+        state, _ = self._make_selection(tool)
+        project, agents = self.project_root.resolve(), self.agents_root.resolve()
+        before = tool.selection_inventory(project, agents)
+        target = state.parent / "skills" / skill / "SKILL.md"
+        projected, registered = target.read_bytes(), state.read_bytes()
+        self.assertNotEqual(projected, source.read_bytes())
+        target.write_bytes(projected.replace(b"START_HERE.md", b"OLD_GUIDE.md"))
+        record = json.loads(registered)
+        record["managed"][skill]["targetHash"] = tool._tree_hash(target.parent)
+        state.write_text(json.dumps(record), encoding="utf-8")
+        report = tool.doctor(project)
+        self.assertFalse(report["modified"] or report["sourceChanged"])
+        self.assertEqual(report["resolutionChanged"], ["projection:" + skill])
+        with self.assertRaises(tool.NovaSkillsError):
+            tool.selection_inventory(project, agents)
+        target.write_bytes(projected)
+        state.write_bytes(registered)
+        self.assertEqual(before, tool.selection_inventory(project, agents))
+
+    def test_selected_framework_unavailable_does_not_hide_local_changes(self):
+        """未解析包与副本被手改分别报告，不能引导用户重建仍然有效的登记。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool)
+        before = state.read_bytes(), choice.read_bytes()
+        skill = "nova-project-router"
+        local = state.parent / "skills" / skill / "SKILL.md"
+        local.write_bytes(b"project edit")
+        (self.agents_root.parent / "package.json").unlink()
+        report = tool.doctor(self.project_root)
+        self.assertEqual(report["resolutionChanged"], ["unresolved"])
+        self.assertEqual(report["modified"], [skill])
+        self.assertEqual(local.read_bytes(), b"project edit")
+        self.assertEqual(before, (state.read_bytes(), choice.read_bytes()))
+
+    def test_selected_framework_never_follows_source_links(self):
+        """相同字节的外部目录不能替代包内真源。"""
+        tool = load_tool()
+        self._make_selection(tool)
+        project, agents = self.project_root.resolve(), self.agents_root.resolve()
+        skill = "nova-project-router"
+        source, outside = agents / "Skills" / skill, self.root / "external"
+        source.rename(outside)
+        try:
+            source.symlink_to(outside.resolve(), target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("本机无法创建目录链接")
+        self.assertEqual(tool.doctor(project)["sourceChanged"], [skill])
+        with self.assertRaises(tool.NovaSkillsError):
+            tool.selection_inventory(project, agents)
+
+    def test_selection_doctor_without_studio_requires_consistent_pair_and_no_production_roles(self):
+        """纯工程不伪造包版本，制作信息半缺失或保存了制作职责时不放行。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool)
+        lock = json.loads(state.read_bytes())
+        for version, digest in ((None, "a" * 64), ("0.0.0-preview.2", None), (None, None)):
+            lock.update(studioVersion=version, studioDigest=digest)
+            state.write_text(json.dumps(lock), encoding="utf-8")
+            result = tool.doctor(self.project_root)
+            self.assertTrue(result["needsEditor"])
+            self.assertEqual(bool(result["resolutionChanged"]), bool(version or digest))
+        policy = json.loads(choice.read_bytes())
+        policy["enabledModules"] = ["nova.studio.qa"]
+        policy["projection"]["mode"] = "off"
+        choice.write_text(json.dumps(policy), encoding="utf-8")
+        lock.update(managed={}, selectionHash=tool._file_hash(choice))
+        state.write_text(json.dumps(lock), encoding="utf-8")
+        self.assertTrue(tool.doctor(self.project_root)["resolutionChanged"])
+
+    def test_selection_doctor_flags_old_or_corrupt_studio_source_and_never_trusts_a_digest(self):
+        """旧版无来源、损坏来源需要重检，格式正确也不能代替 Editor 核对。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool)
+        lock = json.loads(state.read_bytes())
+        policy = json.loads(choice.read_bytes())
+        policy["enabledModules"] = ["nova.studio.qa"]
+        choice.write_text(json.dumps(policy), encoding="utf-8")
+        lock["selectionHash"] = tool._file_hash(choice)
+        skill = "nova-project-game-qa-testing"
+        path = state.parent / "skills" / skill
+        path.mkdir()
+        (path / "SKILL.md").write_text("qa", encoding="utf-8")
+        digest = tool._tree_hash(path)
+        lock["managed"][skill] = {"sourceHash": digest, "targetHash": digest}
+        for stamp in (None, "bad", "c" * 64):
+            if stamp is not None:
+                lock["studioSourceHash"] = stamp
+            state.write_text(json.dumps(lock), encoding="utf-8")
+            report = tool.doctor(self.project_root)
+            self.assertTrue(report["needsEditor"])
+            self.assertEqual(bool(report["resolutionChanged"]), stamp != "c" * 64)
+
+    def test_selection_doctor_scopes_drift_and_never_substitutes_for_editor(self):
+        """断网检查不要求全量目录，不把文件相符当作 Unity 的注册证据。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool)
+        before = state.read_bytes(), choice.read_bytes()
+        item = state.parent / "skills/nova-project-router"
+        report = tool.doctor(self.project_root)
+        self.assertTrue(report["needsEditor"])
+        self.assertFalse(any(v for k, v in report.items() if k != "needsEditor"))
+        (item / "SKILL.md").write_text("user change", encoding="utf-8")
+        self.assertEqual(tool.doctor(self.project_root)["modified"], [item.name])
+        shutil.rmtree(item)
+        self.assertEqual(tool.doctor(self.project_root)["missing"], [item.name])
+        self.assertEqual(before, (state.read_bytes(), choice.read_bytes()))
+        self.assertFalse(item.exists())
+
+    def test_readonly_destination_stops_before_new_transaction_but_keeps_preview(self):
+        tool = load_tool()
+        self._write_consumer_manifest()
+        target = self.project_root.resolve() / ".agents/skills"
+        own = target / "custom/SKILL.md"
+        own.parent.mkdir(parents=True)
+        own.write_bytes(b"project")
+        original_access = os.access
+
+        def access(path, mode, *args, **kwargs):
+            if Path(path) == target and mode & os.W_OK:
+                return False
+            return original_access(path, mode, *args, **kwargs)
+
+        with mock.patch.object(tool.os, "access", side_effect=access):
+            self.assertTrue(tool.reconcile(self.project_root, dry_run=True)["added"])
+            with self.assertRaisesRegex(tool.NovaSkillsError, "不可写"):
+                tool.reconcile(self.project_root)
+        self.assertEqual(list(target.parent.iterdir()), [target])
+        self.assertEqual(list(target.iterdir()), [own.parent])
+        self.assertEqual(own.read_bytes(), b"project")
+        self.assertTrue(tool.reconcile(self.project_root)["added"])
+        self.assertFalse(any(tool.doctor(self.project_root).values()))
+
+    def test_reconcile_cli_reports_late_access_denial_and_can_resume(self):
+        tool = load_tool()
+        self._write_consumer_manifest()
+        target = self.project_root.resolve() / ".agents/skills"
+        own = target / "custom/SKILL.md"
+        own.parent.mkdir(parents=True)
+        own.write_bytes(b"project")
+        original_replace = os.replace
+
+        def deny_install(source, destination):
+            if Path(destination).parent == target:
+                raise OSError(denied, "must-not-log")
+            return original_replace(source, destination)
+
+        args = ["reconcile", "--project-root", str(self.project_root)]
+        for denied in (errno.EACCES, errno.EROFS, errno.EPERM):
+            with (self.subTest(denied=denied), mock.patch.object(tool.os, "replace", side_effect=deny_install),
+                  mock.patch("builtins.print") as output):
+                self.assertEqual(tool.main(args), 2)
+                error = json.loads(output.call_args.args[0])["error"]
+                self.assertIn("doctor", error)
+                self.assertNotIn("must-not-log", error)
+                self.assertTrue(tool.doctor(self.project_root)["interrupted"])
+                self.assertEqual(own.read_bytes(), b"project")
+        tool.reconcile(self.project_root)
+        self.assertFalse(any(tool.doctor(self.project_root).values()))
+        self.assertEqual(own.read_bytes(), b"project")
+
+    def test_selection_doctor_off_has_no_package_dependency_and_detects_recovery(self):
+        """关闭后的空登记无须解析包，存在暂存、未完成事务或离线丢失选择时均不得报成功。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool, True)
+        with mock.patch.object(tool, "resolve_agents_root", side_effect=AssertionError):
+            self.assertFalse(any(tool.doctor(self.project_root).values()))
+        tx, staging = tool._transaction_paths(state)
+        staging.mkdir()
+        tx.write_bytes(b"{}")
+        self.assertCountEqual(tool.doctor(self.project_root)["interrupted"], [tx.name, staging.name])
+        tx.unlink()
+        staging.rmdir()
+        choice.unlink()
+        self.assertTrue(tool.doctor(self.project_root)["resolutionChanged"])
+        self.assertFalse(choice.exists())
+
+    def test_selection_doctor_off_detects_returned_entry_without_taking_ownership(self):
+        """只恢复空登记不代表旧入口已退出。按目录核对，同前缀私有技能与空目录保持原样。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool, True)
+        saved = (state.read_bytes(), choice.read_bytes())
+        skills = state.parent / "skills"
+        private = skills / "nova-project-team-private" / "SKILL.md"
+        private.parent.mkdir()
+        private.write_bytes(b"project-owned")
+        entry = skills / "nova-project-router" / "SKILL.md"
+        entry.parent.mkdir()
+        self.assertFalse(any(tool.doctor(self.project_root).values()))
+        entry.write_bytes(b"local-edits")
+        report = tool.doctor(self.project_root)
+        self.assertEqual(report.get("unexpected"), ["nova-project-router"])
+        self.assertIn("保留", report["needsEditor"][0])
+        self.assertFalse(report["modified"])
+        self.assertEqual((state.read_bytes(), choice.read_bytes()), saved)
+        self.assertEqual((entry.read_bytes(), private.read_bytes()), (b"local-edits", b"project-owned"))
+        state.unlink()
+        mismatch = tool.doctor(self.project_root)
+        self.assertEqual(mismatch["resolutionChanged"], ["selection-lock-or-policy"])
+        self.assertIn("旧版", mismatch["needsEditor"][0])
+        self.assertFalse(state.exists())
+
+    def test_selection_doctor_off_does_not_follow_unregistered_link(self):
+        """同名链接即使指向空目录也须提示风险，不进入链接目标核实内容。"""
+        tool = load_tool()
+        state, _ = self._make_selection(tool, True)
+        link = state.parent / "skills" / "nova-project-router"
+        other = self.root / "other"
+        other.mkdir()
+        try:
+            link.symlink_to(other, target_is_directory=True)
+        except (NotImplementedError, OSError) as exc:
+            self.skipTest(str(exc))
+        self.assertEqual(tool.doctor(self.project_root).get("unexpected"), [link.name])
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(list(other.iterdir()), [])
+        link.unlink()
+        link.mkdir()
+        (link / "SKILL.md").symlink_to(other / "missing")
+        self.assertEqual(tool.doctor(self.project_root).get("unexpected"), [link.name])
+        self.assertTrue((link / "SKILL.md").is_symlink())
+
+    def test_selection_doctor_off_rejects_unverifiable_catalog_before_using_ids(self):
+        """官方清单无法核实，不能以无冲突为由把停用状态显示为正常。"""
+        tool = load_tool()
+        state, _ = self._make_selection(tool, True)
+        entry = state.parent / "skills" / "nova-project-router"
+        entry.mkdir()
+        (entry / "SKILL.md").write_bytes(b"local")
+        catalog = self.agents_root / tool.CATALOG_FILE_NAME
+        contents = json.loads(catalog.read_bytes())
+        for invalid in ("../other", contents["skills"][1]["id"]):
+            contents["skills"][0]["id"] = invalid
+            catalog.write_text(json.dumps(contents), encoding="utf-8")
+            report = tool.doctor(self.project_root)
+            self.assertEqual(report["resolutionChanged"], ["selection-lock-or-policy"])
+            self.assertNotIn("unexpected", report)
+            self.assertEqual((entry / "SKILL.md").read_bytes(), b"local")
+
+    def test_selection_doctor_rejects_duplicate_policy_even_if_digest_matches(self):
+        """未知语义和重复字段必须阻断，不能依赖最后一次解析值。"""
+        tool = load_tool()
+        state, choice = self._make_selection(tool, True)
+        choice.write_text('{"schemaVersion":0,' + choice.read_text(encoding="utf-8")[1:], encoding="utf-8")
+        doc = json.loads(state.read_bytes())
+        doc["selectionHash"] = tool._file_hash(choice)
+        state.write_text(json.dumps(doc), encoding="utf-8")
+        self.assertTrue(tool.doctor(self.project_root)["resolutionChanged"])
+        with self.assertRaises(tool.NovaSkillsError):
+            tool.reconcile(self.project_root)
+
     def test_reconcile_projects_every_catalog_skill(self):
         """首次 reconcile 必须投影 Catalog 声明的完整 Skill 集。"""
         catalog_path = self.agents_root / "catalog.json"
@@ -1976,14 +2419,15 @@ class NovaSkillsToolTests(unittest.TestCase):
         (materials / "image.png").write_bytes(b"package-image")
         for skill in (self.agents_root / "Skills").iterdir():
             document = skill / "SKILL.md"
-            document.write_text(document.read_text(encoding="utf-8").replace(
+            # 混用 LF 与 CRLF 的围栏必须保留原字节，Windows 文本写入会将 CRLF 扩成 CRCRLF。
+            document.write_bytes((document.read_text(encoding="utf-8").replace(
                 "`Docs/START_HERE.md`", "[Docs/START_HERE.md](../../../Docs/START_HERE.md)"
             ) + '\n[工具](../../Tools/helper.py "工具入口")\n[契约](references/contract.json)\n'
               + '[文档目录](../../../Docs/?view=1#section)\n'
               + '![包内素材](../../../Materials/image.png)\n'
               + '`[文字示例](../../../Docs/missing.md)`\n\n```text\n[代码示例](../../../Docs/missing.md)\n```\n'
               + '~~~text\r\n[长围栏示例](../../../Docs/missing.md)\r\n~~~~\r\n'
-              + '````text\n[未闭合代码示例](../../../Docs/missing.md)\n', encoding="utf-8")
+              + '````text\n[未闭合代码示例](../../../Docs/missing.md)\n').encode("utf-8"))
             (skill / "references" / "guide.md").write_bytes(
                 b'\xef\xbb\xbf' + ('[指南](<../../../../Docs/Guide%20%28UI%29.md?view=1#section> "说明")\r\n'
                 + '![素材](icon.png)\r\n[入口][quick]\r\n'
@@ -2022,6 +2466,22 @@ class NovaSkillsToolTests(unittest.TestCase):
         self.assertEqual(tool._tree_hash(target), state["managed"][source.name]["targetHash"])
         self.assertNotEqual(source_hash, state["managed"][source.name]["targetHash"])
         self.assertFalse(any(tool.doctor(self.project_root).values()))
+
+    def test_unrelocatable_file_package_keeps_existing_projection(self):
+        """本地包可解析但无法跨盘生成相对链接时，预览和同步都须拒绝，保留登记与人工改动。"""
+        self._write_linked_skill_sources()
+        self._write_consumer_manifest(self.agents_root.parent.as_uri())
+        tool = load_tool()
+        tool.reconcile(self.project_root)
+        managed = self.project_root / ".agents"
+        (managed / "skills/nova-project-router/SKILL.md").write_text("保留人工改动", encoding="utf-8")
+        before = tool._tree_hash(managed)
+        with mock.patch.object(os.path, "relpath", side_effect=ValueError("different drives")):
+            self.assertEqual(self.agents_root.resolve(), tool.resolve_agents_root(self.project_root))
+            for dry_run in (True, False):
+                with self.assertRaisesRegex(tool.NovaSkillsError, "相对路径"):
+                    tool.reconcile(self.project_root, dry_run=dry_run)
+                self.assertEqual(before, tool._tree_hash(managed))
 
     def test_development_layout_projects_links_to_the_current_assets_framework(self):
         """开发态包位于本工程 Assets/Framework 时也从实际位置计算，无消费端固定前缀。"""
@@ -3342,33 +3802,54 @@ with module._projection_sync_lock(Path(sys.argv[2])):
             (self.project_root / ".agents" / "nova-skills.transaction.json").exists()
         )
 
-    def test_reconcile_reports_missing_managed_catalog_skill_and_continues_safe_add(self):
-        """Catalog 仍声明的受管目录缺失时应保留所有权并继续其它安全 action。"""
+    def test_reconcile_holds_new_skills_until_missing_managed_entries_are_resolved(self):
+        """缺失仍有效的受管入口时不扩大安装范围。原有未修改项继续安全更新。"""
         self._write_consumer_manifest()
         tool = load_tool()
         initial = tool.reconcile(self.project_root)
         self.assertEqual("success", initial["status"])
         missing_id = "nova-project-router"
-        shutil.rmtree(self.project_root / ".agents" / "skills" / missing_id)
+        retained_id = "nova-project-ui-create-view"
+        skills = self.project_root / ".agents" / "skills"
+        lock = skills.parent / "nova-skills.lock.json"
+        original = lock.read_bytes()
+        saved = self.root / "saved"
+        (skills / missing_id).rename(saved)
         added_id = "nova-project-added-beside-missing"
         self._append_skill(added_id)
+        catalog = self._read_catalog()
+        catalog["skills"].insert(0, catalog["skills"].pop())
+        self._write_catalog(catalog)
+        with (self.agents_root / "Skills" / retained_id / "SKILL.md").open("a", encoding="utf-8") as file:
+            file.write("\n新版方法\n")
 
+        preview = tool.reconcile(self.project_root, dry_run=True)
+        self.assertEqual(lock.read_bytes(), original)
+        self.assertFalse((skills / added_id).exists())
         result = tool.reconcile(self.project_root)
-        state = json.loads(
-            (self.project_root / ".agents" / "nova-skills.lock.json").read_text(
-                encoding="utf-8"
-            )
-        )
-
+        self.assertEqual(result, dict(preview, dryRun=False))
         self.assertEqual("partial", result["status"])
-        self.assertEqual([added_id], result["added"])
-        self.assertIn(
+        self.assertEqual([], result["added"])
+        self.assertEqual([retained_id], result["updated"])
+        self.assertCountEqual(result["conflicts"], [
             {"id": missing_id, "reason": "missing-managed"},
-            result["conflicts"],
-        )
-        self.assertIn(missing_id, state["managed"])
-        self.assertFalse((self.project_root / ".agents" / "skills" / missing_id).exists())
-        self.assertTrue((self.project_root / ".agents" / "skills" / added_id).is_dir())
+            {"id": added_id, "reason": "addition-deferred"},
+        ])
+        records = json.loads(lock.read_bytes())["managed"]
+        self.assertEqual(records[missing_id], json.loads(original)["managed"][missing_id])
+        self.assertNotIn(added_id, records)
+        self.assertFalse((skills / missing_id).exists())
+        self.assertFalse((skills / added_id).exists())
+        before = lock.stat().st_mtime_ns
+        again = tool.reconcile(self.project_root)
+        self.assertEqual(again["conflicts"], result["conflicts"])
+        self.assertFalse(again["added"] or again["updated"] or again["removed"])
+        self.assertEqual(before, lock.stat().st_mtime_ns)
+        saved.rename(skills / missing_id)
+        restored = tool.reconcile(self.project_root)
+        self.assertEqual(restored["status"], "success")
+        self.assertEqual(restored["added"], [added_id])
+        self.assertTrue((skills / added_id).is_dir())
 
     def test_reconcile_rejects_transaction_with_unplanned_final_managed_entry(self):
         """损坏 journal 不得借 finalState 认领未出现在 pending 中的用户目录。"""
@@ -3532,6 +4013,225 @@ with module._projection_sync_lock(Path(sys.argv[2])):
         self.assertFalse((agents_dir / "skills" / "nova-project-router").exists())
         self.assertTrue(staged_skill.is_dir())
         self.assertTrue(transaction_path.is_file())
+
+    def test_recovery_across_processes_validates_entire_batch_before_moving(self):
+        """落盘后直接退出子进程，验证跨进程恢复与后续编辑保护。"""
+        child = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import nova_skills as tool
+project, stop = Path(sys.argv[2]), sys.argv[3]
+replace = os.replace
+
+def after_replace(src, dst):
+    replace(src, dst)
+    path = Path(dst)
+    if ((stop == 'journal' and path.name == tool.TRANSACTION_FILE_NAME)
+            or (stop == 'state' and path.name == tool.STATE_FILE_NAME)
+            or (stop == path.parent.name and path.name == 'nova-project-router')):
+        os._exit(86)
+
+os.replace = after_replace
+try:
+    tool.reconcile(project)
+except tool.NovaSkillsError:
+    sys.exit(23)
+"""
+
+        def launch(project, stop, expected):
+            """每次重启只携带工程位置，不继承上次同步器的内存状态。"""
+            completed = subprocess.run(
+                [sys.executable, "-I", "-B", "-S", "-c", child, str(TOOL_PATH.parent), str(project), stop],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(expected, completed.returncode, completed.stderr)
+
+        def snapshot(root):
+            """同时核对可见内容、日志、待安装项和备份的原始字节。"""
+            return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+        self._write_consumer_manifest()
+        tool = load_tool()
+        tool.reconcile(self.project_root)
+        router, view = "nova-project-router", "nova-project-ui-create-view"
+        for name in (router, view):
+            source = self.agents_root / "Skills" / name / "SKILL.md"
+            with source.open("a", encoding="utf-8") as handle:
+                handle.write("\n新版说明。\n")
+
+        for stop, edit in (
+            ("journal", None), ("backup", None), ("skills", None), ("state", None),
+            ("journal", "staging"), ("journal", "second"), ("skills", "backup"),
+            ("state", "backup"), ("skills", "extra"), ("journal", "field"),
+        ):
+            with self.subTest(stop=stop, edit=edit):
+                project = self.root / f"case-{stop}-{edit}"
+                shutil.copytree(self.project_root, project)
+                launch(project, stop, 86)
+                agents = project / ".agents"
+                journal = agents / tool.TRANSACTION_FILE_NAME
+                record = json.loads(journal.read_text(encoding="utf-8"))
+                self.assertEqual([router, view], [item["id"] for item in record["pending"]])
+                staging = agents / tool.STAGING_DIRECTORY_NAME / record["transactionId"]
+                if edit is None:
+                    launch(project, "resume", 0)
+                    self.assertFalse(journal.exists())
+                    self.assertFalse(staging.exists())
+                    self.assertFalse(any(tool.doctor(project).values()))
+                    continue
+                if edit == "field":
+                    record["pending"][1]["unexpected"] = True
+                    journal.write_text(json.dumps(record), encoding="utf-8")
+                else:
+                    changed = {
+                        "staging": staging / "new" / router / "SKILL.md",
+                        "second": agents / "skills" / view / "SKILL.md",
+                        "backup": staging / "backup" / router / "SKILL.md",
+                        "extra": staging / "human-note.txt",
+                    }[edit]
+                    changed.write_text("中断后另行编辑的内容", encoding="utf-8")
+                before = snapshot(agents)
+                launch(project, "resume", 23)
+                self.assertEqual(before, snapshot(agents))
+
+    def test_recovery_keeps_evidence_when_team_choice_arrives_during_finalization(self):
+        """全量同步最后一项落位或登记落盘时若团队文件出现，保留事务并停止清理。"""
+        self._write_consumer_manifest()
+        tool = load_tool()
+        tool.reconcile(self.project_root)
+        skill_id = "nova-project-router"
+        with (self.agents_root / "Skills" / skill_id / "SKILL.md").open("a", encoding="utf-8") as f:
+            f.write("\n新版说明。\n")
+
+        for stop in ("last-entry", "state"):
+            with self.subTest(stop=stop):
+                project = self.root.resolve() / ("intent-" + stop)
+                shutil.copytree(self.project_root, project)
+                choice = project / "ProjectSettings" / "Nova" / "Collaboration.json"
+                choice.parent.mkdir(parents=True, exist_ok=True)
+                agents = project / ".agents"
+                state = agents / tool.STATE_FILE_NAME
+                journal = agents / tool.TRANSACTION_FILE_NAME
+                entry = agents / "skills" / skill_id
+                old_entry = (entry / "SKILL.md").read_bytes()
+                before = state.read_bytes()
+                replace = os.replace
+
+                def publish_choice(src, dst):
+                    replace(src, dst)
+                    if Path(dst) == (entry if stop == "last-entry" else state):
+                        choice.write_bytes(b'{"schemaVersion":99}')
+
+                with mock.patch.object(tool.os, "replace", side_effect=publish_choice):
+                    try:
+                        with self.assertRaisesRegex(tool.NovaSkillsError, "协作选择"):
+                            tool.reconcile(project)
+                    finally:
+                        self.assertTrue(choice.is_file(), "未命中目标文件替换时点")
+                self.assertEqual(b'{"schemaVersion":99}', choice.read_bytes())
+                record = json.loads(journal.read_bytes())
+                backup = agents / tool.STAGING_DIRECTORY_NAME / record["transactionId"] / "backup" / skill_id
+                self.assertEqual(old_entry, (backup / "SKILL.md").read_bytes())
+                self.assertEqual(stop == "last-entry", state.read_bytes() == before)
+                with self.assertRaisesRegex(tool.NovaSkillsError, "协作选择"):
+                    tool.reconcile(project)
+                choice.unlink()  # 测试中还原经核对的原始无选择状态，再由正常入口续传。
+                self.assertEqual([], tool.reconcile(project)["updated"])
+                self.assertFalse(journal.exists())
+                self.assertFalse(backup.exists())
+                self.assertEqual(record["finalState"], json.loads(state.read_bytes()))
+
+    def test_recovery_rechecks_files_after_state_write_before_cleanup(self):
+        """最终登记写入时出现的外部改动也必须保留，不能因目标已安装而删除现场。"""
+        self._write_consumer_manifest()
+        tool = load_tool()
+        tool.reconcile(self.project_root)
+        skill_id = "nova-project-router"
+        source = self.agents_root / "Skills" / skill_id / "SKILL.md"
+        with source.open("a", encoding="utf-8") as handle:
+            handle.write("\n新版说明。\n")
+
+        for edit in ("backup", "target", "journal", "state"):
+            with self.subTest(edit=edit):
+                project = self.root / f"late-{edit}"
+                shutil.copytree(self.project_root, project)
+                agents = project / ".agents"
+                journal = agents / tool.TRANSACTION_FILE_NAME
+                original = tool._write_json_atomically
+                changes = {}
+
+                def edit_after_write(path, payload):
+                    original(path, payload)
+                    if path.name != tool.STATE_FILE_NAME:
+                        return
+                    record = json.loads(journal.read_text(encoding="utf-8"))
+                    staging = agents / tool.STAGING_DIRECTORY_NAME / record["transactionId"]
+                    changed = {
+                        "backup": staging / "backup" / skill_id / "SKILL.md",
+                        "target": agents / "skills" / skill_id / "SKILL.md",
+                        "journal": journal,
+                        "state": path,
+                    }[edit]
+                    changed.write_bytes(b"{}")
+                    changes[changed] = staging
+
+                with mock.patch.object(tool, "_write_json_atomically", side_effect=edit_after_write):
+                    with self.assertRaises(tool.NovaSkillsError):
+                        tool.reconcile(project)
+                self.assertEqual(len(changes), 1)
+                changed, staging = next(iter(changes.items()))
+                self.assertEqual(changed.read_bytes(), b"{}")
+                self.assertTrue(journal.is_file())
+                self.assertTrue(staging.is_dir())
+
+    def test_cleanup_keeps_verified_batch_retryable_after_sharing_violation(self):
+        """部分备份已删除或日志占用时仍保留完整旧批次，释放后可直接续传。"""
+        self._write_consumer_manifest()
+        tool = load_tool()
+        tool.reconcile(self.project_root)
+        agents = self.project_root.resolve() / ".agents"
+        journal = agents / tool.TRANSACTION_FILE_NAME
+        staging = agents / tool.STAGING_DIRECTORY_NAME
+        skill = "nova-project-router"
+        source = self.agents_root / "Skills" / skill / "SKILL.md"
+        original = os.unlink
+        for blocked in ("first", "second", "journal", "collision"):
+            with self.subTest(blocked=blocked):
+                previous = tool._tree_hash(agents / "skills" / skill)
+                source.write_bytes(source.read_bytes() + b"\nrevision\n")
+                removed = []
+
+                def deny_delete(path, *args, **kwargs):
+                    """模拟共享冲突，并在最后一轮由另一个写入者占用原文件名。"""
+                    file = Path(path)
+                    if file == journal and blocked == "journal":
+                        raise PermissionError(errno.EACCES, "journal")
+                    if staging in file.parents or (kwargs.get("dir_fd") is not None and file.name == "SKILL.md"):
+                        if blocked == "first" or (removed and blocked in ("second", "collision")):
+                            if blocked == "collision":
+                                removed[0].write_bytes(b"human")
+                            raise PermissionError(errno.EACCES, "backup")
+                        removed.append(file)
+                    return original(path, *args, **kwargs)
+
+                with mock.patch.object(os, "unlink", side_effect=deny_delete):
+                    with self.assertRaises(OSError):
+                        tool.reconcile(self.project_root)
+                self.assertTrue(journal.is_file())
+                batch = staging / json.loads(journal.read_text())["transactionId"]
+                self.assertTrue(tool.doctor(self.project_root)["interrupted"])
+                if blocked == "collision":
+                    self.assertEqual(b"human", removed[0].read_bytes())
+                    with self.assertRaisesRegex(tool.NovaSkillsError, "备份已变化"):
+                        tool.reconcile(self.project_root)
+                    self.assertTrue(journal.is_file())
+                    continue
+                self.assertEqual(previous, tool._tree_hash(batch / "backup" / skill))
+                tool.reconcile(self.project_root)
+                self.assertEqual(source.read_bytes(), (agents / "skills" / skill / "SKILL.md").read_bytes())
+                self.assertFalse(journal.exists() or staging.exists())
+                self.assertFalse(any(tool.doctor(self.project_root).values()))
 
     def test_reconcile_recovers_interrupted_managed_skill_update(self):
         """更新已受管副本时中断，重试必须从 backup/staging 恢复到新版本。"""

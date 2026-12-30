@@ -102,8 +102,14 @@ public UniTask<NetResponse<PbNetIAAReportResp>> Async(string cmdName, AdEvent re
 
 ## SDK 初始化与账号规则
 
-正常生命周期由 SDKManager 每轮创建新聚合与新渠道，已释放 AdPlugin 不支持同对象再次初始化；新一轮业务重新获取实例并建立订阅，组件 InitializeTask 的单次缓存不提供重启。初始化 ct 仅关联尚未结束的渠道准备与初始化，成功后不长期控制其事件和业务请求。
+在 ConfigMaster 启用广告聚合后，业务可等待 `Nova.SDK.WaitForPluginAsync<T>()` 并检查 `Ready`，此时可以订阅事件、进入首页。启用 Nova 广告隐私后，本轮 UMP 已收集选择、明确无需收集或按地区跳过普通表单，且适用的首次 ATT 尝试已结束，聚合就会创建渠道。UMP 明确失败时跳过 ATT，等适用的业务页确认关闭后再创建渠道。AdDemo 在插件初始化时自动开始授权，自定义预弹框使用配置中的 Resources 路径。隐私包在编辑器中按本地存档预览一次所选页面，后续 Play 跳过预览，广告渠道保持关闭。[初始化时序](./AdPlugin.md#8-初始化时序) · [AdDemo 重看步骤定位](../../README.md#跨包文档定位)
 
-本插件由 ConfigMaster 启用；聚合插件就绪表示渠道已创建，不代表全部原厂初始化成功，`InitResult` 是单渠道结果。初始化是否等待其他 SDK 由插件的 `ISDKInitializationDependencies` 能力声明决定，`Priority` 不控制启动先后；业务只需目标能力时使用 `Nova.SDK.WaitForPluginAsync<T>()` 并检查 `Ready`。游戏后端登录成功后调用 `Nova.SDK.Login(uid, userProperties)`，框架会在插件就绪后补交最新账号；切换账号再次调用，登出调用 `EndLoginSession()`。新接入 SDK 按框架 SDK 插件契约实现。现有 `IAdChannelConfig` 保持真实 ID 访问器，具体配置类另外提供组表达式。
+美国州级法规消息通过「隐私选项」提供。AdDemo 根据广告隐私包的 `AdPrivacy.RequiresPrivacyOptions` 和变更通知控制按钮，用户点击后调用 `AdPrivacy.ShowPrivacyOptionsAsync`。登录状态、首次预弹记录和广告请求许可均不决定该入口的显隐。各地区保持 UMP 更新，具体页面由 Google 按已发布消息决定。
+
+同一聚合实例只启动一次渠道。单渠道原厂初始化结果由 `Events.InitResult` 报告，广告素材的可播状态由 `IsReady` 或 `IsChannelReady` 报告。释放时会取消仍在等授权的工作并清理已创建的渠道。SDKManager 开始新一轮后，业务重新获取实例并订阅事件。
+
+游戏后端登录成功后调用 `Nova.SDK.Login(uid, userProperties)`。聚合向已登记的渠道交付账号，并向授权后才登记的渠道补交当前账号。切换账号时再次调用登录，登出时调用 `EndLoginSession()` 清除待补交账号。
+
+SDK 启动顺序由 `ISDKInitializationDependencies` 声明的能力依赖决定，`Priority` 用于稳定遍历和释放排序。`IAdChannelConfig` 提供真实 ID 访问器，具体配置类另外提供广告组表达式。
 
 MAX 和独立 AdMob 由各自的 SDK 初始化成功触发全屏广告预加载。账号分发通过 `Nova.SDK.Login` 完成，收益协议的公共头读取 GameLogin 等业务流程写回的 `NetService` 身份。AdDemo 通过登录按钮开放页面操作。 [启动预加载](./AdPlugin.md#启动预加载与直接展示) · [Sample README 定位](../../README.md#跨包文档定位)（`com.solotopia.nova.framework.sdk.ad` 包内 `Sample AdDemo / README.md#先登录再操作广告`）

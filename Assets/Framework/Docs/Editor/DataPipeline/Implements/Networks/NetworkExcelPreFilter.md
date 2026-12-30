@@ -26,12 +26,14 @@ NetworkHostKeys-Release --DevelopMode.Release--> _temp/NetworkHostKeys/NetworkHo
 
 ### HostKey 字段输入约束
 
-- `Value` 表示主域名，列必须存在且有效数据行必须填写；缺列时在写 `_temp` 前报告工作簿、Sheet 与表头行。
-- `FallbackValue` 表示备用域名，可以为空。旧表未声明此列时按空备用处理，仍完整校验主域名，不替旧表新增列。
+- `RegionType` 位于 `Value` 前面，有效行必填。通用行填 `Default`。专用行复用相同的 `Name`，填写 `RU` 或 `RU, KZ` 等两位国家码。每页同名的通用行最多一条，每个国家最多匹配一条。不能混填 `Default` 和国家码。`Name` 不得含保留标记 `@nova:`。
+- `Value` 表示主域名，列必须存在且有效数据行必须填写。缺列时在写 `_temp` 前报告工作簿、Sheet 与表头行。
+- `FallbackValue` 留空表示没有备用。多个完整地址按尝试顺序填写，例如 `https://alt1.example.com, https://alt2.example.com`。国家码和备用地址都用英文逗号分隔，逗号后可加空格。旧表的备用地址仍可用竖线分隔。
+- 旧表没有区域列时按通用行读取，缺少备用列时仍校验主域名。只要声明了区域列就不能留空。
 - 非空地址必须是有效的 HTTP 或 HTTPS 绝对地址，首尾不能有空格，末尾不能有斜杠。
 - 主、备用域名同时填写时，必须使用相同协议。
 
-[Templates/NetworkHostKeysTemplate.xlsx](../../../../../Templates/NetworkHostKeysTemplate.xlsx) 的 Debug/Release 两个 Sheet 均提供可选 `FallbackValue` 列，默认为空。`XXXXX` 是模板占位符，使用前必须将主域名替换为实际 HTTP(S) 地址。模板本身没有项目导出配置；复制为项目正式表源并接入 `HostKeySettings` 后，才执行正式导出与运行时验证。
+[Templates/NetworkHostKeysTemplate.xlsx](../../../../../Templates/NetworkHostKeysTemplate.xlsx) 的 Debug/Release 两个 Sheet 的第 4 行均提供区域和备用地址的填写批注。模板行区域默认为 `Default`，备用地址默认为空。`XXXXX` 是模板占位符，使用前必须将主域名替换为实际 HTTP(S) 地址。编辑器会为场景已登记的标准项目源表更新列序、通用行和批注，详见[设置区域专用域名和多个备用地址](../../../Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#设置区域专用域名和多个备用地址)。模板本身没有项目导出配置；复制为项目正式表源并接入 `HostKeySettings` 后，才执行正式导出与运行时验证。
 
 ## NetCmds 规则
 
@@ -69,4 +71,6 @@ internal static void FilterNetCmds(NetCmdSettings settings, string tempDirPath, 
 
 普通表按源目录递归发现，排除 `_temp`、`_configs` 和 Excel 锁文件。内置表按实际配置的工作簿位置读取一次，单独指定目录时也能导出。其他改名的备份工作簿仍可能被发现，备份文件应放在源目录外。临时目录根据工作簿名建立。
 
-第2行关键列精确匹配首项，不 Trim/#兼容；HostKey Value 必需、FallbackValue 可缺，Name 存在且空则跳行，#Name 未专门跳。所有有效 Debug/Release Sheet 在选择前都校 URL，非 Debug 枚举走 Release。URL 不完整禁止 userinfo/query/fragment/path；NetCmd 缺 Path 列跳校验，空 Path 合法，非空只要求 / 开头，不限制 //、空白或查询语义。错误辅助标签可能仍显示 HostKeys，须结合真实源位置判断。
+第 2 行按字段名精确匹配。新版域名表声明 Name、RegionType 和 Value，跳过空标识和首格以 # 开头的注释行。两个环境均在写入临时输入前校验。NetCmd 缺 Path 列时跳过该校验，空 Path 合法。
+
+区域列只在源表中使用。标准 JSON 和 Binary 仍逐行写入 `Name / Value / FallbackValue`。通用行保留原名和首个备用，国家专用行用 `名称@nova:RU` 这样的内部键，第二个起的备用按 `行键@nova:backup:2` 依次存储。不要在业务指令中引用内部键。旧客户端仍按原名取得通用行，兼容旧客户端时应保留该行。生成表遍历会看到额外记录，按当前地区发请求应使用 Network 路由。

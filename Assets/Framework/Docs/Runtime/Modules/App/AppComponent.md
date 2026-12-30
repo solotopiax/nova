@@ -28,12 +28,14 @@
 - 推荐更新规则开关
 - 强制更新规则开关
 
-其中版本检查地址不再直接读取单一 Inspector 字段，而是：
+版本检查按当前开发模式读取主地址和备用列表。旧场景和预制体加载时，原来的三个单地址分别迁入 Debug、Release 和 APK 列表。移除列表中的地址并保存后，旧值不会再次填入。
 
-- `DevelopMode = Debug` → 读取 Debug 主/备地址
-- `DevelopMode = Release` → 读取 Release 主/备地址
+- `DevelopMode = Debug` → 读取 Debug 主地址和备用列表
+- `DevelopMode = Release` → 读取 Release 主地址和备用列表
 
-选出当前模式对应的 URL 后，会按启动期快照替换以下可选占位符：
+`AppDownloadCheckUrlFallbacks` 和 `FallbackDownloadUrls` 分别返回版本检查和 APK 下载备用列表的独立快照。旧属性 `AppDownloadCheckUrlFallback` 和 `FallbackDownloadUrl` 仍返回各自首项。
+
+版本检查的主地址及每个备用地址都会按启动期快照替换以下可选占位符。
 
 - `{Platform}`：编译宏对应的 `PlatformType` 枚举名
 - `{Channel}`：Config 导出时同步到 `AppComponent` 的渠道快照
@@ -56,7 +58,7 @@ WebGL 当前固定跳过 App 大版本检查，不进入推荐更新或强制更
 C × R × (K + 1)
 ```
 
-执行顺序固定为“首次执行/重试 → 完整轮次 → 当前候选”。例如主、备都有效、`R=1`、`K=1` 时，默认顺序为 `主 → 备 → 主 → 备`；这保证主备在每次完整执行中都有机会，`K` 不表示只重试最后一个失败域名。
+每轮先尝试主地址，再依次尝试去重后的备用地址。例如有两条备用地址，`R=1`、`K=1`，没有最近成功记录且持续遇到可重试的错误时，顺序为 `主 → 备1 → 备2 → 主 → 备1 → 备2`。
 
 最近成功域名优先只存在于当前 `AppManager` 进程内存中：下一条检查链会把最近取得**有效版本规则**的候选移到每轮首位。候选全部失败不会清除该偏好；配置不再包含该域名或 Manager 重置时才失效。
 

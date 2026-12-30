@@ -99,6 +99,8 @@ auto_generated: true
 - [ADR-087 微信小游戏能力统一收口 Plugin 并以 Solar 公开行为为覆盖基线](../2-Areas/ADR/ADR-087-wechat-minigame-plugin-facade-and-capability-baseline.md) — 微信能力统一由Plugin稳定封装
 - [ADR-088 SDK 初始化按能力依赖调度，登录资料按当前会话补交](../2-Areas/ADR/ADR-088-sdk-dependency-and-login-delivery.md) — SDK 依赖显式声明，登录 UID 与属性在插件就绪后交付
 - [ADR-092 MainDemo 预加载作为所有新游戏的默认产品基线](../2-Areas/ADR/ADR-092-main-demo-product-preload-baseline.md) — 新游戏默认落实MainDemo八项预加载
+- [ADR-095 广告隐私由可选插件编排并在渠道初始化前放行](../2-Areas/ADR/ADR-095-ad-privacy-flow-ownership.md) — 只记预弹展示，按地区、UMP 和 ATT 决定广告启动
+- [ADR-096 网络出口国家码由 Network 异步获取并优先采用业务响应头](../2-Areas/ADR/ADR-096-network-country-code-sources.md) — 启动时用 Trace 补空，有效业务国家码优先
 
 ## quality
 
@@ -120,4 +122,4 @@ auto_generated: true
 
 
 ---
-_共 79 条，分布于 10 个 category。_
+_共 81 条，分布于 10 个 category。_

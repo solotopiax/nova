@@ -44,6 +44,10 @@ namespace NovaFramework.SDK.MaxAdPlugin.Runtime
 
             if (m_CreatedBannerViews.TryGetValue(placementId, out var existing))
             {
+                // CreateBanner 只发起首次加载；失败重试或再次请求时原厂自动刷新可能已停止，
+                // 需与 AdMob 复用视图后重新 LoadAd 对齐，显式 LoadBanner 发起本轮加载，
+                // 否则组会停在 Loading，只能等待不确定的被动刷新回调。
+                MaxSdk.LoadBanner(placementId);
                 RestoreBannerVisibility(placementId, existing);
                 return;
             }

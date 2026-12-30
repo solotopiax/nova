@@ -34,6 +34,7 @@ namespace NovaFramework.Runtime
             HttpFallbackExecutionPlan plan = CreateVersionCheckFallbackPlan();
             if (plan.CandidateCount == 0)
             {
+                Log.Warning(LogTag.App, "AppDownloadCheckUrl 与 AppDownloadCheckUrlFallback 均未配置，备用列表也为空，跳过大版本检查。");
                 return AppVersionResult.NoDownload;
             }
 
@@ -193,7 +194,8 @@ namespace NovaFramework.Runtime
                 ? m_VersionCheckFallbackPreferences.Capture(c_VersionCheckFallbackScopeKey)
                 : default;
             HttpFallbackExecutionPlan plan = HttpFallbackPlanner.Build(
-                new[] { m_Config.AppDownloadCheckUrl, m_Config.AppDownloadCheckUrlFallback },
+                HttpFallbackUrls.Combine(m_Config.AppDownloadCheckUrl, m_Config.AppDownloadCheckUrlFallbacks,
+                    m_Config.AppDownloadCheckUrlFallback),
                 policy,
                 preference);
 

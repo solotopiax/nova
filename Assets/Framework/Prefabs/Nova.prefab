@@ -294,7 +294,7 @@ MonoBehaviour:
         ProjectId: main
         ExportDescriptionId: json
         RuntimeDataTarget: json
-        ResolvedBindingTypeName:
+        ResolvedBindingTypeName: NovaFramework.Samples.Runtime.TableTablesBinding
         Assets:
         - DataFile: tbdemo_item
           AssetPath: Assets/Samples/MainDemo/Jsons/Tables/tbdemo_item.json
@@ -364,13 +364,21 @@ MonoBehaviour:
   m_EnableHotfix: 0
   m_EnableStartupWhitelist: 0
   m_StartupWhitelistUrlDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/VersionsCheckWhiteList.json
-  m_StartupWhitelistUrlFallbackDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/VersionsCheckWhiteList.json
+  m_StartupWhitelistUrlFallbackDebug: 
+  m_StartupWhitelistUrlFallbacksDebug:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/VersionsCheckWhiteList.json
   m_StartupWhitelistUrlRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/VersionsCheckWhiteList.json
-  m_StartupWhitelistUrlFallbackRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/VersionsCheckWhiteList.json
+  m_StartupWhitelistUrlFallbackRelease: 
+  m_StartupWhitelistUrlFallbacksRelease:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/VersionsCheckWhiteList.json
   m_StartupWhitelistMetadataRootUrlDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/WhiteListVersions
-  m_StartupWhitelistMetadataRootUrlFallbackDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/WhiteListVersions
+  m_StartupWhitelistMetadataRootUrlFallbackDebug: 
+  m_StartupWhitelistMetadataRootUrlFallbacksDebug:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/WhiteListVersions
   m_StartupWhitelistMetadataRootUrlRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/WhiteListVersions
-  m_StartupWhitelistMetadataRootUrlFallbackRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/WhiteListVersions
+  m_StartupWhitelistMetadataRootUrlFallbackRelease: 
+  m_StartupWhitelistMetadataRootUrlFallbacksRelease:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/WhiteListVersions
   m_StartupWhitelistFallbackRoundCount: 1
   m_StartupWhitelistRetryRequestCount: 1
   m_StartupWhitelistPreferLastSuccessfulHost: 1
@@ -389,9 +397,13 @@ MonoBehaviour:
   m_WebGLBundleRequestTimeout: 300
   m_IdleTimeout: 20
   m_HostServerUrlDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/Versions
-  m_HostServerUrlFallbackDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/Versions
+  m_HostServerUrlFallbackDebug: 
+  m_HostServerUrlFallbacksDebug:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/Versions
   m_HostServerUrlRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/Versions
-  m_HostServerUrlFallbackRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/Versions
+  m_HostServerUrlFallbackRelease: 
+  m_HostServerUrlFallbacksRelease:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/Versions
   m_Channel: 1
 --- !u!1 &3308748334323488271
 GameObject:
@@ -707,6 +719,7 @@ MonoBehaviour:
         AssetLocation: NetworkHostKeys
     NetCmdSettings:
       SourceDirPath: Assets/Samples/MainDemo/Excels/Networks/Cmds
+      BuiltinSourceDirPath: 
       DatasExportPath: 
       ClassesExportPath: 
       NetCmdUnits:
@@ -714,12 +727,17 @@ MonoBehaviour:
         DatasExportPath: Assets/Samples/MainDemo/Jsons/NetworkCmds.json
         ClassesExportPath: Assets/Samples/MainDemo/Scripts/Runtime/DataTypes/Networks/Cmds
         AssetLocation: NetworkCmds
+      - SourcePath: NetworkCmdsBuiltin.xlsx
+        DatasExportPath: Assets/Samples/MainDemo/Jsons/NetworkCmdsBuiltin.json
+        ClassesExportPath: Assets/Samples/MainDemo/Scripts/Runtime/DataTypes/Networks/Cmds
+        AssetLocation: NetworkCmdsBuiltin
   m_HttpSettings:
     EnableUWRTracks: 1
     PreferLastSuccessfulHost: 1
     BusinessFallbackRoundCount: 1
     RetryRequestCount: 1
     RequestTimeout: 60
+    StartupAppConfigRequestTimeout: 5
   m_WebSocketSettings:
     ConnectTimeout: 10
     AuthenticateTimeout: 10
@@ -1195,6 +1213,15 @@ MonoBehaviour:
   m_EditorClassIdentifier: NovaFramework.Runtime::NovaFramework.Runtime.NativeComponent
   m_DevelopMode: 0
   m_CurNativeManagerTypeName: NovaFramework.Runtime.NativeManager
+  m_NativeManagerConfig:
+    EnableAndroidAppInstall: 0
+    EnableAndroidVpnQuery: 1
+    AndroidQueryPackages:
+    - com.android.settings
+    - com.solotopia.demo.missing
+    IOSQuerySchemes:
+    - https
+    - nova-demo-missing
 --- !u!1 &7654906232351280899
 GameObject:
   m_ObjectHideFlags: 0
@@ -1243,9 +1270,13 @@ MonoBehaviour:
   m_CurManagerTypeName: NovaFramework.Runtime.AppManager
   m_EnableAppUpdate: 0
   m_AppDownloadCheckUrlDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/AppDownloadRules.json
-  m_AppDownloadCheckUrlFallbackDebug: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/AppDownloadRules.json
+  m_AppDownloadCheckUrlFallbackDebug: 
+  m_AppDownloadCheckUrlFallbacksDebug:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/AppDownloadRules.json
   m_AppDownloadCheckUrlRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/AppDownloadRules.json
-  m_AppDownloadCheckUrlFallbackRelease: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/AppDownloadRules.json
+  m_AppDownloadCheckUrlFallbackRelease: 
+  m_AppDownloadCheckUrlFallbacksRelease:
+  - https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Package}/AppDownloadRules.json
   m_Channel: 1
   m_DefaultPackageName: Default
   m_TimeoutSeconds: 5
@@ -1258,6 +1289,7 @@ MonoBehaviour:
   m_AppStoreUrl: https://www.apple.com
   m_PrimaryDownloadUrl: 
   m_FallbackDownloadUrl: 
+  m_FallbackDownloadUrls: []
   m_UseRecommendedDownloadRule: 1
   m_UseForcedDownloadRule: 1
 --- !u!1 &8726854288946261100

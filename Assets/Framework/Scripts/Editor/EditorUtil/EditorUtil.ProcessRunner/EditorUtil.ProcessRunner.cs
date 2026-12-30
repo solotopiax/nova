@@ -34,6 +34,57 @@ namespace NovaFramework.Editor
             /// </summary>
             private const int c_DefaultTimeoutMs = 120000;
 
+            /// <summary>在 Windows 和 macOS 上完整传递包含空格的工程目录。</summary>
+            internal static string QuoteArgument(string value)
+            {
+                return "\"" + System.Text.RegularExpressions.Regex.Replace(value, "(\\\\*)(\"|$)",
+                    match => match.Groups[1].Value + match.Groups[1].Value +
+                        (match.Groups[2].Value == "\"" ? "\\\"" : "")) + "\"";
+            }
+
+            /// <summary>通过仓库已有进程工具在目标工程执行固定的 Git 查询。</summary>
+            internal static ProcessResult RunProjectGit(string project, string arguments, CancellationToken cancellation,
+                int timeoutMs = 1000)
+            {
+                string command = $"--no-optional-locks -C {QuoteArgument(project)} {arguments}";
+                var result = RunCancellable("git", command, timeoutMs, cancellation);
+                if (result.ExitCode != -1 || result.TimedOut) return result;
+                // 从桌面启动的 Unity 可能未继承终端 PATH。账本检查与署名读取使用同一套 Git。
+                foreach (string path in GitFallbackPaths(Path.DirectorySeparatorChar == '\\', System.Environment.GetEnvironmentVariable))
+                {
+                    if (!File.Exists(path)) continue;
+                    result = RunCancellable(path, command, timeoutMs, cancellation);
+                    if (result.ExitCode != -1 || result.TimedOut) break;
+                }
+                return result;
+            }
+
+            /// <summary>桌面启动环境中可定位的常见 Git 安装位置。仅使用绝对目录。</summary>
+            internal static IEnumerable<string> GitFallbackPaths(bool windows, Func<string, string> environment)
+            {
+                if (!windows)
+                    return new[] { "/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git" };
+
+                return new[] { "ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA" }
+                    .Select(key =>
+                    {
+                        string root = environment(key);
+                        if (string.IsNullOrEmpty(root) || !Path.IsPathRooted(root)) return null;
+                        return key == "LOCALAPPDATA" ? Path.Combine(root, "Programs", "Git", "cmd", "git.exe")
+                            : Path.Combine(root, "Git", "cmd", "git.exe");
+                    }).Where(path => path != null).Distinct(StringComparer.OrdinalIgnoreCase);
+            }
+
+            /// <summary>读取未经展示处理的项目 Git 署名。用 NUL 终止，保留名称的空白，不读取邮箱。</summary>
+            internal static string ReadExactGitUserName(string project, CancellationToken cancellation)
+            {
+                var result = RunProjectGit(project, "config --null --get user.name", cancellation, timeoutMs: 1000);
+                // 管道按平台为尾行补换行符。只剥掉 NUL 后的换行，不裁剪署名本身。
+                string suffix = "\0" + System.Environment.NewLine;
+                return result.Success && result.Stdout.EndsWith(suffix, StringComparison.Ordinal)
+                    ? result.Stdout.Substring(0, result.Stdout.Length - suffix.Length) : null;
+            }
+
             /// <summary>
             /// 同步执行命令，进程退出及标准输出、错误输出读完共用一个时限。
             /// 超时时尝试终止直接子进程，保留已读取的输出。

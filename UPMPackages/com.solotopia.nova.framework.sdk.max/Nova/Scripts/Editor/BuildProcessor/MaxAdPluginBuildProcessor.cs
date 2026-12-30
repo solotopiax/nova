@@ -8,6 +8,8 @@
  * descrip:   构建预处理：把 MaxAdChannelConfig 的 SdkKey 与 AdMob AppId 写入 AppLovinSettings.asset
  ***************************************************************/
 
+using System.Collections.Generic;
+using System.Linq;
 using NovaFramework.Editor;
 using NovaFramework.Runtime;
 #if NOVA_MAX_AD_DEPENDENCY
@@ -15,7 +17,11 @@ using NovaFramework.SDK.AdPlugin.Runtime;
 using NovaFramework.SDK.MaxAdPlugin.Runtime;
 #endif
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+#if NOVA_APPLOVIN_MAX
+using AppLovinMax.Scripts.IntegrationManager.Editor;
+#endif
 
 namespace NovaFramework.SDK.MaxAdPlugin.Editor
 {
@@ -25,7 +31,7 @@ namespace NovaFramework.SDK.MaxAdPlugin.Editor
     /// 在 Android / iOS 预处理时写入 AppLovinSettings.asset 并保存刷新。
     /// iOS 后处理由基类 NovaSDKBuildProcessor 通过 GetEmbedXcframeworkNames 名单托管，自动 Embed MAX 依赖的 xcframework。
     /// </summary>
-    public sealed class MaxAdPluginBuildProcessor : NovaSDKBuildProcessor
+    public sealed class MaxAdPluginBuildProcessor : NovaSDKBuildProcessor, ISDKConfigWarningProvider
     {
 #if !NOVA_MAX_AD_DEPENDENCY
         private const string c_MissingAd = "MAX 正在等待广告基础包 com.solotopia.nova.framework.sdk.ad 1.2.6 或更高版本。" +
@@ -67,6 +73,7 @@ namespace NovaFramework.SDK.MaxAdPlugin.Editor
         /// <param name="context">Nova 构建上下文。</param>
         public override void OnPreprocessBuildOnAndroid(BuildReport report, NovaBuildContext context)
         {
+            CheckPrivacyFlowBeforeBuild(PlatformType.Android);
             context.AddProguardRules("MaxAdPlugin", c_AndroidProguardRules);
             ApplyMaxSettings(isAndroid: true);
         }
@@ -78,7 +85,44 @@ namespace NovaFramework.SDK.MaxAdPlugin.Editor
         /// <param name="context">Nova 构建上下文。</param>
         public override void OnPreprocessBuildOniOS(BuildReport report, NovaBuildContext context)
         {
+            CheckPrivacyFlowBeforeBuild(PlatformType.iOS);
             ApplyMaxSettings(isAndroid: false);
+        }
+
+        /// <summary>对启用了 MAX 和 Nova 广告隐私的移动配置检查原厂自动流程。</summary>
+        public string GetConfigWarning(PlatformType platform, IReadOnlyList<ISDKPluginConfig> enabledConfigs)
+        {
+            if (enabledConfigs == null || (platform != PlatformType.Android && platform != PlatformType.iOS)) return null;
+            if (!enabledConfigs.OfType<IAdPrivacyPluginConfig>().Any()) return null;
+
+#if !NOVA_MAX_AD_DEPENDENCY
+            return null;
+#else
+            AdPluginConfig ads = enabledConfigs.OfType<AdPluginConfig>().FirstOrDefault();
+            if (ads == null || !ads.ChannelConfigs.Items.OfType<MaxAdChannelConfig>().Any(channel => channel.Enabled))
+                return null;
+
+#if NOVA_APPLOVIN_MAX
+            return AppLovinInternalSettings.Instance.ConsentFlowEnabled
+                ? "当前启用了 Nova 广告隐私和 MAX 自动隐私流程。请迁移原配置，再到 MAX Integration Manager 取消勾选 Enable MAX Terms and Privacy Policy Flow。"
+                : null;
+#else
+            return "当前启用了 MAX 和 Nova 广告隐私。请安装与 Nova MAX 适配包匹配的 AppLovin MAX Unity 包，以完成隐私流程互斥检查。";
+#endif
+#endif
+        }
+
+        /// <summary>按本次实际使用的正式配置拒绝两个隐私流程同时开启。</summary>
+        private void CheckPrivacyFlowBeforeBuild(PlatformType platform)
+        {
+            ConfigRuntimeSO runtime = EditorUtil.Config.RuntimeProvider.GetCurrent();
+            if (runtime?.EnabledSDKConfigs == null) return;
+
+            string warning = GetConfigWarning(platform, runtime.EnabledSDKConfigs);
+            if (string.IsNullOrEmpty(warning)) return;
+
+            Log.Warning(LogTag.Editor, warning);
+            throw new BuildFailedException(warning);
         }
 
         /// <summary>

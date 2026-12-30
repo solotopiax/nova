@@ -19,6 +19,11 @@
     },
     {
       "kind": "agent-action",
+      "entry": "nova.project.build.inspect-readiness",
+      "when": "首次接入或重建预加载后，首次 Play 前传实际 target 和已确认的 localizationLanguage，只读核对独立的 localization.ready 和 issues，不替代导出 Verify、运行加载或显示验收。"
+    },
+    {
+      "kind": "agent-action",
       "entry": "nova.project.localization.export",
       "when": "导出确认范围内的文本、字体、类型或支持语言产物；复用 live Plan 的 Settings/来源/模板工具/完整写集与按scope适用的 MasterNamespace 冻结，新Receipt严核来源/配置/产物，代码另等本次compile/type；旧Receipt仅原摘要兼容+警告，不继承新完整验收"
     },
@@ -206,6 +211,7 @@
     "not_applicable"
   ],
   "evidence": [
+    "首次接入或重建预加载时，已保存入口场景的本地化报告、语言、类型、数据及缺项。无 localization 报告时标明未核验，不凭顶层 ready 放行。",
     "定向源数据与既有 TextLocalizing 绑定 diff",
     "Key/语言追加时，同CLI Plan/Receipt整sourceSHA、真实Language声明SHA、全validSheet/Key/语言集合与限定物理写集只读Verify；完整有效Unit一致性/正式导出/请求语言Play另验",
     "选定文本、字体、类型和语言列表导出结果",

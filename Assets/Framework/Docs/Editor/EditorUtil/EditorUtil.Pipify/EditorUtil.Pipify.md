@@ -4,6 +4,8 @@
 
 用 Codex 重复导出配置和数据、复用已保存的本地构建时，先查[日常批次的匹配和执行](EditorUtil.Pipify.ConfigurationEditing.md#codex-日常批次)。自动整理出的导出批次只在对应 Job 执行期间关联其工作区，沿用同一 Runner，不修改项目流水线资产。
 
+**排队或执行时改了批次，接下来怎么办？** 先按原作业编号查状态。检测到步骤增删、重排、参数或覆盖值变化时，Pipify 会停止执行后续步骤。即使刚刚看到最后一步完成，也要核对批次终态。先查已经写出的文件、已开始的上传和实际缺少的结果，再为剩余工作重新计划。取消 Codex 请求不会停止已登记的作业，切勿因暂时没有结果就重复提交。
+
 ## §1 文件头
 
 | 项 | 值 |
@@ -60,6 +62,8 @@
 | `GetBatchJob` | `static BatchJobSnapshot GetBatchJob(string)` | 按任务编号查询状态；不存在时返回 null。`StateName` 为 Waiting / Running / Succeeded / Failed / Interrupted，失败或中断详情见 `Error`；内存状态丢失后会从 `Library/Nova/Pipify/Jobs` 读取持久化快照，未完成任务在 domain reload 后标记为 Interrupted |
 | `Registry` | — | Step 元信息注册表（嵌套静态类） |
 
+通过受控操作 `nova.project.pipify.run-batch` 登记的作业另存 `ActionBatchHash`，用于核对脱敏后的批次快照。直接调用和历史任务可以没有该字段。未识别的持久化状态不能恢复为成功。内存丢失后，等待或执行中的作业只标记一次中断，保留原摘要，不自动继续。作业记录不能替代产物或授权。详细规则见[批次执行与核验](../EditorUtil.AgentActions/EditorUtil.AgentActions.md)。
+
 ### EditorUtil.Pipify.Registry（注册表）
 
 | 成员 | 签名 | 说明 |
@@ -107,7 +111,7 @@ Registry 还会在内部统一收集 Batch 中未注册的 StepId。Window 用�
 
 1. batch / reporter 为 null 立即抛 `ArgumentNullException`
 2. 预检整个 Batch 的 StepId；存在未注册 Step 时，在任何 Step 执行和 Reporter 开始前一次性抛错
-3. `reporter.BeginBatch(name, count)` 通知开始
+3. 在 `reporter.BeginBatch(name, count)` 前记下批次定义，按原始步数运行。开始通知返回后、每步开始时、进度通知返回后以及每步成功通知返回后都[复核批次](EditorUtil.Pipify.Runner.md#运行态覆盖与取消边界)
 4. 对每个 `BatchItem`：
    - `ct.ThrowIfCancellationRequested()` 响应外部取消
    - `Registry.FindById(stepId)` 查找元信息，未命中抛 `InvalidOperationException`
@@ -126,7 +130,8 @@ Registry 还会在内部统一收集 Batch 中未注册的 StepId。Window 用�
 
 ### ApplyOverridesForItem 覆盖规则
 
-key 格式优先级（高 > 低）：
+两个键都匹配同一可写字段时，按传入字典的枚举顺序依次赋值，最后一次赋值生效。建议为同一字段只传一个有效值。
+
 - `stepId[itemIndex].fieldName`：精确匹配当前 Item 索引
 - `stepId.fieldName`（不含 `[`）：匹配该 Step 所有 Item
 
@@ -138,17 +143,17 @@ key 格式优先级（高 > 低）：
 
 `StartBatchJob` 用于 Unity Pipeline `/api/exec` 等必须快速返回的 Editor 外部调用：
 
-1. 当前调用只创建任务记录并返回 `JobId`，状态为 `Waiting`。
-2. 下一次 `EditorApplication.update` 解除调度回调后，任务进入 `Running` 并复用原有 `RunBatchForCliAsync`。
-3. Runner 正常结束后状态为 `Succeeded`；运行 `try` 内的异常（包括取消）记为 `Failed`，内存 `Error` 和 Console 保留详情，失败落盘只保留脱敏说明。
+1. 空批次可以保留为草稿。运行前必须至少有一个步骤且所有步骤已注册。`StartBatchJob` 先保存 `Waiting` 再登记活动任务并安排执行，成功登记后返回 `JobId`。
+2. 默认在下一次 `EditorApplication.update` 解除回调。只有仍处于 `Waiting` 的活动任务可执行。写入 `Running` 和开始时间前先比对登记时的批次及覆盖参数，取得执行租约后再次比对。任一处发现变化，作业记为 `Failed`，不调用 Runner。
+3. Runner 正常返回且租约正常释放后才尝试保存 `Succeeded`。保存 `Running`、获取或释放租约、运行时发生异常（包括取消）均记为 `Failed`。内存和 Console 可保留详情，失败快照只写通用说明。
 4. 外部调用方使用 `GetBatchJob(jobId)` 查询最终结果。未知任务编号返回 null。
 5. 任务状态另保存在 `Library/Nova/Pipify/Jobs/`；Domain Reload 后可查询旧任务编号，未结束的任务会标为 `Interrupted`，不会自动重放。
 
-任务登记和执行的保存、释放有明确先后顺序：`StartBatchJob` 先登记 `Waiting` 并调用 `PersistJob`，再进入调度 `try`；`ExecuteBatchJobAsync` 先保存 `Running / StartedAtUtc`，再进入租约与 Runner 的 `try`。因此这两次初始保存失败会直接传播，不能保证已经调度、进入运行异常处理或清除了活动任务标记。调度失败分支也先保存 `Failed` 再清活动标记，保存再次失败会中断余下收尾。
+生产环境共用一个 `BatchJobQueue`。首次保存失败时不占用队列，也不调度。调度器登记回调后若在执行前抛错，任务按失败收尾。迟到或重复的回调会核对作业编号和状态，不能重放任务。
 
-执行的 `finally` 依次进行租约 `Dispose`、写入 `CompletedAtUtc`、保存最终状态、清除匹配的活动任务标记。`Dispose` 抛错会阻止后三步；最终保存抛错会阻止活动标记清除。正常 Runner 返回、内存 `Succeeded` 和状态成功落盘是三件事，不能合并承诺为总能返回业务回执。取消不回滚已完成 Step、构建或远端写入。
+状态先写同目录的临时文件，再移动或替换目标文件。收尾时尝试保存完成时间与终态，即使保存失败也清除匹配的活动作业编号。若成功记录未能保存，内存状态降为 `Interrupted`。此时先核对原作业和产物，不要直接重跑。队列空闲只说明可登记作业。取消和失败都不会撤销已完成的步骤或外部写入。
 
-默认两参入口在下一次 Editor update 调度；内部注入 `scheduler` 的重载也允许同步调度，不能一概认为总是延迟执行。登记内核保留 `Batch / overrides` 引用，没有在这里深复制冻结；调用方如需固定执行输入，应使用对应受控 Action 的计划合同。`GetBatchJob` 可能把落盘的旧 `Waiting / Running` 改存为 `Interrupted`，因此查询并非所有分支都无写入。
+默认两参入口延迟调度，内部注入的 `scheduler` 也可同步调度。队列保留原对象引用，在内存中比对名称、描述、步骤及参数和覆盖键值顺序。直接调用不会在排队时锁定整个工作区。受控操作另有[计划与执行复核](../EditorUtil.AgentActions/EditorUtil.AgentActions.md)。重载后第一次用 `GetBatchJob` 读取旧 `Waiting / Running` 记录时会写回 `Interrupted`。
 
 该入口不改变 Runner 顺序、Step 行为、参数覆盖或 Reporter 语义。正式 batchmode CLI 使用 `Cli.Run()` 异步等待并根据结果退出进程，调用命令须省略 `-quit`。
 

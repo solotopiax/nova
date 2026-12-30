@@ -1,0 +1,11 @@
+{
+  "name": "NovaFramework.SDK.AdPrivacy.Runtime",
+  "rootNamespace": "NovaFramework.SDK.AdPrivacy.Runtime",
+  "references": [
+    "NovaFramework.Runtime",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro",
+    "UniTask"
+  ],
+  "autoReferenced": true
+}

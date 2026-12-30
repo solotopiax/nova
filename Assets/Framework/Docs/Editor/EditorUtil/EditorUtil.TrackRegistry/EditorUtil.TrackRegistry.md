@@ -94,7 +94,11 @@ EditorUtil.FileSystem.OpenFile(generatedPath);
 
 ## 扫描、快照与缓存失效
 
-物理根只枚举一级，不要求 package.json；只有扫描当前 Unity 项目时才补 PackageInfo.resolvedPath。Framework 根识别仍依据目录名去 @ 后缀，目录名不标准的 file 引用可能漏检，不能仅凭该扫描证明全部有效安装。工作簿路径按 FullPath、忽略大小写去重，不解析符号链接；普通 Generate 仅按 Ordinal 拒绝同名 Sheet，case-only 名称仍可能冲突，Agent 快照另拒绝忽略大小写重名和 `$` 页名。
+物理根只枚举一级，普通目录即使缺少 `package.json` 仍扫描工作簿并记录清单缺失。扫描当前 Unity 工程时，若 `Packages/<包名>` 是已注册包的虚拟路径，且包实际解析到其他目录，同名空目录不再单独登记。先扫描独立物理目录，再按包名扫描解析根，同一路径的清单只记录一次。
+
+若旧计划中同一份缓存清单重复出现，升级后重新获取全源 Plan，将新的 `DataJson.registry` 原样交给 `inspect`。仍提示元数据漂移时，核对是否新增了物理清单或修改了已解析包、工作簿及其 `.meta`，不要手动删改快照。
+
+Framework 根识别仍依据目录名去 @ 后缀，目录名不标准的 file 引用可能漏检，不能仅凭该扫描证明全部有效安装。工作簿路径按 FullPath、忽略大小写去重，不解析符号链接；普通 Generate 仅按 Ordinal 拒绝同名 Sheet，case-only 名称仍可能冲突，Agent 快照另拒绝忽略大小写重名和 `$` 页名。
 
 规范行只裁尾空值、内部 null 转空，不 Trim、不删空行或判断事件正确性；原厂单元格 `$` 保留。TrackSheet/扫描 context 的只读属性仍持有可变列表。输出前先删除旧缓存再写 ZIP，异常可能丢旧文件并留下半份新 xlsx；这是可再生缓存，不是 OutputApplier 事务。
 

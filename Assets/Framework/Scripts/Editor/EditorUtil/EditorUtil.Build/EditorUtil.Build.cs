@@ -25,7 +25,7 @@ namespace NovaFramework.Editor
         public static partial class Build
         {
             /// <summary>
-            /// 启动一次 Player 打包。
+            /// 启动一次 Player 打包。恢复临时开发开关时，活动配置无法安全回写会告警。
             /// </summary>
             /// <param name="target">目标平台。</param>
             /// <param name="outputPath">完整产物路径（Android 为 apk 文件路径 / iOS 为工程目录路径）。</param>
@@ -33,6 +33,13 @@ namespace NovaFramework.Editor
             /// <param name="buildMode">打包方式，对应 Build Profiles 中 Build 按钮的三种触发形态。</param>
             /// <returns>Unity 构建结果。</returns>
             public static BuildReport BuildPlayer(BuildTarget target, string outputPath, bool developmentBuild, BuildMode buildMode)
+            {
+                return BuildPlayerCore(target, outputPath, developmentBuild, buildMode, null);
+            }
+
+            /// <summary>统一管理可能写入活动配置的临时开关。只有 Android 按目录打包时才指定 AAB 选项。</summary>
+            private static BuildReport BuildPlayerCore(BuildTarget target, string outputPath, bool developmentBuild,
+                BuildMode buildMode, bool? buildAppBundle)
             {
                 DateTime startedAt = DateTime.UtcNow;
                 bool exportsProject = target == BuildTarget.iOS ||
@@ -50,14 +57,14 @@ namespace NovaFramework.Editor
                     "{0} 开始打包：target={1}, output={2}, dev={3}, mode={4}",
                     c_LogPrefix, target, outputPath, developmentBuild, buildMode);
                 BuildReport report;
-                bool previousDevelopmentBuild = EditorUserBuildSettings.development;
+                var settings = new TemporaryBuildSettings(developmentBuild, buildAppBundle);
                 bool enteredUnityBuild = false;
                 bool hasReport = false;
                 try
                 {
                     // HybridCLR 生成阶段读取全局 EditorUserBuildSettings，而此入口使用显式 BuildOptions。
                     // 构建期间临时镜像并在 finally 恢复，确保两条链路采用相同 ABI 档位。
-                    EditorUserBuildSettings.development = developmentBuild;
+                    settings.Apply();
                     HybridCLR.ValidateMethodBridgeDevelopmentBuild(developmentBuild);
                     enteredUnityBuild = true;
                     report = BuildPipeline.BuildPlayer(opts);
@@ -77,7 +84,7 @@ namespace NovaFramework.Editor
                 }
                 finally
                 {
-                    EditorUserBuildSettings.development = previousDevelopmentBuild;
+                    settings.Restore();
                     // 全局 postprocess 可能因构建取消或其他回调异常而未执行；Nova 自有入口在此追加同步兜底。
                     YooAssetRuntimeSettingsStaging.CleanupAfterBuild();
                 }
@@ -91,7 +98,7 @@ namespace NovaFramework.Editor
             /// 文件名中的 Debug/Release 段取自 developMode（ConfigRuntimeSO.DevelopMode，反映工程配置的环境档位），
             /// 与控制 Unity 开发构建选项的 developmentBuild 是两个独立概念。
             /// Android 平台下会临时写入 EditorUserBuildSettings.buildAppBundle 与
-            /// PlayerSettings.Android.splitApplicationBinary，在 try/finally 中还原，不污染工程 Build Settings。
+            /// PlayerSettings.Android.splitApplicationBinary，在 finally 中还原，活动配置的磁盘差异单独核对。
             /// </summary>
             /// <param name="target">目标平台。</param>
             /// <param name="outputFolder">输出文件夹路径（遵循项目根相对路径规范；不存在时自动创建）。</param>
@@ -125,18 +132,15 @@ namespace NovaFramework.Editor
                 Log.Debug(LogTag.Editor, "{0} 输出文件夹：{1}，产物文件名：{2}", c_LogPrefix, absoluteFolder, fileName);
                 if (target == BuildTarget.Android)
                 {
-                    // 快照 Android 相关 Build Settings，try/finally 还原，不污染工程配置
-                    bool prevBuildAppBundle = EditorUserBuildSettings.buildAppBundle;
+                    // AAB 和开发开关都可能写入同一份活动配置，必须在改动任一开关之前取得基线。
                     bool prevSplitApplicationBinary = PlayerSettings.Android.splitApplicationBinary;
                     try
                     {
-                        EditorUserBuildSettings.buildAppBundle = buildAppBundle;
                         PlayerSettings.Android.splitApplicationBinary = splitApplicationBinary;
-                        return BuildPlayer(target, fullPath, developmentBuild, buildMode);
+                        return BuildPlayerCore(target, fullPath, developmentBuild, buildMode, buildAppBundle);
                     }
                     finally
                     {
-                        EditorUserBuildSettings.buildAppBundle = prevBuildAppBundle;
                         PlayerSettings.Android.splitApplicationBinary = prevSplitApplicationBinary;
                     }
                 }

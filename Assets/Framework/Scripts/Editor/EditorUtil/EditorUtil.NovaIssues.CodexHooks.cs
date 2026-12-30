@@ -571,38 +571,13 @@ namespace NovaFramework.Editor
                 return (CodexHookPreparation.Retry, c_CodexGitUnavailable, "git_unavailable");
             }
 
-            /// <summary>通过仓库已有进程工具在目标工程执行固定的 Git 查询。</summary>
+            /// <summary>通过进程工具查询指定工程的 Git，保留本地辅助的超时和取消约定。</summary>
             private static ProcessRunner.ProcessResult CodexGit(string project, string arguments, CancellationToken cancellation,
-                int timeoutMs = 1000)
-            {
-                string command = $"--no-optional-locks -C {Quote(project)} {arguments}";
-                var result = ProcessRunner.RunCancellable("git", command, timeoutMs, cancellation);
-                if (result.ExitCode != -1 || result.TimedOut) return result;
-                // 从桌面启动的 Unity 可能未继承终端 PATH。账本检查与署名读取使用同一套 Git。
-                foreach (string path in GitFallbackPaths(Path.DirectorySeparatorChar == '\\', System.Environment.GetEnvironmentVariable))
-                {
-                    if (!File.Exists(path)) continue;
-                    result = ProcessRunner.RunCancellable(path, command, timeoutMs, cancellation);
-                    if (result.ExitCode != -1 || result.TimedOut) break;
-                }
-                return result;
-            }
+                int timeoutMs = 1000) => ProcessRunner.RunProjectGit(project, arguments, cancellation, timeoutMs);
 
-            /// <summary>桌面启动环境中可定位的常见 Git 安装位置。仅使用绝对目录。</summary>
-            internal static IEnumerable<string> GitFallbackPaths(bool windows, Func<string, string> environment)
-            {
-                if (!windows)
-                    return new[] { "/opt/homebrew/bin/git", "/usr/local/bin/git", "/usr/bin/git" };
-
-                return new[] { "ProgramW6432", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA" }
-                    .Select(key =>
-                    {
-                        string root = environment(key);
-                        if (string.IsNullOrEmpty(root) || !Path.IsPathRooted(root)) return null;
-                        return key == "LOCALAPPDATA" ? Path.Combine(root, "Programs", "Git", "cmd", "git.exe")
-                            : Path.Combine(root, "Git", "cmd", "git.exe");
-                    }).Where(path => path != null).Distinct(StringComparer.OrdinalIgnoreCase);
-            }
+            /// <summary>与版本检查共用桌面环境的 Git 安装位置。</summary>
+            internal static IEnumerable<string> GitFallbackPaths(bool windows, Func<string, string> environment) =>
+                ProcessRunner.GitFallbackPaths(windows, environment);
 
             /// <summary>先写入 Library 中的临时文件，再移动新文件或原子替换既有文件。</summary>
             /// <param name="folder">放置临时文件的本地反馈目录。</param>

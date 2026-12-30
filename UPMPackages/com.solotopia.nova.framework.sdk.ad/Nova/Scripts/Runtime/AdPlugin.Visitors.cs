@@ -32,7 +32,31 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         /// 广告渠道初始化时缓存已启用的埋点能力；没有埋点插件时仍可初始化广告。
         /// </summary>
         public IReadOnlyList<SDKInitializationDependency> InitializationDependencies { get; } =
-            new[] { new SDKInitializationDependency(typeof(ITrackPlugin), false) };
+            new[]
+            {
+                new SDKInitializationDependency(typeof(ITrackPlugin), false),
+                new SDKInitializationDependency(typeof(IAdPrivacyFlow), false)
+            };
+
+        /// <summary>
+        /// 只有正式配置启用时才由自管广告隐私接管广告放行。
+        /// </summary>
+        private IAdPrivacyFlow m_PrivacyFlow;
+
+        /// <summary>
+        /// 等待授权期间的当前登录账号，用于渠道登记时补交。
+        /// </summary>
+        private string m_CurrentUserId;
+
+        /// <summary>
+        /// 所有渠道停止等待授权、结束构造并移交释放所有权后完成。
+        /// </summary>
+        private UniTaskCompletionSource m_ChannelStartupCompletion;
+
+        /// <summary>
+        /// 当前聚合能否发出新的广告请求和展示。
+        /// </summary>
+        private bool CanServeAds => m_PrivacyFlow == null || m_PrivacyFlow.CanRequestAds;
 
         /// <summary>
         /// 未注入配置时等待广告国家码的默认超时时间。

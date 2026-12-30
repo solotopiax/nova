@@ -34,8 +34,8 @@ namespace NovaFramework.Editor
                 var provisioning = new List<ToolchainItem>();
                 try
                 {
-                    ReconcileResult reconciliation = Reconcile();
-                    if (reconciliation.Conflicts.Count > 0)
+                    // 已声明选择的项目由下方只读复核，禁止工具链补装走回全量同步。
+                    if (!HasSelection(projectRoot) && Reconcile().Conflicts.Count > 0)
                     {
                         provisioning.Add(new ToolchainItem("nova-skills", "Nova Skills 自动同步", "blocked",
                             "已自动同步可安全更新的 Skills；本地冲突仍保留，未覆盖项目已有内容。"));

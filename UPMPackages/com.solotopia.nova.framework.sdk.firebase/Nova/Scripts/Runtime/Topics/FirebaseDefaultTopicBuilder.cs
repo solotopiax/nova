@@ -147,6 +147,36 @@ namespace NovaFramework.SDK.FirebasePlugin.Runtime
         }
 
         /// <summary>
+        /// 部分订阅操作失败后，按已确认成功的退订/订阅结果修正持久化 Topic 集合，使本地基线与设备实际订阅一致。
+        /// 未完成的操作不在本函数中补回，调用方重新计算差异后继续重试或在语言切回时恢复订阅。
+        /// </summary>
+        /// <param name="oldTopics">失败前存档中的 Topic 集合。</param>
+        /// <param name="completedUnsubscribeTopics">已成功退订的 Topic。</param>
+        /// <param name="completedSubscribeTopics">已成功订阅的 Topic。</param>
+        /// <returns>修正后的 Topic 集合，保持旧集合顺序并追加新订阅项。</returns>
+        public static List<string> BuildReconciledTopics(
+            IEnumerable<string> oldTopics,
+            IEnumerable<string> completedUnsubscribeTopics,
+            IEnumerable<string> completedSubscribeTopics)
+        {
+            List<string> reconciled = NormalizeTopicList(oldTopics);
+            HashSet<string> removedTopics = new HashSet<string>(
+                NormalizeTopicList(completedUnsubscribeTopics), StringComparer.Ordinal);
+
+            reconciled.RemoveAll(topic => removedTopics.Contains(topic));
+
+            foreach (string topic in NormalizeTopicList(completedSubscribeTopics))
+            {
+                if (!reconciled.Contains(topic))
+                {
+                    reconciled.Add(topic);
+                }
+            }
+
+            return reconciled;
+        }
+
+        /// <summary>
         /// 将 UTC 偏移格式化为 Firebase Topic 安全的时区标记。
         /// utc 固定小写，整点时区省略分钟，非整点时区保留两位分钟。
         /// </summary>

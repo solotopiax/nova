@@ -18,6 +18,12 @@ description: Use when 项目组要正式导出已有本地化文本或字体的 
 
 授权业务源码读取单条字体配置时，复用公开 `Nova.Localization.GetFontData(mark)` 或 `GetFontData(language, mark)`，按真实 `Language + Mark` 查询，不要求字体表补 `Name`；匹配、null、资源与显示边界见上述 reference 和匹配版本 Docs，不把查询当作字体已加载。
 
+## 首次接入或重建预加载
+
+第一次进入 Play 前，按[本地化首启检查](../../../Docs/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md#本地化首启检查)检查已保存的活动入口场景。用 `nova_project_action` 查询 `nova.project.build.inspect-readiness` 的当前合同，确认支持 `localizationLanguage` 后，传入实际 `target` 和本次启动的目标语言。单独读取 `DataJson.localization.ready` 和 `issues`，旧版本缺少该报告时标明未核验。缺少读表代码时，按下节分别对缺项做 `text/all`（含支持语言）或 `font/all`，等待每次编译及原回执 Verify，再复查。单独的 `languages/data` 不能生成代码。只读评估不执行修复。
+
+实际运行仍要核对目标语言可用、切换后语言一致、必要文本和字体显示正确。只导出数据、仅改文案或普通 Play 不追加首启检查。
+
 ## 仅导出已有文本或字体的数据和代码
 
 用户仅要求正式导出已有文本/字体的 `all` / `code` 产物时，选 `taskProfiles[id=export-code-data]`，对应 `localization.export`；只允许 `target=text/font` 与 `scope=all/code`。冻结项目根、已保存活动场景、唯一 `Nova` / `LocalizationComponent`、现有 Settings、实际 Unit/源、数据格式、正式路径及当前 Action 完整写集；自动取得 `localizationExportSettingsSourcesTargetScopeAndWriteSet`，不要求 UI 绑定、业务 Owner 或 Play 语言集合。单独 `data` 和 `languages` 不属于此 profile，不能借它降低原验收要求。
@@ -50,6 +56,6 @@ description: Use when 项目组要正式导出已有本地化文本或字体的 
 
 ## 完整更新的执行与验证边界
 
-按“冻结定向数据 → 更新既有绑定 → 选定导出 → Unity 编译 → Play 切换语言”执行。Play 前确保既有启动链已经完成 `Load*()` 与 `InitCurrentLanguage*()`；随后切换指定语言并检查同一 UI 的 Key、回退行为和需要时的 `AutoFontAdapt + FontMark`。不要将 `GetText()` 的静态预览、截图或导出日志单独称为成功。
+按“冻结定向数据 → 更新既有绑定 → 选定导出 → Unity 编译 → Play 切换语言”执行。进入 Play 后确认既有启动链完成 `Load*()` 与 `InitCurrentLanguage*()`，用 `HasSupportedLanguage` 和实际 `Language` 核对目标语言。随后切换指定语言并检查同一 UI 的 Key、回退行为和需要时的 `AutoFontAdapt + FontMark`。加载正常返回、`GetText()` 的静态预览、截图或导出日志都不能单独证明显示正确。
 
 最低成功证据是 Unity 编译通过，并在 Play Mode 中验证用户请求的每种冻结语言的文本显示；请求三种必须三种全部通过，不截取两种；单语言任务只验证该语言，不扩无关语言。需要证明语言切换且用户未指定集合时，冻结基准与目标两种语言后验证；涉及字体时还需验证目标字体适配。无法进入 Play、语言不在支持列表、Key / FontMark 无法唯一定位或源编辑入口不可用时返回 `partial` 或 `blocked`，不修改无关语言、Prefab 或 Framework。

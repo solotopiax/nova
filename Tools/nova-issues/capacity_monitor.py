@@ -19,8 +19,8 @@ SAMPLE_KEYS = ("volume_free_bytes", *COMPONENTS)
 MAX_EVENTS = 100
 
 
-def weekly_trend(samples):
-    latest = samples[-1]
+def weekly_trend(samples, latest=None):
+    latest = latest or samples[-1]
     cutoff = latest["at"] - 7 * DAY
     base = next((s for s in reversed(samples) if s["at"] <= cutoff), None)
     if base is None or cutoff - base["at"] > HOUR:
@@ -68,7 +68,7 @@ def disk_alert(disk, trend, last_backup_at, required_bytes):
 
 
 class CapacityMonitor:
-    """后台单一采样者更新数据，维护台读取最近一次观察结果。"""
+    """后台检查备份，后台和维护台共用同一份磁盘采样与告警记录。"""
 
     def __init__(self, data_dir):
         self.path = Path(data_dir) / "capacity-monitor.json"
@@ -117,6 +117,11 @@ class CapacityMonitor:
                     and value.get("level") in ("warning", "critical", "recovered")
                     and isinstance(value.get("message"), str))
 
+        def sample(s):
+            return (isinstance(s, dict) and stamp(s.get("at"))
+                    and ("monitor_bytes" not in s or (type(s["monitor_bytes"]) is int and s["monitor_bytes"] >= 0))
+                    and all(type(s.get(k)) is int and s[k] >= 0 for k in SAMPLE_KEYS))
+
         valid = (isinstance(data, dict) and stamp(data["started_at"])
                  and (data["last_backup_at"] is None or stamp(data["last_backup_at"]))
                  and (data["required_bytes"] is None or type(data["required_bytes"]) is int)
@@ -126,15 +131,17 @@ class CapacityMonitor:
                  and isinstance(data["events"], list) and len(data["events"]) <= MAX_EVENTS
                  and all(notice(v) and stamp(v.get("at")) for v in data["events"])
                  and isinstance(data["samples"], list) and len(data["samples"]) <= 30 * 24 + 1
-                 and all(isinstance(s, dict) and stamp(s.get("at"))
-                         and ("monitor_bytes" not in s or (type(s["monitor_bytes"]) is int and s["monitor_bytes"] >= 0))
-                         and all(type(s.get(k)) is int and s[k] >= 0 for k in SAMPLE_KEYS) for s in data["samples"]))
+                 and all(map(sample, data["samples"])))
         failure = data.get("backup_failure") if isinstance(data, dict) else None
         if not valid or "backup_failure" not in data or (failure is not None and not (
                 isinstance(failure, dict) and stamp(failure.get("at")) and isinstance(failure.get("message"), str))):
             raise ValueError("容量记录格式不正确")
         if any(a["at"] >= b["at"] for a, b in zip(data["samples"], data["samples"][1:])):
             raise ValueError("采样时间顺序错误")
+        # 旧记录只有小时采样。单独的即时读数失效时仍保留完整历史。
+        if "latest" in data and (not sample(data["latest"]) or not data["samples"]
+                                 or data["latest"]["at"] // HOUR != data["samples"][-1]["at"] // HOUR):
+            data.pop("latest")
 
     def _save(self):
         temporary = None
@@ -168,9 +175,31 @@ class CapacityMonitor:
         return event
 
     def update(self, disk, *, last_backup_at, backup_error, required_bytes, stamp=None, backup_verified=False):
-        stamp = int(time()) if stamp is None else int(stamp)
         last_backup_at = int(last_backup_at) if last_backup_at is not None else None
+        return self._observe(disk, stamp, (last_backup_at, backup_error, required_bytes, backup_verified))
+
+    def refresh_disk(self, disk):
+        """只更新磁盘读数，页面刷新不代表备份已重新校验。"""
+        return self._observe(disk, None, None)
+
+    def _backup_alert(self, stamp, last_backup_at, backup_error, required_bytes, backup_verified):
+        data = self.data
+        failure = data["backup_failure"]
+        if backup_error:
+            if not failure or failure["message"] != backup_error:
+                failure = {"at": stamp, "message": backup_error}
+        elif failure and (backup_verified or last_backup_at is not None and last_backup_at >= failure["at"]):
+            failure = None
+        data.update(backup_failure=failure, last_backup_at=last_backup_at, required_bytes=required_bytes)
+        if failure:
+            return alert("backup", "failed", "critical", f"新备份失败：{failure['message']}")
+        if stamp - (last_backup_at if last_backup_at is not None else data["started_at"]) > 36 * HOUR:
+            return alert("backup", "overdue", "warning", "已超过 36 小时没有成功备份，请检查每日维护记录。")
+        return None
+
+    def _observe(self, disk, stamp, backup_check):
         with self.lock:
+            stamp = int(time()) if stamp is None else int(stamp)
             if self.retry_read:
                 self._read_history(stamp)
             data = self.data
@@ -178,34 +207,27 @@ class CapacityMonitor:
                 data["started_at"] = stamp
             samples = data["samples"]
             hourly = not samples or stamp // HOUR != samples[-1]["at"] // HOUR
+            # 固定每小时第一份读数作历史基准，避免刷新时间挪动七天前的对照点。
+            sample = {"at": stamp, **{k: disk[k] for k in SAMPLE_KEYS}}
+            if "monitor_bytes" in disk:
+                sample["monitor_bytes"] = disk["monitor_bytes"]
             if hourly:
                 samples[:] = [s for s in samples if stamp - 30 * DAY < s["at"] < stamp]
-                sample = {"at": stamp, **{k: disk[k] for k in SAMPLE_KEYS}}
-                if "monitor_bytes" in disk:
-                    sample["monitor_bytes"] = disk["monitor_bytes"]
                 samples.append(sample)
-            trend = weekly_trend(samples)
-            failure = data["backup_failure"]
-            if backup_error:
-                if not failure or failure["message"] != backup_error:
-                    failure = {"at": stamp, "message": backup_error}
-            elif failure and (backup_verified or last_backup_at is not None and last_backup_at >= failure["at"]):
-                failure = None
-            previous_backup = (data["backup_failure"], data["last_backup_at"], data["required_bytes"])
-            data.update(backup_failure=failure, last_backup_at=last_backup_at, required_bytes=required_bytes)
-            if failure:
-                backup = alert("backup", "failed", "critical", f"新备份失败：{failure['message']}")
-            elif stamp - (last_backup_at if last_backup_at is not None else data["started_at"]) > 36 * HOUR:
-                backup = alert("backup", "overdue", "warning", "已超过 36 小时没有成功备份，请检查每日维护记录。")
-            else:
-                backup = None
-            changes = [self._set_alert("disk", disk_alert(disk, trend, last_backup_at, required_bytes), stamp),
-                       self._set_alert("backup", backup, stamp)]
+            data["latest"] = sample
+            backup_changed = False
+            if backup_check is not None:
+                previous = (data["backup_failure"], data["last_backup_at"], data["required_bytes"])
+                backup = self._backup_alert(stamp, *backup_check)
+                backup_changed = previous != (data["backup_failure"], data["last_backup_at"], data["required_bytes"])
+            current = disk_alert(disk, weekly_trend(samples, sample), data["last_backup_at"], data["required_bytes"])
+            changes = [self._set_alert("disk", current, stamp)]
+            if backup_check is not None:
+                changes.append(self._set_alert("backup", backup, stamp))
             events = [e for e in changes if e]
             if self.retry_read:
                 return events
-            if not (hourly or events or self.dirty or "storage" in data["alerts"]
-                    or previous_backup != (failure, last_backup_at, required_bytes)):
+            if not (hourly or events or self.dirty or "storage" in data["alerts"] or backup_changed):
                 return events
             # 把恢复事件和积压样本写在一起；只有写入成功才报告恢复。
             old_storage = data["alerts"].get("storage")
@@ -236,15 +258,17 @@ class CapacityMonitor:
         with self.lock:
             data = self.data
             samples = data["samples"]
+            latest = data.get("latest") or (samples[-1] if samples else None)
             daily = {}
-            if samples:
-                today = beijing_day(samples[-1]["at"])
-                for sample in reversed(samples):
+            if latest:
+                today = beijing_day(latest["at"])
+                for sample in reversed([*samples, latest]):
                     day = beijing_day(sample["at"])
                     if (today - day).days >= 7:
                         break
                     daily.setdefault(day, {k: sample[k] for k in ("at", "database_bytes", "monitor_bytes") if k in sample})
-            return {"database_history": list(reversed(daily.values())), "sampled_at": samples[-1]["at"] if samples else None, "sample_count": len(samples),
-                    "trend": weekly_trend(samples) if samples else None, "last_backup_at": data["last_backup_at"],
+            return {"database_history": list(reversed(daily.values())), "sampled_at": latest["at"] if latest else None,
+                    "sample_count": len(samples), "trend": weekly_trend(samples, latest) if latest else None,
+                    "last_backup_at": data["last_backup_at"],
                     "required_bytes": data["required_bytes"], "alerts": deepcopy(list(data["alerts"].values())),
                     "events": deepcopy(data["events"])}

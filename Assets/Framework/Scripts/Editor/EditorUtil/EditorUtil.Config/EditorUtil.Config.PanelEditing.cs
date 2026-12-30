@@ -351,8 +351,10 @@ namespace NovaFramework.Editor
                 private static SerializedProperty Field(SerializedProperty root, Panel panel, string path) =>
                     panel == Panel.Namespace && path == "Value" ? root : root.FindPropertyRelative(path);
 
-                /// <summary>定位已有面板根；SDK/Kit 不补实例，顶层按掩码只选已有唯一 Override。</summary>
-                private static SerializedProperty Locate(ConfigMasterSO master, SerializedObject so, Target target)
+                /// <summary>
+                /// 定位已有面板根；SDK/Kit 不补实例，顶层按掩码只选已有唯一 Override。
+                /// </summary>
+                internal static SerializedProperty Locate(ConfigMasterSO master, SerializedObject so, Target target)
                 {
                     Panel panel = ParsePanel(target.panel);
                     Coord coordinate = Coordinate(target);
@@ -557,6 +559,14 @@ namespace NovaFramework.Editor
                         Panel panel = ParsePanel(change.target.panel);
                         RemoveDimensionDomain(retainedBefore, panel, change.target.configType);
                         RemoveDimensionDomain(retainedAfter, panel, change.target.configType);
+                        if (panel == Panel.SDK && change.dimensions.Any(axis => axis.axis == nameof(Axis.DevelopMode) && !axis.enabled))
+                        {
+                            // 合并开发模式会将所选环境的 SDK 开关同步到两服，范围仅限本次请求的配置类型。
+                            foreach (var snapshot in new[] { retainedBefore, retainedAfter })
+                                if (snapshot["EnabledSDKs"] is JArray enabled)
+                                    foreach (var item in enabled.Where(value => (string)value == change.target.configType).ToArray())
+                                        item.Remove();
+                        }
                     }
                     if (!JToken.DeepEquals(retainedBefore, retainedAfter))
                         throw new InvalidOperationException("维度投影修改了请求外类型、面板或矩阵身份。");

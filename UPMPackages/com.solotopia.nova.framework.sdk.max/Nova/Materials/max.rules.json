@@ -1,0 +1,66 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.max",
+  "moduleId": "max",
+  "contractRevision": 1,
+  "displayName": "广告聚合-MAX",
+  "kind": "ads",
+  "platforms": [
+    "Android",
+    "iOS"
+  ],
+  "global": false,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.AdPlugin.Runtime.AdPluginConfig"
+  },
+  "fields": [
+    {
+      "key": "AppKey",
+      "label": "MAX SDK Key",
+      "description": "AppLovin MAX 后台提供的 SDK Key",
+      "type": "string",
+      "format": "text",
+      "required": true,
+      "sensitive": true,
+      "binding": {
+        "kind": "property",
+        "path": "m_AppKey"
+      }
+    },
+    {
+      "key": "AdMobAppIdAndroid",
+      "label": "Android 应用 ID（AdMob）",
+      "description": "AdMob 后台为 Android 应用分配的应用 ID",
+      "type": "string",
+      "format": "admobAppId",
+      "required": false,
+      "sensitive": false,
+      "platform": "Android",
+      "binding": {
+        "kind": "property",
+        "path": "m_AdMobAppIdAndroid"
+      }
+    },
+    {
+      "key": "AdMobAppIdIOS",
+      "label": "iOS 应用 ID（AdMob）",
+      "description": "AdMob 后台提供的完整应用 ID，格式为 ca-app-pub-…~…",
+      "type": "string",
+      "format": "admobAppId",
+      "required": false,
+      "sensitive": false,
+      "platform": "iOS",
+      "binding": {
+        "kind": "property",
+        "path": "m_AdMobAppIdIOS"
+      }
+    }
+  ],
+  "placements": [
+    "RVPlacementGroups",
+    "InterPlacementGroups",
+    "BannerPlacementIds",
+    "AppOpenPlacementGroups"
+  ]
+}

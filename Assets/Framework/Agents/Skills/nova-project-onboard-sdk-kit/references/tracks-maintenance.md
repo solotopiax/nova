@@ -8,6 +8,8 @@
 
 消费项目不手改已安装包快照。项目自有事件维护自有权威工作簿并与 source 对照；当前汇总器没有自动扫描业务任意目录的承诺，不把新工作簿放到任意目录就称已纳入汇总。需纳入正式模块时按模块现有发布/源目录责任维护，消费端工具缺口明确保留。
 
+**Codex/Agent 纠偏提示**：SDK Inspector“打开打点表”展示的是 `Library/Nova/Tracks/Tracks.generated.xlsx` 派生汇总，仅供项目组查阅，不是可直接编辑的源；框架维护的 Framework/SDK/Kit 源表和已安装包缓存也由框架维护。经核实归属项目自有的工作区源表或真实 Embedded 自有 Nova SDK/Kit 包，才可按授权和受控事务维护。遇到“往 Inspector 打开的表/用户属性说明页追加属性”类请求，先明确说明：直接改汇总会被重新生成覆盖，用户属性说明页不是受支持的九列事件页；应收集真实事件调用、属性载荷、目标平台和页签，转框架 Tracks 负责人按归属处理。项目自有九列事件页的文字修改走 `nova_table_source.py`，结构新增走 `nova_tracks_source.py`；不得绕过 `unsupported-structure`，也不得修改工具代码绕过限制。
+
 ## 现有生成接口与边界
 
 `NovaFramework.Editor.EditorUtil.TrackRegistry.Generate(projectRoot)` 是现有 Editor API。SDK Inspector 的“打开打点表”已调用它，生成 [Library/Nova/Tracks/Tracks.generated.xlsx（项目本地位置）](../../../../Docs/START_HERE.md#执行任务与清场的共同约束)；汇总读取已有登记，不解析源码、不证明后台接收，不在启动或重载时自动生成。稳定汇总通过 `nova.project.tracks.generate-registry` 的 `describe → plan → execute → verify` 调度；底层仍只调用该 C# API，不每轮临时拼执行代码。

@@ -19,17 +19,23 @@ description: Use when Nova 项目组要在实际构建 Player 前，只读检查
 
 - 目标必须与 Unity 当前 `activeBuildTarget` 一致；本 Skill 不自动切换平台。
 - Android 的 `NOVA-BUILD-013` 给出工程自有 Build Profile 的实际路径。缺失对传统打包入口是 Warning，Android 新工程首装仍须交给[入口场景操作](../nova-project-setup-entry-scene/SKILL.md)补齐后再验收。
-- 检查读取启用的 Build Settings 场景、项目 Build Support、[ProjectSettings/Nova/Globals.json（定位）](../../../Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.WorkspaceActive.md) 的精确 ConfigMaster 绑定、当前 Platform/Channel/DevelopMode 与 ConfigRuntimeSO 坐标、场景 Asset/App 渠道快照、YooAsset Settings/Collector/Package 结构，以及启用时的 HybridCLR 安装与 link.xml 路径一致性。HybridCLR 安装规则同时核对当前包版本与本地工具链版本。升级后版本不符或版本证据缺失，报告两个版本并阻断预检。
+- 检查读取启用的 Build Settings 场景、项目 Build Support、[ProjectSettings/Nova/Globals.json（定位）](../../../Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.WorkspaceActive.md) 的精确 ConfigMaster 绑定、当前 Platform/Channel/DevelopMode 与 ConfigRuntimeSO 坐标、各启用场景中 Asset/App 的渠道和开发模式快照、YooAsset Settings/Collector/Package 结构，以及启用时的 HybridCLR 安装与 link.xml 路径一致性。HybridCLR 安装规则同时核对当前包版本与本地工具链版本。升级后版本不符或版本证据缺失，报告两个版本并阻断预检。
 - 规则检查完成不等于可以构建。Action 返回 `success` 只说明只读检查执行完成；本 Skill 必须继续读取 `data.ready`、`errorCount`、`warningCount` 和逐条规则。
 - 不用旧 BuildReport、旧 APK/AAB、旧 Xcode/WebGL 工程或“上次能打”替代当前工程快照。
 - HybridCLR 按 [Docs/Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.md](../../../Docs/Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.md) 的安装验收分层报告。当前探针对禁用分支未阻断，不等于已安装或热更可用；普通 IL2CPP 构建成功也不能升级这些状态。不得为通过预检关闭开关；新项目完整环境就绪还须满足开工准备清单，构建预检不覆盖全部资源/模块实际加载。
 
 ## Action 与证据
 
+任务检查、技能可用性和工具调用要分别核实。五项钩子通过后，若本轮检查返回 `skillDiscovery`，先确认本机和当前会话均启用了本工程的构建前检查入口。任何一步未核实都先停下，说明停在哪一步。已收到建议不能证明检查执行过。
+
+若 `describe` 被当前会话的审批策略明确拒绝，返回 `partial`，说明“当前会话未获准读取检查说明，尚未运行构建前检查，能否打包仍未知”。不重复调用、不换工具绕过、不调整权限或要求重新信任钩子。仅有调用失败时保留原因未知。若已发出执行请求但未取得完整结果，先核对本次操作回执，不重复执行。
+
 1. 通过 MCP 的 `nova_project_action` 对 `nova.project.build.inspect-readiness` 执行 `describe`，只读取当前 Request Schema。
 2. 使用冻结的 target 与可选 packageName 进行 `plan`；该 Action 无领域写入，但仍需等待 Unity 处于非编译、非更新、非 Play 的稳定状态。
 3. 执行并按 Receipt `verify`，记录规则 ID、状态、消息和已脱敏证据。不得因某条 Error 看起来容易修就顺手修改项目。
 4. `data.ready=true` 且 `errorCount=0`、本次完整交付所需的 HybridCLR 基线没有缺项时，本 Skill 返回 `success`；Warning 原样保留，说明它为何不阻断。存在 Error 或必备基线缺项时返回 `blocked`，并给出最小后续 Operation；Action 无法开放、Unity 不稳定或证据不完整时返回 `partial`。
+
+仅在同时需要核对首次启动本地化时，按[本地化首启检查](../../../Docs/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md#本地化首启检查)追加 `localizationLanguage`。独立报告 `localization.ready` 和 `issues`，不改变上面的构建判断。未获得本地化报告时，该项仍待核验。
 
 输出必须明确：目标平台、当前活动平台、目标 Package、场景闭包、Config 坐标、Bundle/HybridCLR 状态、错误与警告规则，以及未执行构建的边界。若请求实际是分析已经失败的构建，转入 `nova-project-diagnose-build`；若用户已确认要构建，转入 `nova-project-build-player`。
 

@@ -31,6 +31,8 @@ Prefab 与 View 已创建后，本次明确要批量补直接引用或生成机�
 
 **布局前置**：按 [Docs/Runtime/Modules/UI/UIComponent.md](../../../Docs/Runtime/Modules/UI/UIComponent.md) 的“屏幕适配与安全区”冻结 `screenAdaptationPlan`，从项目读取方向、设计尺寸/比例、匹配策略、实际根 CanvasScaler、安全区唯一拥有者及验证范围。已有方案直接复用；新项目在授权内确定并告知合理默认，实质歧义才澄清。方案未确定不能先写布局或另加根缩放脚本。确需改 UIComponent 时复用 `nova-project-edit-settings`；方向修改按 UIComponent 文档核对宿主真实可用的 Player Settings 编辑通道。先冻结精确目标、原值/目标值与写入范围，不能隐式改全局配置或包内 Prefab。
 
+涉及布局时先按[画面与点击坐标](../../../Docs/Runtime/Modules/UI/UIComponent.md#画面与点击坐标)区分设计稿、实际根画布与局部玩法尺寸。绘制和输入使用不同矩形或原点时先解决差异，再复用布局。用边界和留白点击验证命中范围。
+
 按产品定位只设计和验证声明的横屏或竖屏；完整产品页面清单从独立启动画布的闪屏、Loading/启动弹窗开始，延伸到玩法、暂停/结算，按 UIComponent 文档逐区避让，不能整页统一缩进或只检查玩法首屏。
 
 确认现有场景和导出链能够承载 UI：活动场景中的 Nova/UIComponent、UIGroup 的存在性、项目使用的 UI Excel/Collector/导出入口。只有用户明确要求时才启动 Unity；缺少 Unity 时只交付计划，不宣称页面已创建成功。

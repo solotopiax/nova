@@ -7,12 +7,12 @@
 
 ## 安装
 
-在 **Nova → Open PlugPals → SDK** 的外网仓库选择 `com.solotopia.nova.framework.sdk.ad`。使用下列指定版本时，先确认外网仓库已显示该版本，再将它加入工程的 `Packages/manifest.json`。
+在 **Nova → Open PlugPals → SDK** 的外网仓库选择 `com.solotopia.nova.framework.sdk.ad`。本版需要 Nova Framework `0.7.38` 或更高版本。使用下列指定版本时，先确认外网仓库已显示该版本，再将它加入工程的 `Packages/manifest.json`。
 
 ```json
 {
   "dependencies": {
-    "com.solotopia.nova.framework.sdk.ad": "1.2.7"
+    "com.solotopia.nova.framework.sdk.ad": "1.2.8"
   }
 }
 ```
@@ -22,6 +22,7 @@
 ## 当前行为
 
 - MAX 和独立 AdMob 初始化成功后默认在后台预加载已配置的激励视频、插屏和开屏。业务查询就绪后可以直接播放缓存中的广告。 [全屏广告使用方式](./Nova/Doc/AdPlugin.md#启动预加载与直接展示)
+- AdDemo 在广告隐私插件初始化时自动启动授权。默认中文弹框随隐私包提供，可配置自定义 Resources 预制体路径。两者在编辑器首次可见时共用一条存档，再次 Play 或重启 Unity 会跳过。重看的操作见导入示例 README 的「编辑器首次预览与重看」。两份协议的网址在「SDK 配置 → 广告隐私授权」填写。手机上的 MAX 和独立 AdMob 共用一次授权流程。UMP 明确失败时跳过 ATT，等适用的业务页确认后尝试启动广告。iOS 恢复前台时补请求 ATT 不会再次初始化渠道。[初始化时序](Nova/Doc/AdPlugin.md#8-初始化时序) · [配置与示例文档定位](#跨包文档定位)
 - AdDemo 登录后的「广告调试器」可独立打开 Google Ad Inspector 或 MAX Mediation Debugger。项目也可通过 `TryOpenChannelDebugger` 在真机上打开已初始化的渠道调试器。[指定渠道调用](Nova/Doc/AdPlugin.md#显式选择广告渠道)
 - Banner 由页面按需请求。调用 `await Nova.SDK.Get<AdPlugin>().RequestBannerAsync(ct: ct)` 后，MAX 或 AdMob 在加载成功时自动显示一个 Banner。加载期间可隐藏并保留缓存，也可销毁后重新请求。只加载可传 `autoShow: false`。 [调用示例](./Nova/Doc/AdPlugin.md#一次请求并显示-banner)
 - Banner 首次显示重新选择当前就绪渠道，后台重试或取消等待后加载成功仍可显示。显示后固定实例归属，Hide 保留、Destroy 清除；具体类 `AdPlugin.TryShowBanner()` 可查询是否发出调用，无广告或显示失败记录 Warning，不代表曝光。详见 [Banner 控制](./Nova/Doc/AdPlugin.md)。
@@ -38,7 +39,8 @@
 - 基类渠道的加载、展示、关闭和收益等业务事件统一回到 Unity 主线程；组状态、批次结算与 SDK Load / Ready / Show 统一主线程，纯收益打点保留 SDK 原线程即时上报。
 - 读取广告国家码时，提供 `TryGetCountryCode` 扩展方法的 Framework 可直接读取本次运行已发布的值。需要等待渠道出值时使用 `IAdPlugin.GetCountryCodeAsync(...)`，默认最多等 5 秒。详见 [广告国家码用法](Nova/Doc/IAdPlugin.md#即时读取广告国家码)。
 - `IAdPlugin.IsUserConsentSet()` 与 `HasUserConsent()` 提供广告隐私授权查询；必须组合判断，以区分“尚未设置”和“明确拒绝”。
-- `IAdPlugin.WaitForPrivacyFlowAsync` 供启动页等待各渠道的隐私流程。MAX 处理自己的隐私等待，独立 AdMob 当前不发起 UMP，继承基类的立即完成行为。授权和广告就绪分别查询。
+- `IAdPlugin.WaitForPrivacyFlowAsync` 等待首轮隐私流程结束。启用 Nova 广告隐私时，聚合层按本次隐私插件给出的广告许可启动渠道。使用 MAX 原厂流程时，等待由已登记渠道处理。广告是否加载完成通过对应广告位的就绪接口查询。
+- AdDemo 在 UMP 要求时显示「隐私选项」，登录前后都可重复点击。美国州级消息从此入口打开。玩家无需先点击该按钮才能初始化广告。测试方法见导入示例 README 的「美国州级消息与隐私选项」。
 
 聚合插件初始化完成表示渠道列表与事件桥接已创建。`Events.InitResult` 转发单个渠道的初始化结果，展示前用 `IsReady` 确认可播状态。
 
@@ -74,7 +76,8 @@ MAX的RVPlacementGroups、InterPlacementGroups、AppOpenPlacementGroups保持字
 | 包名 | 包内文档入口 | 本文引用的包内位置 |
 |---|---|---|
 | `com.solotopia.nova.framework` | `Docs/INDEX.md` | `Docs/Editor/Windows/PlugPalsWindow.md`<br>`Docs/Runtime/Modules/Network/NetService.md`<br>`Docs/Runtime/Modules/SDK/Definitions/Data.md`<br>`Docs/Runtime/Modules/SDK/Definitions/ISDKPlugin.md`<br>`Docs/Runtime/Modules/SDK/Definitions/ISDKPluginConfig.md`<br>`Docs/Runtime/Modules/SDK/Events/ObservableEvent.md`<br>`Scripts/Runtime/Modules/SDK/Plugins/Ad/IAdPlugin.cs`<br>`Scripts/Runtime/Modules/SDK/Plugins/Ad/IBannerControl.cs` |
-| `com.solotopia.nova.framework.sdk.ad` | `Nova/Doc/INDEX.md` | `Sample AdDemo / README.md#先登录再操作广告` |
+| `com.solotopia.nova.framework.sdk.ad` | `Nova/Doc/INDEX.md` | `Sample AdDemo / README.md#加载时自动处理广告隐私授权`<br>`Sample AdDemo / README.md#编辑器首次预览与重看` |
+| `com.solotopia.nova.framework.sdk.ad.privacy` | `Nova/Doc/INDEX.md` | `Nova/Doc/AdRequestEligibility.md` |
 | `com.solotopia.nova.framework.sdk.admob` | `Nova/Doc/INDEX.md` | `Nova/Doc/AdMobAdPlugin.md`<br>`README.md` |
 | `com.solotopia.nova.framework.sdk.max` | `Nova/Doc/INDEX.md` | `Nova/Doc/MaxAdPlugin.md`<br>`Nova/Doc/MaxAdPlugin.md#本地调用与回调日志`<br>`Nova/Scripts/Runtime/MaxAdPlugin.RV.cs`<br>`README.md` |
 

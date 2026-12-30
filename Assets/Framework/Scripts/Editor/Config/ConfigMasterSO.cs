@@ -40,7 +40,7 @@ namespace NovaFramework.Editor
         public string Namespace;
 
         /// <summary>
-        /// 启用的 SDK Plugin 类型全名列表；与左树勾选状态对应。
+        /// 至少一个开发模式启用的 SDK Plugin 类型全名。各服生效状态通过 IsSDKEnabled 查询。
         /// </summary>
         public List<string> EnabledSDKs = new();
 
@@ -196,16 +196,76 @@ namespace NovaFramework.Editor
         /// </summary>
         /// <param name="typeName">SDK Plugin 配置类型全名，与 EnabledSDKs 元素同口径。</param>
         /// <returns>对应类型的 PanelDimensionMask 实例，永不为 null。</returns>
-        public PanelDimensionMask GetSDKMask(string typeName)
+        public PanelDimensionMask GetSDKMask(string typeName) => GetOrCreateSDKMaskEntry(typeName).Mask;
+
+        /// <summary>
+        /// 取得指定 SDK 的面板维度和分服启用设置。
+        /// </summary>
+        private TypedDimensionMask GetOrCreateSDKMaskEntry(string typeName)
         {
-            for (int i = 0; i < SDKMasks.Count; i++)
-            {
-                if (SDKMasks[i].TypeName == typeName)
-                    return SDKMasks[i].Mask;
-            }
-            var entry = new TypedDimensionMask { TypeName = typeName };
+            SDKMasks ??= new List<TypedDimensionMask>();
+            var entry = SDKMasks.Find(item => item?.TypeName == typeName);
+            if (entry != null) return entry;
+            entry = new TypedDimensionMask { TypeName = typeName };
             SDKMasks.Add(entry);
-            return entry.Mask;
+            return entry;
+        }
+
+        /// <summary>
+        /// 读取当前开发模式下的 SDK 启用状态。已有全局名单在没有分服设置时适用于所有环境。
+        /// </summary>
+        public bool IsSDKEnabled(string typeName, DevelopMode mode)
+        {
+            if (EnabledSDKs?.Contains(typeName) != true) return false;
+            var entry = SDKMasks?.Find(item => item?.TypeName == typeName);
+            return entry?.Mask?.ByDevelopMode != true || entry.DisabledSDKModes?.Contains(mode) != true;
+        }
+
+        /// <summary>
+        /// 获取供指定开发模式的校验和导出使用的启用名单，保持全局名单的顺序。
+        /// </summary>
+        internal List<string> GetEnabledSDKs(DevelopMode mode) =>
+            EnabledSDKs?.FindAll(typeName => IsSDKEnabled(typeName, mode)) ?? new List<string>();
+
+        /// <summary>
+        /// 单独设置一个开发模式的启用状态。两服设置分开时同时启用该面板的开发模式维度。
+        /// </summary>
+        public void SetSDKEnabled(string typeName, DevelopMode mode, bool enabled)
+        {
+            if (!Enum.IsDefined(typeof(DevelopMode), mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+            if (IsSDKEnabled(typeName, mode) == enabled) return;
+            var disabled = new List<DevelopMode>();
+            bool anyEnabled = false;
+            foreach (DevelopMode candidate in Enum.GetValues(typeof(DevelopMode)))
+            {
+                if (candidate == mode ? enabled : IsSDKEnabled(typeName, candidate)) anyEnabled = true;
+                else disabled.Add(candidate);
+            }
+            SetSDKEnabledGlobally(typeName, anyEnabled);
+            if (!anyEnabled || disabled.Count == 0) return;
+            var entry = GetOrCreateSDKMaskEntry(typeName);
+            entry.Mask ??= new PanelDimensionMask();
+            entry.Mask.ByDevelopMode = true;
+            entry.DisabledSDKModes = disabled;
+        }
+
+        /// <summary>
+        /// 统一各服的启用状态并保留面板字段维度以及已填写的 SDK 配置。
+        /// </summary>
+        public void SetSDKEnabledGlobally(string typeName, bool enabled)
+        {
+            var entry = SDKMasks?.Find(item => item?.TypeName == typeName);
+            entry?.DisabledSDKModes?.Clear();
+            if (!enabled)
+            {
+                EnabledSDKs?.RemoveAll(item => item == typeName);
+                return;
+            }
+            EnabledSDKs ??= new List<string>();
+            int first = EnabledSDKs.IndexOf(typeName);
+            if (first < 0) EnabledSDKs.Add(typeName);
+            else for (int i = EnabledSDKs.Count - 1; i > first; i--)
+                if (EnabledSDKs[i] == typeName) EnabledSDKs.RemoveAt(i);
         }
 
         /// <summary>

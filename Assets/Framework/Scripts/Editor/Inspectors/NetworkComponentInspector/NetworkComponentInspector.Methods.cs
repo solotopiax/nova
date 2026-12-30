@@ -64,7 +64,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 绘制域名表（HostKey）导出区域：模板提示、表格目录、文件树、全局导出按钮。
+        /// 绘制域名表导出区域，提示区域匹配、备用地址顺序及通用行的兼容用途。
         /// </summary>
         private void DrawHostKeyExport()
         {
@@ -87,6 +87,11 @@ namespace NovaFramework.Editor
             EditorUtil.Draw.IncreaseIndentLevel();
             string dirPath = m_HostKeySourceDirPath.stringValue;
             DrawTemplatePathHintReadOnly(c_HostKeyTemplateFileName, "模板文件位置：", dirPath, 102);
+            EditorUtil.Draw.HelpBox(MessageType.Info, new[]
+            {
+                "区域类型必填。保留 Default 通用行供旧版和未匹配的国家使用。同名专用行可填 RU 或 RU, KZ。",
+                "多个国家码或备用地址用英文逗号分隔，逗号后可加空格。命中专用行后，只按该行顺序尝试主备地址。"
+            });
 
             DrawSourceDirRow(m_HostKeySourceDirPath, "表格目录位置：", "选择域名表目录位置");
             if (!string.IsNullOrEmpty(dirPath) && Util.SysIO.Directory.Exists(dirPath))

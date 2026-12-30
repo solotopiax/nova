@@ -5,6 +5,8 @@
 
 同步命令在调用线程收集标准输出和错误输出，进程与输出共用等待时限。流式命令通过后台回调逐行交付。
 
+内部的 `RunProjectGit` 将工作目录固定到指定工程。PlugPals 通过 `ReadExactGitUserName` 读取 `git config --null --get user.name`，保留名称内的空格和大小写，只移除输出终止符及进程工具附加的换行。查询失败或超时不开放候选版。
+
 ---
 
 ## §2 文件表

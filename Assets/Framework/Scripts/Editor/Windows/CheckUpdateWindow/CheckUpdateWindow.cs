@@ -24,7 +24,22 @@ namespace NovaFramework.Editor
         /// </summary>
         private void OnEnable()
         {
+            s_Instance = this;
             m_SkipDay = default;
+            EditorApplication.focusChanged += OnEditorFocusChanged;
+        }
+
+        /// <summary>从编辑器外切回时，已展示的候选版本也要复核，不要求手动关闭旧窗口。</summary>
+        private void OnEditorFocusChanged(bool focused)
+        {
+            if (focused) OnFocus();
+        }
+
+        /// <summary>候选目标或本地候选版本号在复核期间暂不绘制，普通列表不触发 Git 查询。</summary>
+        private void OnFocus()
+        {
+            if (!m_IsChecking && EditorUtil.CheckUpdate.ContainsReleaseCandidates(m_Items))
+                StartCheckAsync(m_ExternalItems, m_InternalItems, recheck: true);
         }
 
         /// <summary>
@@ -32,6 +47,9 @@ namespace NovaFramework.Editor
         /// </summary>
         private void OnDisable()
         {
+            EditorApplication.focusChanged -= OnEditorFocusChanged;
+            m_CheckRevision++;
+            m_IsChecking = false;
             if (m_SkipDay != default && (m_ExternalItems?.Count > 0 || m_InternalItems?.Count > 0))
             {
                 EditorUtil.CheckUpdate.MarkSkip(m_ExternalItems, m_InternalItems, m_SkipDay);
@@ -100,7 +118,7 @@ namespace NovaFramework.Editor
         /// </summary>
         private void OnDestroy()
         {
-            s_Instance = null;
+            if (s_Instance == this) s_Instance = null;
         }
     }
 }

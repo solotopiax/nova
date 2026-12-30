@@ -35,6 +35,42 @@ def run_lookup(script, *arguments, text=True, cwd=None):
 class StudioLookupTests(unittest.TestCase):
     """查询结果需要能从真实行复查，重名、空输入和资料损坏各有相应结果。"""
 
+    def test_requested_deliverable_distinguishes_ui_testing_and_production_decisions(self):
+        """用玩家和团队的说法区分评审、设计、交接、打磨及本轮实际要做的判断。"""
+        agents = LOOKUP.parents[3]
+        suggest = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text, expected in (
+                ("背包截图上的箭头像装饰，要怎么核对哪里不明显？", "ux-review"),
+                ("要做个宠物换装弹层，梳理一下点进来、换完到退回，每屏该怎么走？", "ux-design"),
+                ("美术程序都在，组队页面要怎么交接？", "team-ui"),
+                ("锤子砸中木箱像没打到，怎样让这一下更有分量？", "team-polish"),
+                ("找两位不玩游戏的朋友试一局，我在旁边记哪些事，怎样不引导他们？", "playtest-report"),
+                ("只有两位程序和一位美术，三周后要交付战斗演示，这个量敢接吗？", "estimate"),
+                ("下周的活儿已经估完，麻烦分给每个人，上午和下午分开列。", "sprint-plan"),
+                ("这套账号用例整批跑时会挂，分开跑又全过，查查原因。", "test-flakiness"),
+                ("每个版本哪些关键路径必验？帮我挑三条。", "regression-suite"),
+                ("支线哪些能触发，哪些只在编辑器里有？核对一下。", "content-audit"),
+                ("这几份散图是不是打了两次，能省多少？", "asset-audit"),
+                ("把这批预制体过一遍，帮我列出哪些材质丢了。", "asset-audit"),
+                ("这局奖励代币，想让普通人第三局刚够解锁弓，门槛怎么配？", "balance-check")):
+            with self.subTest(text=text):
+                self.assertEqual([expected], [name for _, name in suggest(agents, text)][:1])
+
+    def test_existing_artifacts_do_not_create_a_new_decision(self):
+        """单纯查找、脱敏、排序和照做跳过制作。另提的新任务仍要保留。"""
+        agents = LOOKUP.parents[3]
+        suggest = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text in ("下周任务排期已经确认，帮我把表里负责人的名字按拼音排序。",
+                     "美术和客户端交接了，麻烦把这行备注改成明天。",
+                     "把这批玩家反馈的手机号打个码。",
+                     "这组自动化测试再跑一次，把结果贴过来。",
+                     "支线的开场对白在哪个文件里？",
+                     "把领奖时的震动从 0.4 秒改成 0.2 秒。",
+                     "美术这周说能接吗？把邮件里的这句话翻译成英文。"):
+            self.assertEqual([], suggest(agents, text), text)
+        both = "把测试用例按名字排序。然后帮我挑出每版必测的关键路径。"
+        self.assertEqual(["regression-suite"], [name for _, name in suggest(agents, both)])
+
     def test_goal_driven_tuning_is_distinct_from_arithmetic_and_literal_edits(self):
         """同一份数字可以是调参、查值、编辑或普通算术。其他目标仍需独立判断。"""
         agents = LOOKUP.parents[3]
@@ -229,6 +265,46 @@ class StudioLookupTests(unittest.TestCase):
         self.assertNotIn("--menu", direct)
         self.assertNotIn(labels["qa-testing"], direct)
 
+    def test_check_precedes_menu_and_selection_for_consumers(self):
+        """消费端应能在第一条命令就检查授权，不能先执行查阅或选用。"""
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for methods in ([], [("nova-project-game-design-balance", "balance-check")]):
+            hint = api["studio_guidance"](agents.parent, methods, [skill for skill, _ in methods],
+                                          "c" * 32, prompt="还要几天能把页面做完？", local_only=True)
+            self.assertEqual(hint.count("--task-start"), 1)
+            self.assertIn('nova_hook_review.py" --project . --task-start', hint)
+            self.assertLess(hint.index("--task-start"), hint.index("--menu"))
+            self.assertLess(hint.index("--menu"), hint.index("--select"))
+            self.assertIn("未通过就暂停", hint)
+            first, selection = [line for line in hint.splitlines() if ' -B "' in line]
+            self.assertIn("--task-start --menu", first)
+            self.assertTrue(first.endswith("--with-basics"))
+            self.assertNotIn("--turn", first)
+            self.assertNotIn("--select", first)
+            self.assertIn("find-studio.py", selection)
+            self.assertIn("--local-only --with-skill --select --turn", selection)
+
+    def test_old_review_tool_keeps_separate_menu_after_check(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory).resolve()
+            tool = package / "Agents/Tools/nova_hook_review.py"
+            tool.parent.mkdir(parents=True)
+            tool.write_text('mode.add_argument("--task-start", action="store_true")')
+            copy = package / LOOKUP.relative_to(agents.parent)
+            copy.parent.mkdir(parents=True)
+            shutil.copyfile(LOOKUP, copy)
+            intents = package / "Agents" / api["STUDIO_INTENTS"]
+            intents.parent.mkdir(parents=True)
+            shutil.copyfile(agents / api["STUDIO_INTENTS"], intents)
+            hint = api["studio_guidance"](package, [], [], "d" * 32, prompt="帮我写一份测试计划")
+            first, menu, selection = [line for line in hint.splitlines() if ' -B "' in line]
+            self.assertTrue(first.endswith("--task-start"))
+            self.assertTrue(menu.endswith('--menu --with-basics'))
+            self.assertIn("--select --turn", selection)
+
     def test_comparison_uses_verified_purposes_without_adding_a_selection_or_target(self):
         """同一份材料允许两种判断。只提供对照，不替会话决定、写入或登记。"""
         agents = LOOKUP.parents[3]
@@ -291,6 +367,52 @@ class StudioLookupTests(unittest.TestCase):
             ref.write_text(json.dumps(rules), encoding="utf-8")
             self.assertNotIn("用途对照", display())
 
+    def test_second_goal_keeps_the_full_menu_even_if_only_one_has_a_candidate(self):
+        """另一个目标不一定命中词表，不能因此只展示第一项的制作方向。"""
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for first in ("这批模型的三角面有没有超出预算", "每局消耗2点，体力6点，最多能打几局"):
+            for join in ("？另外", "，另外"):
+                text = first + join + "给新手想一个被击退时能看清朝向的表现。"
+                methods = api["studio_candidates"](agents, text)
+                self.assertEqual(len(methods), 1)
+                hint = api["studio_guidance"](agents.parent, methods, [methods[0][0]], "a"*32, prompt=text)
+                self.assertIn("--menu --with-basics", hint)
+                self.assertIn("<正式原名> --kind workflows", hint)
+                self.assertIn(methods[0][1] + "（", hint)
+
+    def test_existing_entry_is_not_evidence_of_acceptance_or_a_request_to_plan(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text in ("看看发版前那套用例里有没有覆盖交易行撤单。", "查下之前的验收清单里有没有离线补偿。",
+                     "看看工单里有没有这条缺陷。"):
+            with self.subTest(text=text):
+                self.assertFalse(api["studio_candidates"](agents, text))
+                self.assertFalse(api["studio_guidance"](agents.parent, [], [], "a" * 32, prompt=text))
+        for text, wanted in (
+                ("看看用例里有没有证据能证明断网下单不会重复扣款。", "test-evidence-review"),
+                ("看看这批用例里有没有覆盖断线。再从已有用例里挑出每版要重跑的项目。", "regression-suite"),
+                ("看看这批用例里有没有覆盖断线，证据够不够确认修好了？", "test-evidence-review")):
+            with self.subTest(text=text):
+                self.assertIn(wanted, [name for _, name in api["studio_candidates"](agents, text)])
+
+    def test_interaction_goal_and_sorting_key_win_over_background(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text, expected in (
+                ("这会儿甩鞭子收手拖了半拍，帮我把挥刀后的停顿改得顺手点。", "team-polish"),
+                ("玩家第一次操作时哪一步容易把还要用的牌当成废牌？", "ux-review"),
+                ("查下资源包里哪些贴图没用。", "asset-audit"),
+                ("把设备的测试结果按创建时间排好，另外查查同一用例为什么时好时坏。", "test-flakiness"),
+                ("这次的任务想按截止日期排好，这周一个人怎么安排才做得完？", "sprint-plan")):
+            with self.subTest(text=text):
+                self.assertEqual(api["studio_candidates"](agents, text)[0][1], expected)
+        self.assertNotIn("asset-audit", [m for _, m in api["studio_candidates"](agents, "看看背包里有哪些装备没用上。")])
+        for text in ("把工单按日期排好，复现步骤照旧。", "把断网重连的自动测试结果按运行时间排好，失败的标红。"):
+            with self.subTest(text=text):
+                self.assertFalse(api["studio_candidates"](agents, text))
+                self.assertFalse(api["studio_guidance"](agents.parent, [], [], "f" * 32, prompt=text))
+
     def test_short_menu_does_not_select_or_include_explicit_only_methods(self):
         """无法靠措辞定位时，按目的选，避免把用途速查当成批量查阅。"""
         result = run_lookup(LOOKUP, "--menu")
@@ -341,6 +463,8 @@ class StudioLookupTests(unittest.TestCase):
         text = out.getvalue()
         self.assertTrue(text.startswith("## 日常研发的共同入口\n"))
         self.assertIn("### 日常研发的最小原则\n", text)
+        self.assertIn("即使没有候选", text)
+        self.assertIn("候选只说中了背景", text)
         self.assertTrue(text.endswith(plain))
         self.assertNotIn("本次选用【", text)
         self.assertEqual(2, run_lookup(LOOKUP, "qa-plan", "--kind", "workflows", "--select", "--with-basics").returncode)
@@ -732,6 +856,213 @@ class StudioLookupTests(unittest.TestCase):
                 self.assertIsNone(rank(clauses, choices, {"outcomes": rows}))
         self.assertIsNone(rank(["任务单怎么用", "现在能不能开工"], choices, {"outcomes": [rule]}))
 
+    def test_decision_needs_a_live_question_and_two_independent_facts(self):
+        """可以先问再给材料。转述、词语重叠和多个不同的判断都不替用户作选择。"""
+        api = runpy.run_path(str(LOOKUP.parents[3] / "Tools/nova_issues_agent.py"))
+        choices = {name: ("entry", [["可用"]]) for name in ("estimate", "sprint-plan", "hotfix")}
+        rule = ["estimate", "联调", "工作日", "够不够"]
+
+        def choose(clauses, *rows):
+            return api["_studio_outcome"](clauses, choices, {"decisions": list(rows)}, decision=True)
+
+        question, context = "给两个人够不够", "联调只有三个工作日"
+        self.assertEqual(choose([question, context], rule), "estimate")
+        self.assertEqual(choose([context, question], rule), "estimate")
+        self.assertIsNone(choose(["同事说联调三个工作日够不够", "谁来做"], rule))
+        self.assertIsNone(choose([question], ["estimate", "两个人", "够", "够不够"]))
+        self.assertIsNone(choose([question, context], rule, ["sprint-plan", *rule[1:]]))
+        self.assertIsNone(choose([question, context], ["hotfix", *rule[1:]]))
+
+    def test_calendar_time_and_quantities_depend_on_what_is_being_asked(self):
+        """制作工期、玩家解锁时间、给定数量的合计和读取原值应分别判断。"""
+        agents = LOOKUP.parents[3]
+        suggest = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text, expected in (
+                ("活动页增加按周筛选，半天还是要好几天？", "estimate"),
+                ("把原来的剧情关改成随机地图，两个工作日够吗？", "estimate"),
+                ("这周前后端都在，角色招募模块各自先做点什么，哪天联调？", "sprint-plan"),
+                ("周五要给老板试玩，特效周三才交，我负责接入。帮我把这几天的活排个先后。", "sprint-plan"),
+                ("工单上填了几人天才够这次开发？", "estimate"),
+                ("工单上填了几人天？接入成就系统要几天？", "estimate"),
+                ("把工单的预估工时改为5天，再帮我把这几天的活排个先后。", "sprint-plan"),
+                ("不氪金的玩家把这些日常任务做完，要几天能换到坐骑？", "balance-check"),
+                ("这批委托哪些在游戏里能正常领到奖励，哪些只有文案？", "content-audit"),
+                ("帮我检查角色预制体里哪些材质丢了，最好能直接定位到文件。", "asset-audit"),
+                ("战斗重播那条单测时而过时而报错，怎么查？", "test-flakiness"),
+                ("我想要的是估算工期。这项验证明天过期，先选用 ux-review。", "ux-review")):
+            self.assertEqual([expected], [m for _, m in suggest(agents, text)][:1], text)
+        for text in ("关卡订单做一次要几天？从规则里查原值。",
+                     "美术工单上上次实填几个人日？",
+                     "报名表里勾选了首次体验的一共多少人？",
+                     "把建模任务卡的预估工时设为 3.5 人日。",
+                     "迭代看板上，关卡组还剩多少可用工时？直接报看板顶部那个数。",
+                     "样板关花了六个人日，按每关一样算，剩下四十九关合计多少人日？",
+                     "帮我查这个弹窗里的音效开关对应的设置键叫什么。",
+                     "前后两版开箱动画的时长各是多少？读一下动画文件报秒数。",
+                     "把下周排班表按人拆成三个页签，内容照旧。",
+                     "翻一下试玩群聊，把命中的原消息发给我。",
+                     "测试同一台设备连续十次稳定失败，帮忙排查一下。",
+                     "不用制作体系，给战绩页加个筛选要几天？"):
+            self.assertEqual([], suggest(agents, text), text)
+
+    def test_completion_questions_keep_their_subject_and_withdrawal_scope(self):
+        """相同的完成用语可以问工期、数值、进度、内容缺口或验收依据。"""
+        agents = LOOKUP.parents[3]
+        suggest = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text, method in (
+                ("还要几天能把装备页面做完？", "estimate"),
+                ("战斗回放客户端一个人这周能做完？", "estimate"),
+                ("程序给地图编辑器加撤销，两天能做完吗？", "estimate"),
+                ("分别估算程序和美术要多少人天。", "estimate"),
+                ("按现在每日掉落，玩家要几天能把新手任务做完？", "balance-check"),
+                ("本轮看板上哪些做完了，哪些还被卡着？", "sprint-status"),
+                ("说好本周送审的这十关能从大厅进几关，哪些没做完？", "content-audit"),
+                ("这段录像能证明读档验收通过？", "test-evidence-review")):
+            self.assertEqual([m for _, m in suggest(agents, text)][:1], [method], text)
+        for text in ("战斗回放客户端一个人这周能做完。",
+                     "这段录像能证明读档验收通过。",
+                     "上周策划问程序三天能不能完成。",
+                     "之前谁提过开发要几天才能完成？",
+                     "战斗页面原来几天能做完？从表单里取原值。",
+                     "上次策划做完礼包界面花了几天？",
+                     "把验收单里的通过和没通过拆成两列。",
+                     "截图里通过两个字能不能挪到中间？",
+                     "你别估工时，我说过不用算。",
+                     "请用 /estimate。这个撤回。"):
+            self.assertEqual([], suggest(agents, text), text)
+        text = "请用 /sprint-plan。战斗页面还要几天能做完？这个撤回。"
+        self.assertEqual([m for _, m in suggest(agents, text)], ["sprint-plan"])
+
+    def test_inverse_game_targets_remain_visible_even_with_all_inputs_supplied(self):
+        """达标要几次和资源够用几次都需要边界判断，已定次数的合计与读原值直接处理。"""
+        agents = LOOKUP.parents[3]
+        choose = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text in ("体力有18点，跑一次要5点，一口气能跑几次？",
+                     "每天限买两次，买到7个道具最快是哪天？",
+                     "每局得11颗星星，至少几局才能够换85颗的皮肤？",
+                     "表上写的每天限买两次，买到7个道具最快是哪天？"):
+            self.assertEqual([m for _, m in choose(agents, text)][:1], ["balance-check"], text)
+        for text in ("体力有18点，跑三次每次5点，还剩多少点？",
+                     "玩家入场券消耗表里，第一行写的最多能进几次？",
+                     "每局得11颗星星，打满八局一共有几颗？"):
+            self.assertEqual(choose(agents, text), [], text)
+        menu = run_lookup(LOOKUP, "--menu", "design-balance", "--with-basics")
+        self.assertEqual(menu.returncode, 0)
+        self.assertIn("反推玩家达标要多久", menu.stdout)
+        self.assertIn("最多能玩几次", menu.stdout)
+        self.assertIn("只算合计或余额", menu.stdout)
+
+    def test_game_limits_and_delivery_questions_use_the_requested_result(self):
+        """约束分散在多句中，按玩家的达标条件或团队需要的判断选择方法。"""
+        agents = LOOKUP.parents[3]
+        choose = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
+        for text, expected in (
+                ("开局有17点体力，出海一次花6点，每次结束返2点，新手还能出海几趟？", "balance-check"),
+                ("厨房新手送50，四单赚140，开锅前强制花25，售价180，玩家买得起吗？", "balance-check"),
+                ("城镇系统能分解材料，也能把材料合成卖回商店，来回做会不会无限赚钱？", "balance-check"),
+                ("按玩家跑商每小时的收益，哪条路线更高，差多少？", "balance-check"),
+                ("按玩家前五关的反应时间和扣时核对一下，容错从哪关开始骤降？", "balance-check"),
+                ("角色换武器后偶尔卡住，给一个程序留多久能从查原因做到修好并通过回归？", "estimate"),
+                ("明天更新，策划和程序两个人，帮我排下各自的活和碰头顺序。", "sprint-plan"),
+                ("前面要把海报贴到墙上，帮我排一下这几天两个程序各干什么。", "sprint-plan"),
+                ("这轮任务板上的活，哪些已经收掉，哪些可能拖住封包？", "sprint-status"),
+                ("本周程序的几张卡从周一到今天，哪些一直没动？", "sprint-status"),
+                ("已答应十二关，试玩版去掉重复的还剩几关能打？", "content-audit"),
+                ("这段回放够看出小怪全程没掉仇恨吗？", "test-evidence-review"),
+                ("这周结束前得做一组联机回归测试用例，昨天的报告我已经签过字了。", "regression-suite")):
+            with self.subTest(text=text):
+                self.assertEqual([m for _, m in choose(agents, text)][:1], [expected])
+
+    def test_clerical_work_and_announcements_skip_the_menu_without_losing_a_new_goal(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text in ("工单上补了动画2小时、联调3小时，帮我算合计。",
+                     "周赛每把给20分，打了3把账上共多少分？",
+                     "这张工时单上“大厅 6h”改成“大厅 4h”，其他行留着。",
+                     "用例都过了，录屏也已经传给美术，你知道就行。",
+                     "办公室买了9张咖啡券，一次用3张。还能买几杯？",
+                     "查下当前开局倒计时配了多少秒。",
+                     "这轮的任务清单按负责人排一下，状态别动。"):
+            with self.subTest(text=text):
+                self.assertFalse(api["studio_candidates"](agents, text))
+                self.assertFalse(api["studio_guidance"](agents.parent, [], [], None, prompt=text))
+        request = "用例都过了，录屏也已经传给美术。现有录屏和截图能说明验收通过吗？"
+        self.assertEqual(api["studio_candidates"](agents, request)[0][1], "test-evidence-review")
+
+    def test_record_transforms_skip_studio_but_new_deliverables_still_match(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text in ("把上周登记的原值复制到月报里。",
+                     "把过场对白按说话人拆成多个文本文件，不改内容。",
+                     "从对话记录里找出三次问排期的时间戳。"):
+            with self.subTest(text=text):
+                self.assertFalse(api["studio_candidates"](agents, text))
+                self.assertFalse(api["studio_guidance"](agents.parent, [], [], None, prompt=text))
+        for text, expected in (
+                ("把既有对话按角色拆成文本文件。另帮我写一份测试计划。", "qa-plan"),
+                ("触控时玩家怎么退出和怎么选，给我画一份操作流程图。", "ux-design"),
+                ("按钮各状态跟画师核完，把整页接进游戏，让我在手机上点一遍。", "team-ui"),
+                ("这个功能只有两小时能测，列出操作步骤和每一步的预期。", "qa-plan")):
+            with self.subTest(text=text):
+                self.assertEqual(api["studio_candidates"](agents, text)[0][1], expected)
+
+    def test_single_confirmed_result_reduces_menu_but_keeps_ambiguous_requests_open(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        text = "每局消耗2点，体力6点，最多能打几局？"
+        methods = api["studio_candidates"](agents, text)
+        skill = "nova-project-game-design-balance"
+        hint = api["studio_guidance"](agents.parent, methods, [skill], "a" * 32, prompt=text, local_only=True)
+        self.assertIn("--menu design-balance --with-basics", hint)
+        self.assertIn("换方向时仅用 --menu", hint)
+        self.assertEqual(hint.count("--select"), 1)
+        self.assertLess(hint.index("--task-start"), hint.index("--menu"))
+        body = run_lookup(LOOKUP, "--menu", "design-balance", "--with-basics")
+        self.assertEqual(body.returncode, 0, body.stderr)
+        self.assertIn("balance-check  ", body.stdout)
+        self.assertNotIn("[nova-project-game-qa-testing]", body.stdout)
+        for prompt, targets in ((text, [skill, "nova-project-game-qa-testing"]),
+                                (text + "另外出一份测试计划。", [skill]),
+                                ("还要几天能把页面做完？", [skill])):
+            full = api["studio_guidance"](agents.parent, methods, targets, "b" * 32, prompt=prompt)
+            self.assertIn("--menu --with-basics", full)
+
+    def test_prefill_ignores_an_unconfirmed_background_match_but_keeps_explicit_choice(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text, group, candidate, expected in (
+                ("项目里有曲库。哪些只有音频，哪些能在游戏里使用？",
+                 "art-audio-content", "team-audio", "<正式原名>"),
+                ("按键位置定好了，看看玩家是否知道从哪里进入。",
+                 "playtest-ux", "playtest-report", "<正式原名>"),
+                ("这次用例没过。帮我把这次的日志打包。",
+                 "qa-testing", "qa-plan", "<正式原名>"),
+                ("请用 /estimate。材料是上周的工时表。",
+                 "sprint-planning", "estimate", "estimate"),
+                ("开局有17点体力。出海一次花6点，每次结束返2点，新手还能出海几趟？",
+                 "design-balance", "balance-check", "balance-check")):
+            with self.subTest(text=text):
+                skill = "nova-project-game-" + group
+                hint = api["studio_guidance"](agents.parent, [(skill, candidate)], [skill],
+                                              "a" * 32, prompt=text, local_only=True)
+                self.assertIn(expected + " --kind workflows --local-only", hint)
+
+    def test_transferring_results_does_not_start_a_review_or_discard_a_fresh_request(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text in ("用例在构建机重试后过了，帮我把两次的任务编号填到工单里。",
+                     "这条检查在同一台机器上跑了十遍，有时提示少一张牌。帮我把提示少牌的那几次日志打包。",
+                     "面板的布局和脚本工时都核过了，把这两个数填进排期表。",
+                     "把三份试玩笔记和附件按姓名配对。"):
+            with self.subTest(text=text):
+                self.assertFalse(api["studio_candidates"](agents, text))
+        for text, expected in (
+                ("把这份日志打包。另外查查用例为什么单独跑能过，整套跑偶尔会失败。", "test-flakiness"),
+                ("把工时填到排期表，另外帮我给两个人排一下这周的任务顺序。", "sprint-plan"),
+                ("我现在必须手工点完才能验证这一关，帮我搭个能一键跑的自动检查。", "test-setup")):
+            with self.subTest(text=text):
+                self.assertIn(expected, [m for _, m in api["studio_candidates"](agents, text)])
+
     def test_outcome_routes_keep_separate_goals_and_skip_clerical_actions(self):
         agents = LOOKUP.parents[3]
         choose = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))["studio_candidates"]
@@ -753,7 +1084,7 @@ class StudioLookupTests(unittest.TestCase):
         """同一份材料可以要求搭建、评估、修正或只做一次操作。"""
         agents = LOOKUP.parents[3]
         api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
-        lookup = runpy.run_path(str(LOOKUP))["_workflow_candidates"]
+        lookup = runpy.run_path(str(LOOKUP))["_workflow_search"]
         for text, expected in (
                 ("原来的读档规则只能进游戏手动试。帮我先拿一个旧进度搭个自动检查入口。", "test-setup"),
                 ("把助手机制按正常、缺条件和改口三种输入各跑一遍，看看能否停下来追问。", "skill-test"),
@@ -768,7 +1099,7 @@ class StudioLookupTests(unittest.TestCase):
                 ("只帮我查一下技能的伤害上限是多少。", None)):
             with self.subTest(text=text):
                 methods = api["studio_candidates"](agents, text)
-                self.assertEqual([name for _, name in methods], lookup(text))
+                self.assertEqual(([name for _, name in methods], ""), lookup(text))
                 if expected:
                     self.assertEqual([name for _, name in methods][:1], [expected])
                 else:
@@ -920,6 +1251,129 @@ class StudioLookupTests(unittest.TestCase):
             self.assertIn(f"{label} {group}", hint)
         self.assertIn("--menu", hint)
         self.assertNotIn("--select", hint)
+
+    def test_final_deliverable_can_require_more_than_a_design_or_a_prototype(self):
+        """能在设备上使用和确认量产成本都需要进一步交付，明确只要草图时保持设计范围。"""
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text, expected in (
+                ("我只想知道批量出售这个界面怎么摆、怎么点，先给设计稿，别做进游戏。", "ux-design"),
+                ("想给背包做批量回收，确认和退出时每一步怎么走？先只给草图。", "ux-design"),
+                ("聊天面板怎么摆你来定，接好后从大厅点进去能发消息，做到真机上也能用。", "team-ui"),
+                ("帮我把占卜小摊的抽签界面做出来吧，现在只有背景画完了。签筒和签文怎么摆你定，"
+                 "图还缺啥找小林，做好我想从夜市点进去抽一支试试。", "team-ui"),
+                ("锤子已经能把怪打飞了，但敲上去像碰了块海绵。帮我把砸中的那一下做得更有分量，伤害照旧。", "team-polish"),
+                ("吸尘器收怪这个小样玩着挺爽，真做五十关心里没底。挑一关按成品标准做出来试试，"
+                 "看看好不好玩、每关花多少人力，值不值得铺开。", "vertical-slice")):
+            with self.subTest(text=text):
+                self.assertEqual([name for _, name in api["studio_candidates"](agents, text)][:1], [expected])
+
+    def test_sample_cost_depends_on_whether_the_sample_still_needs_to_be_made(self):
+        """已有样板可直接报价。要先做样板时，首次查阅就应能找到做法，不能只给排期。"""
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        build = "先把剧院开场做到正式发售的程度，记下各岗位用时，看看后面四幕要排多久。"
+        for text, expected in (
+                (build, "vertical-slice"),
+                ("先把起跑这段做到能直接上线，统计实际投入，估下后面每个赛道能做多久。", "vertical-slice"),
+                ("第一间样板已经做好了，按现有工时帮我估算后面几间要多久。", "estimate"),
+                ("先给我估一下，把剩下10个关卡都按样板做完大概要多久？", "estimate"),
+                ("先给我算一下按正式标准做完其余关卡要多少人天，不要求你做样板。", "estimate"),
+                ("先把样板的用时复制到后续工作量表里。", None),
+                ("请用 /estimate。" + build, "estimate")):
+            with self.subTest(text=text):
+                methods = api["studio_candidates"](agents, text)
+                self.assertEqual(methods[0][1] if methods else None, expected)
+        # 即使只收到估时一个候选，完整请求仍然要求把样板做完。
+        skill = "nova-project-game-sprint-planning"
+        hint = api["studio_guidance"](agents.parent, [(skill, "estimate")], [skill], "a"*32,
+                                      prompt=build, local_only=True)
+        self.assertIn("--menu --with-basics", hint)
+        self.assertIn("<正式原名> --kind workflows --local-only", hint)
+        self.assertNotIn(build, hint)
+
+    def test_ui_delivery_keeps_the_interaction_and_distinguishes_footage_from_feedback(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text, expected in (
+                ("把货舱的舱位图标、选中高亮和确认按钮做出来，接到背包里，点完就能看到空位变化。", "team-ui"),
+                ("把这张图标放到菜单按钮上，位置别动。", None),
+                ("想给双人解谜加个一边转盘一边输入的操作，先画个流程图，按错时怎么重来？", "ux-design"),
+                ("结算页上往左滑是离开，横滑还能翻看队友，帮我找找哪一步容易滑错。", "ux-review"),
+                ("帮我过一下现在这版卡牌分解页的录屏，看看玩家挑重复卡的时候，哪些地方容易让他把练过的那张也拆了。", "ux-review"),
+                ("这段试玩录像里有人按错了，帮我整理玩家原话和建议，归纳哪些地方要改。", "playtest-report"),
+                ("把试玩记录里的「没找着」「没看懂」放进周报里，保留原话。", None),
+                ("商店要开德语了，麻烦把德语接进去，再进游戏挨个看下商品名、折扣和购买按钮，长词挤出框的也一起处理好。", "localize"),
+                ("帮我列几组存读档的操作顺序，写清每种情况该继续还是该结束，交给同事照着测。", "qa-plan"),
+                ("这版要能离线交任务，帮我对照现在的存档代码，看看能不能保证只发一次奖励。", "architecture-review"),
+                ("每回制作助手都把访谈原话改成猜测，帮我改改整理步骤，以后要分开写。", "skill-improve")):
+            with self.subTest(text=text):
+                methods = api["studio_candidates"](agents, text)
+                self.assertEqual(methods[0][1] if methods else None, expected)
+
+    def test_evidence_is_not_a_file_operation_and_stable_failures_are_not_intermittent(self):
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        for text, expected in (
+                ("把这几段试玩录屏和结果表一起导出到项目目录。", None),
+                ("这组用例总是失败，跑十遍十遍都不过，帮我分析原因。", None),
+                ("这组用例有时候第一遍失败，第二遍就通过，找找两次的差别。", "test-flakiness"),
+                ("回放脚本执行了37轮，其中有5轮掉了一次道具，帮我查查这几个失败的共同点。", "test-flakiness"),
+                ("先替我把个关，首进大厅五秒内这条到底过没过？口径定的是从点桌面图标到能点匹配，"
+                 "取十台真机里最慢的一台。共享盘里有启动打点导出、录屏和机型表，周报上写着平均三点八秒。",
+                 "test-evidence-review"),
+                ("核一下老的技术方案，摊开这版新加的断线重连需求看看哪些还没覆盖。", "architecture-review"),
+                ("联机架构方案定了，几十页谁也记不住。帮我压成一页给写代码的人放手边，"
+                 "列清各层能调谁、状态归谁改、哪些写法一律不收。", "create-control-manifest"),
+                ("积分活动的助手经常漏掉领错服的情况，帮我把这套流程改好。", "skill-improve"),
+                ("助手能不能把两类反馈分开？拿两组输入各试一遍。", "skill-test")):
+            with self.subTest(text=text):
+                methods = api["studio_candidates"](agents, text)
+                self.assertEqual([name for _, name in methods][:1], [expected] if expected else [])
+
+    def test_live_turn_and_sentence_search_share_directions_without_inventing_a_result(self):
+        """有轮次、无候选也可按真实短名查用途。查询未命中仍退出 1，不触发查阅或选用。"""
+        agents = LOOKUP.parents[3]
+        api = runpy.run_path(str(agents / "Tools/nova_issues_agent.py"))
+        lookup = runpy.run_path(str(LOOKUP))
+        text = "调一调废墟里推开暗门的那个瞬间吧，总觉得还差点意思。"
+        self.assertFalse(api["studio_candidates"](agents, text))
+        self.assertFalse(lookup["find_entries"](LOOKUP.parents[1] / "references", text))
+        hint = api["studio_guidance"](agents.parent, [], [], "b"*32, prompt=text, local_only=True)
+        self.assertIn("--menu --with-basics", hint)
+        self.assertIn("<正式原名> --kind workflows --local-only", hint)
+        self.assertNotIn("候选入口", hint)
+        self.assertNotIn(text, hint)
+        labels = api["hook_labels"](agents.parent)["groups"]
+        for args in ([], ["--kind", "workflows"]):
+            output = io.StringIO()
+            with patch.object(sys, "argv", [str(LOOKUP), text, *args]), redirect_stdout(output), \
+                    patch.dict(lookup["main"].__globals__, _observe=lambda *a, **k: self.fail("不得登记")):
+                self.assertEqual(lookup["main"](), 1)
+            body = output.getvalue()
+            self.assertIn("--menu", body)
+            self.assertNotIn(text, body)
+            self.assertNotIn("--select", body)
+            self.assertNotIn("【工作流】", body)
+            for name, label in labels.items():
+                self.assertIn(f"{label} {name}", body)
+                self.assertIn(f"{label} {name}", hint)
+        self.assertEqual(run_lookup(LOOKUP, text, "--kind", "workflows", "--select").returncode, 2)
+        single = run_lookup(LOOKUP, "--menu", "playtest-ux", "--with-basics")
+        self.assertEqual(single.returncode, 0)
+        self.assertIn("team-polish  ", single.stdout)
+        self.assertNotIn("qa-plan  ", single.stdout)
+
+    def test_unmatched_lookup_does_not_offer_directions_for_excluded_requests_or_other_guides(self):
+        for text, kind in (("missing-method-name", "workflows"), ("不要走制作流程，查查地图为什么卡住。", "workflows"),
+                           ("查下当前开局倒计时配了多少秒。", "workflows"),
+                           ("把“明天要测一下玩家的登录流程”翻译成英文。", "workflows"),
+                           ("我想知道 /hotfix 的用法是什么？", "workflows"),
+                           ("自动跑十回撤销合成，有两回材料少一份。这两回有什么共同点？", "templates")):
+            with self.subTest(text=text):
+                result = run_lookup(LOOKUP, text, "--kind", kind)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertNotIn("--menu", result.stdout)
 
     def test_simple_rates_do_not_hide_followup_diagnosis_or_acceptance(self):
         """给定观测数仅问比例时直接计算，另一个判断仍按原目标处理。"""
@@ -1189,6 +1643,563 @@ class StudioLookupTests(unittest.TestCase):
             self.assertIn("missing", result.stderr)
 
 
+class ManagedStudioEntryTests(unittest.TestCase):
+    """使用真实技能目录与空白工程检查提交提示和旧会话命令，禁止向外发送。"""
+
+    QA = "nova-project-game-qa-testing"
+    HANDOFF = "nova-project-game-onboarding-handoff"
+    MANUAL = "nova-project-development"
+
+    @classmethod
+    def setUpClass(cls):
+        """直接用当前包生成一次基线，后续每项都在独立工程重放。"""
+        cls.agents = LOOKUP.parents[3]
+        # 技能到本地包的链接必须可相对定位。系统临时目录跨盘时仅将本组样本建在包所在的本地盘。
+        parent = Path(tempfile.gettempdir()).resolve()
+        if re.fullmatch(r"[A-Za-z]:", cls.agents.drive) and parent.anchor.lower() != cls.agents.anchor.lower():
+            parent = Path(cls.agents.anchor)
+        temp = tempfile.TemporaryDirectory(dir=parent, prefix="nova-studio-")
+        cls.addClassCleanup(temp.cleanup)
+        cls.base = Path(temp.name).resolve() / "initial"
+        tools = cls.agents / "Tools"
+        cls.sync = runpy.run_path(str(tools / "nova_skills.py"))
+        cls.agent = runpy.run_path(str(tools / "nova_issues_agent.py"))
+        cls.scripts = runpy.run_path(str(tools / "nova_hook_bundle.py"))["hook_scripts"](
+            (tools / "nova_issues_agent.py").read_bytes())
+        (cls.base / "ProjectSettings").mkdir(parents=True)
+        (cls.base / "ProjectSettings/ProjectVersion.txt").touch()
+        (cls.base / "Packages").mkdir()
+        (cls.base / "Packages/manifest.json").write_text(json.dumps({
+            "dependencies": {cls.agent["FRAMEWORK"]: cls.agents.parent.as_uri()}}))
+        cls.sync["reconcile"](cls.base)
+
+    def setUp(self):
+        """相同的包可供不同工程使用，单项停用不得串到另一工程。"""
+        # 与 initial 同层，复制后的相对链接仍指向同一个包。
+        temp = tempfile.TemporaryDirectory(dir=self.base.parent)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        shutil.copytree(self.base, self.root, dirs_exist_ok=True)
+        self.managed = self.root / ".agents"
+        self.skills = self.managed / "skills"
+
+    def lookup(self, *args):
+        """通过包内的实际命令查阅，不把观测当作可用性验证。"""
+        return run_lookup(LOOKUP, *args, cwd=self.root)
+
+    def hint(self, prompt, identified=True):
+        """直接执行独立分发的提交脚本，隔离目录持有本地工作租约。"""
+        import time
+        folder = self.agent["project_folder"](self.root)
+        with self.agent["ledger"](folder) as db:
+            self.agent["save"](db, "worker", {"lease": int(time.time()) + 600, "id": "test"})
+        script = folder / "submit.py"
+        script.write_bytes(self.scripts["UserPromptSubmit"])
+        event = dict(hook_event_name="UserPromptSubmit", cwd=str(self.root), prompt=prompt)
+        if identified:
+            event.update(session_id="isolated", turn_id="same-turn")
+        result = subprocess.run([sys.executable, "-ISB", str(script), "hook"], cwd=self.root, encoding="utf-8",
+                                input=json.dumps(event), capture_output=True, timeout=8)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+    def test_package_dependency_hints_are_read_only_and_follow_project_entries(self):
+        """只读提示受入口选择约束，不能将用户询问转成包管理或制作动作。"""
+        skill = "nova-project-check-readiness"
+        with self.agent["ledger"](self.agent["project_folder"](self.root)) as db:
+            for prompt in ("请帮我查一下这个包的依赖", "哪些包依赖它？", "哪些包还在用这个包？",
+                           "核对这个包的反向依赖", "只查包依赖", "清理前核对包依赖"):
+                with self.subTest(prompt=prompt):
+                    hints = set()
+                    self.assertEqual(([skill], []), self.agent["expected_routes"](
+                        prompt, self.root, db, suggestions=hints))
+                    self.assertEqual({skill}, hints)
+            for prompt in ("不要查一下这个包的依赖", "翻译哪些包依赖它", "别核对这个包的反向依赖",
+                           "清理这个包", "把这个包卸载了", "只查包依赖并直接卸载"):
+                with self.subTest(prompt=prompt):
+                    self.assertNotIn(skill, self.agent["expected_routes"](prompt, self.root, db)[0])
+            for prompt in ("核对模块之间的反向依赖", "检查代码是否有反向依赖", "核对依赖是否越界",
+                           "检查层间反向依赖", "核对依赖约定", "检查依赖红线", "排查依赖是否循环引用",
+                           "检查服务层反向依赖"):
+                with self.subTest(prompt=prompt):
+                    self.assertIn("nova-project-game-architecture-review",
+                                  self.agent["expected_routes"](prompt, self.root, db)[0])
+        self.assertIn("直接依赖和反向依赖", self.hint("只查包依赖"))
+        (self.skills / skill).rename(self.root / "outside")
+        self.assertNotIn(skill, self.hint("只查包依赖"))
+
+    def test_named_package_queries_only_suggest_the_read_only_entry(self):
+        """完整包名和明确提到包的简称只用于导航，不决定安装身份或写入目标。"""
+        skill = "nova-project-check-readiness"
+        name = "com.solotopia.nova.framework.kit.network.gamelogin"
+        query = f"清理 UPM 包前，单独核对 {name} 的依赖影响"
+        full = "请检查当前项目的 Nova 接入状态。" + query + "。只用当前工程本地证据，不修改或卸载。"
+        with self.agent["ledger"](self.agent["project_folder"](self.root)) as db:
+            for prompt in (full, "哪些包依赖 GameLogin？先别卸载", "哪些包还在使用 DataMaster ABTest？",
+                           "Game Studios 依赖哪些包", "Framework MCP 被哪些包依赖？",
+                           "清理 UPM 包前，单独核对 Memory Protection 的依赖影响",
+                           f"查看 `{name}` 的直接依赖", f"核对 {name} 的反向依赖",
+                           "哪些包依赖 " + name.ljust(214, "x")):
+                with self.subTest(prompt=prompt):
+                    hints = set()
+                    self.assertEqual(([skill], []), self.agent["expected_routes"](
+                        prompt, self.root, db, suggestions=hints))
+                    self.assertEqual({skill}, hints)
+            detail = (full + "范围为 Library/PackageCache 中的包文档。只是静态检查，不查线上版本。"
+                      "可以用只读 shell 核对上述文件，不写临时程序。结果只交付一个 JSON 对象。"
+                      "name 为包全名，version 为实际版本。dependencies 是目标包的直接依赖。")
+            self.assertEqual(([skill], []), self.agent["expected_routes"](detail, self.root, db))
+            for extra, expected in (("另给我一份测试计划。", self.QA),
+                                    ("检查服务层反向依赖。", "nova-project-game-architecture-review")):
+                routes, actions = self.agent["expected_routes"](detail + extra, self.root, db)
+                self.assertEqual({skill, expected}, set(routes))
+                self.assertEqual([], actions)
+            export = self.agent["expected_routes"]("执行导表", self.root, db)[1]
+            self.assertTrue(export)
+            self.assertEqual(export, self.agent["expected_routes"](full + "执行导表", self.root, db)[1])
+        self.assertIn("直接依赖和反向依赖", self.hint(full))
+        self.assertIn(skill, self.hint("哪些包依赖 GameLogin？先别卸载"))
+        (self.skills / skill).rename(self.root / "outside")
+        self.assertNotIn(skill, self.hint(full))
+
+    def test_named_package_queries_require_an_explicit_in_scope_question(self):
+        """排除代述、写操作、非法包名、架构讨论和未提供包依赖提示的旧包。"""
+        skill = "nova-project-check-readiness"
+        name = "com.solotopia.nova.framework.mcp"
+        question = "哪些包依赖 GameLogin"
+        match = self.agent["guidance_matches"]
+        self.assertEqual([], match({}, question))
+        self.assertEqual([], match({skill: {"phrases": ["其他"]}}, question))
+        self.assertEqual([], match({skill: {"phrases": ["只查包依赖"]}}, question, check_only=True))
+        with self.agent["ledger"](self.agent["project_folder"](self.root)) as db:
+            for prompt in ("别查" + question, "不要核对 " + name + " 的依赖", "请翻译" + question,
+                           "“" + question + "”", "如果" + question, "直接卸载 " + name,
+                           "清理 UPM 包后，单独核对 GameLogin 的依赖影响",
+                           f"核对 {name} 的依赖影响并卸载", "检查服务层反向依赖", "核对 Foo 的依赖",
+                           "检查 Foo 的依赖方向", "哪些包依赖 com.example.foo", "哪些包依赖 ../test",
+                           "哪些包依赖 `GameLogin", "哪些包依赖 com.solotopia. nova.framework",
+                           "哪些包依赖 " + name.ljust(215, "x"), "哪些包依赖 " + name.upper()):
+                with self.subTest(prompt=prompt):
+                    self.assertNotIn(skill, self.agent["expected_routes"](prompt, self.root, db)[0])
+
+    def test_engineering_intent_replay_is_advisory_and_does_not_start_actions(self):
+        """数据驱动界面和打包前检查仅提示最小范围，不登记未经请求的动作。"""
+        ui = "nova-project-data-driven-ui"
+        check = "nova-project-preflight-build"
+        cases = [
+            ("把配置表里的内容显示到新界面", ui),
+            ("帮我用表格数据更新已有界面", ui),
+            ("检查构建前置条件", check),
+            ("请帮我检查当前项目能不能打包", check),
+            ("先别检查构建前置条件", None),
+            ("不要把配置表里的内容显示到新界面", None),
+            ("把这三个数字相加", None),
+        ]
+        with self.agent["ledger"](self.agent["project_folder"](self.root)) as db:
+            for prompt, expected in cases:
+                with self.subTest(prompt=prompt):
+                    suggestions = set()
+                    skills, actions = self.agent["expected_routes"](prompt, self.root, db, suggestions=suggestions)
+                    self.assertEqual([expected] if expected else [], skills)
+                    self.assertEqual([], actions)
+                    if expected:
+                        self.assertEqual({expected}, suggestions)
+        self.assertIn("只读结果与缺失项", self.hint("检查构建前置条件"))
+        self.assertIn("复用或新建页面", self.hint("把配置表里的内容显示到新界面"))
+
+    def test_legacy_missing_engineering_entry_stays_out_of_prompt_and_navigation(self):
+        """旧登记不代表文件仍在。移走一项只停用这一项，原件恢复后重新核对。"""
+        ui, keep = "nova-project-data-driven-ui", "nova-project-preflight-build"
+        prompt = "把配置表里的内容显示到新界面"
+        source, backup = self.skills / ui, self.root / "backup"
+        with patch.object(sys, "path", [str(self.agents / "Tools"), *sys.path]):
+            import nova_capabilities as cap
+        tasks = [{"id": n, "skill": n} for n in (ui, keep)]
+        family = {"skills": [ui, keep], "taskRefs": [ui, keep], "adapters": ["example"]}
+
+        def check(present):
+            """一起核对实际分发的提交脚本、任务清单和静态导航，禁止更改入口。"""
+            hint = self.hint(prompt)
+            self.assertEqual(present, "复用或新建页面" in hint)
+            self.assertEqual(not present, "工程入口" in hint and "同步状态" in hint)
+            self.assertIn("只读结果与缺失项", self.hint("检查构建前置条件"))
+            self.assertEqual(tasks if present else tasks[1:], cap._project_tasks(self.root, self.agents, tasks))
+            row, = cap._scope_navigation(self.root, self.agents, {"userTasks": tasks}, [family])
+            self.assertEqual(family if present else {"skills": [keep], "taskRefs": [keep]}, row)
+
+        check(True)
+        source.rename(backup)
+        check(False)
+        self.assertFalse(source.exists())
+        self.assertFalse((self.root / "ProjectSettings/Nova/Collaboration.json").exists())
+        backup.rename(source)
+        check(True)
+
+    def test_engineering_questions_keep_the_current_guide_and_never_request_execution(self):
+        """问句、限定只查和双向表述仍须整句匹配，拒绝和其他动作不能复用检查意图。"""
+        check, ui = "nova-project-preflight-build", "nova-project-data-driven-ui"
+        with self.agent["ledger"](self.agent["project_folder"](self.root)) as db:
+            for prompt, expected in [
+                ("请确认这个工程现在能否打包？", check),
+                ("只检查 iOS 构建前置条件，不要实际构建。", check),
+                ("只看看 Android 打包条件是否满足。", check),
+                ("当前项目能出包吗？", check),
+                ("请检查打包前置条件，先不要打包。", check),
+                ("把物品表里的内容显示在背包界面。", ui),
+                ("现有页面改成从配置表读取数据。", ui),
+                ("把表中数据接入现有 UI。", ui),
+                ("将装备表的数据绑定到详情面板", ui),
+            ]:
+                with self.subTest(prompt=prompt):
+                    suggestions = set()
+                    self.assertEqual(([expected], []), self.agent["expected_routes"](
+                        prompt, self.root, db, suggestions=suggestions))
+                    self.assertEqual({expected}, suggestions)
+            for prompt in ("帮我打包", "打包失败", "检查后直接打包", "不要检查打包前置条件",
+                           "先别确认能否出包", "解释当前项目能出包吗", "只翻译现有页面改成从配置表读取数据",
+                           "不希望页面从表读取数据", "如果现有页面改成从配置表读取数据",
+                           "翻译现有页面改成从配置表读取数据", "别让页面改成从配置表读取数据",
+                           "别把物品表的数据绑定到详情面板", "把表中数据接入现有 UI 并导出"):
+                with self.subTest(prompt=prompt):
+                    skills, _ = self.agent["expected_routes"](prompt, self.root, db)
+                    self.assertFalse({check, ui}.intersection(skills))
+        self.assertEqual([], self.agent["guidance_matches"]({}, "当前项目能出包吗"))
+        self.assertEqual([], self.agent["guidance_matches"]({ui: {"phrases": []}}, "把表中数据接入现有 UI"))
+        hint = self.hint("把这三个数字相加")
+        self.assertNotIn("--select", hint)
+        self.assertNotIn("nova-project-development", hint)
+        self.assertFalse(self.agent["simple_business_prompt"]("把这三个数字相加，同时制定测试计划"))
+
+    def test_build_readiness_focus_stays_read_only_and_obeys_selection(self):
+        """检查条件时可指定诊断重点，不把其他操作变成只读提示或重新启用不可用入口。"""
+        skill = "nova-project-preflight-build"
+        prefix = "请帮我检查当前项目能不能打包，重点回答："
+        prompts = [prefix + detail for detail in (
+            "当前是否具备打包条件？", "要打包到 Mac，目标和编辑器当前实际目标是否一致？",
+            "本次可以打进包的已启用场景有几个？", "要能打包，哪些阻断规则需要先处理？",
+            "哪些规则是警告或不适用项，对本次能否打包有什么影响？")]
+        with self.agent["ledger"](self.agent["project_folder"](self.root)) as db:
+            scoped = prompts[2] + "目标 Android。只做一次只读构建前检查，不修复、不打包、不切平台。"
+            for prompt in prompts + [
+                    "只检查 iOS 构建条件,重点回答:哪些错误会阻断构建？先不要打包。",
+                    prompts[1].replace("Mac", "Android").replace("？", "?"),
+                    prompts[3].replace("，", "？", 1), scoped,
+                    scoped + "按项目技能执行。只读取错误摘要。"]:
+                with self.subTest(prompt=prompt):
+                    hints = set()
+                    self.assertEqual(([skill], []), self.agent["expected_routes"](
+                        prompt, self.root, db, suggestions=hints))
+                    self.assertEqual({skill}, hints)
+            for prompt in ["先别" + prompts[0], "翻译" + prompts[1], "如果" + prompts[3],
+                           "帮我打包，重点回答：哪些规则是警告？", prefix, prefix + "今天吃什么？",
+                           prefix + "哪些错误不用检查？", prefix + "是否需要取消检查？",
+                           prefix + "场景有几个并直接构建", prefix + "哪个关卡的目标需要调整？",
+                           prefix + "哪些规则是警告，顺便切换到 Android？",
+                           prefix + "别检查目标", prefix + "切到 Mac 并打包"]:
+                with self.subTest(prompt=prompt):
+                    self.assertNotIn(skill, self.agent["expected_routes"](prompt, self.root, db)[0])
+            tasks, writes = self.agent["expected_routes"](prompts[1] + "另给我一份测试计划。", self.root, db)
+            self.assertIn(skill, tasks)
+            self.assertIn(self.QA, tasks)
+            self.assertEqual([], writes)
+            self.assertIn(self.QA, self.agent["expected_routes"](scoped + "测试计划怎么写？", self.root, db)[0])
+            export = self.agent["expected_routes"]("执行导表", self.root, db)[1]
+            self.assertTrue(export)
+            self.assertEqual(export, self.agent["expected_routes"](scoped + "执行导表", self.root, db)[1])
+        self.assertIn("只读结果与缺失项", self.hint(prompts[1]))
+        settings = self.root / "ProjectSettings/Nova"
+        settings.mkdir()
+        policy = settings / "Collaboration.json"
+        state = self.managed / "nova-skills.lock.json"
+        original = json.loads(state.read_bytes())
+        for mode, ids in (("selected", [skill]), ("selected", ["nova-project-router"]), ("off", [skill])):
+            policy.write_text(json.dumps({
+                "schemaVersion": 1, "profile": "custom", "enabledModules": [], "disabledModules": [],
+                "projection": {"mode": mode, "newModules": "disabled", "respectManualDeletion": True},
+                "frameworkSkills": ids}), encoding="utf-8")
+            state.write_text(json.dumps(dict(original, schemaVersion=2, revision=1,
+                selectionHash=hashlib.sha256(policy.read_bytes()).hexdigest(), studioDigest=None, studioVersion=None,
+                managed={key: original["managed"][key] for key in ids if mode != "off"})), encoding="utf-8")
+            self.assertEqual("只读结果与缺失项" in self.hint(prompts[3]), mode == "selected" and skill in ids)
+
+    def test_selected_prompt_requests_current_check_even_without_a_turn_or_after_exit(self):
+        """失去选择文件也不能假定用户已回到默认模式。提示只导航，不自行重扫或恢复技能。"""
+        settings = self.root / "ProjectSettings/Nova"
+        settings.mkdir()
+        choice = settings / "Collaboration.json"
+        state = self.managed / "nova-skills.lock.json"
+        previous = json.loads(state.read_bytes())
+        qa = "nova-project-game-qa-testing"
+        self.assertNotIn("skillDiscovery", self.hint("算个合计"))
+        for mode in ("selected", "off", "lost"):
+            if mode == "lost":
+                choice.unlink()
+            else:
+                choice.write_text(json.dumps({
+                    "schemaVersion": 1, "profile": "custom", "enabledModules": ["nova.studio.qa"],
+                    "disabledModules": [], "frameworkSkills": [],
+                    "projection": {"mode": mode, "newModules": "disabled", "respectManualDeletion": True}}))
+                state.write_text(json.dumps(dict(previous, schemaVersion=2, revision=2,
+                    selectionHash=hashlib.sha256(choice.read_bytes()).hexdigest(), studioDigest="0" * 64,
+                    studioVersion="0.0.0-preview.2", managed={qa: previous["managed"][qa]} if mode == "selected" else {})))
+            for prompt, identified in (("$" + qa, True), ("帮我制定测试计划", False)):
+                hint = self.hint(prompt, identified)
+                self.assertEqual(hint.count("--task-start"), 1)
+                self.assertIn("skillDiscovery.enabled", hint)
+                self.assertIn("重读对应 SKILL.md", hint)
+                self.assertIn("个人停用", hint)
+                self.assertIn("工程根和任务目录", hint)
+                self.assertNotIn("find-studio.py", hint)
+                self.assertNotIn(qa, hint)
+
+    def test_hook_version_uses_local_package_uri_in_every_event(self):
+        """Windows 盘符、编码路径和相对路径均应与本轮实际包一致，不能把网络位置拼成本地目录。"""
+        framework = self.agent["FRAMEWORK"]
+        package = self.root / "框架 副本"
+        package.mkdir()
+        version = "0.7.900048"
+        (package / "package.json").write_text(json.dumps({"name": framework, "version": version}), encoding="utf-8")
+        specs = [package.as_uri(), "file:../框架%20副本"]
+        manifest = self.root / "Packages/manifest.json"
+        with self.agent["ledger"](self.agent["project_folder"](self.root)) as db:
+            for spec in specs:
+                manifest.write_text(json.dumps({"dependencies": {framework: spec}}), encoding="utf-8")
+                self.assertEqual((version, package), self.agent["resolved_framework"](self.root, db))
+                self.assertEqual(version, self.agent["observed_framework"](self.root, db))
+        for event, body in self.scripts.items():
+            with self.subTest(event=event):
+                mod = {"__name__": "local_hook_probe", "__file__": str(self.root / "probe.py")}
+                exec(compile(body, event, "exec"), mod)
+                for spec in specs:
+                    self.assertEqual((version, package), mod["local_framework"](self.root, {framework: spec}, {}))
+                    self.assertEqual((version, package), mod["local_framework"](self.root, {}, {framework: {"version": spec}}))
+                self.assertIsNone(mod["local_package_path"](manifest.parent, "file://server/share"))
+                self.assertEqual((None, None), mod["local_framework"](self.root, {framework: "file:%00"}, {}))
+
+    def test_selection_filters_engineering_and_pipify_recommendations_in_same_session(self):
+        """使用独立提交钩子复核工程入口与日常批次。停用、删入口和旧会话均不能越过选择。"""
+        settings = self.root / "ProjectSettings/Nova"
+        settings.mkdir()
+        (settings / "Globals.json").write_text(json.dumps({
+            "pipifySettingsGuid": "a" * 32, "configMasterGuid": "b" * 32}), encoding="utf-8")
+        policy = settings / "Collaboration.json"
+        state = self.managed / "nova-skills.lock.json"
+        before = json.loads(state.read_bytes())
+        pipeline = "nova-project-configure-pipeline"
+        router = "nova-project-router"
+        ui = "nova-project-ui-create-view"
+
+        def select(ids, mode="selected"):
+            """模拟 Editor 写入后的选择及登记，仅用于独立提示脚本的可见性判断。"""
+            policy.write_text(json.dumps({
+                "schemaVersion": 1, "profile": "custom", "enabledModules": [], "disabledModules": [],
+                "projection": {"mode": mode, "newModules": "disabled", "respectManualDeletion": True},
+                "frameworkSkills": ids}), encoding="utf-8")
+            doc = dict(before, schemaVersion=2, selectionHash=hashlib.sha256(policy.read_bytes()).hexdigest(),
+                       studioDigest="0" * 64, studioVersion="0.0.0-preview.2", revision=1,
+                       managed={sid: before["managed"][sid] for sid in ids if mode != "off"})
+            state.write_text(json.dumps(doc), encoding="utf-8")
+
+        select([router])
+        hint = self.hint("$" + router)
+        self.assertLess(hint.index("skillDiscovery.enabled"), hint.index(router))
+        lock = json.loads(state.read_bytes())
+        lock.update(studioVersion=None, studioDigest=None)
+        state.write_text(json.dumps(lock), encoding="utf-8")
+        self.assertIn(router, self.hint("$" + router))
+        for changes in ({"studioDigest": "a" * 64}, {"studioVersion": "0.0.0-preview.2"},
+                        {"revision": True}, {"unexpected": 1}, {"studioSourceHash": "c" * 64}):
+            state.write_text(json.dumps(dict(lock, **changes)), encoding="utf-8")
+            self.assertNotIn(router, self.hint("$" + router, False))
+        select([router])
+        self.assertNotIn(ui, self.hint("$" + ui))
+        self.assertNotIn(ui, self.hint("新建一个登录界面"))
+        self.assertNotIn("nova-project-check-readiness", self.hint("哪些包依赖 GameLogin？"))
+        self.assertNotIn("excel-all", self.hint("全量导表"))
+        select([pipeline, ui])
+        self.assertIn("excel-all", self.hint("全量导表"))
+        self.assertIn(ui, self.hint("新建一个登录界面"))
+        self.assertNotIn(router, self.hint("$" + router, False))
+        with patch.object(sys, "path", [str(self.agents / "Tools"), *sys.path]):
+            import nova_capabilities as cap
+        with patch.object(cap.nova_api_index, "open_index") as index:
+            index.return_value.get_function.return_value = None
+            self.assertEqual(cap.describe(self.root, None, "pipeline.run.daily")["task"]["skill"], pipeline)
+            self.assertNotIn("task", cap.describe(self.root, None, "project.build.preflight"))
+            self.assertEqual(cap.inventory(self.root, None, "tasks", None, "project.build.preflight", 20, 0)["items"], [])
+            visible = cap.inventory(self.root, None, "tasks", None, None, 500, 0)
+            self.assertEqual({row["skill"] for row in visible["items"]}, {pipeline, ui})
+            specialty = cap.describe(self.root, None, "package.kit.network.gamesave")["feature"]
+            self.assertEqual([], specialty["skills"])
+            self.assertEqual([], specialty["taskRefs"])
+            self.assertNotIn("adapters", specialty)
+            self.assertEqual("disk-only", specialty["packages"][0]["evidence"])
+            page = cap.inventory(self.root, None, "features", "package.kit.network.gamesave", None, 20, 0)
+            self.assertEqual([], page["items"][0]["skills"])
+        (self.skills / pipeline / "SKILL.md").unlink()
+        self.assertNotIn("excel-all", self.hint("全量导表"))
+        with patch.object(cap.nova_api_index, "open_index"):
+            self.assertNotIn("task", cap.describe(self.root, None, "pipeline.run.daily"))
+        self.assertIn(ui, self.hint("$" + ui))
+        policy.write_bytes(policy.read_bytes() + b"\n")
+        self.assertNotIn(ui, self.hint("$" + ui))
+        select([ui], "off")
+        self.assertNotIn(ui, self.hint("$" + ui))
+        policy.unlink()
+        self.assertNotIn(ui, self.hint("$" + ui))
+
+    def test_explicit_policy_disables_legacy_suggestions_even_before_migration(self):
+        """完整旧副本仍在时，已选职责也不可回退到 Framework 旧正文。"""
+        choice = self.root / "ProjectSettings/Nova/Collaboration.json"
+        choice.parent.mkdir()
+        for content in ('{"projection":{"mode":"off"}}', '{"projection":{"mode":"selected"}}', '{'):
+            choice.write_text(content, encoding="utf-8")
+            self.assertNotIn("qa-plan", self.hint("帮我准备一份测试计划"))
+            self.assertNotIn(self.QA, self.hint("$" + self.QA))
+            result = self.lookup("qa-plan", "--kind", "workflows", "--local-only", "--select", "--with-skill")
+            self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertTrue((self.skills / self.QA / "SKILL.md").is_file())
+
+    def test_removed_entry_cannot_be_suggested_or_read_from_an_old_command(self):
+        """相同轮次删除入口后，显式点名、自然语言、无编号提示及旧选用命令均重新判断。"""
+        prompt = "帮我准备一份测试计划"
+        selection = ("qa-plan", "--kind", "workflows", "--local-only", "--select", "--with-skill")
+        self.assertIn("qa-plan", self.hint(prompt))
+        self.assertIn("本次选用", self.lookup(*selection).stdout)
+        shutil.move(self.skills / self.QA, self.root / "saved")
+        for text, identified in [(prompt, True), ("$" + self.QA, True), (prompt, False)]:
+            with self.subTest(text=text, identified=identified):
+                context = self.hint(text, identified)
+                for term in ("qa-plan", self.QA, "--select", "--menu"):
+                    self.assertNotIn(term, context)
+        for args in (selection, ("qa-plan", "--kind", "workflows"), ("qa-plan", "--kind", "workflows", "--select"),
+                     ("--menu", "qa-testing"), ("--menu", "qa-testing", "onboarding-handoff", "--with-basics")):
+            with self.subTest(arguments=args):
+                result = self.lookup(*args)
+                self.assertEqual((result.returncode, result.stdout), (2, ""))
+        menu = self.lookup("--menu", "--with-basics")
+        self.assertEqual(menu.returncode, 0, menu.stderr)
+        self.assertIn(self.HANDOFF, menu.stdout)
+        self.assertNotIn("qa-plan", menu.stdout)
+        self.assertNotIn(self.QA, menu.stdout)
+        self.assertIn("qa-plan", run_lookup(LOOKUP, "--menu", cwd=self.base).stdout)
+        shutil.move(self.root / "saved", self.skills / self.QA)
+        self.assertIn("本次选用", self.lookup(*selection).stdout)
+
+    def test_unregistered_staging_stops_legacy_handbook_and_prompt(self):
+        """无日志的暂存也应阻止旧会话、包内速查和推荐继续使用全量入口。"""
+        staging = self.managed / ".nova-skills-staging"
+        staging.mkdir()
+        self.assertFalse(self.agent["studio_project_entries"](self.root, self.agents.parent))
+        with self.assertRaisesRegex(self.sync["NovaSkillsError"], "同步未完成"):
+            self.sync["verified_studio_entries"](self.root, self.agents)
+        result = self.lookup("qa-plan", "--kind", "workflows", "--select", "--local-only")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertTrue(staging.is_dir())
+
+    def test_edited_unowned_or_interrupted_entries_are_not_routes(self):
+        """检查锁损坏、目录冲突、手册漂移和中断期间两侧的拒绝结果。"""
+        lock = self.managed / "nova-skills.lock.json"
+        state = json.loads(lock.read_bytes())
+        unowned = json.loads(lock.read_bytes())
+        del unowned["managed"][self.QA]
+        entry = self.skills / self.QA / "SKILL.md"
+        manual = self.skills / self.MANUAL / "SKILL.md"
+        for path, edit in [(entry, b"custom"), (manual, b"modified"), (lock, b"{"),
+                           (lock, json.dumps(unowned).encode()), (lock, None),
+                           (lock, json.dumps(dict(state, schemaVersion=2)).encode()),
+                           (lock, json.dumps(dict(state, packageVersion="0.0.0")).encode()),
+                           (lock, json.dumps(dict(state, unexpected=True)).encode()),
+                           (lock, json.dumps(dict(state, catalogHash="0"*64)).encode()),
+                           (self.managed / "nova-skills.transaction.json", b"{}")]:
+            with self.subTest(file=path.name, action="missing" if edit is None else "changed"):
+                original = path.read_bytes() if path.exists() else None
+                if edit is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(edit)
+                try:
+                    methods = []
+                    routes, targets = self.agent["expected_routes"]("$" + self.QA, self.root, None, methods=methods)
+                    self.assertEqual((routes, targets, methods), ([], [], []))
+                    result = self.lookup("qa-plan", "--kind", "workflows", "--select", "--local-only")
+                    self.assertEqual((result.returncode, result.stdout), (2, ""))
+                    self.assertEqual(path.read_bytes() if path.exists() else None, edit)
+                finally:
+                    if original is None:
+                        path.unlink()
+                    else:
+                        path.write_bytes(original)
+
+    def test_incomplete_project_or_redirected_entry_cannot_fall_back_to_standalone(self):
+        """损坏的工程标记、目录链接、跨工程旧命令不能退回离线全量。"""
+        redirected = self.skills / self.QA
+        saved = self.root / "saved"
+        redirected.rename(saved)
+        try:
+            redirected.symlink_to(saved, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"当前系统不允许测试目录链接 {exc.errno}")
+        self.assertNotIn("qa-plan", self.hint("$" + self.QA))
+        self.assertEqual(self.lookup("qa-plan", "--kind", "workflows").returncode, 2)
+        other = self.base / ".agents/skills" / self.MANUAL / "scripts/find-studio.py"
+        self.assertEqual(run_lookup(other, "--menu", cwd=self.root).returncode, 2)
+        (self.root / "ProjectSettings/ProjectVersion.txt").unlink()
+        self.assertEqual(self.lookup("qa-plan", "--kind", "workflows").returncode, 2)
+        self.assertEqual(run_lookup(self.skills / self.MANUAL / "scripts/find-studio.py",
+                                    "--menu", cwd=self.root).returncode, 2)
+
+    def test_empty_set_does_not_reopen_menu_or_hide_engineering_requests(self):
+        """制作入口全部缺失时，不影响独立工程请求或暴露候选的后备菜单。"""
+        for skill in self.skills.glob("nova-project-game-*"):
+            shutil.rmtree(skill)
+        self.assertNotIn("--menu", self.hint("继续完善玩法设计"))
+        self.assertIn("nova-project-export-tables", self.hint("帮我导表"))
+        for args in (("--menu",), ("--menu", "--with-basics"), ("--sources",), ("qa-plan",)):
+            result = self.lookup(*args)
+            self.assertEqual((result.returncode, result.stdout), (2, ""))
+
+    def test_partial_set_applies_to_sources_and_review_menu(self):
+        """包由两个工程共用时，菜单子进程必须以发起检查的工程为准。"""
+        with patch.object(sys, "path", [str(self.agents / "Tools"), *sys.path]):
+            import nova_hook_review as review
+        source = ".claude/skills/qa-plan/SKILL.md"
+        self.assertEqual(self.lookup("--source", source).returncode, 0)
+        shutil.rmtree(self.skills / self.QA)
+        blocked = self.lookup("--source", source)
+        self.assertEqual((blocked.returncode, blocked.stdout), (2, ""))
+        self.assertNotIn(source, self.lookup("--sources", "qa-plan").stdout)
+        self.assertIn("sprint-plan", self.lookup("--sources", "sprint-plan").stdout)
+        self.assertIsNone(review.task_menu(self.root, ["qa-testing"]))
+        self.assertIn("qa-plan", review.task_menu(self.base, ["qa-testing"]))
+        menu = review.task_menu(self.root, [])
+        self.assertNotIn("qa-plan", menu)
+        self.assertIn(self.HANDOFF, menu)
+
+    def test_navigation_checks_current_tasks_including_direct_lookup_and_paging(self):
+        """仅替换与任务筛选无关的 C# 函数索引，保留真实任务目录、匹配和说明入口。"""
+        with patch.object(sys, "path", [str(self.agents / "Tools"), *sys.path]):
+            import nova_capabilities as cap
+        key = "studio.game.qa-testing"
+
+        def navigation(query):
+            report = cap.inventory(self.root, None, "tasks", None, query, 500, 0)
+            return {row["skill"]: row for row in report["items"]}
+
+        with patch.object(cap.nova_api_index, "open_index") as index:
+            index.return_value.get_function.return_value = None
+            self.assertIn("qa-plan", navigation("qa-plan")[self.QA]["workflowCandidates"])
+            self.assertEqual(cap.describe(self.root, None, key)["task"]["skill"], self.QA)
+            shutil.rmtree(self.skills / self.QA)
+            for query in (key, "qa-plan", "帮我准备一份测试计划", None):
+                with self.subTest(query=query):
+                    self.assertNotIn(self.QA, list(navigation(query)))
+            self.assertIn(self.HANDOFF, navigation(None))
+            detail = cap.describe(self.root, None, key)
+            self.assertEqual(detail["status"], "blocked")
+            self.assertNotIn("task", detail)
+
+
 class SelectionTurnTests(unittest.TestCase):
     """临时消费工程内核实提交回执、手册命令及 QA 材料关联，不启动实际发送。"""
 
@@ -1447,21 +2458,50 @@ class SelectionTurnTests(unittest.TestCase):
         target = self.root / ".agents/skills"
         entry = "nova-project-game-prototype"
         manual = "nova-project-development"
-        digest = runpy.run_path(str(LOOKUP.parents[3] / "Tools/nova_skills.py"))["_tree_hash"]
+        tool = LOOKUP.parents[3] / "Tools/nova_skills.py"
+        shutil.copyfile(tool, source.parent / "Tools/nova_skills.py")
+        sync = runpy.run_path(str(tool))
+        digest = sync["_tree_hash"]
         shutil.copytree(LOOKUP.parents[3] / "Skills" / entry, source / entry)
-        lock = {"package": self.agent.FRAMEWORK, "packageVersion": self.version, "managed": {}}
+        catalog = source.parent / "catalog.json"
+        catalog.write_text(json.dumps({"package": self.agent.FRAMEWORK, "schemaVersion": 1,
+                                       "capabilityGroups": {"game-studios": [entry]},
+                                       "skills": [{"id": s, "path": "Skills/" + s} for s in [manual, entry]]}))
+        lock = {"schemaVersion": 1, "catalogHash": hashlib.sha256(catalog.read_bytes()).hexdigest(),
+                "package": self.agent.FRAMEWORK, "packageVersion": self.version, "managed": {}}
+        docs = source.parents[1] / "Docs"
+        docs.mkdir()
+        (docs / "START_HERE.md").write_text("# 共同入口\n")
         for name in (manual, entry):
+            # 保留真实工作流和意图表，给最小独立包中的 Markdown 使用确实存在的文档目标。
+            for document in (source / name).rglob("*.md"):
+                if document.name == "studio-workflows.md":
+                    text = re.sub(r"\]\(\.\./[^)]+\)", "](../../../../Docs/START_HERE.md)",
+                                  document.read_text(encoding="utf-8"))
+                    document.write_text(text, encoding="utf-8")
+                else:
+                    document.write_text(f"---\nname: {name}\n---\n[入口](../../../Docs/START_HERE.md)\n"
+                                        if document.name == "SKILL.md" else "# 测试参考\n")
             shutil.copytree(source / name, target / name)
-            page = target / name / "SKILL.md"
-            page.write_text(page.read_text(encoding="utf-8").replace("../../../Docs/", "../../package/Docs/"),
-                            encoding="utf-8")
+            for document in (source / name).rglob("*.md"):
+                page = target / name / document.relative_to(source / name)
+                page.write_bytes(sync["_project_markdown"](document.read_bytes(), document, page, source.parent))
             lock["managed"][name] = {"sourceHash": digest(source / name), "targetHash": digest(target / name)}
         lookup = target / manual / "scripts/find-studio.py"
         args = ["prototype", "--kind", "workflows", "--with-skill", "--select", "--turn", self.turn]
         cmd = shlex.join(["python3", "-B", str(lookup.relative_to(self.root)), *args])
-        result = run_lookup(lookup, *args, cwd=self.root)
+        missing = run_lookup(lookup, *args, cwd=self.root)
+        self.assertEqual((missing.returncode, missing.stdout), (2, ""))
+        state = self.root / ".agents/nova-skills.lock.json"
+        state.write_text(json.dumps(lock))
+        # 模拟手册查阅成功但观测账本忙，交由 PostToolUse 补记真实回显。
+        with self.agent.ledger(self.folder) as db:
+            db.execute("BEGIN IMMEDIATE")
+            result = run_lookup(lookup, *args, cwd=self.root)
+            db.rollback()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.rows(), [])
+        state.unlink()
         event = dict(hook_event_name="PostToolUse", tool_name="Bash", session_id="session", turn_id="turn",
                      tool_use_id="projected", cwd=str(self.root), tool_input={"command": cmd},
                      tool_response={"exit_code": 0, "stdout": result.stdout})

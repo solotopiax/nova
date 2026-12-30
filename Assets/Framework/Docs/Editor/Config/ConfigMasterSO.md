@@ -15,6 +15,8 @@
 
 SDK / Kit 配置 DTO 会跨平台保留，以便同一份 ConfigMaster 安全编辑 Android、iOS 与 WebGL 矩阵。某个平台不支持厂商原生能力时，只禁用该平台实现，不删除 DTO 类型，也不清理其他平台已经保存的配置。
 
+SDK 面板勾选「开发模式」后，测试服和正式服可以分别启用该 SDK。按服停用会保留已经填写的参数。查询具体模式时使用 `IsSDKEnabled(typeName, mode)`，`EnabledSDKs` 汇总至少在一服启用的 SDK 类型。已有资产沿用原先的双服开关，直到项目组或已确认的物料首次拆分启用状态。
+
 ## Editor-only 数据
 
 - `YooAssetEditorConfigs` 与 `YooAssetEditorConfigsOverrides`
@@ -24,6 +26,8 @@ SDK / Kit 配置 DTO 会跨平台保留，以便同一份 ConfigMaster 安全编
 - 各 Editor 面板维度掩码，以及当前编辑的 Channel / DevelopMode
 
 这些数据保存在 `ConfigMaster.asset`，不会写入 `ConfigRuntime.asset`。
+
+运营物料的项目读取令牌按当前 ConfigMaster 的资产 GUID 和物料服务分别保存，记录在工程私有文件 `ProjectSettings/Nova/MaterialTokens/MaterialsService.json` 中。明文令牌独立于资产序列化、工作副本和游戏导出。请勿提交或分发。详见[运营物料导入与清除](../Windows/ConfigWindow.md#从运营物料导入)。
 
 ### 直接访问与保存的区别
 

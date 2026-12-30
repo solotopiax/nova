@@ -11,6 +11,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using NovaFramework.Runtime;
 using UnityEngine;
 using IOPath = System.IO.Path;
@@ -106,7 +107,7 @@ namespace NovaFramework.Editor
                 var sheets = new List<TrackSheet>();
                 var sourcesBySheetName = new Dictionary<string, string>(StringComparer.Ordinal);
                 var registeredWorkbookPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                TrackWorkbookScanContext scanContext = CreateScanContext(projectRoot);
+                TrackWorkbookScanContext scanContext = CreateScanContext(projectRoot, ReadRegisteredPackages(projectRoot));
 
                 foreach (TrackWorkbookScanRule rule in s_WorkbookScanRules)
                 {
@@ -146,17 +147,44 @@ namespace NovaFramework.Editor
                     .TrimEnd(IOPath.DirectorySeparatorChar, IOPath.AltDirectorySeparatorChar);
             }
 
+            /// <summary>包根与清单按宿主路径规则比较，保留大小写敏感平台的独立目录。</summary>
+            private static readonly StringComparer s_PackagePathComparer =
+                IOPath.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+            /// <summary>仅从当前工程读取一次注册信息，供正式扫描和快照共用。</summary>
+            private static IEnumerable<AgentPackageState> ReadRegisteredPackages(string projectRoot)
+            {
+                if (!IsCurrentUnityProject(projectRoot)) return Array.Empty<AgentPackageState>();
+                return PackageInfo.GetAllRegisteredPackages().Select(p => new AgentPackageState
+                {
+                    name = p.name ?? "", version = p.version ?? "", assetPath = p.assetPath ?? "",
+                    resolvedPath = p.resolvedPath ?? "", source = p.source.ToString(),
+                });
+            }
+
             /// <summary>
             /// 创建单次生成过程中共享的打点表扫描上下文。
             /// </summary>
             /// <param name="projectRoot">工程根目录的绝对路径。</param>
+            /// <param name="registrations">本次读取的注册记录；同一包的路径别名仅保留首项。</param>
             /// <returns>包含工程根目录和已缓存包根目录的扫描上下文。</returns>
-            private static TrackWorkbookScanContext CreateScanContext(string projectRoot)
+            private static TrackWorkbookScanContext CreateScanContext(string projectRoot, IEnumerable<AgentPackageState> registrations)
             {
+                AgentPackageState[] packages = registrations.Select(p => new AgentPackageState
+                {
+                    name = p.name, version = p.version, source = p.source,
+                    assetPath = p.assetPath.Replace('\\', '/').TrimEnd('/'),
+                    resolvedPath = string.IsNullOrEmpty(p.resolvedPath) ? "" :
+                        TrimDirectorySeparator(IOPath.GetFullPath(p.resolvedPath.Replace('\\', '/'))).Replace('\\', '/'),
+                }).OrderBy(p => p.name, StringComparer.Ordinal).GroupBy(p => new
+                {
+                    p.name, p.version, p.assetPath, p.source,
+                    path = IOPath.DirectorySeparatorChar == '\\' ? p.resolvedPath.ToUpperInvariant() : p.resolvedPath,
+                }).Select(group => group.First()).ToArray();
                 return new TrackWorkbookScanContext(
-                    projectRoot,
+                    projectRoot, packages,
                     new List<string>(EnumeratePhysicalPackageRoots(projectRoot, c_UpmPackageRootRelativePath)),
-                    new List<string>(EnumeratePackageRoots(projectRoot)));
+                    new List<string>(EnumeratePackageRoots(projectRoot, packages)));
             }
 
             /// <summary>
@@ -311,43 +339,41 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// 枚举 Packages 包根目录，先读工程内物理 Packages 目录，再读取 Unity 已解析包路径。
+            /// 先读独立物理目录，再按注册顺序读取解析根，虚拟包路径不重复占位。
             /// </summary>
             /// <param name="projectRoot">工程根目录的绝对路径。</param>
+            /// <param name="packages">已规范化并按名称排序的注册信息。</param>
             /// <returns>Packages 中的包根目录绝对路径。</returns>
-            private static IEnumerable<string> EnumeratePackageRoots(string projectRoot)
+            private static IEnumerable<string> EnumeratePackageRoots(string projectRoot, IEnumerable<AgentPackageState> packages)
             {
-                var emitted = new HashSet<string>(StringComparer.Ordinal);
-
-                foreach (string packageRoot in EnumeratePhysicalPackageRoots(projectRoot, c_PackageRootRelativePath))
+                var resolved = new List<string>();
+                var aliases = new HashSet<string>(s_PackagePathComparer);
+                foreach (AgentPackageState package in packages)
                 {
-                    if (emitted.Add(packageRoot))
+                    if (!package.assetPath.StartsWith(c_PackageRootRelativePath + "/", StringComparison.Ordinal) ||
+                        !Directory.Exists(package.resolvedPath)) continue;
+                    resolved.Add(package.resolvedPath);
+                    // 此处必须拼出物理路径；Unity 的 GetFullPath 会把虚拟路径直接改写到缓存。
+                    aliases.Add(IOPath.Combine(projectRoot, package.assetPath).Replace('\\', '/'));
+                }
+                aliases.ExceptWith(resolved);
+
+                var emitted = new HashSet<string>(s_PackagePathComparer);
+                foreach (string physical in EnumeratePhysicalPackageRoots(projectRoot, c_PackageRootRelativePath))
+                {
+                    if (aliases.Contains(physical))
                     {
-                        yield return packageRoot;
+                        // 重定向后的 File.Exists 看到的是解析包清单，不能据此认定物理目录也是包。
+                        string full = IOPath.GetFullPath(physical).Replace('\\', '/');
+                        if (!s_PackagePathComparer.Equals(physical, full) ||
+                            !File.Exists(IOPath.Combine(physical, "package.json"))) continue;
                     }
+                    if (emitted.Add(physical)) yield return physical;
                 }
 
-                if (!IsCurrentUnityProject(projectRoot))
+                foreach (string path in resolved)
                 {
-                    yield break;
-                }
-
-                PackageInfo[] registeredPackages = PackageInfo.GetAllRegisteredPackages();
-                Array.Sort(registeredPackages, (left, right) => string.Compare(left.name, right.name, StringComparison.Ordinal));
-                foreach (PackageInfo packageInfo in registeredPackages)
-                {
-                    if (string.IsNullOrEmpty(packageInfo.assetPath) ||
-                        !packageInfo.assetPath.StartsWith(c_PackageRootRelativePath + "/", StringComparison.Ordinal) ||
-                        string.IsNullOrEmpty(packageInfo.resolvedPath) ||
-                        !Directory.Exists(packageInfo.resolvedPath))
-                    {
-                        continue;
-                    }
-
-                    if (emitted.Add(packageInfo.resolvedPath))
-                    {
-                        yield return packageInfo.resolvedPath;
-                    }
+                    if (emitted.Add(path)) yield return path;
                 }
             }
 
@@ -369,7 +395,7 @@ namespace NovaFramework.Editor
                 Array.Sort(packageRoots, StringComparer.Ordinal);
                 foreach (string packageRoot in packageRoots)
                 {
-                    yield return packageRoot;
+                    yield return packageRoot.Replace('\\', '/');
                 }
             }
 
@@ -452,11 +478,14 @@ namespace NovaFramework.Editor
                 /// 创建打点表扫描上下文。
                 /// </summary>
                 /// <param name="projectRoot">工程根目录的绝对路径。</param>
+                /// <param name="registeredPackages">与本次枚举使用同一批的注册信息。</param>
                 /// <param name="upmPackageRoots">已缓存的 UPMPackages 包根目录列表。</param>
                 /// <param name="packageRoots">已缓存的 Packages 包根目录列表。</param>
-                public TrackWorkbookScanContext(string projectRoot, IReadOnlyList<string> upmPackageRoots, IReadOnlyList<string> packageRoots)
+                public TrackWorkbookScanContext(string projectRoot, AgentPackageState[] registeredPackages,
+                    IReadOnlyList<string> upmPackageRoots, IReadOnlyList<string> packageRoots)
                 {
                     ProjectRoot = projectRoot;
+                    RegisteredPackages = registeredPackages;
                     UpmPackageRoots = upmPackageRoots;
                     PackageRoots = packageRoots;
                 }
@@ -465,6 +494,9 @@ namespace NovaFramework.Editor
                 /// 工程根目录的绝对路径。
                 /// </summary>
                 public string ProjectRoot { get; }
+
+                /// <summary>快照和工作簿扫描共享的注册包。</summary>
+                public AgentPackageState[] RegisteredPackages { get; }
 
                 /// <summary>
                 /// 已缓存的 UPMPackages 包根目录列表。

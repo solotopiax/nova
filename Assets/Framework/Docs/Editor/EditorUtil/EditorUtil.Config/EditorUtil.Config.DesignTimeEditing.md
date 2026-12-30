@@ -7,11 +7,13 @@
 | 函数 | 输入、默认与实际来源 | 行为及失败边界 |
 |---|---|---|
 | `NormalizeWorkingCopy(workingCopy, workingCopySO, coordinate)` | 非持久化 ConfigMaster 副本、仅绑定该副本的单目标 SerializedObject、显式三维坐标；无可省略默认值 | 提交副本字段，复用 `DimensionProjector.NormalizeForSave` 和 `ResourceKeyStore.Validate`；错误绑定在提交前拒绝；不写真实资产、不生成源码。归一与密钥校验分别保留失败阶段。 |
-| `SaveWorkingCopy(master, workingCopy, workingCopySO, coordinate, options, beforeCommit=null)` | 真实持久化 Master、独立副本、绑定副本的 SerializedObject、显式坐标、非 null options；回调默认无 | 先归一、再回调复核、最后 CopySerialized 与保存。还原真实资产名称和 hideFlags。Copy 开始后的异常携带 `WriteStarted=true`，不能声称无修改；不自动回滚。 |
+| `SaveWorkingCopy(master, workingCopy, workingCopySO, coordinate, options, beforeCommit=null)` | 真实持久化 Master、独立副本、绑定副本的 SerializedObject、显式坐标、非 null options；回调默认无 | 先归一并回调复核，再复制和保存配置。保留资产名称和 hideFlags。开始写入后的异常携带 `WriteStarted=true`，调用方须重新核对资产。 |
 | `RegisterDraftGuard(guard)` / `HasUnsavedDraft(master)` | 草稿检测委托、目标 Master | 同一委托不重复登记；任何检测返回 true 或异常都拒绝覆盖。窗口实际检查 dirty、SerializedProperty 未提交、待保存和待切坐标。 |
 | `RegisterSavedListener(listener)` / `NotifyMasterSaved(master)` | 保存后刷新委托、已保存 Master | 通知干净窗口与既有 `Events.ActiveConfigMasterSaved`；监听异常只返回安全 warning，不重做保存，不推翻已落盘结果。 |
 
 `SaveOptions.SaveAllAssets` 和 `CompleteLegacyMigration` 的默认值均为 false：只保存目标资产、不删除旧资源密钥文件。ConfigWindow 为兼容原流程显式传两个 true；批量 Action 使用默认选项。迁移收尾失败通过 `SaveResult.MigrationWarning` 表示，`Committed` 仍为 true。窗口保留 `CommitWorkingCopyToAsset(rebuildWorkingCopy=true)` 的调用语义；关窗和切坐标传 false 时，保存通知不会偷偷重建该窗口副本。
+
+运营物料导入单独启用 `SaveOptions.CopyManagedFieldsOnly`。Unity 按序列化字段复制预览中的 SDK 列表和附件引用，允许重新分配托管引用编号。导入器保存后重新读取 ConfigMaster，逐项核对配置内容。需要保留原始引用编号以核对保存回执的 Action 使用默认复制方式。
 
 ## 固定字段服务与 Action
 

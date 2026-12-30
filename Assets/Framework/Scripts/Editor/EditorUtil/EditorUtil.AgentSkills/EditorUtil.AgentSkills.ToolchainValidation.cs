@@ -142,7 +142,8 @@ namespace NovaFramework.Editor
                 s_ToolchainValidationQueued = false;
                 s_ForceToolchainValidation = false;
                 EditorApplication.update -= TryStartToolchainValidation;
-                string retryIdentity = BuildToolchainRetryPauseIdentity(ResolveProjectRoot(), identity);
+                string projectRoot = ResolveProjectRoot();
+                string retryIdentity = BuildToolchainRetryPauseIdentity(projectRoot, identity);
                 if (!explicitlyRequested && SessionState.GetString(c_ToolchainRetryPausedIdentityKey, string.Empty) == retryIdentity)
                 {
                     SetToolchainSchedulingPhase("blocked", "自动重试已暂停，等待处理报告中的原因后显式重检。", false);
@@ -150,6 +151,7 @@ namespace NovaFramework.Editor
                 }
                 if (!force && SessionState.GetString(c_ToolchainCheckedIdentityKey, string.Empty) == identity)
                 {
+                    if (!VerifyCachedToolchainReadiness(projectRoot, identity)) return;
                     SetToolchainSchedulingPhase("complete", "本次会话已通过当前 Framework 身份的检查。", false);
                     string entryHandoff = GetNovaSparkEntrySceneHandoff();
                     if (!string.IsNullOrEmpty(entryHandoff))
@@ -180,6 +182,9 @@ namespace NovaFramework.Editor
                         RequestToolchainSetup();
                         return;
                     }
+                    // 主机查询期间可能发生包重载或改选。标记本轮成功前，只读复核当前注册与选择。
+                    if (report.Status == "success")
+                        report = RecheckToolchainReadiness(ResolveProjectRoot(), report, CaptureToolchainPackages());
                     LastToolchainReport = report;
                     bool complete = report.Status == "success";
                     if (!complete && !report.CanAutomaticallyRetry)
@@ -229,6 +234,104 @@ namespace NovaFramework.Editor
                     s_ToolchainCancellation = null;
                     if (s_ToolchainValidationQueued) RefreshToolchainSchedulingPhase();
                 }
+            }
+
+            /// <summary>在主线程复核成功结果对应的技能入口。关闭项只核对选择和登记，不要求可选包就绪。</summary>
+            /// <param name="project">已确定的当前工程根目录。</param>
+            /// <param name="report">实际工具链结果。会话仅保留成功身份时传空，不据此合成完整成功报告。</param>
+            /// <param name="resolve">按需获取当前注册的制作包及其绑定。</param>
+            /// <param name="agents">按需定位 Framework 技能来源。</param>
+            /// <returns>已有失败原样保留。缓存检查通过时仍返回空，失败时提供可恢复的选择诊断。</returns>
+            internal static ToolchainReport RecheckToolchainSelection(string project, ToolchainReport report,
+                Func<PlugPals.StudioSource> resolve, Func<string> agents)
+            {
+                if (report != null && report.Status != "success") return report;
+                try
+                {
+                    // 首次迁移完成前仍可能只有旧登记。即便选择文件丢失，也须先排除未完成的同步。
+                    if (!HasSelection(project))
+                    {
+                        var paths = GetManagedPaths(project);
+                        if (!File.Exists(paths.TransactionPath) && !Directory.Exists(paths.StagingRoot))
+                        {
+                            string state = paths.StatePath;
+                            if (!File.Exists(state)) return report;
+                            if (new FileInfo(state).Length <= 1024 * 1024)
+                            {
+                                // 不能把被改成版本 1 的职责登记或只剩版本号的损坏文件当作正常旧工程。
+                                ReadManagedStateForReconcile(state, out var previous);
+                                if (previous?["schemaVersion"]?.Type == JTokenType.Integer) return report;
+                            }
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // 路径异常或登记损坏时继续走统一诊断，不能因未找到有效选择而沿用缓存。
+                }
+                ToolchainItem current = InspectSelectionSkills(project, resolve, agents);
+                if (report == null) return current.Status == "success" ? null : new ToolchainReport(new[] { current });
+                var items = report.Items.ToList();
+                int index = items.FindIndex(item => item.Id == current.Id);
+                if (index < 0) items.Add(current);
+                else items[index] = current;
+                return new ToolchainReport(items);
+            }
+
+            /// <summary>主线程提交或复用成功结果前，按当前必需依赖和职责选择复核。不得重新安装或代为授权。</summary>
+            /// <param name="project">当前工程根目录。</param>
+            /// <param name="report">已取得的检查结果。重载后可能只剩会话身份，此时传空。</param>
+            /// <param name="packages">本次重新取得的包注册快照，不接受上次安装时的包列表。</param>
+            /// <returns>未通过的原报告保持原样。只剩身份且复核通过时仍返回空，不合成完整成功报告。</returns>
+            private static ToolchainReport RecheckToolchainReadiness(string project, ToolchainReport report, ToolchainPackageSnapshot[] packages)
+            {
+                if (report != null && report.Status != "success") return report;
+                // 关闭可选入口也需要两个 MCP 包。Framework 路径和版本不变时，传递依赖仍可能已失效。
+                var required = InspectToolchainPackages(packages);
+                if (required.Any(item => item.Status != "success"))
+                {
+                    if (report == null) return new ToolchainReport(required);
+                    var items = report.Items.Where(item => !required.Any(package => package.Id == item.Id)).ToList();
+                    items.AddRange(required);
+                    return new ToolchainReport(items);
+                }
+                return RecheckToolchainSelection(project, report, PlugPals.CurrentStudioInstallation, ResolveAgentsRoot);
+            }
+
+            /// <summary>仅在复用原成功身份或实际接力前检查一次。依赖或选择未就绪时保留现场，等待处理后显式重检。</summary>
+            /// <param name="project">当前工程根目录。</param>
+            /// <param name="identity">已匹配的原始 Framework 身份，保持与引导脚本的约定一致。</param>
+            /// <returns>必需依赖和当前选择均允许复用时为真，不授予安装或清理权限。</returns>
+            private static bool VerifyCachedToolchainReadiness(string project, string identity)
+            {
+                var prior = LastToolchainReport?.Status == "success" ? LastToolchainReport : null;
+                var verified = RecheckToolchainReadiness(project, prior, CaptureToolchainPackages());
+                if (verified == null) return true;
+                LastToolchainReport = verified;
+                if (verified.Status == "success") return true;
+                SessionState.EraseString(c_ToolchainCheckedIdentityKey);
+                SessionState.SetBool(c_ToolchainPendingKey, true);
+                SessionState.SetString(ToolchainStateSessionKey, "blocked");
+                SessionState.SetString(c_ToolchainRetryPausedIdentityKey, BuildToolchainRetryPauseIdentity(project, identity));
+                SetToolchainSchedulingPhase("blocked", verified.Items.First(item => item.Status != "success").Remediation, false);
+                LogToolchainMessage("[Nova AI 工具链] " + verified.FormatMessage() + "\n处理后请从 Nova/Check and Setup AI Toolchain 重新检查。", false);
+                return false;
+            }
+
+            /// <summary>供独立引导脚本在交接时复核。不得借用同一会话里上次安装或上次选择的成功结果。</summary>
+            /// <param name="identity">引导脚本从当前实际注册的 Framework 取到的 Agents 路径和版本。</param>
+            /// <returns>当前安装与入口登记仍可交接时返回真。此检查不安装、授权或清理文件。</returns>
+            internal static bool VerifyNovaSparkHandoff(string identity)
+            {
+                if (string.IsNullOrEmpty(identity) || s_ToolchainStopping || s_ToolchainValidationQueued ||
+                    IsToolchainSetupRunning || EditorApplication.isCompiling || EditorApplication.isUpdating ||
+                    EditorUtility.scriptCompilationFailed || EditorApplication.isPlayingOrWillChangePlaymode ||
+                    ImportantUpdates.IsPresentationShowing || SessionState.GetBool("Nova.ImportantUpdates.PendingPresentation.v1", false) ||
+                    SessionState.GetBool(c_ToolchainPendingKey, false) || SessionState.GetBool(ToolchainActiveSessionKey, false) ||
+                    SessionState.GetString(ToolchainStateSessionKey, string.Empty) != "success" ||
+                    SessionState.GetString(c_ToolchainCheckedIdentityKey, string.Empty) != identity ||
+                    ResolveToolchainValidationIdentity() != identity) return false;
+                return VerifyCachedToolchainReadiness(ResolveProjectRoot(), identity);
             }
 
             /// <summary>自动重试仅补齐尚缺项，已安装的工具不反复升级。</summary>
@@ -390,6 +493,7 @@ namespace NovaFramework.Editor
                         // 旧脚本在域重载前仍可执行已排队的回调。保留原接力状态，直到旧类型已卸载。
                         if (!EditorPrefs.GetBool(removedKey, false) || File.Exists(scriptPath + ".meta")
                             || AppDomain.CurrentDomain.GetAssemblies().Any(assembly => assembly.GetType("NovaBootstrap.NovaSpark", false) != null)) return;
+                        if (!VerifyNovaSparkHandoff(identity)) return;
                         EditorPrefs.DeleteKey(openKey);
                         EditorPrefs.DeleteKey(validationKey);
                         EditorPrefs.DeleteKey(removedKey);
@@ -431,13 +535,15 @@ namespace NovaFramework.Editor
                             || package.resolvedPath != framework.resolvedPath)) return;
                     }
                     if (!LegacyEdmOrFrameworkOwnershipReady(framework, dependencies, packages)) return;
+                    if (!VerifyNovaSparkHandoff(identity)) return;
                     if (EditorPrefs.GetBool(openKey, false) && !EditorApplication.ExecuteMenuItem("Nova/Open PlugPals"))
                     {
                         Log.Warning(LogTag.Editor, "[NovaSpark] 工具链已通过，但 PlugPals 入口尚未就绪，已保留引导文件；可从 Nova/Check and Setup AI Toolchain 重检接续。");
                         return;
                     }
                     // 删除前再次核对全文，避免等待窗口或打开菜单期间的本地编辑被清理。
-                    if (ComputeFileHash(scriptPath) != scriptHash || !AssetDatabase.DeleteAsset(assetPath)) return;
+                    if (!VerifyNovaSparkHandoff(identity) || ComputeFileHash(scriptPath) != scriptHash
+                        || !AssetDatabase.DeleteAsset(assetPath)) return;
                     EditorPrefs.SetBool(removedKey, true);
                     AssetDatabase.Refresh();
                     QueueLegacyNovaSparkHandoff();

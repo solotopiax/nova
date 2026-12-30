@@ -42,7 +42,7 @@
     {
       "name": "screenAdaptationPlan",
       "required": false,
-      "constraint": "创建或调整布局前必需，按UIComponent文档读取现有适配、方向、比例及唯一缩放/安全区拥有者；纯查询/图层导图不扩大为页面运行验收"
+      "constraint": "创建或调整布局前必需，按UIComponent文档读取现有适配、方向、比例及唯一缩放/安全区拥有者；纯查询/图层导图不扩大为页面运行验收 记录设计稿与生效根画布尺寸的用途。存在自定义点击时核对绘制矩形、输入原点与留白处理。"
     },
     {
       "name": "aiIntentAndJob",

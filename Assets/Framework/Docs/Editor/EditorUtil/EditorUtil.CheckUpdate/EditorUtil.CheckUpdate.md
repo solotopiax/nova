@@ -6,6 +6,8 @@
 
 UPM 包版本检查在启动、脚本重载和跨日后自动运行，也支持 `Nova → Open Check Update` 手动检查。Unity 在前台并就绪时，每小时额外检查一次，各工程错开最多 5 分钟。切回 Unity 后，距离某仓库上次成功查询已满 30 分钟时补查。所有自动提醒使用同一个 CheckUpdate 窗口。
 
+更新检查使用 [PlugPals 的版本选择规则](../EditorUtil.PlugPals/EditorUtil.PlugPals.md)。项目组手动检查和自动提醒都不会列出候选版本。若项目里已经安装了当前用户不可见的候选版本，只在正式版本更高时提示升级，当前版本一栏显示「已安装」。检查不会变更项目依赖。
+
 ---
 
 ## §2 文件表
@@ -88,8 +90,8 @@ internal static void MarkSkip(IEnumerable<UpdateInfo> externalItems, IEnumerable
 public sealed class UpdateInfo
 {
     public string PackageName { get; }   // UPM 包名（如 com.solotopia.nova.framework）
-    public string CurrentVersion { get; } // 当前已安装版本号
-    public string LatestVersion { get; }  // 远端最新版本号
+    public string CurrentVersion { get; } // 当前已安装版本号，不可展示时为 null
+    public string LatestVersion { get; }  // 当前可见的更新目标
 
     public UpdateInfo(string packageName, string currentVersion, string latestVersion)
 }
@@ -107,7 +109,7 @@ public sealed class UpdateInfo
       │  注册 update 调度
       ▼
 QueueAutomaticStartupCheck()
-      ├─ 有 SessionState 待展示列表 → 恢复，不重复联网
+      ├─ 有 SessionState 待展示列表 → 恢复，展示前复核候选版本可见性
       └─ 无待展示列表 → 等待 Editor 和工程包就绪，后台直接查版本
       ▼
 CheckOnStartupAsync()
@@ -128,6 +130,8 @@ TryRunAutomaticStartupCheck()
 ```
 
 额外检查只提示今天尚未展示的更高目标版本，且展示前按 PlugPals 的实际安装状态再次核对升级资格。启动、跨日、手动检查和「今日不再提示这些版本」沿用现有规则。额外检查的待展示结果属于本次查询的仓库配置，跨日由新一天的检查接手。
+
+待展示快照不保存 Git 身份或上一次允许展示的决定。若更新含候选目标或已装候选版本，在展示前异步复核。原候选目标不再可见时，本轮最多重查一次，以便找回同一包的正式更新。查询结果仍受当天跳过记录和实际安装版本约束。
 
 ---
 
@@ -170,7 +174,7 @@ CheckOnStartupAsync()
 2. 剥离 pre-release 后缀（取 `-` 前核心版本号），记录 `hasPreA` / `hasPreB`。
 3. 将核心版本号按 `.` 分割为整数数组，逐段比较。
 4. 若某一方段数不足，以 0 补齐（如 `1.2` vs `1.2.0` 视为相等）。
-5. 核心版本号相同时：有 pre-release 后缀（`-rc1`）的版本 < 无后缀版本。
+5. 核心版本号相同时，候选版序号按数字比较，正式版更高。例如 `1.0.0-rc.2 < 1.0.0-rc.10 < 1.0.0`。
 6. 整数解析失败时兜底：`string.Compare(a, b, StringComparison.Ordinal)`。
 
 ### 跳过版本语义
@@ -179,6 +183,8 @@ CheckOnStartupAsync()
 
 - `external:com.solotopia.nova.framework`
 - `internal:com.solotopia.nova.framework`
+
+候选目标的跳过记录与额外检查的已展示记录另加 `rc:` 前缀，与同仓库、同名包的正式目标分别保存。旧会话里记录过较高的候选版本时，仍可提示尚未展示的正式更新。
 
 日期为当天且 `skippedVersion == info.LatestVersion` 时才跳过。新版本在当天也会出现在后续检查中，次日会重新提醒任何仍可升级的版本。旧存档缺少日期时按已过期处理。
 
@@ -243,7 +249,9 @@ EditorUtil.CheckUpdate.ClearSkip();
 
 ## 查询、来源和跳过存档边界
 
-外网与内部仓依次查询，各侧异常只 Warning 并投影为空列表；空列表同时可能代表禁用、失败或无升级，不是明确的检查成功收据。UpdateInfo 只保存包名、当前和最新版本，不携 registry URL；合并不去重，同属性的两个来源仍保留。列表显示排序中的版本是文本排序，不等同 ImportantUpdates 使用的完整 SemVer。
+外网与内部仓并行查询。某侧请求失败时记录警告，该侧返回空列表。空列表也可能表示禁用或没有升级。合并保留两个来源的同名条目。列表显示排序中的版本是文本排序，升级判断使用 `CompareSemVer`。
+
+`UpdateInfo` 的公开构造器和公开数据仍为包名、当前版本和最新版本。查询及补充提示在内部带上 `ChangelogKey`，绑定查询仓库、包名与目标版本。自动提示在 v1 快照每行按需保留 `changelogKey`，不写入仓库地址。重载后复查当前安装版本时保留该摘要。旧快照仍可显示版本，但需要重新检查更新才能打开日志。直接使用公开构造器的调用方仍按传入的仓库分组查询。此摘要不改变当天跳过的判断。
 
 自动展示前重新读取当天的跳过记录，按 `external` 和 `internal` 分类键过滤。分类键不绑定 URL，同日换仓后仍可能命中同名同版本的记录。两个来源一起保存，写入失败记录日志。缺日期、日期过期或 `SkipVersions` 为 `null` 时按空记录读取。
 

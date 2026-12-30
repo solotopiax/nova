@@ -22,11 +22,16 @@ namespace NovaFramework.Editor
 {
     internal sealed class AgentActionExecutionContext
     {
-        public AgentActionExecutionContext(string confirmationToken, CancellationToken cancellationToken)
+        /// <summary>仅传递当前调度的任务检查。回执核验不会取得新的查阅权限。</summary>
+        public AgentActionExecutionContext(string confirmationToken, CancellationToken cancellationToken,
+            EditorUtil.NovaIssues.TaskHookCheck hookCheck = null)
         {
             ConfirmationToken = confirmationToken;
             CancellationToken = cancellationToken;
+            HookCheck = hookCheck;
         }
+
+        internal EditorUtil.NovaIssues.TaskHookCheck HookCheck { get; }
 
         public string ConfirmationToken { get; }
 

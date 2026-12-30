@@ -30,6 +30,7 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
             base.OnOpen(userData);
 
             BindLoginButton();
+            BindPrivacyOptions(OpenScope);
             if (m_DebuggerDropdown != null) m_DebuggerDropdown.SetValueWithoutNotify(0);
 
             m_AdViewCts?.Cancel();
@@ -61,6 +62,14 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
         }
 
         /// <summary>
+        /// 发起游戏账号登录，重复点击由登录任务入口拦截。
+        /// </summary>
+        public void OnLoginClicked()
+        {
+            LoginAsync().Forget();
+        }
+
+        /// <summary>
         /// 广告渠道下拉框值变更回调，由 prefab 中 TMP_Dropdown.onValueChanged 持久化绑定。
         /// 选项顺序为 MAX、AdMob；后续广告操作仅使用所选渠道，切换前结束旧 Banner 控制周期。
         /// </summary>
@@ -82,7 +91,9 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
             AppendFeedback("广告渠道已切换为 " + selected + "，请求、检查与播放仅使用此渠道，不会回退到其他渠道。");
         }
 
-        /// <summary>打开所选广告调试器，并让下拉框恢复「无」。原厂迟到的错误只反馈给发起请求的页面。</summary>
+        /// <summary>
+        /// 打开所选广告调试器，并让下拉框恢复「无」。原厂迟到的错误只反馈给发起请求的页面。
+        /// </summary>
         /// <param name="value">0 为无，1 为 AdMob，2 为 MAX。</param>
         public void OnDebuggerChanged(int value)
         {

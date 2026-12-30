@@ -86,7 +86,7 @@
     {
       "name": "screenAdaptationPlan",
       "required": true,
-      "constraint": "按 Docs/Runtime/Modules/UI/UIComponent.md 的屏幕适配与安全区章节由Agent读取并冻结；创建页面必需，更新/Workflow仅布局、画布、方向或安全区分支必需。包含平台方向、设计尺寸/比例和支持范围、缩放/安全区唯一拥有者、有效配置/原目标值、变化刷新与验收；纯数据/事件且布局不变记录沿用及影响范围，不要求用户重复填写可读事实。"
+      "constraint": "按 Docs/Runtime/Modules/UI/UIComponent.md 的屏幕适配与安全区章节由Agent读取并冻结；创建页面必需，更新/Workflow仅布局、画布、方向或安全区分支必需。包含平台方向、设计尺寸/比例和支持范围、缩放/安全区唯一拥有者、有效配置/原目标值、变化刷新与验收；纯数据/事件且布局不变记录沿用及影响范围，不要求用户重复填写可读事实。 记录设计稿与生效根画布尺寸的用途。存在自定义点击时核对绘制矩形、输入原点与留白处理。"
     },
     {
       "name": "officialTemplateAndSourceRows",
@@ -166,7 +166,7 @@
     "Unity 创建的 Prefab 与序列化绑定",
     "选定 UI 导出结果",
     "Unity 编译或 Play 证据",
-    "布局分支实施前已有 screenAdaptationPlan，实际 UIComponent/CanvasScaler 配置与唯一安全区拥有者符合计划；实际入口的参考/边界比例、安全区、支持方向及重开 Play 布局证据，移动端交付按目标补 Player/设备证据，缺失保持 partial。纯数据/事件且布局不变不扩大验收。",
+    "布局分支实施前已有 screenAdaptationPlan，实际 UIComponent/CanvasScaler 配置与唯一安全区拥有者符合计划，自定义输入已核对中心、边界与留白的命中结果；实际入口的参考/边界比例、安全区、支持方向及重开 Play 布局证据，移动端交付按目标补 Player/设备证据，缺失保持 partial。纯数据/事件且布局不变不扩大验收。",
     "source-from-template: inspect/Plan/Execute/Verify、来源与输出样式/非目标ZIP保真、实际改动区域渲染与业务行/字段一致；该分支不代表导出或Play成功。",
     "产品方向与逐页适配按UIComponent屏幕适配文档：横屏只验横屏、竖屏只验竖屏；完整产品覆盖独立Canvas的闪屏/Loading/启动弹窗至玩法/触控/暂停/结算，分区避让、背景铺满与坐标正确，不能用整页统一缩进、仅玩法截图或compile代替；真实Player/设备证据与临时状态清场分开报告。",
     "可选增强分别取得编译及本次Play：未修改旧页/旧serialID调用仍按原流程，scope只处理主动登记工作、关闭/池重开/晚到/异常清理；await结果覆盖准备完成、失败、关闭、取消、Shutdown与迟到实例释放。设计兼容不冒充全部旧项目已运行验收。",

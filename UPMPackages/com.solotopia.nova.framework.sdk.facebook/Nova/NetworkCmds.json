@@ -1,0 +1,11 @@
+{
+  "commands": [
+    {
+      "Name": "FacebookReport",
+      "Desc": "Facebook 转化资料上报",
+      "Way": "HTTP_POST",
+      "HostKey": "GameServer",
+      "Path": "/v1/user/report-facebook"
+    }
+  ]
+}

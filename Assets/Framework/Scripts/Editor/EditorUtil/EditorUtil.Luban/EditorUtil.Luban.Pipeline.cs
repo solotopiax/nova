@@ -288,8 +288,9 @@ namespace NovaFramework.Editor
                 /// <returns>是否允许继续导出。</returns>
                 private static bool ValidateEnvironmentForExport(EditorUtil.Environment.LubanChecker.EnvironmentCheckResult envResult)
                 {
-                    if (!envResult.IsLubanDllReady)
+                    if (!envResult.CanStartLuban)
                     {
+                        Log.Error(LogTag.Editor, "Luban 导出前检查未通过：{0}", envResult.ErrorMessage);
                         ConfigWindow.OpenLubanSection(envResult);
                         return false;
                     }

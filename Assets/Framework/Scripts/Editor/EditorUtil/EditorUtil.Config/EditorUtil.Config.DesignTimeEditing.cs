@@ -25,11 +25,17 @@ namespace NovaFramework.Editor
                 private static readonly List<Func<ConfigMasterSO, bool>> s_DraftGuards = new();
                 private static readonly List<Action<ConfigMasterSO>> s_SavedListeners = new();
 
-                /// <summary>显式选择保存范围和旧资源密钥迁移收尾；默认只保存目标且不清理旧文件。</summary>
+                /// <summary>
+                /// 显式选择保存范围和旧资源密钥迁移收尾；默认只保存目标且不清理旧文件。
+                /// </summary>
                 internal sealed class SaveOptions
                 {
                     public bool SaveAllAssets;
                     public bool CompleteLegacyMigration;
+                    /// <summary>
+                    /// 按配置字段复制，允许 Unity 重新分配托管引用编号。仅用于按字段内容核对交付的调用方。
+                    /// </summary>
+                    public bool CopyManagedFieldsOnly;
                 }
 
                 /// <summary>正式配置已保存；迁移清理失败不撤销已经完成的保存。</summary>
@@ -113,7 +119,9 @@ namespace NovaFramework.Editor
                     catch (Exception exception) { throw new DesignTimeSaveException(false, "resource-key-validation", exception); }
                 }
 
-                /// <summary>统一保存链；归一及 beforeCommit 在 Copy 前完成，正式写入后的失败携带 WriteStarted。</summary>
+                /// <summary>
+                /// 统一保存链；归一及 beforeCommit 在 Copy 前完成，正式写入后的失败携带 WriteStarted。
+                /// </summary>
                 internal static SaveResult SaveWorkingCopy(
                     ConfigMasterSO master, ConfigMasterSO workingCopy, SerializedObject workingCopySO,
                     DimensionProjector.Coord coordinate, SaveOptions options,
@@ -134,7 +142,11 @@ namespace NovaFramework.Editor
                         UnityEngine.HideFlags originalHideFlags = master.hideFlags;
                         writeStarted = true;
                         stage = "commit";
-                        EditorUtility.CopySerialized(workingCopy, master);
+                        // 运营物料会同时重建多层 SDK 列表。Unity 6.4 对这类变更整对象复制时可能在原生序列化中崩溃。
+                        if (options.CopyManagedFieldsOnly)
+                            EditorUtility.CopySerializedManagedFieldsOnly(workingCopy, master);
+                        else
+                            EditorUtility.CopySerialized(workingCopy, master);
                         master.hideFlags = originalHideFlags;
                         master.name = Path.GetFileNameWithoutExtension(assetPath);
                         EditorUtility.SetDirty(master);

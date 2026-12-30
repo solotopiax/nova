@@ -2,9 +2,9 @@
 
 > 包名：`com.solotopia.nova.framework.mcp`
 >
-> 当前版本：`0.1.11`
+> 当前版本：`0.1.12`
 >
-> 当前默认 Provider：`com.coplaydev.unity-mcp@10.3.0`
+> 当前默认 Provider：`com.coplaydev.unity-mcp@10.4.1`
 
 Nova Framework 的必需 Editor 配套包，将默认 Unity MCP Provider 的 `nova_project_action` Tool 连接到受控 `EditorUtil.AgentActions`。本包只负责中立契约、传输准入与结果裁剪，不复制 Config、HybridCLR、YooAsset、Build 或 UPM 的领域实现。
 
@@ -17,17 +17,17 @@ Nova Framework 的必需 Editor 配套包，将默认 Unity MCP Provider 的 `no
 
 ## 安装与自动衔接
 
-Framework `0.7.21` 依赖 MCP `0.1.11`，用于读取 Coplay 的桥接状态。请从 `Nova → Open PlugPals → 外网仓库` 升级 Framework，由 UPM 解析匹配的 MCP 包。
+首次安装时，NovaSpark 会将 Framework 和 Nova MCP 一起写入工程依赖。已有项目可从 `Nova → Open PlugPals → 外网仓库` 升级 Framework，并核对 Nova MCP 与 Framework 声明的版本一致。
 
 界面控件查询与绑定自 Framework `0.7.9` 和 MCP `0.1.9` 的配套版本开始提供。混装不兼容的版本会使 Project Action 网关不可用。
 
-消费项目只安装或升级 `com.solotopia.nova.framework`；UPM 应沿 Framework 的显性依赖自动解析本包，再解析：
+UPM 按本包的 [package.json](package.json) 自动解析以下依赖：
 
-- `com.coplaydev.unity-mcp@10.3.0`
+- `com.coplaydev.unity-mcp@10.4.1`
 - `com.solotopia.unitask@10.0.6`
 - `com.unity.nuget.newtonsoft-json@3.2.2`
 
-`com.coplaydev.unity-mcp@10.3.0` 由 OpenUPM 提供。NovaSpark 会先在消费工程 `Packages/manifest.json` 的 OpenUPM scoped registry 中补齐精确 scope `com.coplaydev.unity-mcp`，再写入 Framework；本包的 semver 依赖随后由 UPM 自动解析，不需要把 Unity MCP 作为项目顶层 Git 依赖。绕过 NovaSpark 直接安装 Framework 时，工程必须已经配置可解析该包的 registry。Nova 开发工程可另外安装其他 Provider 做开发验证；它不会改变对外 UPM 包当前默认适配 Unity MCP 的事实。
+NovaSpark 会在工程 `Packages/manifest.json` 配置 OpenUPM 的 `com.coplaydev.unity-mcp` 作用域。通过其他入口安装 Framework 时，请先确认工程已配置该作用域。无需单独添加 Unity MCP 的 Git 依赖。若工程已经直接指定了其他版本，工具链检查会提示版本不匹配。
 
 `nova_project_action` 声明 `AutoRegister=true`。Framework 的自动安装调度会调用本包的服务与绑定入口：自动安装并验证缺失的 uv 运行时，复用已经连接当前 Editor 的 Coplay 服务；没有本机服务时按已有 loopback 地址启动后台服务，再验证 Editor 连接与 Nova `describe`。不会停止已有端口上的服务、切换端口或修改远程认证。
 
@@ -46,7 +46,9 @@ Codex 已有精确匹配的项目或用户级 MCP 绑定时直接复用；缺少
 
 ready Plan 会在项目 `Library/Nova/AgentActions/Operations/` 写最小恢复元数据；domain reload 后只允许 Verify，不恢复或重放 Execute。`Destructive`、`ExternalWrite`、`Credential` 与 `Delivery` Action 同样开放，但必须保留强类型 Schema、一次性确认、锁、Receipt、结果脱敏和 Verify，不能借开放策略绕过执行协议。
 
-当前 Registry 的 41 个 Action 已全部进入显式白名单，包含配置批量编辑、UI 导出、已有普通界面的控件查询/精确绑定与可选字段生成、UPM 卸载、EDM4U、HybridCLR Generate、Bundle、Player、异步 Pipify Batch、PSD2UGUI 可选插件操作与 IAP 商品目录一次提交。控件工具只在显式请求时执行，字段生成编译重载后须另计划绑定；用途与包内发现位置见 [控件绑定入口](Nova/Docs/INDEX.md#可选界面控件绑定)。实际列表与 Schema 仍以运行中的 `describe` 为准。`nova.project.iap.upload-product-catalog` 仍走原四阶段网关、精确外部授权与一次性计划；HTTP 2xx 当前最高只为 `partial`，不证明后台目录应用、支付或发货，失败和重载不自动重发。
+制作工作流只读查询 `nova.project.studio.read-guide` 要求 Framework 和 MCP 的操作清单完全一致。请配套升级和回退，混用版本会阻止整个网关。
+
+当前 Registry 的 44 个 Action 已全部进入显式白名单，包含配置批量编辑、UI 导出、已有普通界面的控件查询/精确绑定与可选字段生成、UPM 卸载、EDM4U、HybridCLR Generate、Bundle、Player、异步 Pipify Batch、PSD2UGUI 可选插件操作与 IAP 商品目录一次提交。控件工具只在显式请求时执行，字段生成编译重载后须另计划绑定；用途与包内发现位置见 [控件绑定入口](Nova/Docs/INDEX.md#可选界面控件绑定)。实际列表与 Schema 仍以运行中的 `describe` 为准。`nova.project.iap.upload-product-catalog` 仍走原四阶段网关、精确外部授权与一次性计划；HTTP 2xx 当前最高只为 `partial`，不证明后台目录应用、支付或发货，失败和重载不自动重发。
 
 长计划可在同一 `operation=plan` 内用 `plan_mode=start/status/forget` 登记、读取或释放传输记录；调用方保留同一 `request_id` 取回结果，不自动重跑。同步 `plan` 与原一次性执行协议保持兼容；完整状态与失效边界见下方包内文档。 较慢的只读核验可同样使用 `operation=verify` 的 `verify_mode=start/status/forget` 与独立 `request_id`，取回同一次核验的完整脱敏响应；省略模式保持同步 Verify，原 partial 不因收件完成升级。
 

@@ -5,10 +5,12 @@
  * filename:  NetworkCmdMigrationPrompt.cs
  * author:    taoye
  * created:   2026/12/07
- * descrip:   Framework 升级后引导旧指令表项目进入 Network Inspector
+ * descrip:   Framework 升级后更新域名表结构和批注，并单独引导旧指令表项目进入 Network Inspector
  ***************************************************************/
 
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using NovaFramework.Runtime;
 using UnityEditor;
@@ -16,10 +18,11 @@ using UnityEditor.PackageManager;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using IOPath = System.IO.Path;
 
 namespace NovaFramework.Editor
 {
-    /// <summary>只提示已有单表的项目。打开面板、预览与确认迁移各自独立。</summary>
+    /// <summary>共用场景发现，域名表升级与指令表提醒互不依赖。指令表迁移仍需预览和确认。</summary>
     internal static class NetworkCmdMigrationPrompt
     {
         internal const string FoldoutKey = "NetworkNetCmdExport";
@@ -27,6 +30,8 @@ namespace NovaFramework.Editor
         private const string SeenVersionKey = "Nova.NetworkCmdMigration.PromptVersion";
         private const string InspectedEntryKey = "Nova.NetworkCmdMigration.InspectedEntry";
         private static double s_NextCheck;
+        private static bool s_RetryHostKeys;
+        private static string s_CheckedHostEntry;
 
         /// <summary>脚本加载、包解析和切换编辑场景后补查；无界面及导入子进程不触发展示。</summary>
         [InitializeOnLoadMethod]
@@ -35,6 +40,8 @@ namespace NovaFramework.Editor
             if (Application.isBatchMode || AssetDatabase.IsAssetImportWorkerProcess()) return;
             Events.registeredPackages += _ => Schedule();
             EditorSceneManager.activeSceneChangedInEditMode += (_, _) => Schedule();
+            EditorSceneManager.sceneOpened += (scene, _) => { if (!EditorSceneManager.IsPreviewScene(scene)) Schedule(); };
+            EditorApplication.focusChanged += focused => { if (focused && s_RetryHostKeys) Schedule(); };
             EditorBuildSettings.sceneListChanged += Schedule;
             Schedule();
         }
@@ -52,26 +59,31 @@ namespace NovaFramework.Editor
         {
             if (EditorApplication.timeSinceStartup < s_NextCheck) return;
             s_NextCheck = EditorApplication.timeSinceStartup + 1;
-            // 检查只读取本地数据；等待编辑操作和正在展示的升级说明，工具链联网核验可独立继续。
+            // 等待编辑操作和正在展示的升级说明，工具链联网核验可独立继续。
             if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode ||
                 BuildPipeline.isBuildingPlayer || PrefabStageUtility.GetCurrentPrefabStage() != null ||
                 EditorUtil.ImportantUpdates.IsPresentationShowing) return;
 
             EditorApplication.update -= CheckWhenReady;
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(NetworkComponent).Assembly);
-            if (package == null || string.IsNullOrEmpty(package.version) ||
-                EditorUserSettings.GetConfigValue(SeenVersionKey) == package.version) return;
+            bool checkCommands = package != null && !string.IsNullOrEmpty(package.version) &&
+                                 EditorUserSettings.GetConfigValue(SeenVersionKey) != package.version;
 
             try
             {
                 var active = SceneManager.GetActiveScene();
-                var candidate = FindCandidate(active);
-                for (int i = 0; candidate == null && i < SceneManager.sceneCount; i++)
+                s_RetryHostKeys = false;
+                var visited = new HashSet<string>(StringComparer.Ordinal);
+                NetworkComponent candidate = checkCommands ? FindCandidate(active) : null;
+                for (int i = 0; i < SceneManager.sceneCount; i++)
                 {
                     var scene = SceneManager.GetSceneAt(i);
-                    if (scene != active) candidate = FindCandidate(scene);
+                    UpgradeHostKeys(scene, visited);
+                    if (checkCommands && candidate == null && scene != active) candidate = FindCandidate(scene);
                 }
-                string path = candidate != null ? candidate.gameObject.scene.path : FindUnopenedEntry(package.version);
+                string entry = FindUnopenedEntry(checkCommands && candidate == null ? package.version : null, visited);
+                if (!checkCommands) return;
+                string path = candidate != null ? candidate.gameObject.scene.path : entry;
                 if (path == null) return;
 
                 bool navigate = EditorUtility.DisplayDialog("检测到旧版网络指令表",
@@ -97,7 +109,7 @@ namespace NovaFramework.Editor
             }
             catch (Exception e)
             {
-                Debug.LogWarning($"[Nova] 无法检查旧版网络指令表。可从 Network 面板手动查看迁移预览。\n{e.Message}");
+                Debug.LogWarning($"[Nova] 无法检查旧版网络表格。请核对入口场景和 Network 配置。\n{e.Message}");
             }
         }
 
@@ -109,17 +121,65 @@ namespace NovaFramework.Editor
                 .FirstOrDefault(NetworkCmdMigration.IsCandidate);
         }
 
-        /// <summary>当前打开的场景没有旧表时，单独检查构建入口。每个会话、版本及入口只预读一次，随即关闭预览场景。</summary>
-        private static string FindUnopenedEntry(string version)
+        /// <summary>仅更新已保存项目场景中明确登记的域名工作簿。文件占用时回到编辑器后重试。</summary>
+        private static void UpgradeHostKeys(Scene scene, HashSet<string> visited)
+        {
+            if (!scene.IsValid() || !scene.isLoaded || !scene.path.StartsWith("Assets/", StringComparison.Ordinal)) return;
+            foreach (var component in scene.GetRootGameObjects().SelectMany(root => root.GetComponentsInChildren<NetworkComponent>(true)))
+            {
+                var settings = component.NetworkSettings?.HostKeySettings;
+                if (settings?.HostKeyUnits == null || string.IsNullOrWhiteSpace(settings.SourceDirPath)) continue;
+                foreach (var unit in settings.HostKeyUnits)
+                {
+                    if (string.IsNullOrWhiteSpace(unit?.SourcePath)) continue;
+                    try
+                    {
+                        string path = ResolveHostKeyPath(settings.SourceDirPath, unit.SourcePath);
+                        if (path == null || !visited.Add(path)) continue;
+                        if (NetworkHostKeyWorkbookUpgrade.Ensure(path))
+                        {
+                            AssetDatabase.ImportAsset(path);
+                            Debug.Log($"[Nova] 已更新域名表结构和填写说明，保留原有域名。{path}");
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        s_RetryHostKeys = true;
+                        Debug.LogWarning($"[Nova] 未能完成域名表升级。请保存并关闭表格、确认可写，再切回 Unity 重试。{unit.SourcePath}\n{e.Message}");
+                    }
+                }
+            }
+        }
+
+        /// <summary>自动写入仅限当前工程 Assets 下的登记源表，排除链接、越界路径及临时文件。</summary>
+        internal static string ResolveHostKeyPath(string directory, string relative)
+        {
+            relative = relative.Replace('\\', '/');
+            if (!relative.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ||
+                IOPath.GetFileName(relative).StartsWith("~$", StringComparison.Ordinal) ||
+                IOPath.IsPathRooted(relative) || relative.Split('/').Contains("..") ||
+                !EditorUtil.FileSystem.TryGetProjectAssetPath(IOPath.Combine(directory, relative), out string path) ||
+                path.Split('/').Any(s => s == "_configs" || s == "_temp") || !File.Exists(path)) return null;
+            for (string part = path; !string.IsNullOrEmpty(part); part = IOPath.GetDirectoryName(part))
+                if ((File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0) return null;
+            return path;
+        }
+
+        /// <summary>共用一次入口预览。已跳过指令迁移仍须检查域名表，升级失败不能记为成功。</summary>
+        private static string FindUnopenedEntry(string version, HashSet<string> visited)
         {
             string path = EditorBuildSettings.scenes.FirstOrDefault(scene => scene.enabled)?.path;
             if (string.IsNullOrEmpty(path) || !path.StartsWith("Assets/", StringComparison.Ordinal) ||
                 SceneManager.GetSceneByPath(path).isLoaded || !System.IO.File.Exists(path)) return null;
             string identity = version + "\n" + path;
-            if (SessionState.GetString(InspectedEntryKey, "") == identity) return null;
+            bool checkCommands = version != null && SessionState.GetString(InspectedEntryKey, "") != identity;
+            if (!checkCommands && s_CheckedHostEntry == path) return null;
             var preview = EditorSceneManager.OpenPreviewScene(path);
             try
             {
+                UpgradeHostKeys(preview, visited);
+                s_CheckedHostEntry = s_RetryHostKeys ? null : path;
+                if (!checkCommands) return null;
                 bool found = FindCandidate(preview) != null;
                 SessionState.SetString(InspectedEntryKey, identity);
                 return found ? path : null;

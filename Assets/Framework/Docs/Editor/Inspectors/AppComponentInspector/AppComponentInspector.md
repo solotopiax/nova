@@ -3,7 +3,7 @@
 **类签名**：`internal sealed partial class AppComponentInspector : BaseComponentInspector`
 **命名空间**：`NovaFramework.Editor`
 
-App 组件编辑器面板定制，绘制 Manager 选择器、App 更新总开关与三组 Foldout 配置（版本检查 / 更新规则 / 更新下载）。
+在 App 组件面板开启 App 更新后，展开「版本检查」，在 Debug 和 Release 各自的备用列表中增删、拖动地址。「更新下载」选择 Apk 后可单独维护 APK 的备用 HTTPS 地址。列表都可留空，升级旧场景或预制体时，原有备用地址会自动成为对应列表的第一项。
 
 当 Active BuildTarget 为 WebGL 时，“启用 App 更新”固定显示为关闭且不可编辑，下方三组配置同步禁用；切换回 Android 或 iOS 后继续显示并使用原有序列化配置。
 配置项因平台、总开关、子选项或 Play Mode 禁用时，其对应 HelpBox 同步灰显。
@@ -38,9 +38,9 @@ UnityEditor.Editor
 | `m_CurManagerTypeName` | `SerializedProperty` | IAppManager 实现类全名 |
 | `m_EnableAppUpdate` | `SerializedProperty` | App 更新功能总开关，默认关闭 |
 | `m_AppDownloadCheckUrlDebug` | `SerializedProperty` | Debug 主版本检查地址 |
-| `m_AppDownloadCheckUrlFallbackDebug` | `SerializedProperty` | Debug 备用版本检查地址 |
+| `m_AppDownloadCheckUrlFallbacksDebug` | `SerializedProperty` | Debug 备用版本检查地址列表 |
 | `m_AppDownloadCheckUrlRelease` | `SerializedProperty` | Release 主版本检查地址 |
-| `m_AppDownloadCheckUrlFallbackRelease` | `SerializedProperty` | Release 备用版本检查地址 |
+| `m_AppDownloadCheckUrlFallbacksRelease` | `SerializedProperty` | Release 备用版本检查地址列表 |
 | `m_TimeoutSeconds` | `SerializedProperty` | 超时秒数（默认 5） |
 | `m_VersionCheckFallbackRoundCount` | `SerializedProperty` | 一个执行周期内的完整主备轮数（默认 1） |
 | `m_RetryRequestCount` | `SerializedProperty` | 首个周期耗尽后的额外完整执行周期次数（默认 1） |
@@ -50,7 +50,7 @@ UnityEditor.Editor
 | `m_AndroidStoreUrl` | `SerializedProperty` | Android 商店地址 |
 | `m_AppStoreUrl` | `SerializedProperty` | iOS 商店地址 |
 | `m_PrimaryDownloadUrl` | `SerializedProperty` | APK 主下载地址（当前启动期必填项） |
-| `m_FallbackDownloadUrl` | `SerializedProperty` | APK 备用下载地址（可选，当前启动期不校验） |
+| `m_FallbackDownloadUrls` | `SerializedProperty` | APK 备用下载地址列表（可选，开始下载前校验） |
 | `m_UseRecommendedDownloadRule` | `SerializedProperty` | 推荐更新规则开关 |
 | `m_UseForcedDownloadRule` | `SerializedProperty` | 强制更新规则开关 |
 | `m_AppManagerTypeNames` | `List<string>` | OnEnable 时扫描 IAppManager 所有实现类名称 |
@@ -123,13 +123,13 @@ App 模块的大版本检查依赖 CDN 上的一份 JSON 配置，整个链路�
     业务侧按模板生成版本检查 JSON（含推荐版本号 / 强制版本号 / 下载地址等字段）
 
 [2] 上传：将生成的 JSON 上传到 CDN，分别得到 Debug / Release 两组可访问 URL；可通过「Config全局配置中心 - CDN 内容分发网络部署」或「Pipify 自动化管线编排中心 - 添加步骤」自动上传
-    填入 m_AppDownloadCheckUrl{Debug,Release}（主）与 m_AppDownloadCheckUrlFallback{Debug,Release}（备）
+    填入 m_AppDownloadCheckUrl{Debug,Release}（主）与 m_AppDownloadCheckUrlFallbacks{Debug,Release}（备用列表）
 
 [3] 启动：运行时按当前 DevelopMode 选择对应组的主、备地址并构造共享候选计划
     主备 URL 均支持 `{Platform}` / `{Channel}` / `{Package}` / `{Version}`
     四项语义与 Asset 主机服务器 URL 一致：Player 编译宏对应平台 / Config 导出渠道 / 默认资源包名 / Application.version；Runtime 不读取 Editor Active BuildTarget 或 ConfigMaster
     设去重候选数为 C、完整轮数为 R、重试次数为 K，最多发送 C × R × (K + 1) 次
-    顺序为“首次执行/重试 → 完整轮次 → 当前候选”；主备齐全且 R=1、K=1 时为 主→备→主→备
+    顺序为“首次执行/重试 → 完整轮次 → 当前候选”；有两个备用且 R=1、K=1 时，持续可重试失败的顺序为 主→备1→备2→主→备1→备2
     传输/客户端数据处理失败、404/408/429/5xx、空正文、无效 JSON/版本规则会推进；其他正式 HTTP 状态（如 401）停止
     合法 JSON（包括 NoDownload）停止；调用方取消会中止当前内置 UWR 且不再进入下一候选
     候选耗尽时本次大版本检查返回 NoDownload
@@ -150,7 +150,7 @@ App 模块的大版本检查依赖 CDN 上的一份 JSON 配置，整个链路�
 
 [7] 下载：命中任一规则后统一走 m_DownloadRoute 指定的下载方式
     Store：跳转应用商店（m_AndroidStoreUrl / m_AppStoreUrl，仅当前平台对应字段必填）
-    Apk：App 内下载 APK 文件（m_PrimaryDownloadUrl 启动期必填，m_FallbackDownloadUrl 可选）
+    Apk：App 内下载 APK 文件（m_PrimaryDownloadUrl 启动期必填，m_FallbackDownloadUrls 可选）
     Apk 模式下版本检查命中规则时会校验 m_PrimaryDownloadUrl 非空
     上述版本规则候选轮次不会改写 APK 下载主/备地址或现有 APK 下载骨架
 ```

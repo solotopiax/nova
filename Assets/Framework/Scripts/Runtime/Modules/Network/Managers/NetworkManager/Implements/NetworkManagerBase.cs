@@ -70,7 +70,7 @@ namespace NovaFramework.Runtime
         /// 根据指令行数据解析主备完整 URL；无效或重复地址会被过滤，主域名保持在前。
         /// </summary>
         /// <param name="cmdRow">网络指令行数据。</param>
-        /// <returns>零到两个完整 URL。</returns>
+        /// <returns>当前地区的主地址及有序备用地址，未命中时为空列表。</returns>
         public abstract IReadOnlyList<string> ResolveNetCmdUrls(INetworkCmdRow cmdRow);
 
         /// <summary>
@@ -81,7 +81,7 @@ namespace NovaFramework.Runtime
         public abstract INetworkCmdRow ResolveNetCmdRow(string cmdName);
 
         /// <summary>
-        /// 按域名标识名称查询已加载的 HostKey 原始配置行，不改变或重新校验路由缓存。
+        /// 按逻辑名称优先查询当前地区的 HostKey 原始行，未匹配时查询通用行，不改变或重新校验路由缓存。
         /// </summary>
         /// <param name="hostKeyName">域名表的 INetworkHostKeyRow.Name，忽略大小写；空值不匹配。</param>
         /// <returns>原始配置行；未命中时返回 null，同名行按已加载表的遍历顺序取最后一条。</returns>

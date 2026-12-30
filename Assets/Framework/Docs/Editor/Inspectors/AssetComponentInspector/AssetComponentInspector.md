@@ -48,23 +48,27 @@
 
 **④ 热更配置（开关 + 服务器分发 + 下载行为）**
 
+展开热更配置，在主机服务器地址下添加、删除或拖动备用地址。启用白名单后，还可以分别编辑配置文件和版本文件根地址的备用列表。每种用途的 Debug 和 Release 分开保存，可以不填备用。
+
+例如把备用地址按 B、C 排列，主地址 A 发生可重试的失败后，依次尝试 B、C。启用最近成功域名优先时，新请求先用上次成功且仍在列表中的地址。地址越多，全部失败时等待的时间可能越长。旧版的单个备用地址会自动成为列表首项，删除后可以保存为空列表。
+
 | 字段 | 类型 | 说明 |
 |------|------|------|
 | `m_EnableHotfix` | `SerializedProperty` | 绑定 `AssetComponent.m_EnableHotfix`（热更总开关） |
 | `m_EnableStartupWhitelist` | `SerializedProperty` | 启动设备白名单开关 |
-| `m_StartupWhitelistUrlDebug` / `m_StartupWhitelistUrlFallbackDebug` | `SerializedProperty` | Debug 配置文件主备 URL |
-| `m_StartupWhitelistUrlRelease` / `m_StartupWhitelistUrlFallbackRelease` | `SerializedProperty` | Release 配置文件主备 URL |
-| `m_StartupWhitelistMetadataRootUrlDebug` / `m_StartupWhitelistMetadataRootUrlFallbackDebug` | `SerializedProperty` | Debug 版本元数据根主备 URL |
-| `m_StartupWhitelistMetadataRootUrlRelease` / `m_StartupWhitelistMetadataRootUrlFallbackRelease` | `SerializedProperty` | Release 版本元数据根主备 URL |
+| `m_StartupWhitelistUrlDebug` / `m_StartupWhitelistUrlFallbacksDebug` | `SerializedProperty` | Debug 配置文件主备 URL |
+| `m_StartupWhitelistUrlRelease` / `m_StartupWhitelistUrlFallbacksRelease` | `SerializedProperty` | Release 配置文件主备 URL |
+| `m_StartupWhitelistMetadataRootUrlDebug` / `m_StartupWhitelistMetadataRootUrlFallbacksDebug` | `SerializedProperty` | Debug 版本元数据根主备 URL |
+| `m_StartupWhitelistMetadataRootUrlRelease` / `m_StartupWhitelistMetadataRootUrlFallbacksRelease` | `SerializedProperty` | Release 版本元数据根主备 URL |
 | `m_StartupWhitelistFallbackRoundCount` | `SerializedProperty` | 白名单文件主备完整轮数，默认 1 |
 | `m_StartupWhitelistRetryRequestCount` | `SerializedProperty` | 白名单文件请求重试次数，默认 1 |
 | `m_StartupWhitelistPreferLastSuccessfulHost` | `SerializedProperty` | 白名单文件是否优先最近成功域名，默认开启 |
 | `m_StartupWhitelistEnableUWRTracks` | `SerializedProperty` | 白名单文件 UWR 埋点开关，默认开启 |
 | `m_StartupWhitelistCheckTimeout` | `SerializedProperty` | 白名单文件单次请求超时，默认 5 秒 |
 | `m_HostServerUrlDebug` | `SerializedProperty` | 绑定 `AssetComponent.m_HostServerUrlDebug` |
-| `m_HostServerUrlFallbackDebug` | `SerializedProperty` | 绑定 `AssetComponent.m_HostServerUrlFallbackDebug` |
+| `m_HostServerUrlFallbacksDebug` | `SerializedProperty` | 绑定 `AssetComponent.m_HostServerUrlFallbacksDebug` |
 | `m_HostServerUrlRelease` | `SerializedProperty` | 绑定 `AssetComponent.m_HostServerUrlRelease` |
-| `m_HostServerUrlFallbackRelease` | `SerializedProperty` | 绑定 `AssetComponent.m_HostServerUrlFallbackRelease` |
+| `m_HostServerUrlFallbacksRelease` | `SerializedProperty` | 绑定 `AssetComponent.m_HostServerUrlFallbacksRelease` |
 | `m_QuitOnFailedOrCancel` | `SerializedProperty` | 绑定 `AssetComponent.m_QuitOnFailedOrCancel` |
 | `m_MaxDownloadConcurrency` | `SerializedProperty` | 绑定 `AssetComponent.m_MaxDownloadConcurrency` |
 | `m_FallbackRoundCount` | `SerializedProperty` | 绑定主备候选完整轮数 |
@@ -98,9 +102,9 @@
     - **EnableHotfix Toggle**（首位）— 常规资源热更总开关；关闭后跳过资源补丁检查和 Downloader 下载，不影响 App 大版本检查。WebGL 选用 `TagsOnLaunch` / `AllOnLaunch` 时，启动 Warmup 仍会执行；含 EnableHotfix→RuntimePlayMode 联动逻辑（详见联动规则表）。
     - 以下字段通过 `EditorGUI.DisabledScope(!m_EnableHotfix.boolValue)` 联动灰度（EnableHotfix=false 时不可编辑），按显示顺序：
       - HostServerUrlDebug — Debug 主机服务器地址 URL
-      - HostServerUrlFallbackDebug — Debug 备用主机服务器地址 URL
+      - HostServerUrlFallbacksDebug — Debug 备用主机服务器地址列表
       - HostServerUrlRelease — Release 主机服务器地址 URL
-      - HostServerUrlFallbackRelease — Release 备用主机服务器地址 URL
+      - HostServerUrlFallbacksRelease — Release 备用主机服务器地址列表
       - 启动白名单 — 默认收起的二级 Foldout；标题内开关控制功能启停，展开后缩进显示全部子配置
         - 配置文件 URL Debug/Release 主备 — `VersionsCheckWhiteList.json` 文件地址
         - 版本元数据根 URL Debug/Release 主备 — 命中后仅用于 YooAsset 版本元数据；Bundle 仍走常规主机地址

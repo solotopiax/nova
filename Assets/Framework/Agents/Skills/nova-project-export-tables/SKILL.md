@@ -25,6 +25,8 @@ description: Use when 项目组只需按有效 TableSettings 导出 Table 代码
 - 调用固定链路：`describe -> plan -> execute -> verify`。写入前展示 Plan 的实际输出范围；确认后执行。
 - 不退化为任意 C#、反射或临时脚本。Action 未注册、未开放或无法唯一解析 TableSettings 时返回 `blocked`。
 
+如提示 Luban 无法启动，先看 [Config 中的导表环境检测](../../../Docs/Editor/EditorUtil/EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md)。核对实际使用的 dotnet、所需运行时和架构。修复后点「重新检测」，工具可以启动后再按本次范围导出并核验产物。不要更改全局运行时策略或直接修改包缓存。
+
 ## 来源冻结与写入范围
 
 导出时自动读取合同中的 `tableExportResolvedConfigurationInputsAndWriteSet`，复用当前 live Plan；项目可读事实由 Agent 取得。每个 Project 的正式 `ConfigPath` 独立透传原 Exporter，Target 和生成命名空间由自身 `luban.conf` 决定，不要求 `ConfigMaster` / `ConfigRuntime`，也不改写 `topModule`。Plan 冻结配置、完整直接读根和实际解析模板的文件存在性、目录成员与 SHA；组合 `protobuf3 + cs-newtonsoft-json` 的代码分支还冻结隐含模板。Plan 还冻结实际 Luban 工具目录的全部非 `.meta` 成员；`code` 含 `protobuf3` 时冻结实际 protoc 文件和 include 目录，工具缺失 `blocked`。系统 dotnet Host 未冻结，不据此宣称完整执行环境闭包。详细读根规则按需读取 [Table Exporter](../../../Docs/Editor/EditorUtil/EditorUtil.Table/EditorUtil.Table.Exporter.md)，不在 Skill 建立第二份目录清单。

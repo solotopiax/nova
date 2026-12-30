@@ -67,6 +67,9 @@ namespace NovaFramework.Editor
                     {
                         EditorUtil.Draw.SuccessButton("保存", false, () => OnClickSave(), GUILayout.Width(64f), GUILayout.Height(EditorGUIUtility.singleLineHeight));
                     });
+                    EditorUtil.Draw.DisabledGroup(m_Master == null, () =>
+                        EditorUtil.Draw.Button("从运营物料导入", true, SelectMaterialDelivery,
+                            GUILayout.Width(112f), GUILayout.Height(EditorGUIUtility.singleLineHeight)));
                     EditorUtil.Draw.Button("打开文件夹", false, () => RevealMasterInFinder(), GUILayout.Width(90f), GUILayout.Height(EditorGUIUtility.singleLineHeight));
                 });
 
@@ -153,6 +156,18 @@ namespace NovaFramework.Editor
                         "渠道类型和开发模式用于选择当前配置组合。Runtime 平台仍由 Player 实际构建目标决定。");
                 }
             });
+        }
+
+        /// <summary>
+        /// 打开当前 ConfigMaster 的在线物料窗口，获取最新双服交付后预览差异。
+        /// </summary>
+        private void SelectMaterialDelivery()
+        {
+            if (this == null || m_Master == null) return;
+            MaterialImportWindow.Open(() => this != null ? m_Master : null,
+                () => new EditorUtil.Config.DimensionProjector.Coord(m_EditingPlatform,
+                    m_WorkingCopy != null ? m_WorkingCopy.CurrentChannel : m_Master.CurrentChannel,
+                    m_WorkingCopy != null ? m_WorkingCopy.CurrentDevelopMode : m_Master.CurrentDevelopMode));
         }
 
         /// <summary>

@@ -124,16 +124,13 @@ namespace NovaFramework.Editor
                 public bool HasErrors;
             }
 
-            /// <summary>检查五项安装状态及外部连接边界，不弹窗、不修复、不安装、不启动 MCP 服务。</summary>
-            /// <remarks>外部命令在线程池限时执行；Skills 仅执行 dry-run，不恢复或修改同步事务。</remarks>
-            /// <returns>只包含已取得证据的报告；当前 Agent 的 MCP describe 始终需要另行验证。</returns>
-            public static async UniTask<ToolchainReport> ValidateToolchainAsync()
+            /// <summary>在主线程重新取得本次检查所需的注册信息，完整检查与交接复核使用同一开发仓例外。</summary>
+            /// <returns>本轮包快照。注册信息不可读时返回空数组，不能回退到上一次成功结果。</returns>
+            private static ToolchainPackageSnapshot[] CaptureToolchainPackages()
             {
-                await UniTask.SwitchToMainThread();
-                ToolchainPackageSnapshot[] packages;
                 try
                 {
-                    packages = (PackageInfo.GetAllRegisteredPackages() ?? Array.Empty<PackageInfo>())
+                    var packages = (PackageInfo.GetAllRegisteredPackages() ?? Array.Empty<PackageInfo>())
                         .Where(package => package != null)
                         .Select(package => new ToolchainPackageSnapshot
                         {
@@ -163,11 +160,21 @@ namespace NovaFramework.Editor
                             }
                         }
                     }
+                    return packages;
                 }
                 catch
                 {
-                    packages = Array.Empty<ToolchainPackageSnapshot>();
+                    return Array.Empty<ToolchainPackageSnapshot>();
                 }
+            }
+
+            /// <summary>检查五项安装状态及外部连接边界，不弹窗、不修复、不安装、不启动 MCP 服务。</summary>
+            /// <remarks>外部命令在线程池限时执行；Skills 仅执行 dry-run，不恢复或修改同步事务。</remarks>
+            /// <returns>只包含已取得证据的报告；当前 Agent 的 MCP describe 始终需要另行验证。</returns>
+            public static async UniTask<ToolchainReport> ValidateToolchainAsync()
+            {
+                await UniTask.SwitchToMainThread();
+                var packages = CaptureToolchainPackages();
 
                 bool pipelineRegistered = packages.Any(package => package.Name == "com.unity.pipeline" && !package.HasErrors);
                 HostProvisioningContext context = CaptureHostProvisioningContext(pipelineRegistered);
@@ -188,12 +195,15 @@ namespace NovaFramework.Editor
                 });
             }
 
-            /// <summary>用既有只读同步计划检查全部 Skills，不把即将新增或更新视作已经同步。</summary>
+            /// <summary>按项目选择或旧版全量计划只读检查入口，不把待应用的变更视作已经同步。</summary>
             /// <returns>完整同步、待同步或异常状态。</returns>
             private static ToolchainItem InspectToolchainSkills()
             {
                 try
                 {
+                    string project = ResolveProjectRoot();
+                    if (HasSelection(project))
+                        return InspectSelectionSkills(project, PlugPals.CurrentStudioInstallation, ResolveAgentsRoot);
                     ReconcileResult result = Reconcile(dryRun: true);
                     int pending = result.Added.Count + result.Updated.Count + result.Removed.Count;
                     bool ready = pending == 0 && result.Conflicts.Count == 0;
@@ -218,8 +228,11 @@ namespace NovaFramework.Editor
                 bool frameworkReady = TryReadToolchainPackage(packages, c_FrameworkPackageName, out JObject framework);
                 bool novaReady = TryReadToolchainPackage(packages, c_ToolchainNovaMcpPackage, out JObject novaMcp);
                 bool unityReady = TryReadToolchainPackage(packages, c_ToolchainUnityMcpPackage, out JObject unityMcp);
-                string novaExpected = (string)framework?["dependencies"]?[c_ToolchainNovaMcpPackage];
-                string unityExpected = (string)novaMcp?["dependencies"]?[c_ToolchainUnityMcpPackage];
+                // 包文件可能正被替换。结构不完整按未就绪处理，避免交接回调抛错后继续沿用旧身份。
+                JToken novaDependency = (framework?["dependencies"] as JObject)?[c_ToolchainNovaMcpPackage];
+                JToken unityDependency = (novaMcp?["dependencies"] as JObject)?[c_ToolchainUnityMcpPackage];
+                string novaExpected = novaDependency?.Type == JTokenType.String ? (string)novaDependency : null;
+                string unityExpected = unityDependency?.Type == JTokenType.String ? (string)unityDependency : null;
                 bool novaMatches = frameworkReady && novaReady && !string.IsNullOrEmpty(novaExpected)
                     && string.Equals(novaExpected, (string)novaMcp["version"], StringComparison.Ordinal);
                 bool unityMatches = novaMatches && unityReady && !string.IsNullOrEmpty(unityExpected)

@@ -1,0 +1,12 @@
+{
+  "name": "NovaFramework.SDK.AdPrivacy.Editor",
+  "rootNamespace": "NovaFramework.SDK.AdPrivacy.Editor",
+  "references": [
+    "NovaFramework.SDK.AdPrivacy.Runtime",
+    "NovaFramework.Runtime",
+    "NovaFramework.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
+}

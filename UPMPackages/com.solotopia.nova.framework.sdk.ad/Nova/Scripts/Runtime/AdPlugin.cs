@@ -19,14 +19,14 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
 {
     /// <summary>
     /// 广告聚合调度层（sealed partial）。
-    /// 初始化时根据 AdPluginConfig.ChannelConfigs 反射创建并启用渠道；
+    /// 按 AdPluginConfig.ChannelConfigs 配置顺序创建渠道，自管模式须先完成授权并取得广告请求许可。
     /// RequestAsync 时并行广播给所有支持该格式的渠道；
     /// ShowAsync 时选当前 Revenue 最高的就绪渠道执行；
     /// 渠道事件统一桥接到 Events（AdPluginEvents）容器，支持 Sticky/Replay 补发模式。
     /// 默认业务通过 Nova.SDK.Get<IAdPlugin>() 使用聚合入口；需要固定渠道时通过具体类的定向入口调用。
     /// </summary>
     [SDKPluginConfigType(typeof(AdPluginConfig))]
-    public sealed partial class AdPlugin : SDKPluginBase, IAdPlugin, ISDKLoginReceiver, ISDKInitializationDependencies
+    public sealed partial class AdPlugin : SDKPluginBase, IAdPlugin, ISDKLoginReceiver, ISDKLoginSessionEndReceiver, ISDKInitializationDependencies
     {
         /// <summary>
         /// 声明本插件所需配置类型，SDKManager 自动从 IConfigManager 拉取并注入。
@@ -34,32 +34,31 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         protected override Type ConfigType => typeof(AdPluginConfig);
 
         /// <summary>
-        /// 按配置创建并持有渠道，先桥接事件与登记业务列表，再启动可选生命周期初始化。
-        /// 聚合就绪不等待全部原厂初始化；单渠道失败保留所有权，释放时统一收回。
+        /// 登记聚合调度。在自管模式中，等隐私流程结束且允许请求后才创建和启动广告渠道。
         /// </summary>
         /// <param name="config">由 SDKManager 注入的 AdPluginConfig。</param>
         /// <param name="ct">调用方初始化令牌。</param>
-        /// <returns>渠道创建与启动观察完成的任务，不代表全部原厂初始化成功。</returns>
+        /// <returns>聚合调度已就绪，业务可继续加载，渠道仍需等待适用的授权流程。</returns>
         protected override UniTask OnInitializeAsync(ISDKPluginConfig config, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             if (m_ChannelsDisposed) throw new ObjectDisposedException(Name);
+            if (m_ChannelStartupCompletion != null) return UniTask.CompletedTask;
             m_RuntimeConfig = config as AdPluginConfig;
             var adConfig = m_RuntimeConfig;
             if (adConfig == null) throw new InvalidOperationException("AdPlugin 配置缺失。");
             m_ChannelPlugins = new List<IAdInternalPlugin>();
-            var configs = adConfig.ChannelConfigs.Items;
-            for (int i = 0; i < configs.Count; i++)
+            // 编辑器预览可以展示业务界面，但没有真实授权结果，不能借此启动厂商模拟渠道。
+            if ((Application.isEditor || Application.platform == RuntimePlatform.Android || Application.platform == RuntimePlatform.IPhonePlayer)
+                && Nova.Config?.GetSDKPluginConfig<IAdPrivacyPluginConfig>() != null)
             {
-                if (m_ChannelsDisposed || ct.IsCancellationRequested) break;
-                var channelConfig = configs[i];
-                var channel = CreateChannel(channelConfig);
-                if (channel == null) continue;
-                var registration = new ChannelRegistration();
-                // 先保存所有权和完成信号，再进入可能同步回调或抛错的准备流程。
-                m_ChannelRegistrations.Add(channel, registration);
-                PrepareAndInitializeChannelAsync(channel, channelConfig, adConfig, registration, ct).Forget();
+                if (Nova.SDK == null || !Nova.SDK.TryGet(out m_PrivacyFlow))
+                    throw new InvalidOperationException("当前已启用广告隐私，未取得可用的隐私插件。");
+                m_PrivacyFlow.AdRequestEligibilityChanged += OnAdRequestEligibilityChanged;
             }
+
+            m_ChannelStartupCompletion = new UniTaskCompletionSource();
+            StartChannelsAsync(adConfig, ct).Forget();
             return UniTask.CompletedTask;
         }
 
@@ -141,7 +140,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         /// <returns>指定渠道仍有效且真实就绪时为 true。</returns>
         public bool IsChannelReady(AdChannelType channel, AdFormat format)
         {
-            if (m_ChannelsDisposed || m_ChannelPlugins == null) return false;
+            if (!CanServeAds || m_ChannelsDisposed || m_ChannelPlugins == null) return false;
             for (int i = 0; i < m_ChannelPlugins.Count; i++)
                 if (m_ChannelPlugins[i].Channel == channel && m_ChannelPlugins[i].IsReady(format)) return true;
             return false;
@@ -167,7 +166,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         /// <returns>已向原厂发出打开请求时为 true。</returns>
         public bool TryOpenChannelDebugger(AdChannelType channel, Action<string> onError = null)
         {
-            if (m_ChannelsDisposed) return false;
+            if (m_ChannelsDisposed || !CanServeAds) return false;
             foreach (var plugin in m_ChannelPlugins)
             {
                 if (plugin.Channel != channel || plugin is not AdChannelPluginBase adapter) continue;
@@ -224,13 +223,37 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         }
 
         /// <summary>
-        /// 等待所有已启用广告渠道在初始化期间触发的隐私授权流程结束。
-        /// 不支持隐私流程的渠道会立即完成；调用前应先等待 Nova.SDK.InitializeTask，确保渠道列表已经创建。
+        /// 向已登记的渠道交付登录账号，并为仍在等授权的渠道保留当前账号。
+        /// </summary>
+        /// <param name="userId">当前会话的账号。</param>
+        /// <param name="sessionId">SDKManager 当前登录会话编号。</param>
+        public void OnSDKLogin(string userId, long sessionId)
+        {
+            m_CurrentUserId = userId;
+            for (int i = 0; i < m_ChannelPlugins.Count; i++)
+                SetChannelUserId(m_ChannelPlugins[i], userId);
+        }
+
+        /// <summary>
+        /// 登出后丢弃待补交的账号，避免延迟初始化的渠道收到已结束会话的 UID。
+        /// </summary>
+        /// <param name="sessionId">SDKManager 结束登录会话后的编号。</param>
+        public void OnSDKLoginSessionEnded(long sessionId) => m_CurrentUserId = null;
+
+        /// <summary>
+        /// 自管模式下等待隐私插件首轮流程结算，原厂模式下等待渠道初始化触发的授权流程。
+        /// 调用前应先等待 Nova.SDK.InitializeTask，确保聚合调度已就绪。
         /// </summary>
         /// <param name="ct">取消令牌。</param>
-        /// <returns>全部广告渠道隐私授权流程完成任务。</returns>
+        /// <returns>自管模式的首轮结算任务，或原厂模式下已登记渠道的隐私流程完成任务。</returns>
         public async UniTask WaitForPrivacyFlowAsync(CancellationToken ct = default)
         {
+            if (m_PrivacyFlow != null)
+            {
+                await m_PrivacyFlow.WaitForFlowAsync(ct);
+                return;
+            }
+
             if (m_ChannelPlugins == null || m_ChannelPlugins.Count == 0)
             {
                 return;
@@ -301,6 +324,12 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         /// <returns>目标范围内的真实加载结果。</returns>
         private async UniTask<AdLoadResult> RequestCoreAsync(AdChannelType? requestedChannel, AdFormat format, Dictionary<string, object> customProps, CancellationToken ct, BannerRequest bannerRequest = null)
         {
+            if (!CanServeAds)
+            {
+                ct.ThrowIfCancellationRequested();
+                return BuildLoadFailure(format, null, -13, "当前隐私状态暂不可请求广告。");
+            }
+
             int bannerVersion = m_BannerControlVersion;
             Log.Debug(LogTag.AD, $"业务准备请求广告：format={format}，渠道数={m_ChannelPlugins.Count}。");
             try
@@ -334,6 +363,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         /// <returns>至少一个渠道就绪返回 true，否则 false。</returns>
         public bool IsReady(AdFormat format)
         {
+            if (!CanServeAds) return false;
             for (int i = 0; i < m_ChannelPlugins.Count; i++)
                 if (m_ChannelPlugins[i].IsReady(format)) return true;
             return false;
@@ -362,6 +392,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
             {
                 ct.ThrowIfCancellationRequested();
                 if (m_ChannelsDisposed) throw new ObjectDisposedException(Name);
+                if (!CanServeAds) return;
                 // 各渠道保留原生展示占用；取消业务等待后仍需等真实终态才能发出下一次全屏展示。
                 if ((format == AdFormat.Rewarded || format == AdFormat.Interstitial || format == AdFormat.AppOpen)
                     && (IsAdPlaying(AdFormat.Rewarded) || IsAdPlaying(AdFormat.Interstitial) || IsAdPlaying(AdFormat.AppOpen)))
@@ -406,6 +437,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         /// <returns>目标范围内已发出显示调用且归属仍有效时为 true。</returns>
         private bool TryShowBannerCore(AdChannelType? requestedChannel)
         {
+            if (!CanServeAds) return false;
             if (m_ChannelsDisposed)
             {
                 Log.Warning(LogTag.AD, "Banner 显示已跳过：广告聚合已释放。");
@@ -482,11 +514,16 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
 
         /// <summary>先使旧请求失效，再释放指定范围的已创建视图；销毁中的业务回调可安全发起下一次请求。</summary>
         /// <param name="channel">留空时释放当前控制目标及在途专用请求的渠道。</param>
-        private void DestroyBannerCore(AdChannelType? channel)
+        /// <param name="allViews">撤回广告许可时同时销毁所有已创建的渠道视图。</param>
+        private void DestroyBannerCore(AdChannelType? channel, bool allViews = false)
         {
             var owner = GetBannerControlChannel(channel);
             var targets = new HashSet<IAdInternalPlugin>();
             if (owner != null) targets.Add(owner);
+            if (allViews)
+            {
+                foreach (var target in m_ChannelPlugins) targets.Add(target);
+            }
             var pending = m_BannerRequests.ToArray();
             m_BannerControlVersion++;
             foreach (var request in pending)

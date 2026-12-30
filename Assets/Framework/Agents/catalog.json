@@ -359,6 +359,8 @@
         "configuration"
       ],
       "effects": [
+        "read",
+        "workspace-write",
         "unity-write",
         "generated-output",
         "credential"

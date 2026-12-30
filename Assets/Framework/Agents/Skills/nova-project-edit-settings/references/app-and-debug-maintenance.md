@@ -9,14 +9,16 @@
 | 用户意图 | 当前字段及声明默认值 |
 |---|---|
 | 开启大版本检查 | `m_EnableAppUpdate=false`；关闭时不影响 Asset 模块热更新 |
-| Debug / Release 检查主备地址 | `m_AppDownloadCheckUrlDebug`、`m_AppDownloadCheckUrlFallbackDebug`、`m_AppDownloadCheckUrlRelease`、`m_AppDownloadCheckUrlFallbackRelease`；默认未赋值 |
+| Debug / Release 检查主备地址 | `m_AppDownloadCheckUrlDebug`、`m_AppDownloadCheckUrlFallbacksDebug`、`m_AppDownloadCheckUrlRelease`、`m_AppDownloadCheckUrlFallbacksRelease`。两个环境各有一个主地址和一个可排序的备用列表 |
 | 请求超时与主备重试 | `m_TimeoutSeconds=5` 秒、`m_VersionCheckFallbackRoundCount=1`、`m_RetryRequestCount=1`（额外完整重试） |
 | 保留最近成功域名优先 / 本链 UWR 埋点 | `m_PreferLastSuccessfulHost=true`、`m_EnableUWRTracks=true` |
 | 商店路由与地址 | `m_DownloadRoute=Store`；`m_AndroidStoreUrl`、`m_AppStoreUrl` 默认未赋值 |
-| APK 地址 | `m_PrimaryDownloadUrl`、`m_FallbackDownloadUrl` 默认未赋值；内置 `DownloadAsync` 仅 Android Player 按 HTTPS 主备流式下载并返回本地路径 |
+| APK 地址 | `m_PrimaryDownloadUrl` 和备用列表 `m_FallbackDownloadUrls`。内置 `DownloadAsync` 仅 Android Player 按 HTTPS 地址顺序流式下载并返回本地路径 |
 | 推荐 / 强制更新规则 | `m_UseRecommendedDownloadRule=false`、`m_UseForcedDownloadRule=false` |
 
-检查 URL 仅替换大小写敏感的 `{Platform}/{Channel}/{Package}/{Version}`，取启动期快照。`m_Channel/m_DefaultPackageName` 由正式 Config 导出同步，不通过通用字段编辑绕过权威源。当前节点的 `DevelopMode` 选择 Debug/Release 地址；`Start()` 仅注入配置，不自动检查。候选数 C、完整轮数 R、额外重试 K 的最多请求数为 `C × R × (K + 1)`，默认有效主备顺序为主、备、主、备。
+检查 URL 仅替换大小写敏感的 `{Platform}/{Channel}/{Package}/{Version}`，取启动期快照。`m_Channel/m_DefaultPackageName` 由正式 Config 导出同步，不通过通用字段编辑绕过权威源。当前节点的 `DevelopMode` 选择 Debug/Release 地址；`Start()` 仅注入配置，不自动检查。候选数 C、完整轮数 R、额外重试 K 的最多请求数为 `C × R × (K + 1)`，无最近成功偏好且配置两个备用时，默认依次尝试主、备 1、备 2，仍失败再完整重试一次。
+
+旧组件在反序列化时把原有备用值移到列表首项。请在对应面板增减或拖动条目，避免写回隐藏的旧字段。资源 CDN、白名单和版本文件的备用列表在 [Asset 面板](../../../../Docs/Editor/Inspectors/AssetComponentInspector/AssetComponentInspector.md) 各自配置。
 
 业务编排复用 `Nova.App.CheckAsync(ct)`，按真实 `AppVersionResult.NoDownload/RecommendedDownload/ForcedDownload` 分支；推荐取消才调用 `RecordRecommendedDownloadDismissed()`。`OpenStoreAsync(ct)` 返回是否已发起跳转，不证明下载或安装；WebGL 当前跳过 App 大版本检查。不为一个参数修改重写启动链；下载仅验证文件结构，严格验签与显式系统安装属于独立 Native 能力。检查请求、商店跳转及自动上报按本任务实际授权和环境执行，字段保存不包含这些运行副作用。
 

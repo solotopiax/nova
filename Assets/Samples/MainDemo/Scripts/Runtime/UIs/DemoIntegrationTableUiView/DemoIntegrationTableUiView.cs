@@ -49,6 +49,7 @@ namespace NovaFramework.Samples.Runtime
             if (m_RefreshButton != null)
             {
                 m_RefreshButton.onClick.AddListener(OnRefreshButtonClick);
+                SetButtonApiHint(m_RefreshButton, "Nova.Table.GetTable<TbDemo_Item>()");
                 TextMeshProUGUI label = m_RefreshButton.GetComponentInChildren<TextMeshProUGUI>(true);
                 if (label != null)
                 {

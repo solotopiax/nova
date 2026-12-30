@@ -137,12 +137,12 @@ PATH 未命中时，遍历由 `BuildDotnetSearchPaths()` 构建的平台候选�
 | Windows | `%ProgramFiles%\dotnet\dotnet.exe`（`SpecialFolder.ProgramFiles`） |
 | Windows | `~\.dotnet\dotnet.exe`（`SpecialFolder.UserProfile`） |
 
-两段全部未命中时返回 `null`；调用方（`LubanChecker.DoCheck` / `RunLuban`）负责打印错误日志。
+两段全部未命中时返回 `null`，由 [LubanChecker](../EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md) 记录未找到宿主。
 
 ### RunLuban
 
-1. 调用 `GetLubanDllPath()` 获取 dll 路径，null 则返回 false
-2. 调用 `ResolveDotnetPath()` 获取 dotnet 路径，null 则打印 Error 返回 false
+1. `LubanChecker.TryGetLaunchPaths` 通过 `GetLubanDllPath()` 定位实际注册的 `com.solotopia.luban` 包的 `resolvedPath`。没有有效注册路径时检查工程内嵌包。
+2. 通过 `ResolveDotnetPath()` 选取宿主，只使用已通过启动检查的路径组合。失败时输出诊断并返回 false。
 3. 拼接完整参数：`"<dllPath>" <arguments>`
 4. 调用 `ProcessRunner.RunSync(dotnetPath, fullArgs)`
 5. 检查结果：`TimedOut` → Error 返回 false；`!Success` → Error（含 ExitCode + Stderr）返回 false；有 Stderr 但成功 → Warning

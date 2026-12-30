@@ -1,7 +1,7 @@
 ---
 id: RES-016
 title: Apple 与 Google 移动平台官方服务状态页
-summary: 线上支付、推送、登录、广告异常先核实平台侧事故，再查客户端与服务端
+summary: 支付、推送、登录或广告异常先核实平台事故，再查自身链路
 category: external
 status: active
 type: resource

@@ -13,6 +13,8 @@ static class NovaAst
     static string Compact(string text) => Regex.Replace(text, @"\s+", " ").Trim();
     /// <summary>计算原始正文的 SHA256，不执行目标代码。</summary>
     static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+    /// <summary>仅函数标识统一换行，源码定位和原文校验仍使用实际文件内容。</summary>
+    static string ForId(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
     /// <summary>取得属性、索引器或事件的名称，保留显式接口归属以避免身份碰撞。</summary>
     static string PropertyName(BasePropertyDeclarationSyntax n) => n switch {
         PropertyDeclarationSyntax p => (p.ExplicitInterfaceSpecifier?.ToString() ?? "") + p.Identifier.Text,
@@ -256,20 +258,26 @@ static class NovaAst
                 if(n is AccessorDeclarationSyntax setter && setter.Keyword.Text is "set" or "init" or "add" or "remove")
                     parameters.Add(new {name="value",type=parentProperty?.Type.ToString() ?? "",@default=(string?)null,modifiers=new[]{"implicit"}});
                 string signatureTypes=string.Join(",",ps?.Parameters.Select(p=>Compact(string.Join(" ",p.Modifiers.Select(x=>x.Text).Append(p.Type?.ToString() ?? "")))) ?? []);
-                string qualified=string.Join(".",new[]{ns,type,owners,name}.Where(x=>x.Length>0));
+                string qualified=ForId(string.Join(".",new[]{ns,type,owners,name}.Where(x=>x.Length>0)));
                 var span=n.Span; var body=Body(n); string actual=original.Substring(span.Start,span.Length);
                 string signature=Compact(original.Substring(span.Start,(body?.SpanStart ?? span.End)-span.Start).TrimEnd(';'));
                 string[] mods=Modifiers(n).Select(x=>x.Text).ToArray();
                 var attributes=n.ChildNodes().OfType<AttributeListSyntax>().Select(x=>x.ToString()).Concat(parentProperty?.AttributeLists.Select(x=>x.ToString()) ?? []).Distinct().ToArray();
                 if(n is AccessorDeclarationSyntax && parentProperty is not null)
                     signature=Compact(parentProperty.Modifiers.ToString()+" "+parentProperty.Type.ToString()+" "+PropertyName(parentProperty)+" "+signature);
-                string variantHash=Hash(qualified+"\n"+Returns(n)+"\n"+JsonSerializer.Serialize(parameters)+"\n"+string.Join(" ",n.DescendantTokens().Select(token=>token.Text))+"\n"+string.Join("\n",attributes));
+                // 参数里的换行必须在 JSON 转义前处理，保留原参数供查询。
+                var idParameters=parameters.Select(p=>new {p.name,type=ForId(p.type),
+                    @default=p.@default is null ? null : ForId(p.@default),p.modifiers});
+                string variantHash=Hash(ForId(qualified+"\n"+Returns(n)+"\n"+JsonSerializer.Serialize(idParameters)+"\n"+
+                    string.Join(" ",n.DescendantTokens().Select(token=>token.Text))+"\n"+string.Join("\n",attributes)));
                 if(!seenFunctions.Add(span.Start+":"+span.End+":"+variantHash))continue;
                 var lineSpan=currentTree.GetLineSpan(span);
+                string sourceHash=Hash(actual);
                 functions.Add(new {id=path+"#"+qualified+"("+signatureTypes+")",source=path,line=lineSpan.StartLinePosition.Line+1,endLine=lineSpan.EndLinePosition.Line+1,
                     kind=Kind(n),hasBody=body is not null,@namespace=ns,type,name,signature,parameters,returns=Returns(n),
                     visibility=mods.FirstOrDefault(x=>x is "public" or "private" or "internal" or "protected") ?? "implicit",attributes,
-                    sourceHash=Hash(actual),sourceFileHash=Hash(original),variantHash,xml=(parentProperty?.GetLeadingTrivia().ToFullString() ?? "")+n.GetLeadingTrivia().ToFullString().Trim(),
+                    sourceHash,sourceFileHash=Hash(original),idHash=actual.Contains('\r') ? Hash(ForId(actual)) : sourceHash,
+                    variantHash,xml=(parentProperty?.GetLeadingTrivia().ToFullString() ?? "")+n.GetLeadingTrivia().ToFullString().Trim(),
                     calls=(body?.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Select(x=>x.Expression.ToString()).Distinct().OrderBy(x=>x).ToArray()) ?? [],
                     throws=(body?.DescendantNodesAndSelf().Where(x=>x is ThrowStatementSyntax or ThrowExpressionSyntax).Select(x=>Compact(x.ToString())).Distinct().OrderBy(x=>x).ToArray()) ?? [],
                     startChar=span.Start,endChar=span.End});

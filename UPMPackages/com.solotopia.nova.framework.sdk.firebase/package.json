@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.sdk.firebase",
-  "version": "0.2.3",
+  "version": "0.2.5",
   "license": "SEE LICENSE IN LICENSE.md",
   "coreVersion": "13.14.0",
   "displayName": "Nova Framework - SDK - Firebase",
@@ -27,6 +27,6 @@
   },
   "nova": {
     "requiredFrameworkApiVersion": "0.7.27",
-    "releaseTime": "2026-12-10T09:50:30Z"
+    "releaseTime": "2026-12-30T11:24:51Z"
   }
 }

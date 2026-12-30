@@ -1,6 +1,6 @@
 {
   "name": "com.solotopia.nova.framework.mcp",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "license": "MIT",
   "coreVersion": "0.0.1",
   "displayName": "Nova Framework - MCP",
@@ -20,12 +20,12 @@
     "name": "Solotopia"
   },
   "dependencies": {
-    "com.coplaydev.unity-mcp": "10.3.0",
+    "com.coplaydev.unity-mcp": "10.4.1",
     "com.solotopia.unitask": "10.0.6",
     "com.unity.nuget.newtonsoft-json": "3.2.2"
   },
   "nova": {
     "requiredFrameworkApiVersion": "0.7.9",
-    "releaseTime": "2026-11-30T11:14:48Z"
+    "releaseTime": "2026-12-30T11:21:21Z"
   }
 }

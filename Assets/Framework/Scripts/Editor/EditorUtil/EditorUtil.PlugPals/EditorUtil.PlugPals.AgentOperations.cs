@@ -78,7 +78,7 @@ namespace NovaFramework.Editor
                 public string packageName;
 
                 /// <summary>
-                /// 当前已解析版本；未安装时为空。
+                /// 当前已解析版本；未安装或当前不可展示时为空。
                 /// </summary>
                 public string currentVersion;
 
@@ -156,7 +156,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// 为消费项目计划一次 UPM 包操作，不写 manifest，也不触发 Resolve。
+            /// 为消费项目计划一次当前可用版本的 UPM 包操作，不写 manifest，也不触发 Resolve。
             /// </summary>
             /// <param name="request">只包含操作、包名和可选的已配置 registry 来源。</param>
             /// <param name="token">远端查询取消令牌。</param>
@@ -178,6 +178,7 @@ namespace NovaFramework.Editor
 
                 string manifestPath = GetProjectManifestPath();
                 string lockPath = GetProjectLockPath();
+                string generation = StudioGeneration;
                 string fingerprint = ComputePackageStateFingerprint(manifestPath, lockPath);
                 ManifestData manifest = ReadManifest(manifestPath);
                 PackagesLockData lockData = ReadPackagesLock(lockPath);
@@ -189,11 +190,18 @@ namespace NovaFramework.Editor
                 manifest.dependencies ??= new Dictionary<string, string>();
                 manifest.dependencies.TryGetValue(plan.packageName, out string directValue);
                 lockData.dependencies.TryGetValue(plan.packageName, out PackagesLockEntry lockEntry);
-                plan.currentVersion = ResolveInstalledVersion(plan.packageName, lockEntry);
+                string currentVersion = null;
+                if (plan.packageName == c_StudioPackageName)
+                {
+                    var actual = ReadInstalledVersions();
+                    actual?.TryGetValue(plan.packageName, out currentVersion);
+                }
+                else currentVersion = ResolveInstalledVersion(plan.packageName, lockEntry);
+                plan.currentVersion = VisibleInstalledVersion(currentVersion);
 
                 if (plan.action == "uninstall")
                 {
-                    return PlanUninstall(plan, manifest, lockData, directValue, manifestPath, lockPath);
+                    return PlanUninstall(plan, manifest, lockData, directValue, manifestPath, lockPath, fingerprint);
                 }
 
                 if (IsNonRegistryReference(plan.packageName, manifest, lockEntry) ||
@@ -226,6 +234,8 @@ namespace NovaFramework.Editor
                 }
 
                 RegistryCatalog catalog = await LoadRegistryCatalogAsync(token);
+                // 查询可能跨越项目 Git 身份变化，失败回执也不可回显旧身份可见的版本。
+                plan.currentVersion = VisibleInstalledVersion(currentVersion);
                 if (catalog.errors.Count > 0)
                 {
                     return BlockPlan(plan, "未能完整读取全部已配置 registry，无法安全判断来源或依赖。" + JoinErrors(catalog.errors));
@@ -242,18 +252,22 @@ namespace NovaFramework.Editor
                     return BlockPlan(plan, "无法唯一确定目标包的已配置 registry 来源。" + JoinErrors(catalog.errors));
                 }
 
+                if (!CanPreviewReleaseTargets(new[] { candidate })) return BlockPlan(plan, c_ReleaseUnavailable);
                 plan.selectedRegistryUrl = candidate.source.Url;
                 plan.targetVersion = candidate.entry.LatestVersion;
-                if (plan.action == "upgrade-latest" && CompareSemVer(plan.targetVersion, plan.currentVersion) <= 0)
+                if ((plan.action == "upgrade-latest" || IsReleaseCandidate(currentVersion)) &&
+                    CompareSemVer(plan.targetVersion, currentVersion) <= 0)
                 {
                     return NotApplicablePlan(plan, "远端最新版本未高于当前版本，禁止降级或重复写入。");
                 }
 
-                if (IsInstallBusy || ComputePackageStateFingerprint(manifestPath, lockPath) != fingerprint)
+                if (IsInstallBusy || ComputePackageStateFingerprint(manifestPath, lockPath) != fingerprint ||
+                    (plan.packageName == c_StudioPackageName && generation != StudioGeneration))
                     return BlockPlan(plan, "查询期间工程包状态已变化，请重新计划。");
                 var installed = ReadInstalledVersions();
                 if (installed == null) return BlockPlan(plan, "Unity 包注册信息尚未就绪。");
-                string conflict = FindDependencyConflict(candidate.entry, manifest, installed, lockData);
+                string conflict = StudioInstallIssue(candidate, manifest, installed, lockData) ??
+                                  FindDependencyConflict(candidate.entry, manifest, installed, lockData);
                 if (conflict != null) return BlockPlan(plan, conflict);
                 var names = new HashSet<string>(installed.Keys, StringComparer.Ordinal);
                 names.UnionWith(manifest.dependencies.Keys);
@@ -266,7 +280,11 @@ namespace NovaFramework.Editor
                 }
 
                 plan.messages.Add($"将 {plan.packageName} 写为远端最新版本 {plan.targetVersion}，随后提交一次 UPM Resolve。");
-                StoreReadyPlan(plan, manifestPath, lockPath, candidate, catalog, dependencyCheck);
+                UpgradeImpact impact;
+                try { impact = PreviewUpgrade(manifestPath, new[] { candidate }); }
+                catch (Exception) { return BlockPlan(plan, "无法核对当前项目职责与包状态，请检查项目后重新计划。"); }
+                if (impact != null) plan.messages.Add(impact.Message);
+                StoreReadyPlan(plan, manifestPath, lockPath, candidate, catalog, dependencyCheck, impact);
                 return plan;
             }
 
@@ -299,6 +317,8 @@ namespace NovaFramework.Editor
                 }
 
                 string currentFingerprint = ComputePackageStateFingerprint(state.manifestPath, state.lockPath);
+                if (state.plan.packageName == c_StudioPackageName && state.studioGeneration != StudioGeneration)
+                    return CreateResult("blocked", "制作包已重新注册，请重新计划。", null);
                 if (!string.Equals(currentFingerprint, state.stateFingerprint, StringComparison.Ordinal))
                 {
                     return CreateResult("blocked", "manifest 或 packages-lock 已变化，旧计划失效。", null);
@@ -322,6 +342,18 @@ namespace NovaFramework.Editor
                     {
                         return CreateResult("blocked", "远端最新版本或 registry 可达性已变化，旧计划失效。", null);
                     }
+                    try
+                    {
+                        if (!MatchesUpgrade(state.impact, state.manifestPath, new[] { latestCandidate }))
+                            return CreateResult("blocked", "包来源、依赖或项目职责已变化，请重新计划。", null);
+                    }
+                    catch (Exception) { return CreateResult("blocked", "无法核实当前升级影响，请重新计划。", null); }
+                    if (state.plan.packageName == c_StudioPackageName &&
+                        (state.studioGeneration != StudioGeneration ||
+                         StudioInstallIssue(latestCandidate, ReadManifest(state.manifestPath), ReadInstalledVersions(),
+                            ReadPackagesLock(state.lockPath)) != null ||
+                         latestCandidate.entry.Dependencies[c_FrameworkPackageName] != state.candidate.entry.Dependencies[c_FrameworkPackageName]))
+                        return CreateResult("blocked", "制作包的来源或依赖已变化，请重新计划。", null);
                 }
 
                 if (IsInstallBusy || ComputePackageStateFingerprint(state.manifestPath, state.lockPath) != state.stateFingerprint)
@@ -330,23 +362,30 @@ namespace NovaFramework.Editor
                 if (state.plan.action == "uninstall")
                 {
                     ManifestData manifest = ReadManifest(state.manifestPath);
+                    var current = ReadInstalledVersions();
+                    if (current == null || !current.TryGetValue(state.plan.packageName, out var version) ||
+                        version != state.entry.LocalVersion)
+                        return CreateResult("blocked", "已加载版本发生变化，请重新计划卸载。", null);
+                    if (state.plan.packageName == c_StudioPackageName &&
+                        StudioRemovalSourceIssue(manifest, ReadPackagesLock(state.lockPath), current,
+                            state.entry.LocalVersion, state.plan.selectedRegistryUrl) != null)
+                        return CreateResult("blocked", "制作包的注册或来源已变化，请重新计划卸载。", null);
                     ApplyUninstallManifestChanges(
                         manifest,
                         state.plan.selectedRegistryUrl,
                         state.entry,
                         state.registryUrlsNeededByOthers,
                         false);
-                    SaveManifest(state.manifestPath, manifest);
+                    string original = File.ReadAllText(state.manifestPath);
+                    string issue = SaveUninstall(state.plan.packageName, state.manifestPath, state.lockPath, manifest,
+                        original, state.stateFingerprint, state.exitFingerprint);
+                    if (issue != null) return CreateResult("blocked", issue, null);
                     ResolvePackages();
                 }
                 else
                 {
-                    bool submitted = InstallPackage(
-                        state.manifestPath,
-                        state.candidate.source.Url,
-                        state.candidate.source.Name,
-                        state.candidate.entry,
-                        state.knownPackages);
+                    bool submitted = InstallPackages(state.manifestPath, new[] { state.candidate },
+                        state.knownPackages, state.impact);
                     if (!submitted)
                     {
                         return CreateResult("blocked", "执行期依赖预检未通过，未提交 UPM Resolve。", null);
@@ -364,7 +403,7 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// 在 UPM Resolve 与 domain reload 稳定后只读验证操作结果；不会自动重试或再次写入。
+            /// 在 UPM Resolve 与 domain reload 稳定后只读验证操作结果，不回显原身份的不可见凭据。
             /// </summary>
             /// <param name="receipt">执行入口返回的验证凭据。</param>
             /// <returns>达到精确版本/移除条件时 success，尚未稳定时 partial。</returns>
@@ -374,6 +413,9 @@ namespace NovaFramework.Editor
                 {
                     return CreateResult("blocked", "验证凭据为空。", null);
                 }
+
+                if (IsReleaseCandidate(receipt.expectedVersion) && !CanViewReleaseCandidates())
+                    return CreateResult("blocked", "当前无法核对这份版本凭据，请在原操作环境验证。", null);
 
                 if (IsInstallBusy)
                 {
@@ -387,12 +429,18 @@ namespace NovaFramework.Editor
                 manifest?.dependencies?.TryGetValue(receipt.packageName, out directValue);
                 lockData?.dependencies?.TryGetValue(receipt.packageName, out lockEntry);
 
+                if (manifest?.dependencies == null || lockData?.dependencies == null)
+                    return CreateResult("partial", "项目清单或解析结果暂不可读，请稍后重新验证。", receipt);
                 if (receipt.action == "uninstall")
                 {
-                    bool removed = string.IsNullOrEmpty(directValue) && lockEntry == null;
+                    var packages = UnityEditor.PackageManager.PackageInfo.GetAllRegisteredPackages();
+                    bool removed = ConfirmPackageRemoved(receipt.packageName, manifest, lockData,
+                        packages?.Select(package => package?.name));
+                    if (removed && CheckStudioUninstall(receipt.packageName, GetProjectManifestPath(), out string _) != null)
+                        return CreateResult("partial", "制作包已移除，项目入口状态仍需检查。请保留选择和登记，不要重复卸载。", receipt);
                     return removed
-                        ? CreateResult("success", "目标包已从 direct manifest 与解析图移除。", receipt)
-                        : CreateResult("partial", "目标包仍存在于 manifest 或解析图；不会自动重放卸载。", receipt);
+                        ? CreateResult("success", "项目清单、解析结果和 Unity 已加载列表中都已移除目标包。", receipt)
+                        : CreateResult("partial", "尚未确认目标包已完全卸载，不会自动重试。", receipt);
                 }
 
                 string installedVersion = ResolveInstalledVersion(receipt.packageName, lockEntry);
@@ -400,12 +448,35 @@ namespace NovaFramework.Editor
                 bool exact = directValue == receipt.expectedVersion &&
                              installedVersion == receipt.expectedVersion &&
                              lockEntry?.source == "registry" &&
-                             lockEntry.url == receipt.expectedRegistryUrl &&
+                             !string.IsNullOrEmpty(receipt.expectedRegistryUrl) &&
+                             lockEntry.url?.TrimEnd('/') == receipt.expectedRegistryUrl.TrimEnd('/') &&
                              registered != null && registered.TryGetValue(receipt.packageName, out string actual) &&
-                             actual == receipt.expectedVersion && NovaDependenciesReady(lockEntry, registered);
+                             actual == receipt.expectedVersion && NovaDependenciesReady(lockEntry, registered) &&
+                             CheckReleaseDependencies(receipt.expectedVersion, lockEntry.dependencies, manifest, registered, lockData, null) == null &&
+                             (receipt.packageName != c_StudioPackageName ||
+                              StudioStateIssue(manifest, lockData, registered, receipt.expectedRegistryUrl) == null);
+                if (exact && receipt.packageName == c_StudioPackageName)
+                    return VerifyStudioInstall(receipt, CurrentStudioInstallation, AgentSkills.ResolveAgentsRoot);
                 return exact
                     ? CreateResult("success", "已核对目标包的仓库、版本和 Nova 直接依赖的实际注册版本。", receipt)
                     : CreateResult("partial", "目标包或其 Nova 依赖尚未按计划就绪，不会自动重复提交。", receipt);
+            }
+
+            /// <summary>声明、锁定依赖图和本次已注册包三方都必须可核对。不能将不可读的结果视为已移除。</summary>
+            internal static bool ConfirmPackageRemoved(string name, ManifestData manifest, PackagesLockData locked,
+                IEnumerable<string> registered)
+            {
+                if (string.IsNullOrEmpty(name) || manifest?.dependencies == null || locked?.dependencies == null ||
+                    registered == null || manifest.dependencies.ContainsKey(name) || locked.dependencies.ContainsKey(name) ||
+                    locked.dependencies.Values.Any(item => item == null || item.dependencies?.ContainsKey(name) == true))
+                    return false;
+                bool any = false;
+                foreach (string current in registered)
+                {
+                    if (string.IsNullOrEmpty(current) || current == name) return false;
+                    any = true;
+                }
+                return any;
             }
 
             /// <summary>
@@ -429,10 +500,13 @@ namespace NovaFramework.Editor
                 }
 
                 manifest.dependencies?.Remove(entry.Name);
+                // 制作包只移除自己的直接声明，保留项目原有仓库、Framework 及其它包的范围。
+                if (entry.Name == c_StudioPackageName) return;
                 if (removeLegacyTopLevelDependencies && manifest.dependencies != null)
                 {
                     foreach (string dependencyName in CollectDeclaredRegistryDependencies(entry).Keys)
                     {
+                        if (dependencyName == c_FrameworkPackageName || dependencyName == c_StudioPackageName) continue;
                         manifest.dependencies.Remove(dependencyName);
                     }
                 }
@@ -451,6 +525,13 @@ namespace NovaFramework.Editor
                         continue;
                     }
 
+                    // 项目已有协作包可能使用精确作用域，即使它自己没有声明额外的仓库也不能移除。
+                    if (manifest.scopedRegistries?.Any(existing => existing?.url == registry.url &&
+                        existing.scopes?.Any(scope =>
+                            (manifest.dependencies?.ContainsKey(c_FrameworkPackageName) == true &&
+                             MatchesPackageScope(scope, c_FrameworkPackageName)) ||
+                            (manifest.dependencies?.ContainsKey(c_StudioPackageName) == true &&
+                             MatchesStudioScope(scope))) == true) == true) continue;
                     RemoveDeclaredScopedRegistryByUrl(manifest, registry.url);
                 }
             }
@@ -492,18 +573,18 @@ namespace NovaFramework.Editor
                 PackagesLockData lockData,
                 string directValue,
                 string manifestPath,
-                string lockPath)
+                string lockPath,
+                string fingerprint)
             {
                 if (string.IsNullOrEmpty(directValue))
                 {
                     return NotApplicablePlan(plan, "目标包不是项目 direct dependency，不能直接卸载传递依赖。");
                 }
 
-                plan.consumers.AddRange(CollectLockConsumers(lockData, plan.packageName));
-                if (plan.consumers.Count > 0)
-                {
-                    return BlockPlan(plan, "仍有已解析包依赖目标包，禁止卸载。");
-                }
+                string issue = UninstallIssue(plan.packageName, manifest, lockData, plan.consumers);
+                if (issue != null) return BlockPlan(plan, issue);
+                issue = CheckStudioUninstall(plan.packageName, manifestPath, out string exitFingerprint);
+                if (issue != null) return BlockPlan(plan, issue);
 
                 List<PackageDisplayEntry> installedEntries = LoadInstalledPackageEntries();
                 PackageDisplayEntry entry = installedEntries.FirstOrDefault(item => item.Name == plan.packageName);
@@ -513,15 +594,27 @@ namespace NovaFramework.Editor
                 }
 
                 RegistrySource source = FindProjectRegistrySource(manifest, plan.packageName);
+                if (plan.packageName == c_StudioPackageName)
+                {
+                    if (lockData.dependencies[plan.packageName].source != "registry") source = null;
+                    issue = StudioRemovalSourceIssue(manifest, lockData, ReadInstalledVersions(), entry.LocalVersion, source?.Url);
+                    if (issue != null) return BlockPlan(plan, issue);
+                }
                 plan.selectedRegistryUrl = source?.Url;
-                plan.messages.Add("将移除目标 direct dependency；保留来源不明的旧顶层依赖，并只清理确认不再共享的 registry。");
+                plan.messages.Add(plan.packageName == c_StudioPackageName
+                    ? "只移除 Game Studios 的项目直接依赖。工程入口、团队选择、原仓库范围和个人许可保留。卸载后请刷新当前会话。"
+                    : "将移除目标 direct dependency；保留来源不明的旧顶层依赖，并只清理确认不再共享的 registry。");
+                if (fingerprint != ComputePackageStateFingerprint(manifestPath, lockPath))
+                    return BlockPlan(plan, "核对期间项目包状态已变化，请重新计划卸载。");
 
                 var state = new AgentPackagePlanState
                 {
-                    plan = plan,
+                    plan = new PlannedPackageTarget(plan),
                     manifestPath = manifestPath,
                     lockPath = lockPath,
-                    stateFingerprint = ComputePackageStateFingerprint(manifestPath, lockPath),
+                    stateFingerprint = fingerprint,
+                    exitFingerprint = exitFingerprint,
+                    studioGeneration = StudioGeneration,
                     entry = entry,
                     registryUrlsNeededByOthers = CollectRegistryUrlsDeclaredByOtherInstalled(installedEntries, plan.packageName),
                 };
@@ -615,14 +708,17 @@ namespace NovaFramework.Editor
                 string lockPath,
                 RegistryPackageCandidate candidate,
                 RegistryCatalog catalog,
-                DependencyCheckResult dependencyCheck)
+                DependencyCheckResult dependencyCheck,
+                UpgradeImpact impact)
             {
                 s_AgentPackagePlans[plan.planId] = new AgentPackagePlanState
                 {
-                    plan = plan,
+                    plan = new PlannedPackageTarget(plan),
                     manifestPath = manifestPath,
                     lockPath = lockPath,
+                    studioGeneration = StudioGeneration,
                     stateFingerprint = ComputePackageStateFingerprint(manifestPath, lockPath),
+                    impact = impact,
                     candidate = candidate,
                     entry = candidate.entry,
                     knownPackages = new Dictionary<string, RegistrySource>(catalog.knownPackages, StringComparer.Ordinal),
@@ -739,7 +835,8 @@ namespace NovaFramework.Editor
 
                     foreach (string scope in registry.scopes)
                     {
-                        if (!string.IsNullOrEmpty(scope) && packageName.StartsWith(scope, StringComparison.Ordinal) && scope.Length > bestLength)
+                        if (!string.IsNullOrEmpty(scope) && (packageName == c_StudioPackageName
+                            ? MatchesStudioScope(scope) : packageName.StartsWith(scope, StringComparison.Ordinal)) && scope.Length > bestLength)
                         {
                             best = registry;
                             bestLength = scope.Length;
@@ -853,12 +950,32 @@ namespace NovaFramework.Editor
                 public RegistrySource source;
             }
 
+            /// <summary>对外展示的计划可被调用方改写。执行和回执只使用计划时保存的目标。</summary>
+            internal readonly struct PlannedPackageTarget
+            {
+                internal readonly string action;
+                internal readonly string packageName;
+                internal readonly string targetVersion;
+                internal readonly string selectedRegistryUrl;
+
+                internal PlannedPackageTarget(ProjectPackageOperationPlan value)
+                {
+                    action = value.action;
+                    packageName = value.packageName;
+                    targetVersion = value.targetVersion;
+                    selectedRegistryUrl = value.selectedRegistryUrl;
+                }
+            }
+
             private sealed class AgentPackagePlanState
             {
-                public ProjectPackageOperationPlan plan;
+                public PlannedPackageTarget plan;
                 public string manifestPath;
                 public string lockPath;
                 public string stateFingerprint;
+                public string exitFingerprint;
+                public string studioGeneration;
+                public UpgradeImpact impact;
                 public RegistryPackageCandidate candidate;
                 public PackageDisplayEntry entry;
                 public Dictionary<string, RegistrySource> knownPackages;

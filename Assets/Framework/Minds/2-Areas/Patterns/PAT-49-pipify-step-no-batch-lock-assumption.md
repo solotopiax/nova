@@ -58,6 +58,11 @@ related:
   ```
 - **若 Step 内部确需 importer 立刻生效**（如 `File.Copy(.bytes)` 之后）：在 Step 内同步调 `AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport)`，单文件即时刷，无需任何批锁
 
+## 如何防止批次被改后仍显示成功
+
+- 将原始步骤数和有序参数留在内存里。若循环直接依赖可变列表的长度，执行第一步后清空列表也可能正常退出。队列在登记和取得执行权之间核对定义，[Runner](../../../Scripts/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.Runner.cs)还要覆盖开始、进度和结束回调，因为这些回调也能修改设置或替换整条批次。
+- 回归时同时核对实际完成步数、作业状态和重新读盘后的 Verify。至少覆盖排队时删步、第一步后替换整批、最后一步通知中改参和未改动对照。保留已发生的写入，按[运行边界](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/EditorUtil.Pipify.Runner.md#运行态覆盖与取消边界)处理重载和恢复，不给 Step 加批锁。
+
 ## 为什么这么做（Why）
 
 `[[ADR-026-pipify-runner-no-batch-locking|ADR-026]]` 已确立 Runner 全程裸跑。Step 若仍按"老 Runner 持锁"假设写代码，等于在 Step 边界手工泄漏引用计数，比泄漏点本身更隐蔽——因为代码"看起来像配对的 try/finally"。

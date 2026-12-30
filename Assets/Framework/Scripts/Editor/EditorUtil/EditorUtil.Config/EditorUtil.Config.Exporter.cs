@@ -140,7 +140,7 @@ namespace NovaFramework.Editor
                     target.PrivacyConfigs = ClonePrivacyConfigs(master.GetPrivacyConfigs(platform, channel, mode));
                     target.Platform = platform;
                     target.Channel = channel;
-                    target.EnabledSDKConfigs = FilterEnabled(entry, mode, master.EnabledSDKs);
+                    target.EnabledSDKConfigs = FilterEnabled(entry, mode, master.GetEnabledSDKs(mode));
                     target.EnabledKitConfigs = FilterEnabledKits(entry, mode, master.EnabledKits);
                     target.HybridConfigs = new HybridConfigs
                     {

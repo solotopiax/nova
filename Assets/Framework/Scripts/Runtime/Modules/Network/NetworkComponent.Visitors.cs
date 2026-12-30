@@ -101,6 +101,11 @@ namespace NovaFramework.Runtime
         public INetworkManager NetworkManager => m_NetworkManager;
 
         /// <summary>
+        /// 本次运行的两位大写国家码。业务响应头优先，启动时的 Cloudflare 查询补空，未知或不支持时返回空字符串。
+        /// </summary>
+        public string CountryCode => (m_NetworkManager as INetworkCountrySource)?.CountryCode ?? string.Empty;
+
+        /// <summary>
         /// HTTP 管理器实例。
         /// </summary>
         private IHttpManager m_HttpManager;

@@ -34,7 +34,8 @@ namespace NovaFramework.Runtime
             if (m_Config == null || !m_Config.EnableAppUpdate || m_Config.DownloadRoute != AppDownloadRoute.Apk ||
                 (m_MatchedRule != AppDownloadRule.Forced && m_MatchedRule != AppDownloadRule.Recommended))
                 throw new InvalidOperationException("APK 下载需要已初始化、启用更新且已命中的 Apk 路由。");
-            string[] candidates = AppApkDownloader.BuildCandidates(m_TargetDownloadUrl, m_Config.FallbackDownloadUrl);
+            string[] candidates = AppApkDownloader.BuildCandidates(m_TargetDownloadUrl, m_Config.FallbackDownloadUrl,
+                m_Config.FallbackDownloadUrls);
             return m_ApkDownloader.DownloadAsync(candidates, Path.Hotfix.ApkDownloadedFullPath, ct);
 #else
             throw new PlatformNotSupportedException("内置 APK 文件下载仅支持 Android Player；不会在 Editor、iOS 或 WebGL 执行。");

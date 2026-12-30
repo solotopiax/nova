@@ -166,16 +166,18 @@ def complete_version_report(report, snapshot):
 
 
 def version_markdown(report):
-    """版本建议与工作区证据分区，避免把个人配置问题列为升级理由。"""
+    """分开展示设备覆盖率和工作区证据，避免把个人配置问题列为升级理由。"""
     health = report["version_health"]
     scope = health["coverage"]
+    coverage = f"{scope['current']}/{scope['total']} 台" if scope["total"] else "暂无设备数据"
     count = health["behind"]
     lines = [f"# {inline_text(report['project'])} · 版本健康", "",
              f"Framework {inline_text(report['framework'])} · 巡检于 {beijing_time(report['generated_at'])}（北京时间）", "",
              f"**{health['conclusion']}**　{inline_text(health['reason'])}", "",
              f"- 最新正式版　{inline_text(health['latest'] or '待核实')}",
              f"- 版本差距　{str(count) + ' 个正式版' if count is not None else '待核实'}",
-             f"- 近 30 天工作区覆盖　{scope['current']}/{scope['total']}" if scope["total"] else "- 近 30 天暂无工作区依据",
+             f"- 近 30 天版本覆盖率　{coverage}（同一设备任一工作区当前使用此版本即计入）",
+             f"- 未计入的工作区　设备未知 {scope['unknown_workspaces']} 个，设备标识有变更 {scope['conflicting_workspaces']} 个",
              "- 重要修复　" + ("、".join(health["major"]) or ("待核实" if count is None else "未命中已标记的版本")),
              "", "## 已知缺陷", ""]
     if health["advisory"]:

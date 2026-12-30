@@ -1,7 +1,7 @@
 ---
 id: MOC-Network
 title: 网络系统图谱
-summary: Network 三管理器与 UWR 主备路由边界速查
+summary: Network 三管理器、主备路由与网络出口国家码
 category: module
 status: active
 date: 2026-06-05
@@ -10,7 +10,7 @@ aliases:
   - 网络系统图谱
   - 网络图谱
 tags: [moc, nova, network, http, websocket, unitywebrequest, runtime]
-keywords: [NetworkComponent, HttpManager, WebSocketManager, NetworkManager, UnityWebRequest, HostKey, NetCmd, INetworkManager, IHttpManager, IWebSocketManager]
+keywords: [NetworkComponent, HttpManager, WebSocketManager, NetworkManager, UnityWebRequest, HostKey, NetCmd, INetworkManager, IHttpManager, IWebSocketManager, CountryCode, Cloudflare Trace, X-Country-Code]
 related:
   - "[[ADR-001-component-manager-three-layer|ADR-001]]"
   - "[[ADR-002-manager-priority-system|ADR-002]]"
@@ -18,6 +18,7 @@ related:
   - "[[ADR-010-validation-on-consumer-side|ADR-010]]"
   - "[[ADR-012-third-party-info-isolation|ADR-012]]"
   - "[[ADR-083-uwr-primary-fallback-network|ADR-083]]"
+  - "[[ADR-096-network-country-code-sources|ADR-096]]"
   - "[[PAT-29-cache-component-lookup-on-init|PAT-29]]"
 ---
 
@@ -55,7 +56,7 @@ Nova.Network
 |---|---|
 | `HttpManager` | 基于 UnityWebRequest 与系统 DNS 的 HTTP 请求、上传和下载 |
 | `WebSocketManager` | 长连接、通道、消息收发 |
-| `NetworkManager` | HostKey/NetCmd 主备路由、网络状态、服务器时间 |
+| `NetworkManager` | HostKey/NetCmd 主备路由、网络状态、服务器时间、网络出口国家码 |
 
 一句话区分：
 
@@ -66,6 +67,7 @@ Nova.Network
 ## 当前最关键的协作关系
 
 - `NetworkManager.LoadNetCmdsAsync()` 负责把表数据变成运行时路由缓存
+- [Nova.Network.CountryCode](../../../Docs/Runtime/Modules/Network/NetworkComponent.md#读取本次运行的国家码) 在启动时由 Cloudflare Trace 补空，成功业务响应的有效 `X-Country-Code` 优先。路由已就绪时国家码仍可能为空
 - `NetworkManager.ResolveNetCmdUrls()` 根据 `HostKey + NetCmd` 解析本次业务请求的主备 URL
 - `ResolveNetCmdRow(name)` / `ResolveHostKeyRow(name)` 暴露各自表内 Name 查询；HostKey 行查询返回原始配置，不改写运行时主备路由缓存
 - `Kit/NetService` 冻结请求体和请求头后交给 `HttpManager`；主地址无正式 HTTP 响应时才进入备用地址
@@ -93,6 +95,7 @@ Nova.Network
 - 改 Priority：[[ADR-002-manager-priority-system]]
 - 改接口泄漏边界：[[ADR-012-third-party-info-isolation]]
 - 改 UWR 与主备路由：[[ADR-083-uwr-primary-fallback-network]]
+- 排查启动时国家未知、结果变化或重复查询 → [[ADR-096-network-country-code-sources|网络出口国家码的来源与生命周期]]
 - 查分地区双线路与俄区专用域名落地：[[RES-012-regional-network-lines-and-ru-playbook]]
 - 查云存档并发裁决、全量替换与回档边界：[[RES-013-gamesave-server-boundaries]]
 - 新做需要新接口的 Kit：服务端先起 proto、测试环境联调、字段只追加/废弃即 reserved、号段找服务端分配：[[RES-018-server-client-api-collaboration]]

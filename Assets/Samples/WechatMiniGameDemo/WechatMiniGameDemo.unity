@@ -307,11 +307,19 @@ PrefabInstance:
       value: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Channel}
       objectReference: {fileID: 0}
     - target: {fileID: 2901006627018902308, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_HostServerUrlFallbackDebug
+      propertyPath: m_HostServerUrlFallbacksDebug.Array.size
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 2901006627018902308, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: m_HostServerUrlFallbacksRelease.Array.size
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 2901006627018902308, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
+      propertyPath: 'm_HostServerUrlFallbacksDebug.Array.data[0]'
       value: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Channel}
       objectReference: {fileID: 0}
     - target: {fileID: 2901006627018902308, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}
-      propertyPath: m_HostServerUrlFallbackRelease
+      propertyPath: 'm_HostServerUrlFallbacksRelease.Array.data[0]'
       value: https://mergewonder-test.oss-cn-beijing.aliyuncs.com/Nova/{Platform}/{Channel}
       objectReference: {fileID: 0}
     - target: {fileID: 3015432987591676535, guid: 045d894d6a90aa04f9d2e0820d04deb4, type: 3}

@@ -36,9 +36,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_AppDownloadCheckUrlDebug;
 
         /// <summary>
-        /// Debug 备用版本检查地址。
+        /// Debug 备用版本检查地址列表。
         /// </summary>
-        private SerializedProperty m_AppDownloadCheckUrlFallbackDebug;
+        private SerializedProperty m_AppDownloadCheckUrlFallbacksDebug;
 
         /// <summary>
         /// Release 主版本检查地址。
@@ -46,9 +46,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_AppDownloadCheckUrlRelease;
 
         /// <summary>
-        /// Release 备用版本检查地址。
+        /// Release 备用版本检查地址列表。
         /// </summary>
-        private SerializedProperty m_AppDownloadCheckUrlFallbackRelease;
+        private SerializedProperty m_AppDownloadCheckUrlFallbacksRelease;
 
         /// <summary>
         /// 版本检查超时秒数。
@@ -96,9 +96,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_PrimaryDownloadUrl;
 
         /// <summary>
-        /// 备用下载地址（用于 APK 下载）。
+        /// 备用下载地址列表（用于 APK 下载）。
         /// </summary>
-        private SerializedProperty m_FallbackDownloadUrl;
+        private SerializedProperty m_FallbackDownloadUrls;
 
         /// <summary>
         /// 是否启用推荐更新规则。

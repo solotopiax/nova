@@ -259,6 +259,45 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         }
 
         /// <summary>
+        /// 等本轮授权和广告许可后，按配置顺序创建渠道。聚合调度提前返回，授权与业务预加载并行。
+        /// </summary>
+        /// <param name="config">当前启用的广告聚合配置。</param>
+        /// <param name="ct">SDKManager 本轮初始化令牌。</param>
+        private async UniTask StartChannelsAsync(AdPluginConfig config, CancellationToken ct)
+        {
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct, m_ChannelLifetimeCts.Token);
+            var token = startup.Token;
+            try
+            {
+                var privacy = m_PrivacyFlow;
+                if (privacy != null)
+                {
+                    await privacy.WaitForFlowAsync(token);
+                    await UniTask.SwitchToMainThread(token);
+                }
+
+                var configs = config.ChannelConfigs.Items;
+                for (int i = 0; i < configs.Count; i++)
+                {
+                    while (privacy != null && !privacy.CanRequestAds)
+                    {
+                        await privacy.WaitForAdRequestsAsync(token);
+                        await UniTask.SwitchToMainThread(token);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    var channelConfig = configs[i];
+                    var channel = CreateChannel(channelConfig);
+                    if (channel == null) continue;
+                    var registration = new ChannelRegistration();
+                    m_ChannelRegistrations.Add(channel, registration);
+                    PrepareAndInitializeChannelAsync(channel, channelConfig, config, registration, ct).Forget();
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { m_ChannelStartupCompletion.TrySetResult(); }
+        }
+
+        /// <summary>
         /// 保存七类准确委托并桥接业务事件；首次绑定前建立完整退订动作，部分绑定失败也可收回。
         /// </summary>
         /// <param name="channel">本聚合已经持有的渠道实例。</param>
@@ -329,7 +368,10 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
                 initializationToken.ThrowIfCancellationRequested();
                 if (m_ChannelsDisposed || !registration.Active) return;
                 if (channel is AdChannelPluginBase channelBase)
+                {
                     channelBase.ApplyGlobalConfig(adConfig.ChannelConfigs, adConfig.EnableRevenueReport, adConfig.LegacyRevenueRoute);
+                    channelBase.SetPrivacyFlow(m_PrivacyFlow);
+                }
                 initializationToken.ThrowIfCancellationRequested();
                 if (m_ChannelsDisposed || !registration.Active) return;
                 WireChannelEvents(channel, registration);
@@ -339,7 +381,16 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
                 initializationToken.ThrowIfCancellationRequested();
                 if (m_ChannelsDisposed || !registration.Active) return;
                 if (channel is IAdChannelLifecycle lifecycle)
+                {
+                    IAdPrivacyFlow privacyFlow = m_PrivacyFlow;
+                    while (privacyFlow != null && !privacyFlow.CanRequestAds)
+                    {
+                        await privacyFlow.WaitForAdRequestsAsync(initializationToken);
+                        await UniTask.SwitchToMainThread(initializationToken);
+                    }
+                    initializationToken.ThrowIfCancellationRequested();
                     await lifecycle.InitializeAsync(channelConfig, initializationToken);
+                }
                 initializationToken.ThrowIfCancellationRequested();
                 prepared = !m_ChannelsDisposed && registration.Active;
             }
@@ -379,6 +430,16 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
             {
                 await UniTask.SwitchToMainThread();
                 m_ChannelsDisposed = true;
+                if (m_PrivacyFlow != null)
+                {
+                    m_PrivacyFlow.AdRequestEligibilityChanged -= OnAdRequestEligibilityChanged;
+                    m_PrivacyFlow = null;
+                }
+                // 取消后等待构造中的渠道交还所有权，再快照释放；授权的迟到结果不能启动新渠道。
+                try { m_ChannelLifetimeCts.Cancel(); }
+                catch (Exception ex) { Log.Warning(LogTag.AD, $"广告生命周期取消回调失败，继续释放：{ex.Message}"); }
+                if (m_ChannelStartupCompletion != null) await m_ChannelStartupCompletion.Task;
+                await UniTask.SwitchToMainThread();
                 var registrations = new List<KeyValuePair<IAdInternalPlugin, ChannelRegistration>>(m_ChannelRegistrations);
                 foreach (var entry in registrations) entry.Value.Active = false;
                 m_ChannelRegistrations.Clear();
@@ -387,9 +448,7 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
                 m_ActiveBannerChannel = null;
                 m_PreparedBannerChannel = null;
                 m_RuntimeConfig = null;
-                // Cancel 可能同步唤起初始化或业务续体，关闭门和所有权快照必须先准备完成。
-                try { m_ChannelLifetimeCts.Cancel(); }
-                catch (Exception ex) { Log.Warning(LogTag.AD, $"广告生命周期取消回调失败，继续释放：{ex.Message}"); }
+                m_CurrentUserId = null;
                 foreach (var entry in registrations)
                 {
                     var channel = entry.Key;
@@ -437,12 +496,22 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         }
 
         /// <summary>
+        /// 广告许可关闭时销毁已有 Banner，停止原厂自行刷新并结算进行中的展示请求。
+        /// </summary>
+        private void OnAdRequestEligibilityChanged(bool allowed)
+        {
+            if (allowed || m_ChannelsDisposed) return;
+            DestroyBannerCore(null, allViews: true);
+        }
+
+        /// <summary>
         /// 将渠道实例注册到 m_ChannelPlugins 列表。
         /// </summary>
         /// <param name="channel">已配置并已订阅事件的渠道实例。</param>
         private void RegisterChannel(IAdInternalPlugin channel)
         {
             m_ChannelPlugins.Add(channel);
+            if (!string.IsNullOrEmpty(m_CurrentUserId)) SetChannelUserId(channel, m_CurrentUserId);
             TryPublishCountryCodeFromChannel(channel);
         }
 
@@ -535,23 +604,14 @@ namespace NovaFramework.SDK.AdPlugin.Runtime
         }
 
         /// <summary>
-        /// SDKManager 登录能力入口；向已创建的渠道同步账号，单渠道异常隔离。
+        /// 交付当前登录账号，单个渠道出错时仍可继续初始化和交付其他渠道。
         /// </summary>
-        /// <param name="sender">事件源（SDKManager 实例）。</param>
-        /// <param name="e">事件数据，期望为 SDKEventData.UserLogin。</param>
-        public void OnSDKLogin(string userId, long sessionId)
+        /// <param name="channel">接收账号的渠道。</param>
+        /// <param name="userId">当前登录的账号。</param>
+        private static void SetChannelUserId(IAdInternalPlugin channel, string userId)
         {
-            for (int i = 0; i < m_ChannelPlugins.Count; i++)
-            {
-                try
-                {
-                    m_ChannelPlugins[i].SetUserId(userId);
-                }
-                catch (Exception ex)
-                {
-                    Log.Error(LogTag.AD, $"渠道 SetUserId 失败：{m_ChannelPlugins[i]?.Channel}，{ex}");
-                }
-            }
+            try { channel.SetUserId(userId); }
+            catch (Exception ex) { Log.Error(LogTag.AD, $"渠道 SetUserId 失败：{channel.Channel}，{ex}"); }
         }
     }
 }

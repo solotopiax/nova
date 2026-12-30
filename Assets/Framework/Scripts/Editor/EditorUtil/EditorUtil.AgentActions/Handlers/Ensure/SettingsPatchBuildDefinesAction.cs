@@ -72,6 +72,33 @@ namespace NovaFramework.Editor
             internal int Consumed;
         }
 
+        internal enum BlockReason
+        {
+            ActiveProfile, TargetMismatch, CompilingOrUpdating, Playing, CompilationFailed,
+            UnsavedChanges, SettingsWindow, PlayerSettingsInspector, InvalidSettings
+        }
+
+        /// <summary>只有已识别的前置条件可以向调用方返回具体原因，不透传 Unity 或文件异常正文。</summary>
+        private sealed class PreconditionException : InvalidOperationException
+        {
+            /// <summary>按阻断原因选择固定提示，不读取设置正文。</summary>
+            internal PreconditionException(BlockReason reason) : base(BlockMessage(reason)) { }
+        }
+
+        /// <summary>各阶段共用处理建议，是否已写入及下一步操作由调用阶段说明。</summary>
+        internal static string BlockMessage(BlockReason reason) => reason switch
+        {
+            BlockReason.ActiveProfile => "当前有活动 Build Profile，写入脚本宏可能同步修改该配置。精确编辑仅支持传统构建目标。请在 Build Profiles 窗口的 Platforms 列表中选择目标平台，点击 Switch Platform 切回全局设置。",
+            BlockReason.TargetMismatch => "当前活动平台与预期平台或目标组不一致。请在 Build Profiles 窗口切换到对应的传统目标平台。",
+            BlockReason.CompilingOrUpdating => "Unity 正在编译或更新资源，请等待完成。",
+            BlockReason.Playing => "Unity 正在播放或切换播放模式，请退出播放并等待切换完成。",
+            BlockReason.CompilationFailed => "Unity 脚本编译失败，请先修复编译错误。",
+            BlockReason.UnsavedChanges => "PlayerSettings 或编辑器窗口有未保存的更改，请先保存或放弃草稿。",
+            BlockReason.SettingsWindow => "设置窗口仍打开，请处理草稿后关闭 Project Settings 或其他打开的设置窗口。",
+            BlockReason.PlayerSettingsInspector => "请处理草稿后关闭 PlayerSettings Inspector。",
+            _ => "无法确认 PlayerSettings 序列化结构或目标文件满足精确编辑要求。"
+        };
+
         /// <summary>目标只接受现有公共工具五个 NamedBuildTarget；数组空为明确清空，元素为唯一合法宏名。</summary>
         protected override bool TryValidateRequest(Request request, out string error)
         {
@@ -119,8 +146,13 @@ namespace NovaFramework.Editor
                 });
             }
             catch (OperationCanceledException) { throw; }
-            catch { return PlanResult("blocked", "平台、PlayerSettings 草稿、序列化结构或目标文件不满足精确编辑契约；未写入宏。请关闭 Project Settings 及 PlayerSettings Inspector 后重试。"); }
+            catch (Exception error) { return PlanResult("blocked", PlanBlockMessage(error)); }
         }
+
+        /// <summary>预演仅展示已分类的操作建议，结构或文件异常统一脱敏，不附加无关的关窗提示。</summary>
+        internal static string PlanBlockMessage(Exception error) => error is PreconditionException
+            ? error.Message + "未写入宏，请处理后重新预演。"
+            : BlockMessage(BlockReason.InvalidSettings) + "未写入宏。";
 
         /// <summary>单次复核后调用公共 Set 一次；它本身可能持久化并触发编译，不等待额外保存才算写入。</summary>
         public override Task<AgentActionResult> ExecuteAsync(object state, AgentActionExecutionContext context)
@@ -161,6 +193,10 @@ namespace NovaFramework.Editor
                 return Result(receipt, "partial", "目标完整宏集合已写入；等待本次 Unity 编译和脚本重载后 Verify。");
             }
             catch (OperationCanceledException) when (!receipt.executionStarted) { throw; }
+            catch (PreconditionException error) when (!receipt.executionStarted)
+            {
+                return Result(receipt, "blocked", error.Message + "未写入宏，请处理后重新预演。");
+            }
             catch { return Result(receipt, receipt.executionStarted ? "partial" : "blocked", receipt.executionStarted
                 ? "宏修改已开始但未完成验收；不会重放，请使用 Verify。" : "提交前复核未通过，未写入宏。"); }
         }
@@ -187,6 +223,7 @@ namespace NovaFramework.Editor
                 return Task.FromResult(result);
             }
             catch (OperationCanceledException) { throw; }
+            catch (PreconditionException error) { return Result(null, "partial", error.Message + "请仅重试只读 Verify，禁止重放 Execute。"); }
             catch { return Result(null, "partial", "宏 Receipt 或只读设置核验未通过；不会重放修改。"); }
         }
 
@@ -212,27 +249,38 @@ namespace NovaFramework.Editor
             symbols.Distinct(StringComparer.Ordinal).Count() == symbols.Length;
 
         /// <summary>只编辑当前传统目标组；活动 Build Profile 会被 Unity Set 同步修改，故必须先拒绝。</summary>
-        private static void RequireTarget(NamedBuildTarget target, string active)
+        private static void RequireTarget(NamedBuildTarget target, string active) =>
+            RequireTarget(target, active, UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile() != null,
+                EditorUserBuildSettings.activeBuildTarget);
+
+        /// <summary>用传入的平台状态复核冻结目标。活动配置优先阻断，避免误导用户切换平台或处理无关草稿。</summary>
+        internal static void RequireTarget(NamedBuildTarget target, string active, bool hasActiveProfile, BuildTarget current)
         {
-            if (UnityEditor.Build.Profile.BuildProfile.GetActiveBuildProfile() != null ||
-                EditorUserBuildSettings.activeBuildTarget.ToString() != active ||
-                NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(EditorUserBuildSettings.activeBuildTarget)).TargetName != target.TargetName)
-                throw new InvalidOperationException();
+            if (hasActiveProfile) throw new PreconditionException(BlockReason.ActiveProfile);
+            if (current.ToString() != active ||
+                NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(current)).TargetName != target.TargetName)
+                throw new PreconditionException(BlockReason.TargetMismatch);
         }
 
         /// <summary>定位唯一原生设置并拒绝编辑窗口；仅 Verify 可用完整预期快照核对重载产生的脏标志。</summary>
         private static PlayerSettings ResolveCleanSettings(bool verifyExpectedState = false)
         {
-            if (EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode ||
-                EditorUtility.scriptCompilationFailed) throw new InvalidOperationException();
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating) throw new PreconditionException(BlockReason.CompilingOrUpdating);
+            if (EditorApplication.isPlayingOrWillChangePlaymode) throw new PreconditionException(BlockReason.Playing);
+            if (EditorUtility.scriptCompilationFailed) throw new PreconditionException(BlockReason.CompilationFailed);
             PlayerSettings[] settings = Resources.FindObjectsOfTypeAll<PlayerSettings>();
-            if (settings.Length != 1 || !verifyExpectedState && EditorUtility.IsDirty(settings[0])) throw new InvalidOperationException();
+            if (settings.Length != 1) throw new InvalidOperationException();
+            if (!verifyExpectedState && EditorUtility.IsDirty(settings[0])) throw new PreconditionException(BlockReason.UnsavedChanges);
             if (!EditorUtility.IsPersistent(settings[0]) ||
                 settings[0] != AssetDatabase.LoadAssetAtPath<PlayerSettings>(c_SettingsPath)) throw new InvalidOperationException();
-            if (Resources.FindObjectsOfTypeAll<EditorWindow>().Any(window => window.GetType().FullName == "UnityEditor.SettingsWindow" ||
-                window.GetType().FullName == "UnityEditor.ProjectSettingsWindow" || window.hasUnsavedChanges)) throw new InvalidOperationException();
+            foreach (EditorWindow window in Resources.FindObjectsOfTypeAll<EditorWindow>())
+            {
+                if (window.GetType().FullName == "UnityEditor.SettingsWindow" || window.GetType().FullName == "UnityEditor.ProjectSettingsWindow")
+                    throw new PreconditionException(BlockReason.SettingsWindow);
+                if (window.hasUnsavedChanges) throw new PreconditionException(BlockReason.UnsavedChanges);
+            }
             if (Resources.FindObjectsOfTypeAll<UnityEditor.Editor>().Any(editor => editor != null && editor.targets.Any(value => value is PlayerSettings)))
-                throw new InvalidOperationException();
+                throw new PreconditionException(BlockReason.PlayerSettingsInspector);
             if (!GenerateActionCommon.TryResolveProjectPath(c_SettingsPath, "PlayerSettings", out string path, out _) || !File.Exists(path) ||
                 (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0) throw new InvalidOperationException();
             return settings[0];

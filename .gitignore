@@ -111,7 +111,7 @@ Assets/Samples/*/Excels/**/_configs.meta
 Assets/Samples/*/Excels/**/_luban_temp_*/
 Assets/Samples/*/Excels/**/_temp/
 Assets/Samples/*/Excels/**/_temp.meta
-# Android 签名私钥与证书（最高危，永不入仓）；其余 /Docs/ 内容进 GitLab 版本管理、不进公开仓（由 sync 排除）
+# 根 Docs 的项目资料保持私有。
 /Docs/
 
 # 打点汇总产物由 Tools/TrackRegistry 按各包 Nova/Tracks/*.track.json 本地生成，不进 git
@@ -198,6 +198,9 @@ ProjectSettings/GvhProjectSettings.xml
 
 # Nova 工作区激活 ConfigMaster 锚点：跟人不跟版本（编辑器按当前 sample/scene 自动重建）
 ProjectSettings/Nova/Globals.json
+
+# 运营物料只读令牌和自动获取状态，按 ConfigMaster 隔离，仅存工程本地
+/ProjectSettings/Nova/MaterialTokens/
 
 # Firebase 桌面（Editor beta）核心原生库：经 Git LFS 管理后随开源仓分发，不再 ignore；
 # 单文件超 GitHub 100MB 限制的部分（.bundle/.so）由 LFS 承载，clone 即用，无需再由 FirebaseDesktopLibraryGuard 引导补齐。

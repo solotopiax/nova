@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-30
+
+### Added
+
+- 新增云存档请求前找不到配置的排查说明，区分启用、导出与运行时加载。
+
+### Fixed
+
+- 修正 SetGameVersion 的 XML 注释：GameVersion 仅写入后续 SetAsync/SetFullAsync 上传请求，Get 请求协议体不含该字段；与包内 Save.md 和请求协议保持一致。
+
+### Changed
+
+- 示例工程的域名表已更新，通用配置在「区域类型」填写 `Default`，也可按国家或地区配置域名，并用英文逗号分隔多个备用地址。
+
 ## [0.2.1] - 2026-12-08
 
 ### Added

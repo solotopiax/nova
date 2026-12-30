@@ -19,7 +19,13 @@ related:
 
 ## 线上启用哪一层竞价
 
-广告接入团队确认，该批线上项目只启用 MAX。MAX 内部可接入多家广告网络。Nova 还支持启用 MAX 和 AdMob 后，通过 `EnableBidding` 在已就绪渠道中选加载报价最高的一条展示；线上项目未开启这种跨渠道比价。`AdChannelType.IronSource` 是枚举占位，当前没有对应的适配包。开发仓的 `Assets/MaxSdk` 中没有各变现网络的 mediated adapter；具体网络名单需核对业务工程与 MAX 后台。
+广告接入团队确认，该批线上项目只启用 MAX。MAX 内部可接入多家广告网络。Nova 还支持启用 MAX 和 AdMob 后，通过 `EnableBidding` 在已就绪渠道中选加载报价最高的一条展示；线上项目未开启这种跨渠道比价。
+
+## 如何核对 MAX 竞价网络
+
+客户端适配器以已安装的 `com.solotopia.nova.framework.sdk.max` 的 `package.json` 和实际解析结果为准。后台按应用、平台和广告单元分别核对启用状态与收入。`AdChannelType.IronSource` 是 Nova 独立渠道的历史枚举占位，不能用来判断 MAX 内部是否接入 ironSource Ads。
+
+[Unity 停服公告](https://unity.com/products/ironsource-ads-sunset)确认 iSX 和 ironSource Ads SDK 于 2026 年 12 月 31 日停止投放。Nova MAX 包已移除双端 ironSource 适配器并保留 Unity Ads。若线上仍有 ironSource Bidding 收入，应在发版前验证 Unity Ads 已参与竞价，发版后按版本观察填充率、eCPM 和总收入。包内操作见 `Nova/Doc/MaxAdPlugin.md` 的「广告网络迁移」。[定位已安装的 MAX 包](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
 
 ## 同一展示机会为什么配置多个 Ad Unit
 
@@ -36,7 +42,11 @@ related:
 
 广告接入团队于 2026-12-08 确认下发服务已上线。业务客户端请求 `POST /api/v1/ad/config`，传入 `app_key`、`platform`、`placement_key`、`app_version`。服务端匹配应用、平台、版位和版本范围，返回按加载顺序排列的 `units`，各项含 `max_ad_unit_id`、`tier`、`sort_order`。结果用 Redis 缓存，后台保存配置后使对应版位缓存失效。弱网取不到配置时，使用客户端内置的 Default 单元。
 
-**证据与适用范围。** 后台发布状态和项目策略来自广告接入团队。各档底价、串行方案和监控指标来自该团队提供的 AppLovin 方案。Nova 的 `com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/AdPlugin.md`、`Nova/Doc/AdChannelPluginBase.md` 可核对就绪报价、组间并行和组内串行。当前广告包中未核实上述下发接口的通用调用、业务内置 Default 的配置位置或两个原厂参数的自动设置。展示后的实际收入及奖励回调见 [[PAT-148-ad-revenue-track-callback-boundary|PAT-148]]。[定位已安装的广告包](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
+**证据与适用范围。** 后台发布状态和项目策略来自广告接入团队。各档底价、串行方案和监控指标来自该团队提供的 AppLovin 方案。Nova 的 `com.solotopia.nova.framework.sdk.ad` 包内 `Nova/Doc/AdPlugin.md`、`Nova/Doc/AdChannelPluginBase.md` 可核对就绪报价、组间并行和组内串行。当前广告包中未核实上述下发接口的通用调用、业务内置 Default 的配置位置或两个原厂参数的自动设置。展示后的实际收入及奖励回调见 [[PAT-148-ad-revenue-track-callback-boundary|PAT-148]]。
+
+## 2026-12-25 代码复核补记
+
+Solar `develop@384aa17b4` 的 `MAXManager` 已在初始化前从本地 `AdRequestInfo` 汇总广告位 ID，并设置 `disable_b2b_ad_unit_ids`；自动重试使用 `disable_auto_retry_ad_formats=LEADER,MREC,INTER,REWARDED`。当前本地 Nova 广告包、Solar/Water/Girl 客户端，以及 `tiny_game_admin`、`tiny-game-api-web_recharge`、`tools-admin`、`solo-api-game`、`solo-payment-v3` 的测试/现网分支，均未检索到 `POST /api/v1/ad/config` 的客户端调用或服务端路由。动态下发服务归属、初始化后新增 Ad Unit 是否能补 B2B 名单、format 级与单元级重试参数口径、弱网 Default 配置位置已在框架群向嬴政确认；回复前不把该接口视为已在上述仓库或 Nova 通用包落地。[定位已安装的广告包](../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)
 
 ## 2026-12-14 · 新接广告网络的分工与放行口径
 

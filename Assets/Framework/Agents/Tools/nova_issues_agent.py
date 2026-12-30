@@ -840,8 +840,9 @@ def local_framework(root, manifest, locked):
     declared = manifest.get(FRAMEWORK)
     candidates = [root / "Packages" / FRAMEWORK]
     for spec in (declared, locked.get(FRAMEWORK, {}).get("version") if isinstance(locked.get(FRAMEWORK), dict) else None):
-        if isinstance(spec, str) and spec.startswith("file:"):
-            candidates.append((root / "Packages" / urllib.parse.unquote(spec[5:])).resolve())
+        path = local_package_path(root / "Packages", spec)
+        if path is not None:
+            candidates.append(path)
     for path in candidates:
         package = read_json(path / "package.json", 96 << 10)
         if package.get("name") == FRAMEWORK and version(package.get("version")) != "unknown":
@@ -1049,11 +1050,12 @@ STUDIO_INTENT_BYTES = 128 << 10
 STUDIO_OPERATIONS = STUDIO_INTENTS.with_name("studio-operations.json")
 STUDIO_MANUAL = frozenset({"dev-story", "story-done", "hotfix", "day-one-patch", "launch-checklist"})
 # nova-hooks: UserPromptSubmit
-STUDIO_OPERATIONS_BYTES = 48 << 10
+# 资料操作与交付判断仅由提交提示和离线查询读取。方法归属与选用核对仍共用上面的独立上限。
+STUDIO_OPERATIONS_BYTES = 96 << 10
 STUDIO_SKIP = re.compile(
     r"不(?:要|想|用|需要|必|做|走|安排|执行|跑|讨论|触发|启用|分析|考虑|展开|搞|劳你)|无需|暂缓|先别|暂不|"
     r"(?<![分特识区级类性判差])别(?:给我|做|搞|用|提|走|跑|再|启动|分析|安排|触发|复盘|评审|改|急着|动|写|讨论|讲|规划|设计|准备|解读|算|看|接着|展开|考虑|继续|整理|去|检查|验证|输出|测)|"
-    r"忽略|取消(?:这次|本次)?(?:试玩|评审|测试)|不是(?:要|叫|请|让)|"
+    r"忽略|取消(?:这次|本次)?(?:试玩|评审|测试)|不是(?:要|叫|请|让)|(?<![分各])别估(?:算|时|工时|工期)|"
     r"没(?:有)?(?:让|叫|要|打算)|不(?:是)?让你|不(?:弄|启动|准备|规划|评审|接着做|继续做|选了?$|修改|检查|测试)|"
     r"\b(?:do not|don't|skip|without|no need for|never invoke)\b", re.I)
 STUDIO_FILE = re.compile(
@@ -1063,7 +1065,7 @@ STUDIO_LITERAL = re.compile(
     r"^(?:[^,]{1,16},)?(?:请|帮我)?把[^,]{0,32}\s+(?:都|统一|全部)?(?:改成|改为|换成|换为|替换成|替换为|润色成这句原话)$|"
     r"(?:查下|查一下|抄下|抄一下|抄出|只读|只取)[^,]{0,22}(?:,[^,]{0,12})?(?:那行|这行|那格|这格)(?:是?多少[\w]{0,4})?$|"
     r"只(?:取|抄|要|发|贴|返回|输出)第[一二三四五六七八九十\d]+(?:行|列|格)(?:发我|给我|即可|就行)?$|"
-    r"翻译(?:这|成|为|下|一下)|译一下|译成|译个|翻成|原样(?!重跑)|照抄|逐字|错别字|拼写|拼错|字符串|单词|这个词|命令行参数|"
+    r"翻译(?:这|成|为|下|一下)|译一下|译成|译个|翻成|原样(?!(?:点|再)?(?:重跑|重来|重试))|照抄|逐字|错别字|拼写|拼错|字符串|单词|这个词|命令行参数|"
     r"(?:命令|工具|脚本|技能|skill|插件).{0,12}(?:怎么用|用法|参数|选项|如何使用)|"
     r"(?:只|仅)(?:要|需要|需|帮我)?(?:翻译|改字|改名|重命名|改个名字|换个名字|抄写|查找|搜索|排版|校对)|"
     r"(?:这句|这段|这个词).{0,12}(?:怎么说|怎么译|怎么读)|按(?:编号|日期|名称|字母|行号).{0,5}(?:排序|升序|降序)|"
@@ -1092,12 +1094,13 @@ STUDIO_DOCUMENT_ACTION = re.compile(
     r"(?:会议|例会|周会|评审会|排期会|复盘会|碰头会|站会|同步会).{0,14}(?:挪到|挪去|改到|改期|推迟到|提前到|取消掉)|"
     r"(?:写|拟|发送|发个|起草|转发).{0,8}(?:会议邀请|会议通知|会议邀约|参会通知|开会通知|开会邀请)|"
     r"(?:加|去掉|删掉|补|移除|统一|替换).{0,6}(?:前缀|后缀|序号|行号|日期格式)|"
-    r"(?P<format>(?:转|转码|导出|另存|保存|转换|转存|打印)(?:一份|成|为|到)?\s*(?:pdf|word|excel|csv|xlsx?|html|markdown|纯文本|mp4|mov|webm|mkv|mp3|wav)\b)|"
+    r"(?P<format>(?:导出|转存|另存)到[^,]{0,18}(?:文件夹|目录)|"
+    r"(?:转|转码|导出|另存|保存|转换|转存|打印)(?:一份|成|为|到)?\s*(?:pdf|word|excel|csv|xlsx?|html|markdown|纯文本|mp4|mov|webm|mkv|mp3|wav)\b)|"
     r"(?:按|按照).{0,5}(?:编号|序号|时间|日期|首字母|名字)[^,]{0,8}(?:排(?:个?序|列|名|一下|成[一二三\d]+行|$)|升序|降序)|"
     r"(?:提取|只列|摘出|抽取|只找|只要|统计|数一|查一|找出|搜一下)[^,]{0,24}(?:姓名|人名|日期|链接|网址|邮箱|编号|行数|字数|文件名|出现次数)|"
     r"(?:姓名|人名|链接|网址|邮箱|电话|编号)[^,]{0,6}(?:提取|摘出|抄出|列出|复制|导出)|"
     r"(?:列出|贴出|给我|返回|只要|给个)(?:完整|文件|绝对|相对)?路径(?:就行|即可)?$|"
-    r"(?:帮我|请)?(?:定位|找到|找出|找一下)[^,]{0,24}(?:文档|文件|文件夹|目录)$|"
+    r"(?P<location>(?:帮我|请)?(?:定位|找到|找出|找一下)[^,]{0,24}(?:文档|文件|文件夹|目录)$)|"
     r"(?:已定稿|现有|已有|原有|原始|表格里|表中|看板上|标题|原文|记录里)[^,]{0,22}(?:复制进|复制到|复制给|摘出来|按原文要求改成)|"
     r"(?:简体|繁体)(?:中文|字)?(?:转成|转为|换成|转换成|改成)(?:简体|繁体)|"
     r"(?:导出|另存为)(?:为|成)?(?:透明|透明背景|不透明)?(?:图片|图像|压缩包)|"
@@ -1106,7 +1109,7 @@ STUDIO_DOCUMENT_ACTION = re.compile(
     r"文件大小|有几行|总共几行|多少个字|多少个文件|改成只读|改个文件名|参数名|目录.{0,10}(?:数一下|数一数)", re.I)
 STUDIO_SINGLE = re.compile(
     r"(?:拉到|拉进|加入|移出|加进|踢出|添加到|移除).{0,12}(?:群聊|权限组|白名单|用户组|通讯录)|"
-    r"(?:导出|生成|刷新|重建|导入).{0,10}(?:数据表|表格|配置|表|dll|aot|bundle|资源包|代码|字体|luban)|"
+    r"(?:导出|生成|刷新|重建|导入)[^,、]{0,10}(?:数据表|表格|配置|表|dll|aot|bundle|资源包|代码|字体|luban)|"
     r"(?:打个|打一个|打出|构建|生成|导出|上传).{0,12}(?:apk|aab|ipa|安装包|体验包|测试包|试玩包|渠道包)|"
     r"(?:apk|aab|ipa|安装包|渠道包).{0,6}(?:上传|传到|提交到)|"
     r"(?:按钮|入口|界面|窗口|页面|弹窗|面板).{0,10}(?:改成|改为|重命名|换成|挪到|往左|往右|上移|下移|点击音效|字号|颜色|对齐)|"
@@ -1138,12 +1141,12 @@ STUDIO_WITHDRAW = re.compile(
     r"(?:撤了|撤掉|撤回|收回|作废|免了|划掉|去掉|取消|撤销|当我没说|算了|停掉|暂停|"
     r"放一?放|放下|搁置|放一边|跳过|拿掉|我改主意了|不用了|不麻烦你|不用你管|"
     r"我自己(?:跟|做|弄|处理|负责|安排|来)|留给(?:策划|程序|美术|同事)|"
-    r"(?:已经|已)?有人(?:接|接手|在做|负责|处理|写|做|画)|我跟.{1,6}约好|"
+    r"(?:已经|已)?有人(?:接|接手|在做|负责|处理|写|做|画)|我跟.{1,6}约好|不用跟|"
     rf"(?:别|不|不用|不要)(?:再)?{STUDIO_STOP_ACTION})了?(?:吧)?|"
     r"(?:这次|这回|这轮|现在|本次)?(?:我|请|先|只|仅|请只|就)?(?:撤回|取消|收回|撤销|作废|忽略)(?P<object>[^,。!?\n;:]{1,26})|"
     r"(?:不用|不要|先别)(?:再)?(?:做|写|查|审|设计|安排|评审)(?P<refused>[^,。!?\n;:]{1,24})了")
 STUDIO_PREVIOUS = re.compile(
-    r"(?:这|那)(?:条|单|项|份|件事|个(?:需求|任务|请求|方案))|"
+    r"(?:这|那)(?:条|单|项|份|件事|个(?:需求|任务|请求|方案)?)|"
     r"(?:我)?(?:刚才|刚刚|之前|先前|前面|上面|上句|上一句|上一条|上条|上一个|前一条|前一个|刚说|刚提)(?:的|说的|提的)?"
     r"(?:那|这)?(?:一)?(?:条|个|件|项|段)?(?:需求|要求|任务|请求|指令|内容|安排|想法|提议|说法|话|消息)?")
 STUDIO_IMPLICIT_WITHDRAW = re.compile(
@@ -1160,12 +1163,35 @@ STUDIO_CANCELLATION_CONTEXT = re.compile(
     r"如果|假如|一旦|能否|是否|能不能|怎么|如何|为什么|何时|哪些|要不要|的是|之后|以后|按钮|没有|没让|"
     r"别取消|不取消|取消后|取消时|撤销后|被取消|自动取消|点击取消|玩家(?:主动|选择|点击|按下|手动|可以)|"
     r"打断|包括|包含|覆盖|触发|帮我|(?<!不)麻烦|给我|^(?:请)?(?:设计|写|做)(?:一个|一份|一套|一组)|"
+    r"(?:编辑器|界面|工具栏|操作).{0,8}(?:加|支持|实现|允许)(?:一键|多步)?撤销$|"
     r"^(?:请)?(?:复现|验证|分析|检查).{1,18}(?:取消|撤销|暂停)$")
 STUDIO_PAST = re.compile(
-    r"(?:已(?:经)?|早就|刚刚|刚才).{0,9}(?:有了|好了|做完|写完|出完|结束|通过|过了|搞定|定了|跑完|完成)|"
-    r"(?:做好|做完|写完|跑完|结束|完成|搞定|通过|有现成的|定好|敲定|搞完|弄完|处理好|画好)了?$|"
+    r"(?:已(?:经)?|早就|刚刚|刚才)[^,]{0,9}(?:有了|好了|做完|写完|出完|结束|通过|过了|搞定|定了|跑完|完成)|"
+    r"(?:做好|做完|写完|跑完|估完|结束|完成|搞定|通过|有现成的|定好|敲定|搞完|弄完|处理好|画好)了?$|"
     r"(?:不归我(?:管|负责)|有人(?:在)?(?:盯|负责|跟进|处理)|交给别人了|由别人负责|"
     r"我(?:会|来)?自己(?:做|弄|搞定|处理|负责|来|安排|解决)(?:了|就行|就好)?)$")
+STUDIO_DURATION = re.compile(
+    r"(?<![这那近前后好])(?:几|多少)个?\s*(?:工作日|人[天日]|小时|天|周|晚|月)|多久|多长时间|多少(?:时间|工时)|"
+    r"什么时候|哪天|来不来得及|赶不赶得上|来得及|赶得上|够不够|够用吗|够吗|做得完吗|能(?:不能|否)(?:按时|赶上|交付|做完|完成)|"
+    r"(?:能|可以|够)[^,]{0,15}(?:做完|做出来|完成|交付|交差|搞定|上线|收尾|赶完|跑完|写完|画完)(?:吗|么|不|没)$")
+STUDIO_REPORTED = re.compile(
+    r"^(?:我)?(?:之前|上次|上回|上周|昨天|当时|原来|刚才|刚刚|以前|有人|同事|老板|群里|没).{0,12}(?:说|问|提过|想知道)")
+
+
+def _studio_finished(text):
+    """分清已完成的陈述和对能否完成、哪些完成或通过依据的追问。"""
+    if not STUDIO_PAST.search(text):
+        return False
+    for part in text.split(","):
+        if STUDIO_REPORTED.search(part):
+            continue
+        if re.search(r"(?:记录|工单|表|报告|单)(?:里|中|上).{0,20}(?:填了|写了|标了|勾了)", part):
+            continue
+        if (STUDIO_DURATION.search(part) or re.search(
+                r"能否|能不能|可不可以|是否|哪[些几项条个]|多少|凭什么|凭啥|"
+                r"算不算|够不够|还缺|还差|还剩|(?:该|应当|应该|何时|什么时候)(?:完成|结束|通过)|[吗呢么]$", part)):
+            return False
+    return True
 
 
 def _studio_positive(clause):
@@ -1206,14 +1232,15 @@ def studio_document_operations(agents):
         rules = read_json(source, STUDIO_OPERATIONS_BYTES)
     except (OSError, RuntimeError):
         return {}
-    if set(rules) - {"taskAliases", "existingResult", "outcomes"} != {"documentOnly", "alsoProduce"}:
+    if set(rules) - {"taskAliases", "existingResult", "outcomes", "decisions"} != {"documentOnly", "alsoProduce"}:
         return {}
     for kind, rows in rules.items():
         if not isinstance(rows, list) or not 1 <= len(rows) <= 64:
             return {}
         for row in rows:
-            if kind == "outcomes":
-                if (not isinstance(row, list) or len(row) not in (3, 4)
+            if kind in ("outcomes", "decisions"):
+                lengths = (4,) if kind == "decisions" else (3, 4)
+                if (not isinstance(row, list) or len(row) not in lengths
                         or not isinstance(row[0], str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,60}", row[0])
                         or row[0] in STUDIO_MANUAL):
                     return {}
@@ -1308,7 +1335,7 @@ def _studio_revised_parts(parts, aliases):
                 kept.append(previous)
             # “等一下，同事已经交接过了。这份不用做了”指向上一个请求，跳过中间的说明。
             if STUDIO_PREVIOUS.fullmatch(topic):
-                while kept and all(STUDIO_EXPLANATION.search(p.strip()) or STUDIO_PAST.search(p.strip())
+                while kept and all(STUDIO_EXPLANATION.search(p.strip()) or _studio_finished(p.strip())
                                    for p in kept[-1].split(",") if p.strip()):
                     kept.pop()
             index = _studio_withdraw_index(kept, topic, aliases)
@@ -1321,8 +1348,9 @@ def _studio_revised_parts(parts, aliases):
 
 STUDIO_SETTLED = re.compile(r"(?:已经|上次|之前|刚才|早就|当时).{0,12}(?:拍板|定稿|排好|分好|敲定|定下|定好|确定)了?(?:,|$)")
 STUDIO_ATTACHED = re.compile(r"(?:附了|旁边有|后面有|已经标了).{0,20}(?:单|页|表|记录|附件|清单|编号)(?:,|$)")
+STUDIO_READ_VALUE = re.compile(r"(?:直接|只要?|就)(?:报|读|念)[^,]{0,15}(?:那个数|这个数|原值|原数|数字|数值)$")
 STUDIO_RECORD_SOURCE = re.compile(
-    r"(?:表|稿|单|报告|记录|清单|文档|名单|纪要|对比|日志|说明|方案|看板|工单|卡片|单子|公告|短文|安排|截图|回执|周报|日报|页)"
+    r"(?:表|稿|单|报告|记录|清单|用例|文档|名单|纪要|对比|日志|说明|方案|看板|工单|卡片|单子|公告|短文|安排|截图|回执|周报|日报|页)"
     r"(?:里|中|上|内)|已填好|已排好|上次定的|原回答|原话|原句|原文|原段落|原编号|原路径|"
     r"(?:已经|之前|上次|已)(?:写好|填好|标了|写了|填了|列了)")
 
@@ -1331,6 +1359,14 @@ def _studio_record_request(text, operations):
     """把材料与本次要求一起看。只有明确查旧值或照做编辑时，才连同背景一起跳过。"""
     # 先确认任务落在具体记录或附件上。缺少材料时，“几轮够”“谁来做”等仍可要求推算或安排。
     record = STUDIO_SETTLED.search(text) or STUDIO_ATTACHED.search(text) or STUDIO_RECORD_SOURCE.search(text)
+    # “填了几分钟”在问现值。“填几分钟才够”要求决定参数，不能取前半句当作答案。
+    if (not re.search(r"[$/][a-z]|建议|怎么|如何|评估|调整|复核|验证|判[定断]|设计|取舍|算一|估一|另外|顺便|再帮|还要|应该|是否|能否|合适|合理|够不够", text)
+            and re.search(r"当前|现在|现有|默认|线上|配置|表[里上中]|查[下看]|翻下|看下|已[经填有]", text)
+            and re.search(r"(?:(?:配|填|标|写|定|设置|设|登记)(?:的|了|成|为)[^,]{0,12}(?:多少|几)"
+                          r"(?:秒钟?|毫秒|分钟|小时|个?人[天日]|天|点|枚|个|次|张|级|金币|预算)?(?:来着)?|"
+                          r"(?:原值|原数|现值|时间|实际值|当前值|配的值)(?:查给我|告诉我|报给我|给我)(?:就行|即可)?)$", text)
+            and not re.search(r"才|能否|[要能]够|想|调|需要|至少|最多|最少|达标|更好|合适|可以", text.rsplit(",", 1)[-1])):
+        return True
     # 在已有材料之间搬运内容时，要求同时有具体对象、搬运动作和目的地。
     transfer = re.search(
         r"(?:链接|地址|附件|截图|录屏|录像|序号|行号|编号|时间码|批注|原话|原文|原句|表头|原路径|列名|栏位|这几列|这几行|结果)"
@@ -1338,6 +1374,11 @@ def _studio_record_request(text, operations):
         r"[^,]{0,18}(?:表|单|卡|文档|记录|报告|清单|任务|页|行|列|组|图下|最前|最上|最后|周报|日报)", text)
     if not record and not transfer:
         return False
+    # “表里写的最多几次”查询原有上限。限定为紧跟在记录动词后的字段，防止抹掉后续推算。
+    if (record and re.search(r"(?:写的|填的|标的|登记的|写着)(?:是)?(?:最多|最少|至少)(?:能|可以)?"
+                            r"(?:进|打|玩|跑|用|买|参加|挑战)?(?:几|多少)(?:次|轮|局|天|关|个)$", text)
+            and not re.search(r"估算|推算|反推|验证|核对|判断|算一下|建议|怎么|是否", text)):
+        return True
     # 一句话也可能先查记录，再据此作判断。不能因前半句是读取操作丢失后面的专业目标。
     # “测算表”是材料名，“按表测算”仍然是新的工作。
     if (_studio_produces(re.sub(r"(?:估算|测算|试算|推算)(?=表|页|单|记录|报告)", "", text), operations)
@@ -1348,7 +1389,15 @@ def _studio_record_request(text, operations):
                          r"(?:排|定|分)(?:个|一下|好|出)?(?:优先级|先后|顺序|轻重)|"
                          r"[,并](?:且|请|再|还|要|需|帮我|给我)*(?:对比|比较|核对|审|分|算|查明|选|挑|试|测|设计|写|补一|安排|排一|出一|总结|整理)", text)):
         return False
-    if record and re.search(r"查一下|查下|查查|看一下|看下|看看|读一下|读出|读给我|找出|找给我|翻出|告诉我|贴给我|贴出|摘给我|发给我|报一下|抄一下|已经标了", text):
+    # 明确问记录里已经填入的值或选项人数，保留“填多少才够”等需要判断的问法。
+    if record and (STUDIO_READ_VALUE.search(text) or re.search(
+            r"查一下|查下|查查|看一下|看下|看看|读一下|读出|读给我|找出|找给我|翻出|告诉我|贴给我|贴出|摘给我|发给我|报一下|抄一下|已经标了|"
+            r"(?:填了|填的是|实填|登记了|记录的是|勾选了|选了)[^,]{0,20}(?:多少|几)(?:个?人[日天]?|次|天|小时|项|个|条|分|份|人次)?$", text)):
+        # 查某条记录是否存在，不代表要求证明它够用。附带判断或新的交付时保留原请求。
+        if (record.group()[:-1] in {"清单", "用例", "工单", "表", "看板", "名单"}
+                and re.fullmatch(r"有没有[^,]{1,32}", text[record.end():])
+                and not re.search(r"证明|证据|风险|问题|遗漏|漏掉|缺口|充分|完整|冲突|矛盾|还要|另外|顺便", text)):
+            return True
         if re.search(r"(?:多少|几[次分人天轮条个秒页场关步]|哪[位个天条项一页几]|谁|几点|啥时候|什么时间|什么值|"
                      r"原回答|原话|原句|原文|原段落|当时定|最后定|最终选|当时选|记录的值|填的数|写的.{0,12}日期?|"
                      r"(?:天数|总数|人数|工时|次数|得分|均值)(?:读给我|抄给我|贴给我|发给我))", text):
@@ -1366,14 +1415,25 @@ def _studio_record_request(text, operations):
 
 def _studio_literal_output(text):
     """抄录指定字段或按指定键排序，无需从材料中判断取舍。"""
+    # 单元格里的列名可能是个问句。只有搬运现成字段时才把问句视为原文。
+    if re.fullmatch(r"(?:请|帮我)?把[^,]{0,10}(?:填好|写好|列好)的[^,]{1,48}(?:这|那)[一二两三四五六七八九十\d]+"
+                    r"[格行列](?:挪|移|搬|复制)到[^,]{1,8}(?:,[^,]{1,18}(?:照旧|不动|留在原处))?", text):
+        return True
     if (len(text) > 220 or re.search(
-            r"[$/][a-z]|是否|能否|能不能|怎么|如何|应该|该不该|哪些|哪几|还缺|原因|复盘|判断|"
+            r"[$/][a-z]|是否|能否|能不能|怎么|如何|应该|该不该|哪些|哪几|还缺|原因(?!那一列|这一列|列)|复盘|判断|"
             r"分析|规划|风险|找出|制定|设计|优先|验收条件|核对|排查|验证|复核|评估|评审|检查|方案|建议", text)):
         return False
     return bool(re.search(
+        r"(?:日志|录屏|截图|素材|附件|录像|报告|记录)(?:文件)?(?:一起|全部|单独|都)?(?:打包|压缩|归档)(?:好|一下|发我|给我)?$|"
+        r"(?:字段|内容|原值|原文|数据).{0,10}(?:照搬|原样保留).{0,5}$|"
+        r"(?:备注|名单|时间表|记录|原话|原文|[那这一]一?列).{0,18}(?:抄到|贴进|拷出|复制过来|照搬)|"
+        r"(?:清单|名单|表格|看板).{0,10}按(?:负责人|姓名|时间|日期|组名|编号)(?:排序|排一?下|分组)|"
         r"(?:次序|顺序|安排|名单|分工)(?:就)?(?:这么|这样)?定了.{0,20}(?:改成|排成|转成).{0,12}(?:行|列|表格|列表)|"
-        r"按(?:文件名|编号|关卡号|序号|时间码|日期|行号)(?:的?顺序)?(?:从小到大|从大到小|升序|降序|排序)|"
+        r"按(?:文件名|编号|关卡号|序号|时间码|日期|行号|(?:提交|创建|修改|运行)时间)(?:的?顺序)?"
+        r"(?:从小到大|从大到小|升序|降序|排序|排好(?=,|$))|"
         r"(?:照抄|原样|原封不动|一字不改|照原文|原话|原句|逐字|原顺序).{0,24}(?:摘|抄|贴|发我|发给|列出|复制|放到)|"
+        r"(?:放进|放到|列到|填入|写到|移到|放在)[^,]{0,18}(?:周报|日报|文档|记录|表格|清单|纪要|报告)[^,]{0,14},"
+        r"(?:只需|只要)?(?:保留原话|保留原文|一字不改|原样保留)(?:即可|就行)?$|"
         r"(?:按句分行|各写一行|按行抄|抄成|制表符分隔|加上?双引号|放进.{0,5}反引号|"
         r"(?:用|加个)(?:逗号|顿号|斜杠|换行符|分号)(?:串|分|隔|$)|填成一行\s*csv)|"
         r"(?:截图|附件|日期|时间|约的|定的|改的).{0,20}(?:分别是什么|是哪个包|是周几|是几点|是哪天)|"
@@ -1388,6 +1448,10 @@ def _studio_existing_operation(text, operations):
     """只处理一个目标。已有成果可作为背景，不能盖过本次仅要求的资料操作。"""
     if not operations.get("existingResult") or len(text) > 300:
         return False
+    if re.fullmatch(r"[^,]{1,48}(?:确认|签字|定稿|核准|批准)了?,(?:直接|只要)?照(?:着|抄)[^,]{1,18}"
+                    r"(?:填进|填入|抄进|抄到)[^,]{0,12}(?:表|单|页|格)(?:就好|就行|即可)?"
+                    r"(?:,[\w\s、.]{1,64})?", text) and not re.search(r"[$/][a-z]|帮我|同时|顺便|再做|另[外请]|能否|怎么|哪些", text):
+        return True
     # “把这份原型说明转成 PDF”和“核对说明能否证明原型达标，输出 PDF”不同。
     if re.search(r"[$/][a-z]|(?:选用|调用|使用|启用|执行)\s*[a-z]|"
                  r"(?:并|还|再|先|请|能否|麻烦|希望|帮我|给我|你来|需要|想让你|想请你)(?:我|你|我们)?"
@@ -1402,7 +1466,15 @@ def _studio_existing_operation(text, operations):
     if re.search(r"(?:已有|现成|原有).{0,16}(?:方法|用例|脚本|场景).{0,24}(?:初始|起始|默认).{0,10}"
                  r"(?:改成|设为|换成|改为)\s*[零一二两三四五六七八九十百\d]+(?:格|个|点|次|秒|层|枚|级|%)?$", text):
         return True
-    # 指定替换值并明确保持原安排，只改字段。没有给出新值或还要重新分配时保留判断。
+    if re.fullmatch(r"[^,]{1,28}(?:就定|定为|改成|改到|调到|设为)\s*[零一二两三四五六七八九十百\d.]+\s*"
+                    r"(?:秒|毫秒|分钟|点|次|枚|级|%),(?:直接|就)(?:改掉|改了|改吧|改好|照做|按这个改)(?:吧|就行)?", text):
+        return True
+    # 任务记录有确定的新工时。还要估算、评审或重新分配时保留判断。
+    if (re.search(r"(?:任务卡|工单|看板|卡片|工时表|排期表).{0,16}(?:工时|耗时|工期)(?:改成|改为|设为|填成)"
+                  r"\s*\d+(?:\.\d+)?\s*(?:人日|人天|小时|工作日|天)$", text)
+            and not re.search(r"是否|能否|吗|怎么|如何|谁来|重新|根据|推算|估算|检查|影响|排一|再排|够不够", text)):
+        return True
+    # 指定替换值并明确保持原安排，只改字段。
     if (STUDIO_RECORD_SOURCE.search(text)
             and re.search(r"(?:负责人|经办人|执行人|接手人|日期|标题)(?:统一|全部|都)?(?:换|改|替换)(?:成|为)"
                           r"[^,?哪谁]{1,20},(?:排期|分工|工时|优先级|其他|其余).{0,10}(?:不变|照旧|不动)$", text)
@@ -1426,7 +1498,7 @@ def _studio_existing_operation(text, operations):
             and not re.search(r"目标|希望|想让|要让|保证|至少|最多|是否|能否|合理|评估|分析|达标|预期|原因|排查|优化|怎么|如何|测试计划|复现|验收|复核|诊断|定位|验证|设计|需要|应该|还要", text)):
         return True
     # 引号里的原文已经遮蔽。只有明确替换指定文本才属于纯编辑。
-    if re.search(r"\s+(?:从\s+)?(?:请|帮我|麻烦)?(?:统一|全部|都|直接)?(?:换|改|替换)(?:成|为|回)\s*(?:吧|下|就行|即可|一下)?(?:$|,)", text):
+    if re.search(r"(?:\s+|,(?=请|帮我|麻烦))(?:从\s+)?(?:请|帮我|麻烦)?(?:统一|全部|都|直接)?(?:换|改|替换)(?:成|为|回)\s*(?:吧|下|就行|即可|一下)?(?:$|,)", text):
         return True
     return bool(_studio_score(text, operations["existingResult"]) or _studio_record_request(text, operations))
 
@@ -1437,15 +1509,29 @@ def _studio_arithmetic_only(text):
                     r"(?:这|前|最近)?[零一二三四五六七八九十百两几\d]+(?:局|场|天|次|轮)的?"
                     r"(?:金币|奖励|积分|得分|钻石|代币)(?:总数|总量|合计|总和|一共多少)[。!?]*", text):
         return True
-    units = "个枚块点颗张次份人本瓶件发层只分步格"
+    if len(text) > 240:
+        return False
+    # 工时、积分或货币只是单位。用户只要对列出的实数求和时，不预测下一轮。
+    if (re.search(r"(?:合计|总计|总和|结算分|总分|相加|加起来|加一起)", text)
+            and re.search(r"算[一出下]|计算|求和|合计|多少|是几[?。]?$", text)
+            and len(re.findall(r"\d+(?:\.\d+)?\s*(?:人天|工时|小时|分|个|人|枚|张|点)", text)) >= 2
+            and not re.search(r"[$/][a-z]|顺便|另[外请给]|同时|再[帮做写算]|并[且查给]|估|预测|分析|复盘|查|验证|检查|"
+                              r"设计|制作|规划|排期|分工|怎么|怎样|如何|是否|合理|合适|达标|[能够要最第才]|[吗呢]|"
+                              r"测[试算]|用例|原型|交付|评审|安排|(?:写|做|给|画|列|出)[份个一张套]|[另附]加", text)
+            and all(re.search(r"\d|合计|总计|总和|结算分|总分|相加|加起来|加一起", p)
+                    for p in re.split(r"[。!?\n;]+", text) if p.strip())):
+        return True
+    units = "个枚块点颗张次份人本瓶件发层只分步格片把间星"
     # 只补充明确的时长换算，不把“几关”或“几天”泛化成算术问题。
     duration = r"(?:个?小时|分钟|秒钟?)"
     # “还有好几次”只描述背景。另一项交付中的版本号也不能当成算式的一部分。
     question = rf"(?:多少|(?<!好)几(?:[{units}]|{duration}|$))"
-    if (len(text) > 240 or not re.search(
-            r"(?:一共|总共|合计|总计|加起来|算下来|共|剩下?|实付|实际付|到手|净[得赚涨增减少]|"
+    if not re.search(
+            r"(?:一共|总共|合计|总计|[加合]起来|算下来|共|剩下?|实付|实际付|到手|净[得赚涨增减少]|"
+            r"总(?:收益|收入|支出|伤害|消耗)|账上|余额|各[扣减得用]|涨了|"
+            r"(?:打|跑|刷|玩|领|过)(?:完|满|了)\s*[一二两三四五六七八九十\d]+\s*[局轮次关天]|"
             r"扣掉|等于|总和|总分|还有|还空|现在有|现在进度|最后有|跑了|走了|拿了|花了|获得了|总计获得)"
-            r"[^,。!?\n;]{0,8}" + question, text)):
+            r"[^,。!?\n;]{0,8}" + question, text):
         return False
     # 仅整条消息都在描述算式时短路。前后另有一句交付要求就分别解析。
     time_units = rf"|{duration}|关" if re.search(rf"(?:每关|每个|每次|每局).{{0,8}}{duration}", text) else ""
@@ -1457,10 +1543,30 @@ def _studio_arithmetic_only(text):
     if re.search(r"目标|希望|想让|需要让|打算让|保证|至少|至多|最[低高多少快慢早晚]|上限|下限|"
                  r"合理|合适|划算|平衡|取舍|概率|几率|期望|平均|分布|保底|能否|能不能|够不够|会不会|"
                  r"才[能够]|要多久|几天|第几|怎么|如何|为什么|调[整到高低]|该[给调改]|改[成到]|"
+                 r"够.{0,5}(?:几|多少)|[能可].{0,5}(?:几|多少).{0,6}(?:局|次|轮|关|层)|达标|凑够|集齐|"
                  r"验证|检查|评审|设计|规划|方案|测试|用例|复现|试玩|人天|排期|原型|交接|访谈|策划|上线|"
                  r"做[个一份]|画[一两几]|写[一份]|另[外给]|顺便|同时|再[请帮给做写画]|[$/][a-z]", text):
         return False
     return len(re.findall(quantity, text)) >= 2
+
+
+def _studio_update_only(goals, operations):
+    """整条消息仅同步已发生的结果时跳过。只要有独立问题，就保留前文作为判断依据。"""
+    if not goals or len(goals) > 4 or any(len(g) > 120 for g in goals):
+        return False
+    text = " ".join(goals)
+    if not re.search(r"就好|就行|通知|同步|留言|记录|已经|都|刚刚|用了|说一声", text):
+        return False
+    if (any(_studio_questions(goals)) or _studio_produces(text, operations)
+            or re.search(r"[$/][a-z]|请用|选用|调用|启动|执行|设计|制作|整理|分析|评审|需要|还要|"
+                         r"(?:做|写|列|排|画|出|补)[份个一张套组]|确认|核对|评估|准备|再帮|另外|顺便", text)):
+        return False
+    if re.search(r"跟你说一声(?:就好|而已)?$|只[是做当].{0,8}(?:通知|同步|留言|备忘|记录)(?:,不用处理)?$|"
+                 r"(?:你这边)?知道就[好行]$|^同步一下,.{1,80}(?:说好|交代好|安排好)[了啦]$", text):
+        return True
+    return all(re.search(r"(?:已经(?:修完|签过字|定了.{1,12})|只?用了[一二两三四五六七八九十\d]+[天周]|"
+                         r"(?:我都|都已|都已经|已经|刚刚|全都|都)(?:过了|修好|接好|签字|交了|发了|跑完|做完|打通|上线|收工))了?$", g)
+               for g in goals)
 
 
 def _studio_parameter_choice(text):
@@ -1483,14 +1589,24 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
     text = unicodedata.normalize("NFKC", prompt[:16000]).casefold()
     text = re.sub(r"\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|\Z)|(?m:^[ \t]*>.*$)|\x60[^\x60\n]+\x60", " ", text)
     text = re.sub(r'“[^”\n]*”|「[^」\n]*」|《[^》\n]*》|"[^"\n]*"', " ", text)
+    # 拆句会去掉问号。只在完成态的反问中保留语气，区分“周五能做完？”和“周五能做完。”
+    text = re.sub(r"((?:能|够|可以|算|敢|就|真|判)[^,。!?\n;]{0,18}(?:做完|完成|搞定|写完|跑完|通过|结束|交付|收尾))(?=\?)",
+                  r"\1吗", text)
     # 编号属于排版。不要把“1. ”当作额外目标，挤占短句预算或隔断前后两句。
     text = re.sub(r"(?m)^[ \t]*(?:[-*+]|\d{1,2}[.)、])[ \t]+(?=\S)", "", text)
-    if re.search(r"(?:不用|不要|别|跳过|不走|禁用|不使用).{0,8}(?:制作体系|制作流程|game studios|studio技能|任何技能|任何工作流)", text):
+    if re.search(r"(?:不用|不要|不想走|别|跳过|不走|禁用|不使用).{0,8}(?:制作体系|制作流程|game studios|studio技能|任何技能|任何工作流)", text):
         return
     if _studio_arithmetic_only(text):
         return
     # “帮忙看下录像？只要剪掉片头”中，看片是加工的前提。其余句子保留独立判断。
     text = re.sub(r"(?:[?。!]|,)(?=(?:只要|只需|只用|就)(?:剪掉|裁掉|去掉)(?:开头|片头|片尾))", "", text)
+    # “花几天”可以是在问表中旧值。后句明确只让照读时，不另推一次估算。
+    if (len(text) <= 140 and re.fullmatch(
+            r"[^。!?\n;]{1,90}(?:多久|几天|多少|几次|多少天|多长|多少秒|几分钟|几级|几条)[^。!?\n;]{0,12}[?,。!]"
+            r"(?:只要|只需|只用|只|直接)?(?:从|按|照|看)?(?:配置表|表单|工单|表|配置|规则|文档|记录)(?:里|上|中)?"
+            r"(?:(?:查|读|抄|看|取)(?:一下|出|出来)?(?:原值|现值|原数|原文|原始值|填好的数字)|填的|(?:读|抄)出来)(?:就行|即可)?[。!]*", text)
+            and not re.search(r"[$/][a-z]|另外|同时|顺便|还要|并且|帮我(?:分析|评估|计算)", text)):
+        return
     # 明确转题不沿用上一件事。没有上下文的省略句交给当前会话按语义补全，不跨会话猜测。
     text = re.split(r"换个话题|不聊这个|另一个问题|另起一件|换[个件]事|先不管|先不谈", text)[-1]
     text = re.sub(r"(?:还是)?按原计划(?:来|做|继续)?", "照旧", text)
@@ -1501,7 +1617,9 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
         text = re.sub(r"刚(?:刚)?(?:接手|入组|入职|进组|进项目)[^,。!?\n;]*", " ", text)
     # 限制每轮匹配成本，长日志或代码仍由会话本身判读。
     # “整理试玩并交给同事”含两个交付。否定范围内的并列动作不能被拆成新的肯定请求。
-    parts = re.split(r"[。!?\n;]+|(?<=[a-z])\.\s+|,(?:但(?:是)?|然后|接着|同时|另外|此外|顺手|顺便|另给|还要(?=列出|整理|分析|准备|写)|也(?=帮)|"
+    # 上句的“复制到”“贴到”可能是玩法的一部分，不能吞掉逗号后的独立请求。
+    parts = re.split(r"[。!?\n;]+|(?<=[a-z])\.\s+|,(?=(?:请你|帮我|麻烦你)(?:排一|排下|估一|估算|评估|验证|判断|设计|分析|评审))|"
+                     r",(?:但(?:是)?|然后|接着|同时|另外|此外|顺手|顺便|另给|还要(?=列出|整理|分析|准备|写)|也(?=帮)|"
                      r"[一二三]是|挑一个|再(?=重新|单独|准备|整理|列一|设计|制定|评审|[帮把请做给安排用挑写加补]|按[^,。!?\n;]{1,18}排))", text)
     goals = []
     if operations is None:
@@ -1514,6 +1632,15 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
     # 按单个交付判断，资料加工不吞掉另一条需求。紧邻的旧材料介绍不再单独用作新目标。
     goals = goals[:12]
     existing = {i for i, part in enumerate(goals) if _studio_existing_operation(part, operations)}
+    # 办公室打印券等非游戏场景里，后面常单独问一句“还能用几次”。
+    # 保留同一请求里的独立游戏或工程目标。
+    if (len(goals) == 2 and re.search(r"办公室|通勤|团建|现实中|现实里|非游戏", goals[0])
+            and not re.search(r"玩家|游戏里|游戏中|玩法|关卡|金币|道具|项目|unity|nova|[$/][a-z]", text)
+            and re.fullmatch(r"(?:最多|最少|至少|至多|再|还)?(?:能|够|可以|要)?[一-鿿]{1,4}(?:几|多少)[份个张杯次趟件本]"
+                             r"(?:就够了|才够|够了|能用|就行)?", goals[1])):
+        return
+    if _studio_update_only([part for i, part in enumerate(goals) if i not in existing], operations):
+        return
     # 给了一段材料，再要求抄录。仅越过紧邻的陈述，遇到先前的独立目标或命令立即停止。
     if operations.get("existingResult"):
         for i, part in enumerate(goals):
@@ -1539,7 +1666,10 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
     for i in range(1, len(goals)):
         previous = goals[i - 1]
         if (len(previous) <= 120 and len(goals[i]) <= 120
-                and (STUDIO_SETTLED.search(previous.rsplit(",", 1)[-1]) or STUDIO_ATTACHED.search(previous))
+                and (STUDIO_SETTLED.search(previous.rsplit(",", 1)[-1]) or STUDIO_ATTACHED.search(previous)
+                     or STUDIO_RECORD_SOURCE.search(previous) and STUDIO_READ_VALUE.fullmatch(goals[i])
+                     or i in existing and re.search(r"(?:不是有.{1,30}吗|(?:时长|尺寸|大小|长度)各?是多少|"
+                                                    r"(?:看板|表|单)上.{0,12}还是空的|已经签过字了|已经定了[^,]{1,10})$", previous))
                 and not STUDIO_REQUEST.match(previous)
                 and not re.search(r"[$/][a-z]|帮我|请你|麻烦|能否|怎么|如何|为什么|是否|要不要|判断|评审|分析|复核|检查", previous)
                 and (i in existing or _studio_existing_operation(previous + "," + goals[i], operations))):
@@ -1555,6 +1685,12 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
             continue
         if re.match(r"^(?:举例来说|仅举例|示例(?:请求|输入|指令)?|举个例子|仅供举例|假设用户说)\s*[:,]", part):
             continue
+        if re.search(r"^(?:(?:上次|刚才|之前|当时|上回|以前)(?:是)?谁|谁(?:之前|刚才|上次)?)(?:在.{0,10})?(?:提过|说过|问过|说的|问的)[^,]*$", part):
+            continue
+        # 提取既有记录不推算工期。另有预测或新要求时保留它自己的上下文。
+        if (not re.search(r",|[$/][a-z]|现在|本次|这次|这回|下一|下次|预计|估算|帮我|再做|如果|还要|还需", part)
+                and re.search(r"^(?:上次|上一次|上回|之前|昨天|上周|当时).{0,66}(?:花了|用了|耗了|做了)(?:几|多少)(?:天|周|小时|个工作日|人日)$", part)):
+            continue
         if (re.search(r"^(?:(?:这次|这个|这件事|这个需求|这个问题|这条)?(?:跟游戏无关|与游戏无关|不涉及游戏|不是游戏(?:项目|开发|需求)?)(?:,|$)|"
                       r"(?:我家|家用|自用|自己买的|个人用的)(?:这台|的|里|那台)?(?:电脑|手机|平板|笔记本))", part)
                 and not re.search(r"unity|nova|项目里|游戏里|游戏中|开发机|测试机", part)):
@@ -1565,9 +1701,10 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
         # 日常日程与游戏排期用词相近。明确在设计游戏里的日程或系统时仍交给制作候选。
         if (re.search(r"行程(?!序|度)|出差|旅游|旅行计划|招聘|面试安排|安排.{0,6}面试|秋招|春招|"
                       r"办公室|聚餐|餐费|生活费|房租|交通费|伙食费|水电费|体检|签收单|请假条|通讯录|"
-                      r"欢迎会|欢送会|会议室|月票|通勤|车费|票价|每月房贷|租金|元每|元一|露营|食材|外卖|"
+                      r"欢迎会|欢送会|会议室|月票|通勤|骑车回家|车费|票价|每月房贷|租金|元每|元一|露营|食材|外卖|"
                       r"我家的|家用电器|家里的|物业费|小区物业|家电维修", part)
-                and not re.search(r"游戏|玩法|关卡|剧情|模拟经营|虚拟角色|玩家|道具|金币|写程序|写代码|npc|unity|nova", part)):
+                and not re.search(r"游戏|玩法|关卡|剧情|模拟经营|虚拟角色|玩家|道具|金币|写程序|写代码|npc|unity|nova|"
+                                  r"试玩|玩了?[一二两三四五六七八九十\d]+[局把关]", part)):
             continue
         # “不要改代码，帮我规划试玩”和“只给方案，不要执行”只排除被否定的子句。
         pieces = [piece for c in part.split(",") if (piece := _studio_positive(c))]
@@ -1594,16 +1731,18 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
         # 已完成的内容单独作为上下文，既不盖过新目标，又能为“规则写完了，帮我找漏洞”提供对象。
         if len(pieces) > 1:
             background = pieces[0]
-            pieces = [c for c in pieces if not STUDIO_PAST.search(c) or STUDIO_REQUEST.match(c)]
+            pieces = [c for c in pieces if not _studio_finished(c) or STUDIO_REQUEST.match(c)
+                      or _studio_produces(c, operations)]
             if (background not in pieces and pieces and not STUDIO_LITERAL.search(background)
                     and not STUDIO_SINGLE.search(background)):
                 yield background
         clause = ",".join(pieces).strip(" 。.，,")
         if not clause or STUDIO_LITERAL.search(clause):
             continue
-        # 新稿的输出格式不能盖过起草目标。旧稿导出、字数统计等仍由单项操作处理。
+        # 交付形式不能盖过起草或审计目标，如检查缺失引用并定位到文件。
         action = STUDIO_DOCUMENT_ACTION.search(clause)
-        if action and not (action.lastgroup in {"image", "format", "media"} and _studio_produces(clause, operations)):
+        if action and not (action.lastgroup in {"image", "format", "media", "location"}
+                           and _studio_produces(clause, operations)):
             continue
         # 转交已有资料不启动制作。起草或复核本身仍是交付目标。
         if (re.search(r"转发|发送给|贴到|发到群|贴进|发给同事|抄送给|帮我发给", clause)
@@ -1613,6 +1752,7 @@ def _studio_clauses(prompt, agents=None, *, operations=None):
         # 具体的工程操作可以只是估算或验证对象。“把接口和配置分开算”不能覆盖工期问题。
         if (STUDIO_SINGLE.search(clause)
                 and not _studio_produces(clause, operations)
+                and not STUDIO_DURATION.search(clause)
                 and not re.search(
                 r"多少人[天日月]|几个?人[天日月]|估工|估时|估算工期|工作量|时间预算|要做多久|预计多久|要排几天|"
                 r"(?:模型|贴图|纹理|音频|资源).{0,20}超(?:出|过|线|标|预算).{0,16}(?:面数|体积|尺寸|占用|大小)|"
@@ -1719,38 +1859,56 @@ def _studio_context_rank(clauses, entries, results, secondary, order):
         order.insert(0, best)
 
 
-def _studio_outcome(clauses, entries, operations, *, preferred=(), minimum=0):
+def _studio_outcome(clauses, entries, operations, *, preferred=(), minimum=0, decision=False):
     """在短请求里核对对象和交付条件。多种结果同时成立时保留原排序。"""
-    if not 1 <= len(clauses) <= 4:
+    if not 1 <= len(clauses) <= (8 if decision else 4):
         return None
     text = " ".join(clauses)
-    if (not 8 <= len(text) <= 280 or STUDIO_USAGE_QUESTION.search(text)
-            or STUDIO_PAST.search(clauses[-1]) and not STUDIO_REQUEST.match(clauses[-1])):
+    if (not 8 <= len(text) <= (420 if decision else 280) or STUDIO_USAGE_QUESTION.search(text)
+            or not decision and _studio_finished(clauses[-1]) and not STUDIO_REQUEST.match(clauses[-1])):
         return None
-    hit, confidence = None, 0
-    for name, *groups in operations.get("outcomes", []):
+    # 专项判断的最后一组必须出现在实际请求中。屏蔽背景时保留位置，防止
+    # 把同一处文字既当作判断依据，又当作要求。其余条件允许来自前后材料。
+    request = text
+    if decision:
+        questions = set(_studio_questions(clauses))
+        if not questions:
+            return None
+        request = " ".join(",".join(p if p.strip() in questions else " " * len(p)
+                                    for p in c.split(",")) for c in clauses)
+        # “排一下这几天的活”给的是已知范围。不能把“这几天”当成“需要几天”。
+        request = re.sub(r"(?<=[这那近前后])几[天周月年]", "  ", request)
+    scores = {}
+    for name, *groups in operations.get("decisions" if decision else "outcomes", []):
         if name not in entries or not entries[name][1] or name in STUDIO_MANUAL:
             continue
         # 每项条件都要有独立的证据。不能把同一处“能不能开工”再当成“能不能”。
         spans = []
-        for group in groups:
+        for i, group in enumerate(reversed(groups) if decision else groups):
+            source = request if i == 0 else text
             best = ""
             for term in group.split("|"):
-                if len(term) <= len(best) or not _studio_term(text, term):
+                if len(term) <= len(best) or not _studio_term(source, term):
                     continue
-                pos = text.index(term)
+                pos = source.index(term)
                 if not any(pos < end and start < pos + len(term) for start, end in spans):
                     best = term
             if not best:
                 break
-            start = text.index(best)
+            start = source.index(best)
             spans.append((start, start + len(best)))
         if len(spans) == len(groups):
-            if hit and hit != name:
-                return None
-            hit = name
             # 单项最多 4 分。新方法需要 9 分时，单个长词或只有两项的条件均不够。
-            confidence = max(confidence, sum(min(4, end - start) for start, end in spans))
+            scores[name] = max(scores.get(name, 0), sum(min(4, end - start) for start, end in spans))
+    # 既要求设计交互，又要求从稿件做到游戏里走通时，交互设计是整页交付的一步。
+    # 只有明确要求实现并给出可操作的完成条件时才合并，其他冲突继续交给会话判断。
+    if (decision and scores.keys() == {"ux-design", "team-ui"}
+            and re.search(r"做出来|做进|实装|落地|搭出来|接进|接通|做好|做到", request)
+            and re.search(r"点进去|能打开|能用|能点|走通|可操作|能操作|点得动|跑起来|进游戏", text)):
+        del scores["ux-design"]
+    if len(scores) != 1:
+        return None
+    hit, confidence = next(iter(scores.items()))
     return hit if hit in preferred or confidence >= minimum else None
 
 
@@ -1758,19 +1916,120 @@ def _studio_questions(clauses):
     """用户可以先问再贴材料。只取仍有效的请求，不让转述、填过的答案或计数充当新的提问。"""
     for clause in clauses:
         for part in map(str.strip, clause.split(",")):
-            if not part or (STUDIO_PAST.search(part) and not STUDIO_REQUEST.match(part)):
+            if not part or (_studio_finished(part) and not STUDIO_REQUEST.match(part)):
                 continue
-            if re.search(
+            if STUDIO_REPORTED.search(part) or re.search(
                     r"(?:都|已|已经|全|分别)(?:填|写|标|列|算|估|排|定)(?:好|完|清楚|出来)?了?$|"
-                    r"^(?:之前|上次|刚才|原来|当时|以前).{0,12}(?:问|说|想知道)|"
                     r"^(?:同事|群里|老板|策划|测试|制作人)(?:说|觉得|认为)", part):
                 continue
-            if (STUDIO_REQUEST.match(part) or re.search(
-                    r"请你|帮我|麻烦|替我|谁|哪|几(?!乎)|多少|多久|怎|如何|为什么|会不会|能不能|有没有|是否|能否|"
+            if (STUDIO_REQUEST.match(part) or STUDIO_DURATION.search(part) or re.search(
+                    r"看一?下|帮忙|归拢|盘一?下|汇总|理顺|过一遍|赶不上|定这轮|达标没|过没过|"
+                    r"你觉得|想一套|请把|试一遍|各走一|给个分|串起来|协调一下|做到|走通|接进游戏|做进游戏|"
+                    r"请你|帮我|麻烦|替我|写清|列明|做成|搭好|接到|接上|实现|谁|哪|几(?!乎)|多少|多久|怎|如何|为什么|会不会|能不能|有没有|是否|能否|"
                     r"查|找|算不算|够不够|来得及|赶得上|给个|排一|凭|依据|还缺|什么|能证明|"
                     r"按人|按天|先后|顺序|有多|清理|交得|敢不敢|对照|区分|写成|靠不靠谱|够说明|是不是|"
+                    r"咋|啥|多长|多大|悬不悬|定下来|列给|列下|给我|挑出来|挨个|能按|该看|"
                     r"该不该|站不站得住|能删|能清|[了行成对]没$|[吗呢]$", part)):
                 yield part
+
+
+def _studio_sample_result(clauses):
+    """同样问后续工期，先要求做成品并测投入，和用现成样板报价，交付范围不同。"""
+    text = " ".join(clauses)
+    if (not 12 <= len(text) <= 420
+            or STUDIO_USAGE_QUESTION.search(re.sub(r"统计(?=(?:实际|各组|各岗位)?(?:投入|工时|人天|用时|成本))", "", text))
+            or not re.search(r"成品|最终(?:效果|质量|品质|规格|的样子)|正式(?:版|上线|发售|发布|质量|水准|品质|标准)|"
+                             r"(?:上线|发售|上架|量产|发布)的?(?:质量|品质|标准|水平|水准)|能直接(?:卖|发售|上线|上架)|样板", text)
+            or not re.search(r"成本|投入|用时|耗时|工时|人天|人日|人力|工期|产能|工作量|多久|几天|能[做出铺交]几", text)
+            or not re.search(r"量产|批量|铺开|同规格|同样的|照这个|后续|后面|剩下|余下|其余|再做|再出|"
+                             r"(?:每|一)(?:天|周|月)(?:能|可以|大概|做|出)|值不值得|做下去", text)):
+        return None
+    # 只在提出制作要求的分句取证。“先估做完需要多少天”里的“做完”是估算对象。
+    for piece in re.split(r"[, ]", text):
+        if (_studio_finished(piece) and not STUDIO_REQUEST.match(piece)
+                or re.search(r"上次|当时|原先|已经|之前|做好的|做出来的|做过|现成|现有|"
+                             r"几天|多少人|多久|估算|估下|算一下|来得及|够不够", piece)):
+            continue
+        if re.search(r"(?:先|只|试|帮我|给我|打算|挑|选|请|把|将)[^, ]{0,28}(?:做|打磨|搭|实现|完成)|"
+                     r"(?:做到|打磨到|做成|做出).{0,18}(?:正式|最终|成品|样板|上线|上架|发售|量产)", piece):
+            return "vertical-slice"
+    if re.search(r"估一下|估下|估算|帮我.{0,12}估|多久|要几天|多少人天|多少工时|来得及|够不够", text):
+        return "estimate"
+    return None
+
+
+def _studio_duration_result(clauses):
+    """只在能区分所问时长的主体时给出判断。玩家体验的时长和把同一功能做出来的工时分开处理。"""
+    # 只组合相邻的条件和提问。做样板并顺便估时等并列目标仍由各自的候选排序。
+    if not 1 <= len(clauses) <= 2:
+        return None
+    text = " ".join(clauses)
+    if len(text) > 100 or re.search(r"上次|上回|当时|刚才|之前|原值|用时记录|实际花了|花了几|顺便|另外|还要做|同时|也算", text):
+        return None
+    questions = [p for p in _studio_questions(clauses) if STUDIO_DURATION.search(p)]
+    if len(questions) != 1 or re.search(r"按.{0,10}(?:抄|填|读|念)|谁说|谁问|原话|工单|填了|写了|定的|记录里", questions[0]):
+        return None
+    playing = re.search(r"玩家|不氪|零氪|平民|白嫖|免费用户|新号|每天(?:领|拿|打|刷|做)|每局|每关|日常|周常|每日|每周重置", text)
+    economy = re.search(r"攒|凑|集齐|刷满|升到|升满|解锁|换到|兑换|掉落|产出|体力|金币|碎片|经验|日常|周常|通关|满级|拿到|抽到|保底", text)
+    staff = re.search(r"程序|原画|美术|客户端|后端|前端|策划|开发|外包|联调|工期|人日|人天|工作日|验包|回归|自测|交测试", text)
+    building = re.search(r"开发|制作|实现|接入|联调|重做|返工|改版|重构|补个|增加|新增|加个|做个|做一[套个]|"
+                         r"做完|搞定|画完|交付|上线|修完|修好|写完|收尾|完成|改成|从零|出包|交测试", text)
+    if playing and economy and not staff:
+        return "balance-check"
+    if not building:
+        return None
+    feature = re.search(r"关卡|页面|界面|弹窗|面板|大厅|功能|模块|系统|联机|玩法|存档|副本|角色|动画|立绘|特效|场景|模型|引导|背包|榜单|周榜|排行榜", text)
+    if (staff and not (playing and economy)) or (feature and not playing and not economy):
+        return "estimate"
+    return None
+
+
+def _studio_game_limit(text, question):
+    """目标和约束可以分句。反推可行范围、比较收益或难度要有游戏规则依据。"""
+    if re.search(r"工时|排期|人天|交期|工作日|程序员|外包|开发|真机|内存|预算|带宽|帧率|像素|现实|线下|通勤|采购|团建|出行", text):
+        return False
+    game = re.search(r"玩家|新号|新手|开局|解锁|公会|首领|关卡|每关|每局|一波|赛季|周赛|体力|背包|副本|跑商|"
+                     r"锻造|道具|开服|掉落|宝箱|抽卡|升[级阶]|级升|战斗|血量|伤害|护甲|技能|金币|十连|装备", text)
+    # 在相同时长下比较产出，或用关卡参数定位容错突变。只整理玩家原话仍走试玩入口。
+    if game and not re.search(r"试玩者|试玩记录|访谈|原话|复述|开放题|问卷|怎么问|怎样问", question):
+        if (re.search(r"收益|赚|收入|产出|利润|回报", text)
+                and re.search(r"单位时间|同样时间|分钟|小时|耗时|用时", text)
+                and re.search(r"哪[种条个套].{0,15}(?:最多|更高|甩开|领先|高出|划算|收益)|差距|差多少|相差多少", question)):
+            return True
+        if (re.search(r"间距|攻速|速度|移速|扣时|限时|血量|伤害|出怪量|波次|时限|反应时间", text)
+                and re.search(r"哪[关段条个层波一]|从哪|什么时候", question)
+                and re.search(r"(?:难度|容错|强度|压力).{0,10}(?:跳|陡|猛|掉|骤|突然|变|拐点|突[增降])", question)):
+            return True
+    # 买入、合成和拆解可能组成获利循环。先确认是游戏内转换，再看问题是否要求核算循环收益。
+    if (re.search(r"分解|拆解|拆出|拆回|回收", text) and re.search(r"合成|兑换|升级|强化|锻造", text)
+            and re.search(r"商店|货币|道具|材料|金币|银币|枚币|返还", text)
+            and re.search(r"套利|白赚|越.{1,4}越[多赚]|无限.{0,6}[刷赚]|倒赚|赚差价", question)):
+        return True
+    rate = re.search(r"每(?:个|次|一|局|关|波|晚|天|秒|分钟|轮|趟|间|层|把|块|\s*\d+)|日常|一[轮茬次趟晚]|"
+                     r"(?:下|进)一[层次关].{0,6}(?:烧|扣|消耗|用掉)", text)
+    # 已知周期和产出，求达标时刻。经营和种植玩法未必出现“玩家”二字。
+    time_goal = re.search(r"什么时候|多久|最[早晚快]|第几|周几|赶在|等到|来得及|还要几", question)
+    goal = re.search(r"凑够|攒[到够齐]|[拼集拿凑收]齐|升[上到满]|解锁|兑换|够换|领完|建成|达标|达到|才够|"
+                     r"(?:需?要|还缺)(?:的)?\s*\d", text)
+    if not game and not (rate and time_goal and goal and re.search(r"一茬|一轮|收成|成熟|产量|产出", text)):
+        return False
+    if game and re.search(r"血量|护甲|伤害|攻击|防御|生命值", text) and re.search(
+            r"控制在|希望|应该|目标|公式|设计上", text) and re.search(r"合适吗|合理吗|达标|够不够|符合", question):
+        return True
+    has_amounts = len(re.findall(r"\d+(?:\.\d+)?|[一二两三四五六七八九十百]+(?=点|张|块|层|次|个|秒|天|枚|轮|关|级)", text)) >= 2
+    if game and has_amounts and re.search(r"送|赚|奖励|返还|消耗|花费|扣|收入|余额|初始|成本|攒", text) and re.search(
+            r"买得起|付得起|换得起|够不够买|够不够换|能买到|能凑够|够买[吗么]|够换[吗么]", question):
+        return True
+    if not rate:
+        return False
+    if goal and (time_goal or re.search(r"能.{0,8}(?:集齐|拿齐|攒够|换到|升到|凑齐|解锁)", question)):
+        return True
+    if not has_amounts:
+        return False
+    # 求能完成的整次操作，或为满足目标反推单次投入。排除“连续打了几次”等历史记录。
+    return bool(re.search(r"(?:最多|至少|至多|最少|最低|最高|还得多|还差)[^,\n]{0,9}(?:多少|几)|"
+                          r"(?:能|够|可以)(?:再|连|连续|多|一共)?(?:下|打|造|做|跑|进|开|合成|锻造|买|换|刷|抽|走|玩|收|出海|出发|挑战|出战|重试)"
+                          r"(?:多少|几)(?:次|把|层|关|局|场|个|张|件|轮|步|格|间|趟)", question))
 
 
 def _studio_requested_result(clauses):
@@ -1778,12 +2037,22 @@ def _studio_requested_result(clauses):
     if not 1 <= len(clauses) <= 8:
         return None
     text = " ".join(clauses)
-    if not 12 <= len(text) <= 420:
+    if not 8 <= len(text) <= 420:
         return None
     question = "\n".join(_studio_questions(clauses))
     if not question or STUDIO_USAGE_QUESTION.search(question):
         return None
-    hits = set()
+    duration = _studio_duration_result(clauses) if STUDIO_DURATION.search(question) else None
+    if len(text) < 12:
+        return duration
+    hits = {duration} if duration else set()
+    if _studio_game_limit(text, question):
+        hits.add("balance-check")
+    # 直接要求给出工期区间时，可能连一个日期也没有。报价单上的既有数字仍走取值逻辑。
+    if (re.search(r"(?:工期|工时|人天|人日).{0,5}(?:范围|上下限|区间|怎么报)|"
+                  r"(?:报|估|给)(?:算|出|个|一|下|大概|靠谱|的|保守|合理|开发){1,5}工期", question)
+            and not re.search(r"已经|原值|上次报|填的|照抄|记录里|抄给", question)):
+        hits.add("estimate")
     # 人力或已有工时加上时间范围。要分配任务，还是判断能否如期交付？
     periods = re.findall(r"[一二两三四五六七八九十半几\d]+个?\s*(?:人天|工作日|小时|天|周|上午|下午|晚上)"
                          r"|[上下本这][周轮]|周[一二三四五六日末]|明天|月底|开工|交期|排期|迭代", text)
@@ -1791,52 +2060,76 @@ def _studio_requested_result(clauses):
                      r"工期|工作量|独立做|画师|下班后|加班|值班|(?:老板|组里).{0,18}(?:报|答应|交|估)", text)
     staff = re.search(r"[一二两三四五六\d俩]个?人|每人|独立做|负责|同事|就我|自己做", text)
     project = re.search(r"试玩|小游戏|制作|演示|需求|工作|调试|上机|录制|配音", text)
-    if periods and (work or _studio_term(text, "工时") or project and (staff or len(periods) >= 3)):
+    # 分工可以没有指定日期，已有人员和任务依赖就可以排交接顺序。
+    if ((work or re.search(r"团队|小组|录音师|负责|同事|测试人员|新人|谁接谁", text)) and
+            re.search(r"分工|分(?:一?分|一下|配|好)(?:活|任务|工作)|排下各自|各自.{0,8}(?:活|任务)|谁.{0,8}接谁|谁几[点时]|"
+                      r"先后.{0,6}(?:待办|任务|各干|各做)|(?:待办|任务|交接|碰头).{0,6}(?:先后|顺序)", question)):
+        hits.add("sprint-plan")
+    if periods and (work or _studio_term(text, "工时") or "工作日" in text or project and (staff or len(periods) >= 3)):
         if re.search(r"(?:怎么|如何)(?:安排|排|分工|分给)|谁(?:先|做|来|负责|接|干|哪天|交)|"
                      r"(?:排(?!查|队|列|名|除|行|版)|分配|分派).{0,12}(?:活(?!动|跃|着)|工作|日程|任务|人手|人力|各自|每天)|"
                      r"排(?:一?[排下]|一[版周遍])|先[做干动]哪|分给谁|排到每天|(?:开工|开发|工作)顺序|"
                      r"(?:给|让).{0,8}(?:人|组|同事).{0,6}分一分|分一下.{0,10}(?:任务|活|工作)|按(?:啥|什么)顺序|"
                      r"(?:按人|按天|每天|各自|哪天).{0,12}(?:干|做|接|安排|分)|"
-                     r"(?:空档|空当|时间段).{0,8}(?:利用|分配|排)|分工|先后顺序", question):
+                     r"(?:人|程序|同事|团队|组).{0,6}(?:的活|的任务).{0,6}(?:串|排|分)|"
+                     r"(?:空档|空当|时间段).{0,8}(?:利用|分配|排)|分工|先后顺序|"
+                     r"(?:定|挑|选).{0,6}这轮做哪几|先让.{0,6}处理哪个|排不下的", question):
             hits.add("sprint-plan")
         if re.search(r"来得及|赶得上|能赶上|敢(?:不敢)?(?:答应|承诺)|[要留得做]多久|多少(?:人天|时间|工时)|"
                      r"(?:交|完成|演示|做完|周[一二三四五六日]).{0,15}靠不靠谱|"
                      r"(?:能不能|能否)(?:按时|做完|交|答应)|[做交赶]得(?:了|完)|"
+                     r"(?:会不会|是不是|是否)(?:有点|太|过于)?(?:紧|赶|乐观|冒险)|"
+                     r"(?:能不能|能否|敢不敢).{0,10}(?:保证|承诺|说一定|打包票)|"
                      r"(?:报|估|要|得|排|留|需要|大概|约).{0,10}几(?:个)?(?:天|周|工作日|小时|晚上|下午)|"
                      r"(?:最快|最早|最晚|大概).{0,6}哪天|用时范围|工期区间|(?:算|估).{0,6}工期|"
+                     r"(?:得|要|需要|至少).{0,5}几个人.{0,12}(?:才能|按时|交付)|"
                      r"(?:时间|天数|工时|人天|工期|工作日|小时).{0,12}够不够|够不够(?:用|做|交|赶)", question):
             hits.add("estimate")
+    # 已有迭代的进展需要按完成情况和阻塞核对。时间分配、查一个字段仍用原入口。
+    if (re.search(r"迭代|这轮|本轮|这一轮|这周|本周|这期|本期|冲刺|看板|任务板|任务单|站会", text)
+            and re.search(r"任务|看板|迭代|进展|进度|工作量|交付|进度表|排期表|各组|站会|谁.{0,6}等|客户端|程序|美术|策划|几张卡", text)
+            and re.search(r"进度|进展|[做干走]到了?哪|到哪(?:一步|儿了)|卡[在哪住着谁]|被谁挡|有阻塞|没[有做]*完|已[经做]*完|"
+                          r"还差什么|受阻|没收尾|收掉的|拖住|赶不上|往前走|没动|做得怎么样|谁.{0,6}等|还在等|没挪|该催", question)
+            and re.search(r"哪些|哪几|多少|汇总|梳理|归拢|报一下|告诉我|帮我|卡哪|还差|怎么[样了]|到了?哪", question)
+            and not re.search(r"原值|表头|直接报|抄|照着|填了|写了|列名|那一列|按原|哪个字段", text)):
+        hits.add("sprint-status")
     # 同一条件下的重复运行和结果差异。查诱因与签收证据不能互相替代。
-    if re.search(r"测试|用例|断言|自动化|回归|流水线|\bci\b|脚本|重跑|录屏|实测|回放|手机测|测了|自动检查|单跑", text):
+    if re.search(r"测试|用例|断言|自动化|回归|流水线|\bci\b|脚本|重跑|录屏|实测|回放|手机测|测了|自动检查|自动跑|单跑", text):
         repeated = re.search(r"单(?:独)?跑|重跑|再跑|同一|同样|一套步骤|顺序|偶[尔发]|一会|时而|有时|"
                              r"[一二两三四五六七八九十几\d]+\s*[次遍轮回]", text)
         varies = (re.search(r"偶[尔发]|有时|一会|时而|又过了|两种结果|忽.{1,3}忽|时好时坏|(?:再|重)跑又(?:能|好|对|过)", text)
+                  or re.search(r"[次轮遍回][^,]{0,12},(?:其中|里面)?有[一二两三四五六七八九十几\d]+[次轮遍回](?!都|全部)", text)
                   or re.search(r"都过|全过|通过了|能过|有过的|绿|[次轮遍]\s*通过", text)
                   and re.search(r"失败|没过|不通过|挂了|报错|超时|红", text))
-        if repeated and varies and re.search(
-                r"排查|原因|为什么|定位|复现|怎么(?:试|查|会|验证|重跑|对照|证实)|关系|有关|导致|影响|规律|诱因|条件|"
+        if repeated and varies and not duration and re.search(
+                r"排查|原因|为什么|定位|复现|怎么(?:试|查|会|验证|重跑|对照|证实)|关系|有关|导致|影响|规律|诱因|条件|共同点|差别|差异|"
                 r"(?:哪些|什么).{0,8}容易(?:错|报错|失败|挂)|失败.{0,10}(?:一起跑|顺序|前后)|"
                 r"(?:调换|交换|打乱|换个).{0,10}顺序|怎么(?:比|测|跑|排除|确认)|"
                 r"(?:为啥|咋回事|怎么回事|怎么一回事)|是不是.{0,15}(?:引起|造成|有关|影响|惹的)", question):
             hits.add("test-flakiness")
     # “凭这段录像能否确认通过”可以没有测试字样。要求设计验法本身不构成复核。
-    if (re.search(r"测试|用例|脚本|验收|已验|回归|实测|测了|手机测|要验|改完后|改了|跑了|打了?勾|标绿|试玩", text)
-            and re.search(r"录屏|报告|日志|附件|录像|截图|视频|证据|实测|测试记录|结果|原图|设备记录", text)
+    if (re.search(r"测试|用例|脚本|验收|已验|回归|实测|测了|手机测|要验|改完后|改了|跑了|打了?勾|标绿|试玩|"
+                  r"判定|通过|签收|签字|过没过|勾掉|够看出|对一下|核一下", text)
+            and re.search(r"录屏|报告|日志|附件|录像|截图|视频|证据|实测|测试记录|结果|原图|设备记录|回放|测试单|这批图|口径定的", text)
             and re.search(r"证明|算不算过|算通过|能否通过|达标|(?:能否|能不能|够不够)验收|放行|签字|漏验|证据够|"
                           r"凭.{0,18}(?:签|勾|认|判)|签.{0,8}依据|作数|足以|(?:能不能|能否|够不够|够)说明|"
-                          r"站不站得住|能看出|(?:哪些|哪条|哪项|是否).{0,8}成立|还缺.{0,10}(?:画面|记录|材料|证据)|"
+                          r"过没过|(?:算|认定|判|当|算不算|够不够|能不能|能否|可以).{0,8}(?:通过|过关|合格|签收)|"
+                          r"站不站得住|[能够]看出|能勾掉|能不能算|哪些.{0,10}没拍到|(?:哪些|哪条|哪项|是否).{0,8}成立|还缺.{0,10}(?:画面|记录|材料|证据)|"
                           r"(?:勾|结论|通过).{0,8}(?:该不该|能不能|能否)(?:留|保留|认|算)", question)):
         hits.add("test-evidence-review")
     # 有约定清单，又有游戏内入口，要回答覆盖、缺口或完成阶段。仅查文件占用则看资源引用。
-    if (re.search(r"承诺|原定|说好|约好|答应|约定|计划|清单|交了|交付|写完|做完|接入|实装|导出|定稿|单子|"
+    if (re.search(r"承诺|原定|说好|约好|答应|约定|计划|清单|交了|交付|写完|做完|接入|实装|导出|定稿|单子|预告|发布会|号称|"
                   r"(?:签过字|确认|约好|原来|最初|定好).{0,8}(?:目录|列表|表格|名单)|"
-                  r"[一二两三四五六七八九十\d]+\s*(?:款|条|段|项|关|张|种|套)", text)
-            and re.search(r"玩家|游戏里|游戏内|包里|实机|关卡|支线|剧情|任务线|章节|过场|试玩包|主线|菜单|实测|选关|这版|关内|可玩|地图上", text)
+                  r"[一二两三四五六七八九十\d]+\s*(?:款|条|段|项|关|张|首|种|套|个(?:关卡|地图|角色|玩法|副本))|接了几个|只有.{0,4}入口", text)
+            and re.search(r"玩家|游戏里|游戏内|包里|实机|关卡|支线|剧情|任务线|章节|过场|试玩[包版]|主线|菜单|实测|选关|这版|关内|可玩|地图|大厅|玩法|图鉴|副本|坐骑|结局|武器|竞技场|台词", text)
             and re.search(r"(?:玩|看|听|碰|遇|进|拿|用|读|接)(?:得)?到|能玩|能进|可达|可玩|打通|通关|"
-                          r"玩家.{0,10}(?:解锁|进入|触发|体验|遇见)|实际能|(?:能|可以).{0,9}(?:到几|哪几|哪一|解锁|进场|接到|触发)|"
-                          r"做到哪|兑现|交付到|玩过|实际触发", question)
+                          r"玩家.{0,10}(?:解锁|进入|触发|体验|遇见|选择|选出|用上|能做出|能选)|实际能|(?:能|可以).{0,9}(?:到几|进几|哪几|哪一|解锁|进场|接到|触发|走通|打完|听见)|"
+                          r"(?:到底|实际|算是|真[能正]?).{0,4}交付?了?几|"
+                          r"只(?:有|剩).{0,8}(?:图标|入口|文案|占位)|进得去|打得开|进得了|走得通|玩得了|见得到|能用上|"
+                          r"做到哪|兑现|交付到|玩过|实际触发|能打|能走到|进了几|还[欠差]哪|还没.{0,8}可参加|"
+                          r"(?:还|实际).{0,8}(?:骑|进|玩|拿|用|打|选|解锁)不了|[抓钓换拿]得[上到]|还差几把|凑齐.{0,6}了吗", question)
             and re.search(r"哪[些几一条张个批套关种段章节项]|(?<![这那前后好])(?:几|多少)(?!个?(?:小时|星期|工作日|天|周|月|年|分钟|秒|时间))|"
-                          r"还差|还缺|缺口|什么程度|逐个|逐项|做齐|挑出来", question)):
+                          r"还差|还缺|缺口|什么程度|逐个|逐项|做齐|挑出来|凑齐.{0,6}了吗", question)):
         hits.add("content-audit")
     if (re.search(r"贴图|图集|资源|模型|音效|素材|音频|材质|预制体|纹理|图片|动画|头像|高精图|地形|音乐", text)
             and re.search(r"引用|加载|打包|包里|清单|占用|预算|内存|体积|包体|空间|\d\s*[kmg]i?b|导入|导进|包大|上限|面数|三角面", text)
@@ -1855,9 +2148,22 @@ def _studio_purpose_key(text):
     return re.sub(r"[\s,、。!?]+", "", text)
 
 
+def _studio_parallel_goals(prompt):
+    """分句前查并列请求，避免把“两人同时按下”这样的玩法条件当成另一项任务。"""
+    return bool(re.search(r"[。；，,;!?！？\n]\s*(?:另外(?![一二两三四五六七八九十几\d]+(?:个|名|位|人|天|周|小时))|另[给做请]|"
+                          r"顺便|还要(?!能)|并且|同时|其次|第二[件项]|再帮)",
+                          prompt[:16000]))
+
+
 def studio_candidates(agents, prompt, *, lookup=False):
     """给提交提示和两种查询返回同源的只读候选，不推定采用或创建操作目标。"""
     if not agents or not prompt:
+        return []
+    # 仅完整命中明确的工程短句时收窄，混合请求仍逐句判断，不能吞掉另一个独立制作目标。
+    guidance = guidance_entries(agents.parent)
+    engineering = guidance_matches(guidance, prompt.strip().rstrip("。！？!?"))
+    if any(skill in ("nova-project-preflight-build", "nova-project-data-driven-ui",
+                     "nova-project-check-readiness") for skill in engineering):
         return []
     reference = agents / STUDIO_INTENTS
     if not reference.is_file() or reference.is_symlink() or not reference.resolve().is_relative_to(agents.resolve()):
@@ -1874,13 +2180,35 @@ def studio_candidates(agents, prompt, *, lookup=False):
     secondary = {}
     operations = studio_document_operations(agents)
     clauses = list(_studio_clauses(prompt, agents, operations=operations))
+    # 旧项目也会查制作候选。移除已识别的诊断问题，避免“检查＋重点”又被解读为测试计划。
+    # 只读限制不与相邻句拼成任务，后续真正追加的制作请求仍独立匹配。
+    if clauses and guidance_matches(guidance, clauses[0], check_only=True):
+        question = clauses.pop(0)
+        if clauses and clauses[0].startswith("重点回答") and guidance_matches(
+                guidance, question + "," + clauses[0], check_only=True):
+            clauses.pop(0)
+        limits = {c for c in clauses if re.fullmatch(
+            r"(?:只|仅)做(?:一次)?只读(?:构建|打包|出包)前(?:置)?检查(?:[,、]不(?:修复|构建|打包|出包|切换?平台))*", c)}
+        adjacent = [(a, b) for a, b in zip(clauses, clauses[1:]) if a not in limits and b not in limits
+                    and not a.startswith(("只读", "仅限")) and not b.startswith(("只读", "仅限"))]
+        clauses = [c for c in clauses if c not in limits]
+    else:
+        adjacent = zip(clauses, clauses[1:])
     # 跨句只组合相邻、未被排除的短句。限点名方法只认原句，不从前后文拼接命令。
     primary = {}
     standalone = {}
     purposes = None
     confirmed = {}
-    combined = [(a, b) for a, b in zip(clauses, clauses[1:]) if len(a) + len(b) <= 180
-                and not STUDIO_PAST.search(b)]
+    combined = [(a, b) for a, b in adjacent if len(a) + len(b) <= 180 and not _studio_finished(b)]
+    # 不用包名里的 framework 和相邻的证据要求拼出搭建工程或测试任务。
+    readiness = "nova-project-check-readiness"
+    if "只查包依赖" in guidance.get(readiness, {}).get("phrases", ()):
+        package_context = {c for c in clauses if ("依赖" in c or "哪些包" in c)
+                           and readiness in guidance_matches(guidance, c)}
+        if package_context:
+            package_context.update(c for c in clauses if package_evidence_clause(c))
+            clauses = [c for c in clauses if c not in package_context]
+            combined = [(a, b) for a, b in combined if a not in package_context and b not in package_context]
     for first, second in [(c, "") for c in clauses] + combined:
         cross = bool(second)
         # 两项完整用途已各自匹配，不再用它们拼出并不存在的第三个任务。
@@ -1895,7 +2223,7 @@ def studio_candidates(agents, prompt, *, lookup=False):
                      or {standalone[first], standalone[second]} == {"balance-check", "architecture-decision"})):
             continue
         clause = first + " " + second if cross else first
-        if not cross and STUDIO_PAST.search(clause) and not STUDIO_REQUEST.match(clause):
+        if not cross and _studio_finished(clause) and not STUDIO_REQUEST.match(clause):
             continue
         explicit = re.findall(
             r"(?:^|请|选用|调用|使用|执行|启动|跑|用|走|\binvoke|\buse|\brun)\s*[$/]([a-z][a-z0-9-]*)(?![a-z0-9_./-])", clause)
@@ -1966,20 +2294,41 @@ def studio_candidates(agents, prompt, *, lookup=False):
         order = list(dict.fromkeys(confirmed.values()))
     elif not confirmed and len(primary) <= 1:
         _studio_context_rank(clauses, entries, results, secondary, order)
-    # 点名、手册原用途和并列目标优先。强匹配只允许在同一入口已有的候选间消歧。
+    # 点名、手册原用途和并列目标优先。强匹配只允许在已有候选间消歧。
     strongest = max(results.values(), default=0)
     if (not confirmed and strongest < 100 and len(set(primary.values())) <= 1
-            and not (len(clauses) > 1 and re.search(
-                r"[。；，,;!?！？\n]\s*(?:另[外给做请]|顺便|还要|并且|同时|其次|第二[件项]|再帮)", prompt[:16000]))):
+            and not (len(clauses) > 1 and _studio_parallel_goals(prompt))):
         delivery = _studio_requested_result(clauses) if operations.get("outcomes") else None
-        # “帮我算这周实际跑了多少”里的请求前缀不会让“这周 + 实际”单独证明要查迭代进度。
-        if strongest >= 21:
+        decision = (_studio_outcome(clauses, entries, operations, decision=True)
+                    if operations.get("decisions") else None)
+        # 样板和报价必须同时考虑。其他专项判断仍需独立提问或同一入口的补充证据。
+        sample = _studio_sample_result(clauses) if operations.get("outcomes") else None
+        if (sample in entries and entries[sample][1] and decision in (None, "estimate", "vertical-slice")
+                and delivery in (None, "estimate") and (strongest < 21 or order[0] in ("estimate", "vertical-slice"))):
+            delivery = sample
+        elif decision and (not delivery or decision == delivery) and (strongest < 21 or decision in order):
+            delivery = decision
+        elif strongest >= 21:
             if delivery not in order or entries[order[0]][0] != entries[delivery][0]:
                 delivery = None
+            # 只命中一个高分标题时，实际提问和完整交付条件须独立指向同一方法，
+            # 才能在同一入口内纠正偏差。例如用成品样板算量产成本，不能停在玩法试做。
+            if (not delivery and decision and len(order) == 1 and decision != order[0]
+                    and entries[decision][0] == entries[order[0]][0]
+                    and _studio_outcome(clauses, entries, operations) == decision):
+                delivery = decision
+            # 现有页面的操作风险可以通过录屏来检查。只有明确在问误操作，
+            # 且没有要求汇总真人记录时，才允许从试玩报告改选同组的交互评审。
+            if (decision == "ux-review" and order == ["playtest-report"]
+                    and entries[decision][0] == entries[order[0]][0]
+                    and re.search(r"误[用触点删选按]|按错|滑错|点错|容易[让把将]", " ".join(clauses))
+                    and not re.search(r"试玩报告|访谈|整理|汇总|原话|归纳|几个人|几位", " ".join(clauses))):
+                delivery = decision
         elif (delivery not in entries or not entries[delivery][1] or delivery in STUDIO_MANUAL
                 or strongest > 15 and primary and delivery not in order and entries[delivery][0] not in primary.values()
                 and any(STUDIO_REQUEST.match(c) and re.search(r"请|帮|麻烦|给我|我要做", c) for c in primary)
-                or strongest >= 18 and delivery not in order and entries[order[0]][0] != entries[delivery][0]):
+                or strongest >= 18 and delivery not in order and entries[order[0]][0] != entries[delivery][0]
+                and not (delivery == "estimate" and not primary and _studio_duration_result(clauses) == delivery)):
             delivery = _studio_outcome(clauses, entries, operations, preferred=order,
                                        minimum=9 if strongest >= 18 else 0)
         if delivery:
@@ -2028,33 +2377,347 @@ def guidance_entries(package):
         return {}
 
 
-def guidance_matches(entries, clause):
-    """整句命中才推荐。一般操作提示不能单凭新增词条触发交付拦截或生成问题。"""
+def build_readiness_question(text):
+    """只认询问能否构建或检查条件。句尾可以排除实际打包，不能排除检查本身。"""
+    text = re.sub(r"[，,？?](?:先|暂时)?(?:不要|不用|别|不必|不)(?:实际|直接)?(?:打包|出包|构建)$", "", text)
+    # 关注点也须完整匹配诊断问句。不能按第一个逗号截断，吞掉否定或另一个任务。
+    # 制作候选的分句会把冒号归一为逗号。
+    parts = re.split(r"[，,]重点回答[：:，,]", text, maxsplit=1)
+    if len(parts) == 2:
+        text, focus = parts
+        build = r"(?:打包|出包|构建)"
+        target = r"(?:Mac(?:OS)?|Windows|Android|iOS|WebGL|安卓)"
+        if not re.fullmatch(
+                rf"(?:当前|现在)?是否(?:具备|满足){build}(?:前置)?条件"
+                rf"|(?:要{build}到{target}[，,])?(?:目标|目标平台|{build}目标)(?:和|与)编辑器(?:当前)?(?:实际)?目标是否一致"
+                r"|(?:本次)?(?:可以打进包的|参与构建的)?(?:已启用的?)?场景(?:有几个|有多少个|有哪些)"
+                rf"|(?:要能{build}[，,])?哪些(?:阻断规则|错误|阻断项)(?:需要先处理|会阻断{build})"
+                rf"|哪些规则是(?:警告|不适用项|警告或不适用项)(?:[，,]对(?:本次)?能否{build}有什么影响)?",
+                focus, re.I):
+            return False
+    inspect = r"(?:只|仅)?(?:看看|查看|检查|确认)(?:一下|下)?"
+    return bool(re.fullmatch(
+        rf"(?:{inspect})?(?:当前|这个|本)?(?:工程|项目)?(?:现在)?"
+        r"(?:(?:能不能|能否|是否可以|可不可以)(?:打包|出包)|(?:能|可以)(?:打包|出包)[吗么])"
+        rf"|{inspect}(?:Android|iOS|WebGL|安卓)?(?:构建|打包|出包)(?:前置)?条件(?:是否满足|是否具备|满足了吗)?",
+        text, re.I))
+
+
+def data_ui_request(text):
+    """要求表源、显示目标及数据关系都存在。单独建界面或导表仍由原入口处理。"""
+    table = r"(?:配置|数据|物品|道具|角色|装备|商品|任务|关卡)?表"
+    # 不允许任意前缀充当页面名，以免将翻译、假设或否定句当作接线请求。
+    view = (r"(?:(?:现有|已有|原有|新)的?)?(?:背包|物品|道具|角色|装备|商城|商品|任务|关卡)?"
+            r"(?:详情|列表)?(?:UI|界面|页面|面板|弹窗)")
+    return bool(re.fullmatch(
+        rf"(?:把|将){table}(?:里|中)?的?(?:内容|数据)(?:显示[在到]|展示[在到]|绑定到|接入){view}"
+        rf"|{view}(?:改成|改为)?从{table}读取(?:数据|内容)", text, re.I))
+
+
+def package_evidence_clause(text):
+    """包查询中的本地取证范围、排除项和字段说明不单列为制作需求。"""
+    if re.search(r"(?:^|[ ,])[$/][a-z]|请|帮我|另[给做请]|同时|顺便|并且|再帮|安排|制定|设计|评审|测试计划", text):
+        return False
+    return bool(re.match(r"范围(?:是|为).*(?:packagecache|包清单|包文档)"
+                         r"|(?:只是|只做|仅做)静态(?:核对|检查),不查"
+                         r"|(?:结果|答案)?只(?:交付|输出|返回)(?:一个)?\s*json\s*(?:对象|数组)?$"
+                         r"|[a-z][a-z0-9_]*\s*(?:为|是|要列出).*(?:包全名|目标包|锁文件|依赖包)", text))
+
+
+def package_dependency_question(text):
+    """只识别问法，不解析项目或推断已安装的包。简称需有明确的包语境。"""
+    if not 1 <= len(text) <= 280:
+        return False
+    question = re.fullmatch(r"哪些包(?:依赖|还在用|还在使用)(.+)|(.+?)(?:依赖哪些包|被哪些包依赖)", text)
+    if question:
+        name = question[1] or question[2]
+        explicit_package = True
+    else:
+        check = re.fullmatch(
+            r"(清理[ \t]*(?:(?i:upm)[ \t]*)?包前[，,][ \t]*(?:单独)?)?"
+            r"(?:核对|查看|确认|检查|查|列出)(?:一下|下)?(.+?)的(?:直接|反向)?依赖(?:影响|关系)?", text)
+        if not check:
+            return False
+        name, explicit_package = check[2], bool(check[1])
+    name = name.strip(" \t")
+    if name.startswith("`") and name.endswith("`"):
+        name = name[1:-1]
+    if len(name) > 214:
+        return False
+    return bool(re.fullmatch(r"com\.solotopia\.nova(?:\.[a-z0-9][a-z0-9-]*)+", name)
+                or (explicit_package and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*(?:[ \t]+[A-Za-z][A-Za-z0-9_-]*)?", name)))
+
+
+def guidance_matches(entries, clause, *, check_only=False):
+    """只用当前包提供的提示。被执行规则排除的句子只放行已审查的构建条件询问。"""
     text = re.sub(r"^(?:请|麻烦)?(?:帮我|给我)?(?:再)?", "", clause.strip()).strip()
+    readiness = "nova-project-check-readiness"
+    if (not check_only and "只查包依赖" in entries.get(readiness, {}).get("phrases", ())
+            and package_dependency_question(text)):
+        return [readiness]
+    if entries and len(text) <= 64:
+        compact = re.sub(r"[ \t]", "", text)
+        check = "nova-project-preflight-build"
+        ui = "nova-project-data-driven-ui"
+        if ("检查构建前置条件" in entries.get(check, {}).get("phrases", ())
+                and build_readiness_question(compact)):
+            return [check]
+        if (not check_only and "把配置表里的内容显示到新界面" in entries.get(ui, {}).get("phrases", ())
+                and data_ui_request(compact)):
+            return [ui]
+    if check_only:
+        return []
     return [skill for skill, row in entries.items() if text in row["phrases"]]
 
 
 def simple_business_prompt(prompt):
-    """普通局部代码编辑、翻译等无需展开制作菜单。多目标请求保留其它上下文。"""
+    """普通局部代码编辑、简单求和等无需展开制作菜单。多目标请求保留其它上下文。"""
+    if re.fullmatch(r"(?:请|麻烦)?(?:帮我|给我)?(?:把|将)?(?:这|那|以下|上面|下面)?"
+                    r"(?:[一二两三四五六七八九十\d]{1,3}个)?(?:数字|数值|数)(?:相加|加起来|求和)[。！]?", prompt.strip()):
+        return True
     return bool(re.fullmatch(
         r"(?:请|麻烦)?(?:帮我|给我)?(?:把|将)?(?:修改|修复|更改|重命名|改一下|调整|改个)"
         r"[^，。；！!?、\n]{0,48}(?:函数|变量|字段|注释|方法|参数|错别字|命名|拼写)(?:名|名称)?[。！]?",
         prompt.strip()))
 
 
-def expected_routes(prompt, root, db, *, include_unmatched_reason=False, methods=None, suggestions=None):
+def studio_project_entries(root, package):
+    """只在当前受管项目推荐核实过的制作入口。旧独立手册没有登记协议，保留离线查阅。"""
+    if not package:
+        return frozenset()
+    agents = package / "Agents"
+    managed = root / ".agents"
+    state = managed / "nova-skills.lock.json"
+    pending = managed / "nova-skills.transaction.json"
+    staging = managed / ".nova-skills-staging"
+    catalog = agents / "catalog.json"
+    manual = "nova-project-development"
+    try:
+        if package == root / "Assets/Framework" and (root / ".nova/WORKFLOW.md").is_file():
+            return None
+        choice = root / "ProjectSettings/Nova/Collaboration.json"
+        if choice.resolve() != choice or choice.is_symlink() or choice.exists():
+            return frozenset()
+        if (managed.resolve() != managed or state.resolve() != state or catalog.resolve() != catalog
+                or any(path.exists() or path.is_symlink() for path in (pending, staging))):
+            return frozenset()
+        if not any(path.exists() or path.is_symlink() for path in (catalog, state, agents / "Tools/nova_skills.py")):
+            return None
+        lock = read_json(state)
+        version_now, current = resolved_nova_package(root, FRAMEWORK, allow_unlocked_local=True)
+        if (current != package or set(lock) != {"schemaVersion", "package", "packageVersion", "catalogHash", "managed"}
+                or lock.get("schemaVersion") != 1 or lock.get("package") != FRAMEWORK
+                or lock.get("packageVersion") != version_now or not catalog.is_file()
+                or catalog.stat().st_size > 2 << 20):
+            return frozenset()
+        for name, entry in lock["managed"].items():
+            if (not re.fullmatch(r"nova-project-[a-z0-9]+(?:-[a-z0-9]+)*", name) or not isinstance(entry, dict)
+                    or any(not re.fullmatch(r"[a-f0-9]{64}", entry.get(key, "")) for key in ("sourceHash", "targetHash"))):
+                return frozenset()
+        raw = catalog.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != lock.get("catalogHash"):
+            return frozenset()
+        data = json.loads(raw)
+        if data.get("package") != FRAMEWORK or data.get("schemaVersion") != 1:
+            return frozenset()
+        group = data["capabilityGroups"]["game-studios"]
+        published = {row["id"] for row in data["skills"] if row["path"] == "Skills/" + row["id"]}
+        if (not isinstance(group, list) or len(set(group)) != len(group)
+                or not set(group) <= published or manual not in published):
+            return frozenset()
+
+        def present(skill):
+            source = agents / "Skills" / skill
+            projection = managed / "skills" / skill
+            return ((source / "SKILL.md").is_file() and (projection / "SKILL.md").is_file()
+                    and managed_skill_copy(root, version_now, source, projection))
+
+        if not present(manual):
+            return frozenset()
+        visible = {GAME_PREFIX + key for key in STUDIO_DIRECTIONS if GAME_PREFIX + key in group
+                   and present(GAME_PREFIX + key)}
+        if (any(path.exists() or path.is_symlink() for path in (choice, pending, staging))
+                or state.resolve() != state or read_json(state) != lock
+                or catalog.resolve() != catalog or catalog.read_bytes() != raw
+                or resolved_nova_package(root, FRAMEWORK, allow_unlocked_local=True) != (version_now, package)):
+            return frozenset()
+        return frozenset(visible | {manual}) if visible else frozenset()
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError):
+        return frozenset()
+
+
+def prompt_framework_scope(root, package, *, candidate=None):
+    """选择模式只允许已登记的工程候选。制作内容由本轮包查询核验，钩子不解析或导入独立包。"""
+    choice = root / "ProjectSettings/Nova/Collaboration.json"
+    folder = root / ".agents"
+    state = folder / "nova-skills.lock.json"
+    pending = folder / "nova-skills.transaction.json"
+    staging = folder / ".nova-skills-staging"
+
+    def strict(path):
+        """同一组字节同时用于解析和比对，拒绝链接、重复字段和超限文件。"""
+        if (path.resolve() != path or path.is_symlink() or not path.is_file()
+                or path.stat().st_size > 2 << 20 or path.stat().st_nlink != 1):
+            raise ValueError("选择文件不可用")
+        data = path.read_bytes()
+
+        def unique(items):
+            value = dict(items)
+            if len(value) != len(items):
+                raise ValueError("选择文件字段重复")
+            return value
+
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique), hashlib.sha256(data).hexdigest()
+
+    try:
+        if package == root / "Assets/Framework" and (root / ".nova/WORKFLOW.md").is_file():
+            return None
+        if (choice.resolve() != choice or folder.resolve() != folder or state.is_symlink()
+                or any(item.exists() or item.is_symlink() for item in (pending, staging))):
+            return frozenset()
+        if not choice.exists() and not state.exists():
+            return None
+        lock, lock_hash = strict(state)
+        if not choice.exists() and lock.get("schemaVersion") == 1 and "selectionHash" not in lock:
+            return None
+        rules, rule_hash = strict(choice)
+        current, resolved = resolved_nova_package(root, FRAMEWORK, allow_unlocked_local=True)
+        fields = {"schemaVersion", "package", "packageVersion", "catalogHash", "managed",
+                  "selectionHash", "revision", "studioVersion", "studioDigest"}
+        if "studioSourceHash" in lock:
+            fields.add("studioSourceHash")
+        if (not package or package != resolved or type(lock.get("schemaVersion")) is not int
+                or lock["schemaVersion"] != 2 or lock.get("package") != FRAMEWORK
+                or set(lock) != fields
+                or type(lock["revision"]) is not int or lock["revision"] < 1 or not isinstance(lock["managed"], dict)
+                or lock.get("packageVersion") != current or lock.get("selectionHash") != rule_hash
+                or set(rules) != {"schemaVersion", "profile", "enabledModules", "disabledModules", "projection", "frameworkSkills"}
+                or type(rules["schemaVersion"]) is not int or rules["schemaVersion"] != 1 or rules["profile"] != "custom"
+                or set(rules["projection"]) != {"mode", "newModules", "respectManualDeletion"}
+                or rules["projection"].get("mode") not in ("selected", "all")
+                or rules["projection"].get("newModules") != "disabled"
+                or rules["projection"].get("respectManualDeletion") is not True):
+            return frozenset()
+        for items in (rules["enabledModules"], rules["disabledModules"]):
+            if (not isinstance(items, list) or len(items) != len(set(items))
+                    or not all(isinstance(item, str) and re.fullmatch(r"nova\.studio\.[a-z0-9.-]+", item) for item in items)):
+                return frozenset()
+        production = rules["enabledModules"]
+        if ((production and (not isinstance(lock.get("studioSourceHash"), str)
+                             or not re.fullmatch(r"[0-9a-f]{64}", lock["studioSourceHash"])))
+                or (not production and "studioSourceHash" in lock)):
+            return frozenset()
+        if (set(production).intersection(rules["disabledModules"])
+                or len(production) != sum(key.startswith(GAME_PREFIX) for key in lock["managed"])):
+            return frozenset()
+        if lock["studioVersion"] is None and lock["studioDigest"] is None:
+            if production or rules["projection"]["mode"] != "selected":
+                return frozenset()
+        elif (not isinstance(lock["studioVersion"], str) or not lock["studioVersion"].strip()
+              or not isinstance(lock["studioDigest"], str) or not re.fullmatch(r"[0-9a-f]{64}", lock["studioDigest"])):
+            return frozenset()
+        selected = rules["frameworkSkills"]
+        if not isinstance(selected, list) or not selected or len(set(selected)) != len(selected):
+            return frozenset()
+        catalog, digest = strict(package / "Agents/catalog.json")
+        kinds = {row["id"]: row.get("kind") for row in catalog["skills"]}
+        if len(kinds) != len(catalog["skills"]):
+            return frozenset()
+        official = {row["id"] for row in catalog["skills"] if row["path"] == "Skills/" + row["id"]
+                    and row.get("kind") in ("router", "operation", "workflow")
+                    and re.fullmatch(r"nova-project-[a-z0-9]+(?:-[a-z0-9]+)*", row["id"])}
+        owned = {name for name in lock["managed"] if not name.startswith(GAME_PREFIX)}
+        if (digest != lock.get("catalogHash") or catalog.get("package") != FRAMEWORK
+                or set(selected) != owned or not owned <= official):
+            return frozenset()
+        # 与 PlugPals 的工程选择保持一致。仅在推荐该工作流时复核其依赖的实际受管副本。
+        skills = package / "Agents/Skills"
+        for workflow in owned:
+            if kinds[workflow] != "workflow":
+                continue
+            contract, _ = strict(skills / workflow / "references/contract.json")
+            required = contract.get("requires")
+            if (contract.get("id") != workflow or contract.get("kind") != "workflow"
+                    or not isinstance(required, list) or len(set(required)) != len(required)
+                    or any(dep not in owned or kinds[dep] != "operation" for dep in required)):
+                return frozenset()
+            if candidate == workflow:
+                for dep in required:
+                    source, target = skills / dep, folder / "skills" / dep
+                    if (not (source / "SKILL.md").is_file() or not (target / "SKILL.md").is_file()
+                            or not managed_skill_copy(root, current, source, target)):
+                        return frozenset()
+        if (strict(state)[1] != lock_hash or strict(choice)[1] != rule_hash or pending.exists() or staging.exists()):
+            return frozenset()
+        return frozenset(owned)
+    except (OSError, ValueError, RuntimeError, AttributeError, TypeError, KeyError, RecursionError):
+        return frozenset()
+
+
+def prompt_entry_valid(root, package, scope, skill):
+    """工程候选按需复核当前包与受管副本。项目启用不代表个人批准。"""
+    if scope is None:
+        return True
+    try:
+        if skill not in scope or skill.startswith(GAME_PREFIX):
+            return False
+        version_now, current = resolved_nova_package(root, FRAMEWORK, allow_unlocked_local=True)
+        source = package / "Agents/Skills" / skill
+        projected = root / ".agents/skills" / skill
+        return (current == package and (source / "SKILL.md").is_file() and (projected / "SKILL.md").is_file()
+                and managed_skill_copy(root, version_now, source, projected)
+                and prompt_framework_scope(root, package, candidate=skill) == scope)
+    except (OSError, ValueError, RuntimeError, TypeError):
+        return False
+
+def unavailable_legacy_entries(root, package, candidates):
+    """仅复核旧全量工程的候选项。旧登记会保留已移除项，不能据此恢复推荐或自动补装。"""
+    engineering = {name for name in candidates if name.startswith("nova-project-")
+                   and not name.startswith(GAME_PREFIX) and name != "nova-project-development"}
+    if not engineering or (package == root / "Assets/Framework" and (root / ".nova/WORKFLOW.md").is_file()):
+        return set()
+    state = root / ".agents/nova-skills.lock.json"
+    try:
+        # 尚无受管登记的旧工程沿用原有导航。选择模式与制作入口由各自的校验处理。
+        if not state.exists() and not state.is_symlink():
+            return set()
+        if not package or state.resolve() != state:
+            return engineering
+        version, current = resolved_nova_package(root, FRAMEWORK, allow_unlocked_local=True)
+        lock = read_json(state)
+        if (not version or current != package or lock.get("schemaVersion") != 1
+                or not isinstance(lock.get("managed"), dict)):
+            return engineering
+        valid = set()
+        for name in engineering.intersection(lock["managed"]):
+            if not re.fullmatch(r"nova-project-[a-z0-9]+(?:-[a-z0-9]+)*", name):
+                continue
+            source = package / "Agents/Skills" / name
+            projected = root / ".agents/skills" / name
+            if ((source / "SKILL.md").is_file() and (projected / "SKILL.md").is_file()
+                    and managed_skill_copy(root, version, source, projected)):
+                valid.add(name)
+        if read_json(state) != lock or prompt_framework_scope(root, package) is not None:
+            return engineering
+        return engineering - valid
+    except (OSError, ValueError, RuntimeError, TypeError):
+        return engineering
+
+
+def expected_routes(prompt, root, db, *, include_unmatched_reason=False, methods=None, suggestions=None,
+                    studio_context=None):
     """返回已匹配入口和需要执行的实际目标。只读、歧义及未知操作不据此推定应有写入。"""
     excluded = re.compile(r"不(?:要|用|走|执行|必|需)|无需|暂缓|先别|暂不|仅(?:分析|解释|查看|检查)|"
                           r"只(?:分析|解释|查看|检查)|如何|怎么|是否|能否|\b(?:how to|do not|don't)\b", re.I)
     skills, write_targets, hints = [], set(), []
     _, package = resolved_framework(root, db)
+    scope = prompt_framework_scope(root, package)
     phrases, catalog_available = catalog_task_phrases(package)
     guidance = guidance_entries(package)
     # 只读建议允许问句，原有执行目标仍受下方否定和问句过滤。显式点名也不能提升权限。
-    if package:
+    recommended = []
+    if package and scope is None:
         recommended = studio_candidates(package / "Agents", prompt)
-        if methods is not None:
-            methods.extend(recommended)
         for clause in _studio_clauses(prompt, package / "Agents"):
             skills.extend(re.findall(r"\$(nova-project-(?:game-[a-z0-9-]+|development))(?![a-z0-9_-])", clause))
         skills.extend(skill for skill, _ in recommended)
@@ -2064,9 +2727,12 @@ def expected_routes(prompt, root, db, *, include_unmatched_reason=False, methods
             continue
         had_clause = True
         if excluded.search(clause) or re.match(r"^\s*(?:请)?(?:帮我)?(?:翻译|解释|举例|假设|如果|已经|已完成|不要|别)", clause):
+            hints.extend(guidance_matches(guidance, clause, check_only=True))
             continue
         had_eligible_clause = True
         explicit = re.findall(r"\$(nova-project-[a-z0-9-]+)", clause)
+        if scope is not None:
+            skills.extend(explicit)
         explicit_entry |= bool(explicit)
         candidates = [route[0] for route in ROUTES if re.search(route[3], clause, re.I)]
         # 仅已审查的明确执行表达能产生操作目标。新增规则始终只产生提示。
@@ -2104,13 +2770,35 @@ def expected_routes(prompt, root, db, *, include_unmatched_reason=False, methods
     # 针对未能解析包的旧六类保留本地线索。生成问题前另行复核包与版本。
     installed = [skill for skill in dict.fromkeys(skills) if skill in ROUTE_BY_SKILL or
                  (package and (package / "Agents" / "Skills" / skill / "SKILL.md").is_file())]
-    targets = [(skill, action) for skill, action in write_targets if skill in installed]
     # 仅由短语表推荐的候选不进入收尾检查。显式点名或由受审查规则独立识别的入口优先。
     for skill in dict.fromkeys(hints):
         if skill not in installed:
             installed.append(skill)
             if suggestions is not None:
                 suggestions.add(skill)
+    # 统一过滤自然语言、显式点名和提示词，不把过滤后的空集合当成无方向的全量请求。
+    needs_studio = any(s.startswith(GAME_PREFIX) or s == "nova-project-development" for s in installed)
+    # 独立工程请求不会附加制作菜单，避免每次都读取整套制作手册。
+    unavailable = set()
+    if scope is None:
+        unavailable = unavailable_legacy_entries(root, package, [*installed, DAILY_SKILL])
+        visible = studio_project_entries(root, package) if needs_studio or not installed else frozenset()
+        blocked = {s for s in installed if visible is not None and s not in visible
+                   and (s.startswith(GAME_PREFIX) or s == "nova-project-development")}
+        blocked.update(unavailable.intersection(installed))
+    else:
+        visible = frozenset()
+        blocked = {s for s in installed if not prompt_entry_valid(root, package, scope, s)}
+    installed = [s for s in installed if s not in blocked]
+    targets = [(skill, action) for skill, action in write_targets if skill in installed]
+    if methods is not None:
+        methods.extend((s, method) for s, method in recommended if s in installed)
+    if suggestions is not None:
+        suggestions.difference_update(blocked)
+    if studio_context is not None:
+        studio_context.update(package=package, visible=visible, blocked=bool(blocked), selection=scope is not None,
+                              engineering_blocked=bool(blocked & unavailable),
+                              pipeline=DAILY_SKILL not in unavailable and prompt_entry_valid(root, package, scope, DAILY_SKILL))
     if not include_unmatched_reason:
         return installed, targets
     reason = None
@@ -2203,9 +2891,12 @@ def daily_intent(prompt):
     if excel:
         return (DAILY_DATA,) if excel[1] == "数据" else (DAILY_CODE,)
     suffix = re.search(r"的?(数据|代码|类型)$", selection)
+    # 共享后缀和单独指定范围使用同一组名称。“UI 表和声音表的数据”不能给 UI 多加代码。
+    modules = {alias + ending: key for key, aliases in DAILY_MODULES.items()
+               for alias in aliases for ending in ("", "表", "表格")}
     if suffix:
         names = re.split(r"和|及|、|\+|与|,", selection[:suffix.start()])
-        if all(any(name in aliases for aliases in DAILY_MODULES.values()) for name in names):
+        if all(re.sub(r"^(?:全部|所有|全量)", "", name) in modules for name in names):
             selection = "、".join(name + suffix[1] for name in names)
     steps = []
     for item in re.split(r"(?:然后|接着|并且|并|再|和|及|、|\+|与|,)+", selection):
@@ -2221,8 +2912,7 @@ def daily_intent(prompt):
                 return ()
             scope = "data" if item.endswith("数据") else "code" if item.endswith(("代码", "类型")) else "all"
             target = re.sub(r"的?(?:数据|代码|类型)$", "", re.sub(r"^(?:全部|所有|全量)", "", item))
-            module = next((key for key, names in DAILY_MODULES.items()
-                           if any(target in (name, name + "表", name + "表格") for name in names)), None)
+            module = modules.get(target)
             if not module:
                 return ()
             steps.extend(daily_parts(module, scope))
@@ -2240,11 +2930,17 @@ def daily_export_steps(action, request, data):
     if scope not in ("all", "data", "code") or data.get("scope") != scope:
         return ()
     if action in ("nova.project.table.export", "nova.project.ui.export", "nova.project.sound.export"):
+        if data.get("sourcePath") or data.get("sourcePaths") or data.get("descriptionId") or data.get("projectId"):
+            return ()
         return daily_parts(action.split(".")[2], scope) if set(request) == {"scope"} else ()
     if action == "nova.project.vibration.export" and set(request) == {"area", "scope"}:
+        if data.get("area") != request["area"] or data.get("sourcePaths"):
+            return ()
         return daily_parts("vibrate." + string(request["area"]), scope)
     if action == "nova.project.localization.export" and set(request) == {"target", "scope"}:
         target = request["target"]
+        if data.get("target") != target:
+            return ()
         if target == "languages":
             return (DAILY_LANGUAGES,) if scope == "data" else ()
         if target == "text" and scope == "all":
@@ -2465,11 +3161,76 @@ def daily_job_scope(action, operation, args):
     if not isinstance(request, dict):
         return None
     if action == DAILY_RUN:
-        return {"request": {"source": "daily"} if request.get("source") == "daily" else {}}
+        return {"request": {"source": "daily"} if request.get("source") == "daily" else {},
+                "batch": event_id(request.get("batchName"))}
     # 这里只校验参数形状。完成时仍以真实 Plan 的选区、输出和工作区复核。
     scope = daily_export_steps(action, request, dict(request, supportedLanguagesPath=True))
     if daily_valid(scope):
         return {"request": request}
+
+
+def daily_batch_digest(batch):
+    """同一 Job 还须对应同一份批次快照。指定单表只提取已知选区，不留路径或其他参数。"""
+    if not isinstance(batch, dict) or not isinstance(batch.get("steps"), list):
+        return None
+    steps = [item.get("stepId") for item in batch["steps"] if isinstance(item, dict)]
+    if (not steps or len(steps) != len(batch["steps"]) or not all(isinstance(step, str) and step for step in steps)
+            or not all(isinstance(batch.get(key), str) and batch[key]
+                       for key in ("pipifySettingsGuid", "masterGuid", "activeBuildTarget", "batchName"))
+            or not re.fullmatch("[0-9a-fA-F]{64}", string(batch.get("pipifySettingsHash"), 64))):
+        return None
+    has_workbooks = any(step in (DAILY_EXCEL, DAILY_DATA, DAILY_CODE) or
+                        step.startswith(("export.ui.", "export.sound.")) for step in steps)
+    if has_workbooks and not re.fullmatch("[0-9a-fA-F]{64}", string(batch.get("workbookInputsHash"), 64)):
+        return None
+    units = [item for item in batch["steps"] if item["stepId"] in SAVED_UNITS]
+    selection = daily_plan_selection(units) if units else None
+    if units and not selection:
+        return None
+    return event_id(steps, selection, [batch.get(key) for key in (
+        "pipifySettingsGuid", "pipifySettingsHash", "masterGuid", "masterHash", "activeBuildTarget",
+        "batchName", "source", "savedBatchIndex", "scenePath", "sceneHandle", "workbookInputsHash")])
+
+
+def daily_artifact_digest(action, outputs):
+    """核对导出回执与 Verify 的同一组产物。保留 UI 删除证据，只有删除或空数组不能证明导出。"""
+    if not isinstance(outputs, list) or not outputs:
+        return None
+    identities = []
+    produced = False
+    for output in outputs:
+        if not isinstance(output, dict):
+            return None
+        if action == "nova.project.ui.export":
+            artifact = output
+            if type(output.get("exists")) is not bool:
+                return None
+            exists = output["exists"]
+        else:
+            artifact = output if action == "nova.project.localization.export" else output.get("artifact")
+            if (not isinstance(artifact, dict) or artifact.get("kind") not in ("file", "directory")
+                    or type(artifact.get("fileCount")) is not int or artifact["fileCount"] < 1
+                    or (artifact["kind"] == "file" and artifact["fileCount"] != 1)):
+                return None
+            exists = True
+        path, digest = artifact.get("path"), artifact.get("sha256")
+        if not isinstance(path, str) or not path.strip():
+            return None
+        if exists:
+            if not isinstance(digest, str) or not re.fullmatch("[0-9a-fA-F]{64}", digest):
+                return None
+            produced = True
+        elif digest:
+            return None
+        identities.append((path, exists, digest, artifact.get("kind"), artifact.get("fileCount"),
+                           output.get("kind"), output.get("target"), output.get("sourcePath")))
+    return event_id(identities) if produced else None
+
+
+def daily_export_digest(data):
+    """只保留本次选区和组件身份的摘要，防止同回执串用不同来源或范围。"""
+    return event_id([data.get(field) for field in (
+        "scope", "area", "target", "targets", "componentId", "scenePath", "settingsHash", "sourcePath")])
 
 
 def daily_trace_action(root, db, turn, event, action, operation):
@@ -2496,6 +3257,7 @@ def daily_trace_action(root, db, turn, event, action, operation):
             args = args.get("parameters") or {}
         result = response_dict(reply)
         request = args.get("request")
+        requested_batch = event_id(request.get("batchName")) if action == DAILY_RUN and isinstance(request, dict) else None
         expected = event_id(action, args.get("receipt")) if operation == "verify" else None
         if operation in ("plan", "verify") and result.get("status") in ACTION_JOB_STATES:
             job = action_response_payload(result)
@@ -2503,7 +3265,7 @@ def daily_trace_action(root, db, turn, event, action, operation):
             if (not re.fullmatch("[0-9a-fA-F]{32}", identifier) or identifier != args.get("request_id") or
                     result.get("action_id") != action or result.get("operation") != operation or
                     not string(event.get("tool_use_id")) or event.get("permission_mode") == "plan" or
-                    isinstance(reply, dict) and (reply.get("isError") or reply.get("is_error"))):
+                    isinstance(reply, dict) and (reply.get("success") is False or reply.get("isError") or reply.get("is_error"))):
                 return
             job_key = event_id(action, operation, identifier)
             if args.get(operation + "_mode") == "start" and result.get("status") in ("queued", "running"):
@@ -2524,12 +3286,16 @@ def daily_trace_action(root, db, turn, event, action, operation):
             if not selection:
                 return
             request, expected = selection.get("request"), selection.get("receipt")
-            result = response_dict(job.get("response"))
+            requested_batch = selection.get("batch")
+            nested = job.get("response")
+            if isinstance(nested, dict) and (nested.get("success") is False or nested.get("isError") or nested.get("is_error")):
+                return
+            result = response_dict(nested)
         payload = action_response_payload(result)
         data = payload.get("data")
         token = string(payload.get("recovery_token"), 100)
         if (not string(event.get("tool_use_id")) or event.get("permission_mode") == "plan" or
-                isinstance(reply, dict) and (reply.get("isError") or reply.get("is_error")) or
+                isinstance(reply, dict) and (reply.get("success") is False or reply.get("isError") or reply.get("is_error")) or
                 result.get("action_id") != action or result.get("operation") != operation or
                 not re.fullmatch(r"nova-action-operation-v1:[0-9a-fA-F]{32}", token)):
             if trace and operation == "execute" and trace["order"] and trace["order"][-1]:
@@ -2556,7 +3322,8 @@ def daily_trace_action(root, db, turn, event, action, operation):
                 # 只认 Framework 原生无参导出。Config 仅允许已由当前坐标生成的内置日常组合。
                 items = data.get("steps")
                 if (not isinstance(items, list) or not all(isinstance(item, dict) for item in items)
-                        or data.get("pipifySettingsGuid") != binding[0]):
+                        or data.get("pipifySettingsGuid") != binding[0] or data.get("masterGuid") != binding[1]
+                        or data.get("source") != request.get("source") or requested_batch != event_id(data.get("batchName"))):
                     return
                 steps = tuple(item.get("stepId") for item in items)
                 saved = daily_saved_reference(data, binding, steps)
@@ -2568,7 +3335,11 @@ def daily_trace_action(root, db, turn, event, action, operation):
                 trace = {"binding": binding, "plans": {}, "order": []}
             if trace["binding"] != binding or receipt in trace["plans"]:
                 return
-            trace["plans"][receipt] = {"plan": event_id(payload["plan_id"]), "steps": steps}
+            scope = daily_export_digest(data) if is_export else daily_batch_digest(data)
+            if not scope:
+                return
+            trace["plans"][receipt] = {"plan": event_id(payload["plan_id"]), "steps": steps,
+                                       "scope": scope}
             if saved:
                 trace["plans"][receipt]["saved"] = saved
         elif trace and operation == "execute":
@@ -2579,14 +3350,27 @@ def daily_trace_action(root, db, turn, event, action, operation):
             elif receipt not in trace["order"]:
                 trace["order"].append(receipt)
                 record["executed"] = status in ("success", "partial") and isinstance(data, dict)
-                if action == DAILY_RUN:
-                    record["job"] = event_id(data.get("jobId")) if record["executed"] and data.get("jobId") else None
+                if record["executed"] and action == DAILY_RUN:
+                    if (record.get("scope") and record["scope"] == daily_batch_digest(data.get("batch"))
+                            and isinstance(data.get("jobId"), str) and data["jobId"].strip()):
+                        record["job"] = event_id(data["jobId"])
+                elif record["executed"] and record.get("scope") == daily_export_digest(data):
+                    field = "artifacts" if action == "nova.project.localization.export" else "outputs"
+                    record["outputs"] = daily_artifact_digest(action, data.get(field))
         elif trace and operation == "verify" and receipt in trace["order"] and receipt == expected:
             record = trace["plans"][receipt]
-            if action == DAILY_RUN and (not isinstance(data, dict) or data.get("state") != "Succeeded"
-                                        or record.get("job") != event_id(data.get("jobId"))):
-                return
-            record["verified"] = bool(record.get("executed") and status == "success")
+            # 旧适配器允许省略 evidence_kinds，缺少实际产物或批次证据时仍不采纳。
+            kinds = payload.get("evidence_kinds")
+            expected_kind = "static" if action == DAILY_RUN else "artifact"
+            valid = (record.get("executed") and status == "success"
+                     and (kinds is None or isinstance(kinds, list) and expected_kind in kinds))
+            if action == DAILY_RUN:
+                valid = (valid and isinstance(data, dict) and data.get("state") == "Succeeded"
+                         and record.get("job") == event_id(data.get("jobId"))
+                         and record.get("scope") == daily_batch_digest(data.get("batch")))
+            else:
+                valid = valid and record.get("outputs") and record["outputs"] == daily_artifact_digest(action, data)
+            record["verified"] = bool(valid)
         else:
             return
     if len(trace["plans"]) <= 48 and len(trace["order"]) <= 96:
@@ -2969,6 +3753,27 @@ def nova_cli_operation(root, db, event, command):
     return module, f"{path.stem}.{command_name}"
 
 
+def unity_cli_help(command):
+    """只认当前 Unity 子命令的帮助选项，排除透传参数和后续命令。"""
+    if "-h" not in command:
+        return False
+    # 从行首分词，避免路径正则跨过管道匹配到后面的 unity.exe。
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|\r\n")
+    lexer.whitespace = " \t"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        for word in lexer:
+            if word == "--" or word.startswith("#") or re.fullmatch(r"[;&|\r\n]+", word):
+                break
+            if word in ("--help", "-h"):
+                return True
+    except ValueError:
+        # 引号不完整时不能据此免除执行回执。
+        return False
+    return False
+
+
 def observed_cli_usage(root, db, event, command, framework, identifier):
     """记录 CLI 执行结果并识别计划、检查和验证阶段。"""
     tool_id = string(event.get("tool_use_id"), 160)
@@ -2976,7 +3781,8 @@ def observed_cli_usage(root, db, event, command, framework, identifier):
     match = UNITY_COMMAND.match(command)
     if match:
         group, name = (item.lower() for item in match.groups())
-        if (group, name) in (("editor", "status"), ("script", "recompile_status"), ("test", "list"), ("test", "status")):
+        if (group, name) in (("editor", "status"), ("script", "recompile_status"),
+                             ("test", "list"), ("test", "status")) or unity_cli_help(command):
             phase = "check"
         module, operation, entry = "unity-cli", identity(f"unity.{group}.{name}"), "unity-cli"
         if not operation:
@@ -3222,6 +4028,7 @@ def observed_reference(root, db, event, paths):
     return result
 
 
+# nova-hooks: PostToolUse UserPromptSubmit
 def skill_tree_matches(directory, expected):
     """独立部署的钩子按同步器既有相对路径、内容和分隔符算法复核这一项受管 Skill。"""
     if not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
@@ -3256,6 +4063,7 @@ def managed_skill_copy(root, framework, source, projection):
             and skill_tree_matches(projection, entry.get("targetHash")))
 
 
+# nova-hooks: PostToolUse
 def studio_output(event, limit):
     """统一正文型、结构化及带退出码的终态回显。失败或还在运行的命令没有查阅证据。"""
     reply = event.get("tool_response")
@@ -3959,20 +4767,48 @@ def hook_label(labels, key, fallback):
     return value if isinstance(value, str) and re.fullmatch(r"[一-鿿]{1,16}(?:、[一-鿿]{1,8})?", value) else fallback
 
 
-def studio_lookup_options(package):
-    """只提示当前包内查询脚本已提供的可选参数，兼容升级途中的旧工具。"""
-    tool = (package / "Agents" / STUDIO_INTENTS).parents[1] / "scripts/find-studio.py"
+STUDIO_DIRECTIONS = ("prototype", "design-balance", "art-audio-content", "playtest-ux", "qa-testing",
+                     "architecture-review", "sprint-planning", "onboarding-handoff", "release-live-ops")
+
+
+def studio_direction_menu(labels, *, show_keys, visible=None):
+    """提交提示和手册共用短说明。可传给 --menu 的短名只取已知方向。"""
+    directions = [(key, hook_label(labels["groups"], key, "")) for key in STUDIO_DIRECTIONS
+                  if visible is None or GAME_PREFIX + key in visible]
+    if show_keys:
+        return "，".join((label + " " + key).strip() for key, label in directions)
+    return "，".join(label for _, label in directions if label)
+
+
+# nova-hooks: cli
+def studio_search_directions(agents, query):
+    """整句查不到时只提示如何缩小速查范围，原件名、拒绝和直接操作不展开。"""
+    if (not 8 <= len(query) <= 420 or re.fullmatch(r"[$/]?[a-z0-9_.-]+", query)
+            or simple_business_prompt(query) or STUDIO_USAGE_QUESTION.search(query)):
+        return ""
+    source = agents / STUDIO_INTENTS
+    if (source.resolve() != source or set(read_json(source, STUDIO_INTENT_BYTES)) != set(STUDIO_DIRECTIONS)
+            or not any(_studio_clauses(query, agents))):
+        return ""
+    return studio_direction_menu(hook_labels(agents.parent), show_keys=True)
+
+
+# nova-hooks: UserPromptSubmit
+def studio_lookup_options(package, *, review=False):
+    """只提示当前包内相应脚本已提供的参数，兼容升级途中的旧工具。"""
+    tool = (package / "Agents/Tools/nova_hook_review.py" if review else
+            (package / "Agents" / STUDIO_INTENTS).parents[1] / "scripts/find-studio.py")
     try:
         if tool.resolve() == tool and tool.is_file() and tool.stat().st_size <= 96 << 10:
             source = tool.read_bytes()
-            return {flag for flag in ("--local-only", "--with-basics")
+            return {flag for flag in ("--local-only", "--with-basics", "--menu")
                     if f'parser.add_argument("{flag}",'.encode() in source}
     except (OSError, RuntimeError):
         pass
     return set()
 
 
-def _studio_comparison(agents, clauses):
+def _studio_comparison(agents, clauses, focus=()):
     """只缩小用途速查范围，不产生候选。目标跨组或包内缺任一方法时仍用完整菜单。"""
     text = " ".join(clauses)
     if (not 12 <= len(text) <= 420 or STUDIO_USAGE_QUESTION.search(text)
@@ -3994,6 +4830,13 @@ def _studio_comparison(agents, clauses):
             and re.search(r"引用|加载|占用|闲置|预算|额度|超[出标了过]|面数|三角面|实际触发|真能|能从|"
                           r"做齐|几[段关篇套项]|做到哪|能玩|进场|玩到|能解锁|能拿到", text)):
         topics.append(("art-audio-content", ("content-audit", "asset-audit")))
+    # 所问结果和唯一候选一致时，首次速查仅加载该方向，仍保留全部方向的说明与完整速查入口。
+    # 只命中背景、跨方向或另有独立要求时不缩小范围。命令参数只用已知方向。
+    if not topics and focus:
+        skill, name = focus
+        group = skill.removeprefix(GAME_PREFIX)
+        if group in {"sprint-planning", "design-balance", "qa-testing", "art-audio-content"}:
+            topics.append((group, (name,)))
     if len(topics) != 1:
         return "", ()
     group, pair = topics[0]
@@ -4013,15 +4856,24 @@ def _studio_comparison(agents, clauses):
     return group, pair
 
 
-def studio_guidance(package, methods, targets, identifier, *, prompt, local_only=False):
+def studio_guidance(package, methods, targets, identifier, *, prompt, local_only=False, studio_context=None):
     """候选和所属入口一起展示。没有可关联的轮次也能只读查询，不能伪造轮次。"""
+    visible = studio_context.get("visible") if studio_context else None
+    if studio_context and package != studio_context["package"]:
+        return " 工程的包绑定发生变化，请重新检查当前入口。"
+    if studio_context and studio_context["blocked"] and not targets:
+        if studio_context.get("selection"):
+            return " 请在 PlugPals 核对本项目已启用的职责和当前会话入口。停用项不执行，不沿用旧手册或日常批次。"
+        if studio_context.get("engineering_blocked"):
+            return " 当前工程入口未通过校验。请先核对本工程的技能同步状态，保留原有文件和登记，不沿用旧会话的命令。"
+        return " 当前制作入口未通过项目校验。请先核对本工程的技能同步状态，不沿用旧会话的选用命令。"
     # 展示最多三个候选，执行目标仍按原始要求逐项记录。明确工程入口优先于候选方法。
     targets = list(dict.fromkeys(sorted(targets, key=lambda name: name.startswith(GAME_PREFIX))))[:3]
     methods = [(skill, method) for skill, method in methods if not targets or skill in targets][:3]
     if not targets and not methods and simple_business_prompt(prompt):
         return ""
     # 没有匹配的追问仍可按对话选择。只有被排除的内容时，不再反向邀请启动制作流程。
-    eligible = (package and (package / "Agents" / STUDIO_INTENTS).is_file()
+    eligible = ((visible is None or visible) and package and (package / "Agents" / STUDIO_INTENTS).is_file()
                 and (methods or not targets or any(
                     t.startswith(GAME_PREFIX) or t == "nova-project-development" for t in targets)))
     clauses = list(_studio_clauses(prompt, package / "Agents")) if eligible else []
@@ -4030,19 +4882,14 @@ def studio_guidance(package, methods, targets, identifier, *, prompt, local_only
     guidance = ""
     if consider:
         # 先给交付方向，再给候选。只有一个候选也可能只命中了背景。分组不参与推荐或执行归因。
-        groups = ("prototype", "design-balance", "art-audio-content", "playtest-ux", "qa-testing",
-                  "architecture-review", "sprint-planning", "onboarding-handoff", "release-live-ops")
-        directions = [(key, hook_label(labels["groups"], key, "")) for key in groups]
-        intro = "看本轮及未撤回的目标。仅查旧值、照做、翻译、纯算术、举例、已完成、拒绝或非游戏事项跳过制作。建议不授权执行。"
+        intro = ("看本轮及未撤回的目标。只查现有条目或旧值、照做、翻译、算合计或余额、举例、已完成、拒绝或非游戏事项跳过制作。"
+                 "反推玩家达标时间或可玩次数要核对游戏规则。建议不授权执行。")
         options = studio_lookup_options(package)
-        if methods or (identifier and "--with-basics" in options):
-            # 仅展示短用途，避免所有单项请求都带九个路径，也不从用户文字中提取新的分组。
-            menu = "，".join(label for _, label in directions if label)
-        else:
-            menu = "，".join((label + " " + key).strip() for key, label in directions)
+        menu = studio_direction_menu(labels, show_keys=not methods, visible=visible)
         if menu:
             guidance += " " + hook_label(labels, "guide", "分组") + "（" + menu + "）。"
-    # 仅在当前手册中能核实一个自然入口时填入方法名，不替助手选用，也不从请求中拼接命令。
+    # 分句、排除照做操作后可能只剩背景。仅原本就是一个短句时可直接采用唯一候选。
+    single = len(clauses) == 1 and not re.search(r"[,，。；;!?！？\n]", prompt.strip().rstrip("。！？!?"))
     example = "<正式原名>"
     if targets:
         if methods and all(t.startswith(GAME_PREFIX) for t in targets):
@@ -4059,7 +4906,17 @@ def studio_guidance(package, methods, targets, identifier, *, prompt, local_only
     compare = consider and all(skill.startswith(GAME_PREFIX) and method not in STUDIO_MANUAL
                                for skill, method in methods) and all(
                                    name.startswith(GAME_PREFIX) or name == "nova-project-development" for name in targets)
-    scope, pair = _studio_comparison(package / "Agents", clauses) if compare else ("", ())
+    focus = ()
+    if compare and len(methods) == 1 and _studio_requested_result(clauses) == methods[0][1]:
+        focus = methods[0]
+    scope, pair = _studio_comparison(package / "Agents", clauses, focus) if compare else ("", ())
+    if scope and visible is not None and GAME_PREFIX + scope not in visible:
+        scope, pair = "", ()
+    # 分句会移除部分连接词。材料可作对照，但不能用其中一项限定整轮的查阅范围。
+    uncertain_scope = ((len(clauses) > 1 and not methods) or _studio_parallel_goals(prompt)
+                       or scope == "sprint-planning" and _studio_sample_result(clauses) == "vertical-slice")
+    if uncertain_scope:
+        scope = ""
     if methods or pair:
         guide = (package / "Agents" / STUDIO_INTENTS).with_name("studio-workflows.md") if package else None
         names = [method for _, method in methods]
@@ -4073,8 +4930,12 @@ def studio_guidance(package, methods, targets, identifier, *, prompt, local_only
         purposes = []
         for skill, method in methods:
             purpose = safe.get(method, skill.removeprefix(GAME_PREFIX))
+            # 多段材料可能仅靠背景凑出唯一候选，预填前再核对请求目标或正式点名。
             if (method in safe and len(methods) == 1 and list(targets) == [skill] and method not in STUDIO_MANUAL
-                    and not others and re.fullmatch(r"[a-z][a-z0-9-]{0,60}", method)):
+                    and not others and re.fullmatch(r"[a-z][a-z0-9-]{0,60}", method)
+                    and (not uncertain_scope and (single or focus) or any(
+                        re.fullmatch(r"(?:请)?(?:用|选用|使用|执行|调用)?\s*[$/]?" + re.escape(method), c)
+                        for c in clauses))):
                 example = method
             purposes.append(f"{method}（{purpose}）")
         if purposes:
@@ -4082,26 +4943,45 @@ def studio_guidance(package, methods, targets, identifier, *, prompt, local_only
         if others:
             guidance += " 用途对照（未选用）" + "、".join(others) + "。"
         # 其他组的候选也可能正确。跨组时保留完整查询，不让补充说明盖过原任务。
-        if any(skill != GAME_PREFIX + scope for skill, _ in methods):
+        if (any(skill != GAME_PREFIX + scope for skill, _ in methods)
+                or any(skill != GAME_PREFIX + scope for skill in targets)):
             scope = ""
     if consider:
-        guidance += " 按交付目标选。用途不符或拿不准时用 --menu 查全部用途。"
+        guidance += " 先判断用户需要哪个结果。候选只匹配背景时舍弃，缺少候选时也按用途选。拿不准时用 --menu 查全部用途。"
         if not pair and not methods:
             guidance += " 注意区分估工期与排先后、查测试波动与核验证据、盘点可玩内容与检查资源占用。"
         if any(method == "balance-check" for _, method in methods):
-            guidance += " 按游戏目标反推或比较参数时，用 balance-check 核对临界值和相邻取值。"
-        script = "Agents/Skills/nova-project-development/scripts/find-studio.py"
+            guidance += " 按游戏目标反推达标时间、次数或参数时，用 balance-check 核对临界值和相邻取值。"
         if package.parent.name == "PackageCache" and re.fullmatch(re.escape(FRAMEWORK) + r"@[\w.-]+", package.name):
-            script = f"Library/PackageCache/{package.name}/{script}"
+            package_root = f"Library/PackageCache/{package.name}"
         else:
-            script = "<FrameworkRoot>/" + script
+            package_root = "<FrameworkRoot>"
+        script = package_root + "/Agents/Skills/nova-project-development/scripts/find-studio.py"
         python = "py -3" if os.name == "nt" else "python3"
         if "--with-basics" in options:
             group = " " + scope if scope else ""
+            menu_args = f" --menu{group} --with-basics"
+            # 避免先读业务或选用方法，之后才从速查里发现任务尚未通过检查。提示不代表已授权。
+            check = package / "Agents/Tools/nova_hook_review.py"
+            combined = {"--menu", "--with-basics"} <= studio_lookup_options(package, review=True)
+            if check.is_file() and check.resolve() == check:
+                choice = ("需要判断且尚未读全用途时运行整条。普通操作或已读未变时只运行到任务检查，去掉速查参数。\n"
+                          if combined else "")
+                intro = ("消费项目开始或恢复任务先在工程根核对五项授权。检查未通过就暂停，不能先读业务或选用方法。\n"
+                         f'{choice}{python} -B "{package_root}/Agents/Tools/nova_hook_review.py" --project . --task-start'
+                         f'{menu_args if combined else ""}\n'
+                         "退出码为 0、首行状态和五项均为 ready、脚本为 current 才继续。" + intro)
+            else:
+                intro = "消费项目仍须单独核对钩子授权，未就绪暂停任务。" + intro
             # 先给一次能读全的命令。候选放在后面，不把背景词造成的命中当作已选方法。
-            intro += ("\n需专业判断时在项目根一次读齐共同入口、最小原则和用途。已读未变就复用。\n"
-                      f'{python} -B "{script}" --menu{group} --with-basics\n'
-                      "消费项目仍须单独核对钩子授权，未就绪暂停任务。")
+            if combined:
+                intro += "\n检查通过后按返回的共同入口、最小原则和用途判断。缺失时单独查原文。"
+            else:
+                intro += "\n要判断可行性、取舍、缺口或具体做法时，在项目根先读共同入口、最小原则和用途。已读未变就复用。"
+            if not scope and not methods:
+                intro += "按交付目标自行在 --menu 后加下方一个或多个分组短名，方向不清就原样运行。"
+            if not combined:
+                intro += f'\n{python} -B "{script}"{menu_args}\n'
             if scope:
                 guidance += " 换方向时仅用 --menu。"
         guidance = intro + guidance
@@ -4117,11 +4997,17 @@ def studio_guidance(package, methods, targets, identifier, *, prompt, local_only
     return guidance
 
 
-def _submission_context(guidance):
+def _submission_context(guidance, studio_context=None):
     """速查已含共同入口时避免再请求单独摘读。老包和直接工程操作保留原来的文档入口。"""
     intro = ("当前 Unity 工程已接入 Nova。先读当前 Framework 包的 Docs/START_HERE.md 中「日常研发的共同入口」一节，"
              "遵循审查要求和最小原则，再按目标选操作。")
-    if " --with-basics\n" in guidance:
+    if studio_context and studio_context.get("selection"):
+        python = "py -3" if os.name == "nt" else "python3"
+        intro += (" 在任务所在目录先核对五项授权，未通过则暂停任务。需要制作查阅时可在同一次检查追加 --menu --with-basics。\n"
+                  f'{python} -B "<FrameworkRoot>/Agents/Tools/nova_hook_review.py" --project "<工程根>" --task-start\n'
+                  "只用本次 skillDiscovery.enabled 与当前会话均启用、位置一致的项目入口，按需重读对应 SKILL.md。"
+                  "职责关闭或个人停用时不使用。未核实或不一致时暂停该项，刷新当前宿主的工程根和任务目录后复核。")
+    elif " --with-basics\n" in guidance:
         intro = ("当前工程已接入 Nova。遵循当前包 Docs/START_HERE.md「日常研发的共同入口」及最小原则。"
                  "下方速查读全就无需另读。跳过速查或缺失时读原文。")
     return intro + ("\n" + guidance.strip() if guidance else "") + "\n" + FINDING_TASK_CONTEXT
@@ -4165,10 +5051,11 @@ def handle_hook(root, db, event, response=None):
         if name == "UserPromptSubmit" and response is not None:
             _, package = resolved_framework(root, db)
             methods = []
-            current, _ = expected_routes(prompt, root, db, methods=methods)
-            guide = studio_guidance(package, methods, current, None, prompt=prompt)
+            studio_context = {}
+            current, _ = expected_routes(prompt, root, db, methods=methods, studio_context=studio_context)
+            guide = studio_guidance(package, methods, current, None, prompt=prompt, studio_context=studio_context)
             response["hookSpecificOutput"]["additionalContext"] = (
-                _submission_context(guide) + " 宿主未提供轮次标识，本轮无法逐项核实收尾。")
+                _submission_context(guide, studio_context) + " 宿主未提供轮次标识，本轮无法逐项核实收尾。")
 # nova-hooks: UserPromptSubmit PostToolUse Stop Interrupt
         return record_identity_gap(root, db, stamp)
     routes, actions, methods = (), (), []
@@ -4180,9 +5067,11 @@ def handle_hook(root, db, event, response=None):
     needs_hint = name == "UserPromptSubmit" and response is not None
     if first_submit or needs_hint:
         suggestions = set()
+        studio_context = {}
         current, requested, reason = expected_routes(prompt, root, db, include_unmatched_reason=True, methods=methods,
-                                                     suggestions=suggestions)
-        daily = "" if event.get("permission_mode") == "plan" else daily_match(root, framework, prompt)
+                                                     suggestions=suggestions, studio_context=studio_context)
+        allow_batch = event.get("permission_mode") != "plan" and studio_context.get("pipeline", False)
+        daily = daily_match(root, framework, prompt) if allow_batch else ""
         if daily:
             # 只有完整匹配的纯导出句才能走批次。避免把同一工作重复要求为多次单模块执行。
             current, requested, reason = [DAILY_SKILL], [(DAILY_SKILL, DAILY_RUN)], None
@@ -4200,11 +5089,12 @@ def handle_hook(root, db, event, response=None):
         version_now, package = resolved_framework(root, db)
         # 已收尾或中途换包的旧轮次仍能看当前手册，不再提示用旧编号选用。
         link = identifier if version_now == framework and turn["status"] in ACTIVE_TURN_STATUSES else None
-        guide = studio_guidance(package, methods, current, link, prompt=prompt, local_only=not studio_enabled(db))
-        context["additionalContext"] = _submission_context(guide)
+        guide = studio_guidance(package, methods, current, link, prompt=prompt, local_only=not studio_enabled(db),
+                                studio_context=studio_context)
+        context["additionalContext"] = _submission_context(guide, studio_context)
         if link:
             context["additionalContext"] += daily
-            if not daily and event.get("permission_mode") != "plan":
+            if not daily and allow_batch:
                 context["additionalContext"] += daily_saved_hint(root, db, framework, prompt)
         context["additionalContext"] += f" 本轮编号 {identifier}，调用 finding 时填入 turn 字段，供收尾核对。"
     if first_submit:

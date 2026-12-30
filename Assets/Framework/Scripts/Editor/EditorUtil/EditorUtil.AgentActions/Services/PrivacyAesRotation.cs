@@ -468,7 +468,7 @@ namespace NovaFramework.Editor
             object source = new { Namespace = EditorUtil.Config.DimensionalResolver.ResolveNamespace(master, coordinate.Platform, coordinate.Channel, coordinate.Mode),
                 AppConfigs = row.AppConfigsByMode.Single(item => item.Mode == coordinate.Mode).Config,
                 PrivacyConfigs = row.PrivacyConfigsByMode.Single(item => item.Mode == coordinate.Mode).Config,
-                SDK = row.GetSDKConfigs(coordinate.Mode).Where(value => value != null && master.EnabledSDKs.Contains(value.GetType().FullName)).Select(TypedPrivacyValue).ToArray(),
+                SDK = row.GetSDKConfigs(coordinate.Mode).Where(value => value != null && master.IsSDKEnabled(value.GetType().FullName, coordinate.Mode)).Select(TypedPrivacyValue).ToArray(),
                 Kit = row.GetKitConfigs(coordinate.Mode).Where(value => value != null && master.EnabledKits.Contains(value.GetType().FullName)).Select(TypedPrivacyValue).ToArray(),
                 hybrid.GameEntranceProcedureName, Aot = hybrid.AotMetadataDlls.Select(value => value.AssetLocation).ToArray(),
                 Startup = hybrid.StartupGameDlls.Select(value => value.AssetLocation).ToArray(), Custom = master.Custom };

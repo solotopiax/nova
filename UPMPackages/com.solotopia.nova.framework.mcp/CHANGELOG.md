@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-30
+
+### Added
+
+- 支持通过 AI 预览线上运营物料和确认导入。编辑器使用已绑定的项目读取令牌，返回脱敏差异，确认后按同一份预览保存并复核。
+
+- 新增只读操作 nova.project.studio.read-guide，支持按已启用的制作职责查目录和工作流。需要与包含相同操作清单的 Framework 配套更新。
+
+### Changed
+
+- 通过 NovaSpark 安装时，Unity 包管理器会从 OpenUPM 自动安装 Coplay Unity MCP `10.4.1`（原为 `10.3.0`）。无需单独添加 Git 依赖。
+
 ## [0.1.11] - 2026-11-30
 
 ### Changed

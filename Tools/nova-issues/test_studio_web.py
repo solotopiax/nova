@@ -392,6 +392,45 @@ for (const [enter, leave] of [["pointerover","pointerout"],["focusin","focusout"
 process.stdout.write("ok");
 """)
 
+    def test_recent_issues_below_list_have_independent_scope_and_detail_receipts(self):
+        """最近历史不受待处理、仅未读和分页限制，切换项目后忽略迟到的旧数据。"""
+        self.run_script(r"""
+(async () => {
+  data = {projects:[{id:"a",name:"项目甲"}], activity:{latest:7}};
+  unreadOnly.add("issues");
+  filters.search = " 阶段 ";
+  const requests = [];
+  request = path => new Promise(resolve => requests.push({path, resolve}));
+  const [main, recent] = issuesPage();
+  const flush = () => new Promise(resolve => setTimeout(resolve, 5));
+  paintLists();
+  await flush();
+  assert(main.querySelector(".pagination"));
+  assert.match(recent.textContent, /最近历史/);
+  assert.equal(requests.length, 1);
+  const project = main.querySelector(".issue-filter-fields").querySelector("select");
+  project.value = "a";
+  project.change();
+  await flush();
+  const url = new URL(requests[1].path, "http://localhost");
+  assert.equal(url.pathname, "/api/maintainer/issues/recent");
+  assert.deepEqual(Object.fromEntries(url.searchParams), {q:"阶段",project:"a"});
+  unreadRows.issues = new Map([["9",[6,8]]]);
+  requests[1].resolve({issues:[{id:9, title:"启动阶段", status:"closed", recurred:true,
+    note:"处理说明", actor:"taoye", handled_at:3600}]});
+  requests[0].resolve({issues:[]});
+  await flush();
+  assert.match(recent.textContent, /#9.*启动阶段.*处理说明.*已处理.*处理后有新发生.*taoye.*09:00/);
+  assert.equal(recent.querySelectorAll("input").length, 0);
+  let opened;
+  openIssue = (id, ids) => opened = [id, ids];
+  recent.querySelector("button").click();
+  assert.deepEqual(opened, [9,[6]]);
+  assert.match(recentIssueRows([]).textContent, /暂无符合条件的已处理问题/);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
     def test_issue_project_progress_and_workspace_evidence(self):
         """跟进提示不改变两个处理选项，项目跳转前保护草稿，重复项目名仍能区分。"""
         self.run_script(r"""
@@ -569,6 +608,65 @@ process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
 
+    def test_project_activity_groups_devices_within_member_and_keeps_workspace_actions(self):
+        """共用设备、同名成员、缺标识和设备变更不串组，刷新后保留展开和工作区改绑入口。"""
+        self.run_script(r"""
+(async () => {
+  const id = "abcde123" + "f".repeat(24);
+  const row = {member_id:1, reporter:"original", alias:"小明", classification:"local", member_team:"团队甲",
+    device_id:id, os:"windows", development_calls:2, play_calls:1000, last_used:100, last_seen:150};
+  const workspaces = [
+    {...row, workspace:"one"}, {...row, workspace:"two", development_calls:3, last_used:120},
+    {...row, workspace:"third", device_id:"76543210" + "1".repeat(24), os:"macos", last_seen:180},
+    {...row, workspace:"old", device_id:null}, {...row, workspace:"moved", device_conflict:1, device_id:null},
+    {...row, workspace:"shared", member_id:2, reporter:"other"},
+    {...row, workspace:"external", member_id:3, reporter:"cross", classification:"cross-group"},
+    {workspace:"pending", classification:"unclaimed"}, {workspace:"unknown", classification:"unclaimed"},
+    {workspace:"legacy1", reporter:"Alice", classification:"local"},
+    {workspace:"legacy2", reporter:"Alice", classification:"local"},
+  ];
+  request = async path => {
+    assert.equal(path, "/project/activity");
+    return {workspaces, alerts:[]};
+  };
+  const activity = projectActivityPanel("/project");
+  await new Promise(resolve => setImmediate(resolve));
+  const groups = () => activity.querySelector(".workspace-groups").children;
+  const [member, shared, pending, legacy] = groups();
+  assert.equal(groups().length, 4);
+  assert(activity.querySelectorAll("details").every(n => n.open === false));
+  assert.doesNotMatch(activity.textContent, /original|undefined|NaN|abcde123f/);
+  assert(![...activity.walk()].some(n => n.dataset.liveKey?.includes(id)));
+  assert.match(member.firstChild.textContent, /小明.*同组.*团队甲.*5 个工作区.*已识别 2 台设备.*设备未知.*设备标识有变更.*开发 11.*Play 5,000/);
+  assert.deepEqual(member.firstChild.querySelectorAll("time").map(t => t.dateTime),
+    ["1970-01-01T00:02:00.000Z", "1970-01-01T00:03:00.000Z"]);
+  const devices = member.querySelectorAll("details").slice(1);
+  assert.equal(devices.length, 4);
+  assert.match(devices[0].firstChild.textContent, /设备 abcde123.*Windows.*2 个工作区.*开发 5.*Play 2,000/);
+  assert.match(devices[1].firstChild.textContent, /设备 76543210.*macOS/);
+  assert.match(devices[2].textContent, /设备未知.*old/);
+  assert.match(devices[3].textContent, /设备标识有变更.*moved/);
+  assert.doesNotMatch(member.textContent, /shared|external/);
+  assert.match(shared.textContent, /小明.*1 个工作区.*设备 abcde123.*shared/);
+  assert.match(pending.firstChild.textContent, /待认领工作区.*2 个工作区 · 设备未知/);
+  assert.doesNotMatch(pending.firstChild.textContent, /台设备/);
+  assert.match(legacy.firstChild.textContent, /Alice.*2 个工作区.*设备未知/);
+  assert.match(activity.textContent, /跨组访问.*external/);
+  let clicked;
+  openWorkspaceEditor = (...args) => { clicked = args; };
+  devices[0].querySelectorAll("button").find(n => n["aria-label"] === "修改工作区绑定 · two").click();
+  assert.deepEqual(clicked, ["two", "reporter"]);
+  member.open = devices[0].open = true;
+  workspaces.reverse();
+  await activity.refreshActivity();
+  const opened = activity.querySelectorAll("details").filter(n => n.open);
+  assert.equal(opened.length, 2);
+  assert.match(opened[0].firstChild.textContent, /小明.*5 个工作区/);
+  assert.match(opened[1].firstChild.textContent, /设备 abcde123.*2 个工作区/);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
     def test_project_workspace_quick_edit_keeps_project_and_refreshes_activity(self):
         """同名工作区须按目标项目查找，保存别名后原位刷新。"""
         self.run_script(r"""
@@ -734,7 +832,7 @@ process.stdout.write("ok");
   assert.match(hearts[1]["aria-label"], /心跳正常\n.*刚刚/);
   assert.match(hearts[2]["aria-label"], /从未收到心跳/);
   assert.equal(hearts[3]["aria-label"], "心跳待巡检");
-  assert(tiles.every(tile => !tile.querySelector("progress") && tile.textContent.includes("暂无数据")));
+  assert(tiles.every(tile => !tile.querySelector("progress") && tile.textContent.includes("暂无设备数据")));
   assert.doesNotMatch(tiles[1].textContent, /刚刚/);
   for (const [status, tone] of [["normal","normal"], ["warning","abnormal"], ["channel-failure","abnormal"]]) {
     const heart = projectHeartbeat({...cards[0], heartbeat_status:status});
@@ -1207,14 +1305,15 @@ process.stdout.write("ok");
 """)
 
     def test_workspace_versions_on_card_and_project_row(self):
-        """两处共用版本、明细入口和北京时间，列表的上报人和快照时间仍只读快照。"""
+        """三个工作区分属两台设备，卡片按设备显示，明细仍可核对每个工作区。"""
         self.run_script(r"""
 const project = {id:"p", name:"测试项目"};
 const workspaces = [
-  {workspace:"9deb87e0abc", framework:"0.7.35", source:"heartbeat", observed_at:3600},
-  {workspace:"ab42e0d5abc", framework:"0.7.23", source:"snapshot", observed_at:60},
+  {workspace:"newerbeat01", device_group:1, framework:"0.7.23", source:"heartbeat", observed_at:3601},
+  {workspace:"9deb87e0abc", device_group:1, framework:"0.7.35", source:"heartbeat", observed_at:3600},
+  {workspace:"ab42e0d5abc", device_group:2, framework:"0.7.23", source:"snapshot", observed_at:60},
 ];
-const info = {...workspaces[0], workspaces};
+const info = {...workspaces[1], workspaces, coverage:{unit:"device", current:1, total:2}};
 data = {projects:[project], workspaces:[], activity:{latest:10}, project_frameworks:{p:info},
         snapshot_states:[{project_id:"p", observed_at:60, editor_framework:"0.7.23", git_user_name:"甲"}]};
 const [row] = projectReports();
@@ -1225,24 +1324,35 @@ const renderBoard = () => overviewPanel({overview:{cards:[card], summary, genera
 const board = renderBoard();
 const bar = board.querySelector("progress");
 assert.deepEqual([bar.value, bar.max, bar["aria-label"]], [1, 2, "版本覆盖率"]);
-assert.match(board.querySelector(".project-coverage").textContent, /1\/2 50%/);
+assert.match(bar["aria-valuetext"], /2 台可识别设备中有 1 台/);
+assert.match(board.querySelector(".project-coverage").textContent, /1\/2 台 50%/);
 for (const view of [board, projectRows([row])]) {
   const version = view.querySelector(".project-framework");
   assert.match(version.textContent, /0\.7\.35.*存在其他版本/);
+  assert.match(version.firstChild.title, /最高版本.*心跳.*09:00:00/);
   assert.doesNotMatch(version.textContent, /已是最新/);
   version.querySelector("button").click();
   assert.match(byId("detail-title").textContent, /测试项目.*工作区版本/);
   const detail = byId("detail-body").textContent;
-  assert.match(detail, /0\.7\.35（1 个工作区）、0\.7\.23（1 个工作区）/);
-  assert.match(detail, /9deb87e0.*0\.7\.35.*心跳.*09:00:00/);
-  assert.match(detail, /ab42e0d5.*0\.7\.23.*项目快照.*08:01:00/);
+  assert.match(detail, /0\.7\.23（2 个工作区）、0\.7\.35（1 个工作区）/);
+  assert.match(detail, /9deb87e0.*设备 1.*0\.7\.35.*心跳.*09:00:00/);
+  assert.match(detail, /ab42e0d5.*设备 2.*0\.7\.23.*项目快照.*08:01:00/);
 }
-info.workspaces[1].framework = "0.7.35";
+workspaces[0].device_group = 0;
+workspaces[1].device_group = null;
+info.coverage = {unit:"device", current:0, total:1, unknown_workspaces:1, conflicting_workspaces:1};
+assert.match(renderBoard().textContent, /0\/1 台 0%.*设备未知.*设备标识有变更.*未计入/);
+assert.match(workspaceVersionDetails("p").at(-1).textContent, /设备标识有变更.*设备未知/);
+for (const item of info.workspaces) item.framework = "0.7.35";
 assert.doesNotMatch(projectRows([row]).textContent, /存在其他版本/);
 assert.match(projectFramework(card, "已是最新").textContent, /已是最新/);
-assert.match(renderBoard().textContent, /2\/2 100%/);
-card.framework = "0.7.23";
-assert.match(renderBoard().textContent, /0\/2 0%/);
+info.coverage.current = 1;
+assert.match(renderBoard().textContent, /1\/1 台 100%/);
+for (const coverage of [undefined, {current:3,total:3}, {unit:"device",current:0,total:0}]) {
+  info.coverage = coverage;
+  assert(!renderBoard().querySelector("progress"));
+  assert.match(renderBoard().textContent, /暂无设备数据/);
+}
 card.framework = "unknown";
 assert(!renderBoard().querySelector("progress"));
 data.project_frameworks = {};
@@ -1336,17 +1446,26 @@ process.stdout.write("ok");
   first.parentElement = body;
   first.replaceWith = rankings.replaceWith = () => { dialog.scrollTop = 0; };
   const calls = [];
-  const current = projectLive = {id:"project-a", revision:1, patrolAt:1, team:"QA", changes:new Map(),
+  const project = {id:"project-a", name:"Prototype", team:"QA"};
+  const current = projectLive = {id:"project-a", revision:1, patrolAt:1, project, teamField:node("span"), changes:new Map(),
     implementation:first, rankings, implementationChanges:new Set(), path:"project", nextExpiry:Infinity,
     activity:{refreshActivity:()=>calls.push("activity")}, diagnosis:{refreshDiagnosis:()=>calls.push("diagnosis")},
     snapshots:{paint:()=>calls.push("snapshots")}};
-  request = async () => ({project:{team:"QA"}});
+  request = async () => ({project:{...project, name:"Pixel Loop"}});
   implementationEvidence = () => "new";
   implementationPanel = () => node("div", "已更新");
   projectUsageBoard = () => node("div", "排行");
   paintProjectChanges = () => {};
   await refreshProjectDetail();
   assert.equal(current.revision, 2);
+  assert.equal(byId("detail-title").textContent, "Pixel Loop");
+  assert.equal(project.name, "Pixel Loop");
+  const field = node("span");
+  const snapshots = [{data:{application_identifiers:{Android:"com.old.test"}}}];
+  paintProjectPackages(field, {snapshots});
+  assert.match(field.textContent, /com\.old\.test.*最近快照/);
+  paintProjectPackages(field, {snapshots, application_identifiers:{Android:"com.new.release", iOS:"com.new.release"}});
+  assert.equal(field.textContent, "com.new.release（Android / iOS）");
   assert.equal(current.implementation.textContent, "已更新");
   assert.equal(dialog.scrollTop, 370);
   assert.deepEqual(calls, ["diagnosis", "activity", "snapshots"]);
@@ -1389,6 +1508,43 @@ process.stdout.write("ok");
   finish({scope:"routine", token:"test"});
   await delayed;
   assert(!byId("details").open);
+  process.stdout.write("ok");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+""")
+
+    def test_disk_badge_ignores_earlier_poll_and_updates_with_cleanup_receipt(self):
+        self.run_script(r"""
+(async () => {
+  session = {username:"tester"};
+  data = {versions:{}, activity:{latest:1, sections:{}}};
+  view = "settings";
+  const badge = node("span");
+  byId("nav-settings").querySelector = () => badge;
+  const settings = settingsPage();
+  for (const child of settings.walk()) if (child.id) nodes[child.id] = child;
+  byId("content").append(settings);
+  const low = {volume_free_bytes:6*1024**3, capacity_monitor:{alerts:[{level:"critical", message:"空间紧急"}], events:[]}};
+  const good = {volume_free_bytes:310*1024**3, capacity_monitor:{sampled_at:1800000000,alerts:[],events:[]}};
+  acceptDiskStatus(low);
+  disk.lastPoll = disk.updated = 0;
+  let resolveChanges;
+  request = path => path === diskCleanupPath ? Promise.resolve(good)
+    : new Promise(resolve => {resolveChanges = resolve;});
+  const pending = refresh();
+  await Promise.resolve();
+  resolveChanges({activity:{latest:1,sections:{}},capacity_alert_count:1});
+  await pending;
+  assert.equal(data.capacity_alert_count, 0);
+  assert.equal(badge.hidden, true);
+  byId("details").close = () => { byId("details").open = false; };
+  request = async () => ({...low, scope:"routine",token:"test"});
+  await previewDisk("routine");
+  assert.equal(badge.hidden, false);
+  request = async () => ({before:low, after:good, complete:true, reclaimed_bytes:0});
+  await byId("detail-body").querySelectorAll("button").find(b => b.textContent === "确认日常清理").click();
+  assert.equal(badge.hidden, true);
+  assert.match(settings.textContent, /当前告警.*无/);
+  assert.doesNotMatch(settings.textContent, /空间紧急/);
   process.stdout.write("ok");
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """)
@@ -1567,13 +1723,14 @@ process.stdout.write("ok");
 """)
 
     def test_version_health_and_independent_workspace_checks(self):
+        """版本健康沿用设备覆盖率，保留工作区检查明细，未知设备不能显示为零覆盖。"""
         self.run_script(r"""
 (async () => {
   const scope = {id:"a", version:"0.7.30", expanded:new Set(), filters:new Map()};
   const report = {
     framework:scope.version, framework_source:"heartbeat", framework_observed_at:90, generated_at:100,
     settings:{cold_module_days:30},
-    version_health:{coverage:{current:1,total:4}, behind:1, latest:"0.7.31", major:[], issues:[],
+    version_health:{coverage:{unit:"device",current:1,total:4}, behind:1, latest:"0.7.31", major:[], issues:[],
       conclusion:"暂无需升级", reason:"无优先修复", level:"healthy",
       releases:[{version:"0.7.31",changes:[{category:"新增",kind:"Added",title:"制作手册"}]}]},
     checks:[{code:"hook-trust", title:"钩子授权", summary:"1 个工作区有 5 项待授权", details:[{}]},
@@ -1581,11 +1738,14 @@ process.stdout.write("ok");
   };
   const page = new Node("main");
   page.append(...versionHealthSummary(report, scope, true));
-  assert.match(page.textContent, /暂无需升级.*落后 1 版.*25%.*升级收益.*新增 1.*制作手册.*心跳确认于/);
+  assert.match(page.textContent, /暂无需升级.*落后 1 版.*25%.*1\/4 台设备.*升级收益.*新增 1.*制作手册.*心跳确认于/);
   assert.doesNotMatch(page.textContent, /待授权|钩子|undefined|NaN/);
   assert.match(workspaceCheck(report, "hook-trust", scope).textContent, /钩子授权.*0.7.30.*5 项待授权/);
   report.version_health.issues = [{id:77, title:"框架缺陷", fixed_in:"0.7.31"}];
+  report.version_health.coverage = {unit:"device",current:0,total:0,unknown_workspaces:11};
   page.replaceChildren(...versionHealthSummary(report, scope, false));
+  assert.match(page.textContent, /暂无设备数据.*11 个工作区设备未知/);
+  assert(!page.querySelector("progress"));
   assert.match(page.textContent, /已知缺陷.*1 项.*#77 框架缺陷.*修复版 0.7.31.*查看工作区与快照/);
   data = {patrol_at:100};
   resetUsageFilters(analysisFilters, 30);

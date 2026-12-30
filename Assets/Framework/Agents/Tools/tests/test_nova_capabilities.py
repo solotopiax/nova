@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -15,6 +16,142 @@ sys.path.insert(0, str(TOOLS))
 import nova_api_index as api
 import nova_capabilities as cap
 import test_nova_skills as skill_fixtures
+
+
+class PackageImpactTests(unittest.TestCase):
+    """从消费项目的实际文件调用只读入口，不需要编辑器或个人配置。"""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.name = "com.solotopia.nova.framework.kit.network.gamelogin"
+        self.owner = "com.solotopia.nova.framework.sdk.datamaster.abtest"
+        self.child = "com.solotopia.nova.framework"
+        self.registry = "https://registry.example.invalid"
+        self.folder = self.root / "Library/PackageCache" / (self.name + "@0.2.2")
+        self.manifest = dict(scopedRegistries=[dict(url=self.registry, scopes=["com.solotopia"])],
+                             dependencies={self.name:"0.2.2", self.owner:"0.1.9", self.child:"0.7.37"})
+        self.metadata = dict(name=self.name, version="0.2.2", dependencies={self.child:"0.7.9"})
+        self.lock = {n:dict(source="registry", version=v, depth=0, url=self.registry, dependencies={})
+                     for n, v in self.manifest["dependencies"].items()}
+        self.lock[self.owner]["dependencies"] = {self.name:"0.1.18"}
+        self.lock[self.name]["dependencies"] = self.metadata["dependencies"].copy()
+        self.flush()
+
+    def flush(self):
+        for path, data in ((self.root/"Packages/manifest.json", self.manifest),
+                           (self.root/"Packages/packages-lock.json", dict(dependencies=self.lock)),
+                           (self.folder/"package.json", self.metadata)):
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(json.dumps(data), encoding="utf-8")
+
+    def query(self, expect="success", name=None):
+        def files():
+            return {p.relative_to(self.root):p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        before = files()
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            exit_code = cap.main(["--root", str(self.root), "package-impact", name or self.name])
+        self.assertEqual(files(), before)
+        report = json.loads(stream.getvalue())
+        self.assertNotIn("example.invalid", stream.getvalue())
+        self.assertNotIn(str(self.root), stream.getvalue())
+        self.assertEqual(expect, report["status"], report)
+        self.assertEqual(0 if expect=="success" else 1, exit_code)
+        if expect != "success":
+            self.assertNotIn("requiredBy", report)
+            self.assertNotIn("dependencies", report)
+            self.assertTrue(report["reason"])
+        return report
+
+    def test_direct_and_reverse_are_separate_from_uninstall(self):
+        docs = self.folder/"Nova/DOCS"
+        docs.mkdir(parents=True)
+        (docs/"INDEX.md").write_text("# SDK", encoding="utf-8")
+        row = self.query()
+        self.assertEqual([self.owner], row["requiredBy"])
+        self.assertEqual({self.child:{"requested":"0.7.9","locked":"0.7.37"}}, row["dependencies"])
+        self.assertEqual("Nova/DOCS/INDEX.md", row["index"])
+        self.assertEqual("disk-only", row["evidence"])
+        self.assertEqual(["0.2.2"]*3, [row[k] for k in ("declared","locked","installed")])
+        self.assertNotIn("canUninstall", row)
+
+    def test_empty_reverse_and_no_index(self):
+        self.lock[self.owner]["dependencies"] = {}
+        self.flush()
+        row = self.query()
+        self.assertEqual([], row["requiredBy"])
+        self.assertIsNone(row["index"])
+
+    def test_missing_or_unbound_lock(self):
+        del self.manifest["dependencies"][self.name]
+        self.flush()
+        self.query("partial")
+        del self.lock[self.name]
+        del self.lock[self.owner]["dependencies"][self.name]
+        self.flush()
+        self.query("not_applicable")
+
+    def test_incomplete_graph_does_not_look_empty(self):
+        del self.lock[self.owner]["dependencies"]
+        self.flush()
+        self.query("partial")
+
+    def test_wrong_target_or_ambiguous_cache(self):
+        self.query("blocked", "../outside")
+        self.query("blocked", "com.solotopia.nova.*")
+        shutil.copytree(self.folder, self.folder.with_name(self.name+"@other"))
+        self.query("partial")
+
+    def test_metadata_and_lock_disagree(self):
+        self.metadata["dependencies"][self.child]="0.7.8"
+        self.flush()
+        self.query("partial")
+
+    def test_unconfirmed_source_is_not_printed_or_followed(self):
+        self.lock[self.name]["source"]="local"
+        self.lock[self.name]["version"]=self.manifest["dependencies"][self.name]="file:../../example.invalid"
+        self.flush()
+        self.query("partial")
+
+    def test_shadow_registry_is_rejected(self):
+        self.manifest["scopedRegistries"].append(dict(url="https://another.example.invalid", scopes=[self.name]))
+        self.flush()
+        self.query("partial")
+
+    def test_missing_child_is_not_treated_as_a_resolved_version(self):
+        del self.lock[self.child]
+        self.flush()
+        self.query("partial")
+
+    def test_duplicate_field_is_not_silently_overwritten(self):
+        f=self.root/"Packages/packages-lock.json"
+        f.write_text('{"dependencies":{},'+f.read_text(encoding="utf-8")[1:],encoding="utf-8")
+        self.query("partial")
+
+    def test_change_during_read(self):
+        read = cap.nova_skills._selection_bytes
+        seen = False
+        def swap(root, path, **options):
+            nonlocal seen
+            raw = read(root, path, **options)
+            if path.name != "packages-lock.json":
+                return raw
+            if not seen:
+                seen = True
+                return raw
+            self.lock[self.owner]["dependencies"]={}
+            return json.dumps(dict(dependencies=self.lock)).encode()
+        with patch.object(cap.nova_skills, "_selection_bytes", side_effect=swap):
+            self.query("partial")
+
+    def test_two_indexes_cannot_be_arbitrarily_chosen(self):
+        for kind in ("Doc","Docs"):
+            doc = self.folder/"Nova"/kind
+            doc.mkdir(parents=True)
+            (doc/"INDEX.md").write_text("# Docs",encoding="utf-8")
+        self.query("partial")
 
 
 class StudioRuleBudgetTests(unittest.TestCase):
@@ -38,6 +175,12 @@ class StudioRuleBudgetTests(unittest.TestCase):
             tasks = [dict(skill=skill, execution=dict(mode='read-only'))]
             self.assertFalse(cap._studio_intent_errors(agents, {skill}, tasks))
             self.assertEqual(reader.studio_candidates(agents, '测试计划'), [(skill, 'qa-plan')])
+            # Mac 上仍可读取，但检出后新补的一个 CR 会使整张表失效。已有 CRLF 不得重复计数。
+            source.write_bytes((row + b'\r\n\n').ljust(reader.STUDIO_INTENT_BYTES))
+            self.assertTrue(reader.studio_candidates(agents, '测试计划'))
+            self.assertIn('Windows', cap._studio_intent_errors(agents, {skill}, tasks)[0])
+            source.write_bytes((row + b'\r\n\r\n').ljust(reader.STUDIO_INTENT_BYTES))
+            self.assertFalse(cap._studio_intent_errors(agents, {skill}, tasks))
             source.write_bytes(source.read_bytes() + b' ')
             self.assertIn('字节上限', cap._studio_intent_errors(agents, {skill}, tasks)[0])
             self.assertFalse(reader.studio_candidates(agents, '测试计划'))
@@ -48,17 +191,68 @@ class StudioRuleBudgetTests(unittest.TestCase):
             operations.write_bytes(sample.ljust(reader.STUDIO_OPERATIONS_BYTES))
             self.assertFalse(cap._studio_intent_errors(agents, {skill}, tasks))
             self.assertEqual(reader.studio_candidates(agents, '签到流程给出每一步的预期'), [(skill, 'qa-plan')])
+            operations.write_bytes((sample + b'\n').ljust(reader.STUDIO_OPERATIONS_BYTES))
+            self.assertTrue(reader.studio_document_operations(agents))
+            self.assertIn('Windows', cap._studio_intent_errors(agents, {skill}, tasks)[0])
             operations.write_bytes(operations.read_bytes() + b' ')
             self.assertFalse(reader.studio_document_operations(agents))
             self.assertIn('资料操作词表', cap._studio_intent_errors(agents, {skill}, tasks)[0])
+            # 字节预算和每组条数分别受限。不能在申报包里悄悄丢掉所有资料操作。
+            for count in (64, 65):
+                operations.write_text(json.dumps(dict(rules, documentOnly=[[str(i)] for i in range(count)])))
+                self.assertEqual(bool(reader.studio_document_operations(agents)), count == 64)
+                self.assertEqual(bool(cap._studio_intent_errors(agents, {skill}, tasks)), count == 65)
             for name in ('unknown-method', 'hotfix', '../qa-plan'):
                 rules['outcomes'][0][0] = name
                 operations.write_text(json.dumps(rules))
                 self.assertTrue(cap._studio_intent_errors(agents, {skill}, tasks))
                 self.assertFalse(reader.studio_candidates(agents, '签到流程给出每一步的预期'))
+            # 新规则必须有两份依据和一个当前要求，且只能引用已登记的自然入口。
+            del rules['outcomes']
+            rules['decisions'] = [['qa-plan', '签到', '流程', '怎么测']]
+            operations.write_text(json.dumps(rules))
+            self.assertFalse(cap._studio_intent_errors(agents, {skill}, tasks))
+            self.assertEqual(reader.studio_candidates(agents, '签到的完整流程怎么测'), [(skill, 'qa-plan')])
+            for row in (['qa-plan', '签到', '怎么测'], ['hotfix', '签到', '流程', '怎么测'],
+                        ['unknown-method', '签到', '流程', '怎么测'], ['qa-plan', '签到', '', '怎么测']):
+                rules['decisions'] = [row]
+                operations.write_text(json.dumps(rules))
+                self.assertTrue(cap._studio_intent_errors(agents, {skill}, tasks))
+                self.assertFalse(reader.studio_candidates(agents, '签到的完整流程怎么测'))
             operations.unlink()
             self.assertIn('资料操作词表', cap._studio_intent_errors(agents, {skill}, tasks)[0])
             self.assertEqual(reader.studio_candidates(agents, '测试计划'), [(skill, 'qa-plan')])
+
+
+class MaterialProfileTests(unittest.TestCase):
+    """用随包真源核对入口和权限，防止普通运行配置导出要求进入物料任务。"""
+
+    def test_shipped_material_profiles_are_independent_of_runtime_export(self):
+        agents = TOOLS.parent
+        coverage = json.loads((agents / 'coverage.json').read_text(encoding='utf-8'))
+        tasks = [task for task in coverage['userTasks'] if task['id'].startswith('project.config.materials.')]
+        report = cap.nova_skills.execution_coverage_report(agents.parents[2], agents, dict(coverage, userTasks=tasks, features=[]))
+        self.assertEqual([], report['errors'])
+        self.assertEqual(2, len(report['items']))
+        for row in report['items']:
+            with self.subTest(task=row['id']):
+                preview = row['id'].endswith('.preview')
+                profile = row['resolvedProfile']
+                self.assertEqual('materials-preview' if preview else 'materials-import', profile['id'])
+                expected = {'projectRoot', 'configMaster'} | (set() if preview else {'previewId'})
+                self.assertEqual(expected, {item['name'] for item in row['effectiveInputs']})
+                self.assertEqual({'static', 'external' if preview else 'artifact'}, set(row['validation']['required']))
+                effects = {'read', 'credential'} | (set() if preview else {'workspace-write', 'unity-write'})
+                self.assertEqual(effects, set(row['effectiveEffects']))
+                action = 'nova.project.config.' + ('preview' if preview else 'import') + '-materials'
+                self.assertEqual([{'kind': 'agent-action', 'entry': action}], profile['actionAdapters'])
+        for skill in ('router', 'development', 'check-readiness', 'onboard-sdk-kit'):
+            text = (agents / 'Skills' / ('nova-project-' + skill) / 'SKILL.md').read_text(encoding='utf-8')
+            self.assertIn('nova-project-configure-runtime/SKILL.md#线上物料', text)
+        for skill in ('router', 'configure-runtime'):
+            text = (agents / 'Skills' / ('nova-project-' + skill) / 'SKILL.md').read_text(encoding='utf-8')
+            self.assertIn('https://t-nova-admin.ahameet.com/#/project/settings', text)
+            self.assertIn('客户端令牌', text)
 
 
 class CapabilityTests(unittest.TestCase):
@@ -156,6 +350,105 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(1, result['summary']['functions'])
         for name in ('reviewedFunctions', 'pendingFunctions', 'recordedCurrentTasks', 'liveVerifiedTasks'):
             self.assertNotIn(name, result['summary'])
+
+    def installed_manifest(self):
+        """只在临时工程重现 UPM 9.21.3 对普通仓库包的末尾追加。"""
+        root = self.consumer()
+        name, version, fp = cap.nova_skills.FRAMEWORK_PACKAGE_NAME, '0.7.37', 'abcdef1234' * 4
+        url = 'https://packages.example'
+        self.write_lock(root, name, dict(version=version, depth=0, source='registry', url=url))
+        (root/'Packages/manifest.json').write_text(json.dumps(dict(dependencies={name: version}, registry=url)))
+        original = (json.dumps(dict(name=name, version=version, dependencies={}), indent=2) + '\n').encode()
+        node = dict(source='Assets/Framework/package.json', kind='package', family='example',
+                    sourceHash=hashlib.sha256(original).hexdigest())
+        self.sources['inputs'].append(node)
+        self.persist()
+        package = root/'Library/PackageCache'/(name + '@' + fp[:12])
+        shutil.copytree(self.agents.parent, package)
+        installed = original[:-3] + b',\n  "_fingerprint": "' + fp.encode() + b'"\n}\n'
+        (package/'package.json').write_bytes(installed)
+        resolution = root/'Library/PackageManager/projectResolution.json'
+        resolution.parent.mkdir()
+        row = dict(name=name, version=version, resolvedPath=str(package), source='registry', fingerprint=fp)
+        resolution.write_text(json.dumps(dict(context=dict(projectPath=str(root/'Packages')),
+                                               outputs={name+'@'+version: row})))
+        return root, package, node, resolution, original, installed
+
+    def test_registry_manifest_current_only_for_exact_installed_bytes(self):
+        root, package, node, _, original, installed = self.installed_manifest()
+        file = package/'package.json'
+        result = cap.check(root)
+        self.assertTrue(result['valid'], result['errors'])
+        self.assertEqual(installed, file.read_bytes())
+        for bad in (installed.replace(b'{}', b'{ }'), installed.replace(b'0.7.37', b'0.7.38'),
+                    installed.replace(b'": "abc', b'":"abc'), installed.replace(b'1234"\n}', b'1235"\n}'),
+                    installed.replace(b'  "_fingerprint"', b'  "_fingerprint": "",\n  "_fingerprint"'),
+                    installed[:-3] + b',\n  "other": true\n}\n', installed.replace(b'\n', b'\r\n')):
+            with self.subTest(case=hashlib.sha256(bad).hexdigest()[:8]):
+                self.assertNotEqual(installed, bad)
+                file.write_bytes(bad)
+                result = cap.check(root, package/'Agents')
+                self.assertIn('能力输入索引需刷新：' + node['source'], result['errors'])
+                self.assertEqual(bad, file.read_bytes())
+        file.write_bytes(original)
+        self.assertEqual('current', cap._source_state(root, package/'Agents', node))
+
+    def test_registry_manifest_requires_matching_resolution_and_current_binding(self):
+        root, package, node, resolution, original, installed = self.installed_manifest()
+        name = cap.nova_skills.FRAMEWORK_PACKAGE_NAME
+        def status():
+            return cap._source_state(root, package/'Agents', node)
+        text = resolution.read_text()
+        self.assertEqual('current', status())
+        for bad in (text.replace('1234"', '1235"'), text.replace('PackageCache', 'OtherCache'),
+                    text.replace('Packages', 'Elsewhere'), text.replace('registry', 'local'),
+                    text.replace('0.7.37', '0.7.36'), text.replace('"outputs":', '"outputs": {}, "outputs":'),
+                    text.replace('"outputs": {', '"outputs": {"' + name + '@0.7.36": {}, '),
+                    text.replace('"context": {', '"context": [], "broken": {'), '{}', '{'):
+            self.assertNotEqual(text, bad)
+            resolution.write_text(bad)
+            self.assertEqual('stale', status())
+        resolution.unlink()
+        self.assertEqual('stale', status())
+        resolution.write_text(text)
+        other = package.with_name(name + '@other')
+        shutil.copytree(package, other)
+        self.assertEqual('stale', status())
+        shutil.rmtree(other)
+        self.assertEqual('current', status())
+        (self.agents.parent/'package.json').write_bytes(installed)
+        self.assertEqual('stale', cap._source_state(self.root, self.agents, node))
+        self.assertEqual('stale', cap._source_state(root, package/'Agents', dict(node, kind='documentation')))
+        lock = root/'Packages/packages-lock.json'
+        saved = lock.read_text()
+        for bad in (saved.replace('packages.example', 'changed.example'), saved.replace('registry', 'embedded'),
+                    saved.replace('0.7.37', '0.7.36'), '{}'):
+            lock.write_text(bad)
+            self.assertEqual('stale', status())
+        (package/'package.json').write_bytes(original)
+        self.assertEqual('current', status())
+
+    def test_registry_manifest_rejects_resolution_links(self):
+        root, package, node, resolution, _, _ = self.installed_manifest()
+        saved = resolution.with_suffix('.copy')
+        resolution.rename(saved)
+        try:
+            resolution.symlink_to(saved)
+        except (OSError, NotImplementedError):
+            self.skipTest('当前文件系统不支持本次符号链接测试')
+        self.assertEqual('stale', cap._source_state(root, package/'Agents', node))
+
+    def test_registry_manifest_rejects_indirect_only(self):
+        root, package, node, _, _, _ = self.installed_manifest()
+        name = cap.nova_skills.FRAMEWORK_PACKAGE_NAME
+        manifest = root/'Packages/manifest.json'
+        lock = root/'Packages/packages-lock.json'
+        records = json.loads(lock.read_bytes())['dependencies']
+        records[name]['depth'] = 1
+        records['parent'] = dict(depth=0, version='1.0.0', dependencies={name: '0.7.37'})
+        lock.write_text(json.dumps(dict(dependencies=records)))
+        manifest.write_text(json.dumps(dict(dependencies=dict(parent='1.0.0'),registry='https://packages.example')))
+        self.assertEqual('stale', cap._source_state(root, package/'Agents', node))
 
     def test_default_summary_defers_body_and_full_reads_current_exact_span(self):
         """默认只返回导航，显式 full 才读取命中正文与附近 XML。"""
@@ -265,6 +558,28 @@ class CapabilityTests(unittest.TestCase):
             self.assertEqual(status, result['queryStatus'])
             self.assertEqual(ids, [row['id'] for row in result['items']])
 
+    def test_material_navigation_respects_scope_and_read_only_intent(self):
+        """候选区分双服导入、只看差异与运行时配置，不能从其他功能族引入动作。"""
+        base = self.add_task()
+        prefix = 'project.config.materials.'
+        self.cov['userTasks'] = [base, dict(base, id=prefix + 'preview', goal='只读预览线上配置差异和物料'),
+                                 dict(base, id=prefix + 'import', goal='从运营物料导入线上配置到 ConfigMaster，不导出运行配置')]
+        self.persist()
+        cases = {
+            'import': ['从运营物料导入', '把后台配置同步到 ConfigMaster', '一键拉取线上配置到ConfigMaster',
+                       '帮我同步最新的运营后台配置', '同步双服物料', '同步双服', '同步广告位、SDK 参数、支付商品', prefix + 'import'],
+            'preview': ['拉取线上配置', '帮我拉最新物料', '只看物料差异，不要写入', '预览从运营物料导入的结果',
+                        '项目配置', '只看双服物料，不要同步', '只同步测试服的运营物料', '拉取线上配置不要直接写入', prefix + 'preview'],
+            '': ['运行时拉取线上配置', '游戏内更新后台配置', '不要拉取物料', '不要同步线上配置',
+                 '手动填写 ConfigMaster', '同步美术物料', '导出运行配置', '从 Luban 同步线上配置']}
+        for expected, queries in cases.items():
+            for query in queries:
+                with self.subTest(query=query):
+                    result = cap.inventory(self.root, self.agents, 'tasks', None, query, 10, 0)
+                    ids = [t['id'] for t in result['items'] if t['id'].startswith(prefix)]
+                    self.assertEqual([prefix + expected] if expected else [], ids)
+        self.assertFalse(cap.inventory(self.root, self.agents, 'tasks', 'example', '从运营物料导入', 10, 0)['items'])
+
     def test_external_task_uses_consumer_package_identity_and_existing_index(self):
         """独立任务可从随包导航查询，缺锁、错误包、丢失文档和实际可读逐层区分。"""
         root = self.consumer()
@@ -311,6 +626,395 @@ class CapabilityTests(unittest.TestCase):
         task['functions'] = ['Assets/Samples/HelpDemo/Example.cs#HelpDemo.Open()']
         self.persist()
         self.assertEqual('applicable', query()['applicability'])
+
+    def test_specialty_lifecycle_keeps_generic_task_and_rechecks_lock(self):
+        """模拟发行后的 GameSave 消费导航，全程保留通用任务和验收边界。"""
+        root = self.consumer()
+        name = 'com.solotopia.nova.framework.kit.network.gamesave'
+        task = self.add_task()
+        task.update(functions=[], packageCandidates=[name])
+        self.persist()
+        packages = root / 'Packages'
+        registry = 'https://registry.example.invalid'
+
+        def query():
+            """任务和功能族必须给出相同的当前导航并保留原执行边界。"""
+            report = cap.describe(root, self.agents, task['id'])
+            self.assertEqual('success', report['status'], report)
+            row = report['task']
+            self.assertEqual(task['skill'], row['skill'])
+            self.assertNotEqual('current', row['sourceStatus'])
+            package = row['packages'][0]
+            self.assertEqual('disk-only', package['evidence'])
+            feature = cap.describe(root, self.agents, name)['feature']
+            self.assertEqual([package], feature['packages'])
+            self.assertEqual([package['index']] if 'index' in package else [], feature['docs'])
+            return package
+
+        def install(version):
+            """按版本新建独立缓存，保留旧版模拟真实升级。"""
+            self.write_lock(root, name, dict(version=version, source='registry', url=registry, depth=0))
+            (packages / 'manifest.json').write_text(json.dumps(dict(dependencies={name: version},
+                scopedRegistries=[dict(scopes=['com.solotopia'], url=registry + '/')])))
+            location = root / 'Library/PackageCache' / (name + '@' + version)
+            docs = location / 'Nova/Docs'
+            docs.mkdir(parents=True)
+            (location / 'package.json').write_text(json.dumps(dict(name=name, version=version)))
+            return docs
+
+        self.assertEqual('not_installed', query()['status'])
+        old = install('0.2.0')
+        self.assertEqual('missing_index', query()['status'])
+        (old / 'INDEX.md').write_text('# Previous release')
+        self.assertEqual([], query()['guides'])
+        current = install('0.2.1')
+        (current / 'INDEX.md').write_text('[API](./Save.md) [API](Save.md#section) [setup](SaveKitConfig.md)')
+        (current / 'Save.md').write_text('guide')
+        row = query()
+        self.assertEqual(('registry', '0.2.1', 'resolved'), (row['source'], row['version'], row['status']))
+        self.assertEqual([str(current / 'Save.md')], row['guides'])
+        self.assertNotIn(str(old), str(row))
+        # 旧锁和旧缓存仍在，直接声明被移除后必须立即撤回专项路径。
+        (packages / 'manifest.json').write_text(json.dumps(dict(dependencies={}, registry=registry)))
+        self.assertEqual(dict(package=name, status='unresolved', evidence='disk-only'), query())
+        (packages / 'packages-lock.json').unlink()
+        self.assertEqual(dict(package=name, status='not_installed', evidence='disk-only'), query())
+
+    def specialty_case(self):
+        """只安装一个带排障小节的测试包，模拟没有源码索引的消费工程。"""
+        root = self.consumer()
+        family = 'package.kit.network.gamesave'
+        name = cap._SPECIALTIES[family]
+        task = self.add_task()
+        task.update(skill='nova-project-onboard-sdk-kit', packageCandidates=[name])
+        self.persist()
+        (self.agents / 'api-index.jsonl').unlink()
+        self.write_lock(root, name, dict(version='0.2.1', source='embedded'))
+        package = root / 'Packages' / name
+        docs = package / 'Nova/Docs'
+        docs.mkdir(parents=True)
+        (package / 'package.json').write_text(json.dumps(dict(name=name, version='0.2.1')))
+        index, guide = docs / 'INDEX.md', docs / 'Save.md'
+        index.write_text('[只读排障：配置缺失](./Save.md#配置缺失)\n', encoding='utf-8')
+        guide.write_bytes(('# Save\r\n\r\n## 配置缺失\r\n\r\n适用于 GameSave `0.2.1`。\r\n'
+                           '本地检查 A。\r\n\r\n## 另一个条目\r\n不得回显\r\n').encode('utf-8-sig'))
+        return root, family, index, guide
+
+    def test_specialty_read_is_explicit_scoped_and_does_not_need_a_symbol_snapshot(self):
+        """摘要不展开，详情只返回指定小节。精确包名和功能编号一致，不生成符号库。"""
+        root, family, _, page = self.specialty_case()
+        with patch.object(cap, '_read_specialty_section', side_effect=AssertionError('unexpected body read')):
+            summary = cap.describe(root, self.agents, family)['feature']['packages'][0]
+        self.assertEqual(summary['troubleshooting'], dict(title='配置缺失', page='Save.md', status='listed'))
+        result = cap.describe(root, self.agents, cap._SPECIALTIES[family], 'full')
+        info = result['feature']['packages'][0]
+        self.assertEqual(info['evidence'], 'disk-only')
+        topic = info['troubleshooting']
+        self.assertEqual(('read', 3, 'Save.md'), (topic['status'], topic['line'], topic['page']))
+        self.assertEqual(topic['pageSha256'], hashlib.sha256(page.read_bytes()).hexdigest())
+        self.assertIn('本地检查 A', topic['content'])
+        self.assertNotIn('不得回显', str(result))
+        self.assertNotIn('_topic', str(result))
+        self.assertFalse((root / 'Library').exists())
+
+    def test_specialty_examples_duplicate_and_cross_package_links_cannot_provide_content(self):
+        """文档中示例、同名外链和不唯一的索引均不得提供排查内容。"""
+        root, family, index, _ = self.specialty_case()
+        valid = index.read_text(encoding='utf-8')
+        for text in ('```md\n' + valid + '```\n', '<!--\n' + valid + '-->\n',
+                     '~~~\n' + valid, valid * 2, '    ' + valid,
+                     valid.replace('./', '../'), valid.replace('Save.md', 'save.md'),
+                     valid.replace('#配置缺失', '#其他'), valid.replace('./', 'https://example.invalid/')):
+            with self.subTest(text=text), patch.object(cap, '_read_specialty_section', side_effect=AssertionError('read')):
+                index.write_text(text, encoding='utf-8')
+                result = cap.describe(root, self.agents, family, 'full')
+                self.assertNotIn('troubleshooting', str(result))
+
+    def test_specialty_invalid_section_preserves_generic_navigation(self):
+        """小节缺失、重复、示例、旧版和不完整字符不能使通用工作流或 API 导航失效。"""
+        root, family, _, guide = self.specialty_case()
+        valid = guide.read_text(encoding='utf-8-sig')
+        for data in (valid + valid, valid.replace('0.2.1', '0.2.0'), valid.replace('GameSave', 'Mobile IAP'),
+                     '```\n' + valid + '```\n',
+                     '<!--\n' + valid + '-->', valid.replace('## 配置缺失', '    ## 配置缺失'),
+                     valid.replace('本地检查', 'x' * 1500), '## 配置缺失\n', b'\x80'):
+            guide.write_bytes(data if isinstance(data, bytes) else data.encode())
+            result = cap.describe(root, self.agents, family, 'full')['feature']
+            self.assertIn('nova-project-onboard-sdk-kit', result['skills'])
+            self.assertEqual('resolved', result['packages'][0]['status'])
+            self.assertEqual({'status': 'unavailable'}, result['packages'][0]['troubleshooting'])
+            self.assertNotIn('不得回显', str(result))
+
+    def test_specialty_rejects_same_size_and_timestamp_edit_between_reads(self):
+        """不凭路径、版本、字节数和时间戳复用已替换的正文。"""
+        root, family, _, guide = self.specialty_case()
+        original = cap._read_specialty_section
+
+        def replace_after_read(docs, package, version):
+            topic = original(docs, package, version)
+            info = guide.stat()
+            guide.write_bytes(guide.read_bytes().replace('检查 A'.encode(), '检查 B'.encode()))
+            os.utime(guide, ns=(info.st_atime_ns, info.st_mtime_ns))
+            return topic
+
+        with patch.object(cap, '_read_specialty_section', side_effect=replace_after_read):
+            entry = cap.describe(root, self.agents, family, 'full')['feature']['packages'][0]
+        self.assertEqual(dict(package=cap._SPECIALTIES[family], status='unresolved', evidence='disk-only'), entry)
+        current = cap.describe(root, self.agents, family, 'full')['feature']['packages'][0]
+        self.assertIn('本地检查 B', current['troubleshooting']['content'])
+
+    def test_specialty_development_pages_match_own_package_and_version(self):
+        """开发仓换版时核对四个包的实际条目。消费端或旧插件无需补齐开发仓文档。"""
+        root = TOOLS.parents[3] / 'UPMPackages'
+        if not root.is_dir():
+            self.skipTest('仅开发仓包含四个试点包的源码')
+        for name in cap._SPECIALTIES.values():
+            with self.subTest(package=name):
+                package = root / name
+                meta = cap._identity_json(package / 'package.json')
+                self.assertEqual(meta.get('name'), name)
+                docs = cap._specialty_docs(package)
+                self.assertIn('_topic', docs)
+                section = cap._read_specialty_section(docs, name, meta['version'])
+                self.assertIsNotNone(section, '核对适用包名、版本和小节格式')
+                self.assertEqual(section['status'], 'read')
+
+    def test_specialty_honors_role_withdrawal_before_and_during_read(self):
+        """已停用不展开，读取中途收回也不得返回旧说明。"""
+        root, family, _, _ = self.specialty_case()
+        with patch.object(cap.nova_issues_agent, 'prompt_framework_scope', return_value=frozenset()), \
+                patch.object(cap, '_read_specialty_section', side_effect=AssertionError('read')):
+            row = cap.describe(root, self.agents, family, 'full')['feature']
+            self.assertEqual([], row['skills'])
+            self.assertNotIn('troubleshooting', str(row))
+        with patch.object(cap.nova_issues_agent, 'prompt_framework_scope', side_effect=[None, frozenset()]):
+            result = cap.describe(root, self.agents, family, 'full')
+        self.assertEqual('blocked', result['status'])
+        self.assertNotIn('本地检查', str(result))
+
+    def test_specialty_current_development_and_mobile_bindings(self):
+        """按开发功能族及实际任务引用发现本地 IAP 和移动子包，不保留快照路径。"""
+        names = ['com.solotopia.nova.framework.sdk.iap' + suffix for suffix in ('', '.mobile')]
+        packages = self.root / 'Packages'
+        packages.mkdir()
+        direct = {name: 'file:../UPMPackages/' + name for name in names}
+        locks = {name: dict(source='local', version=spec) for name, spec in direct.items()}
+        (packages / 'manifest.json').write_text(json.dumps(dict(dependencies=direct)))
+        (packages / 'packages-lock.json').write_text(json.dumps(dict(dependencies=locks)))
+        task = self.add_task()
+        task['functions'] = []
+        expected = []
+        for name, folder, document in zip(names, ['Doc', 'DOCS'], ['PaymentTroubleshooting.md', 'MobileStore.md']):
+            location = self.root / 'UPMPackages' / name
+            docs = location / 'Nova' / folder
+            docs.mkdir(parents=True)
+            (location / 'package.json').write_text(json.dumps(dict(name=name, version='0.2.7')))
+            (docs / 'INDEX.md').write_text('[guide](./' + document + ')')
+            (docs / document).write_text('guide')
+            expected.append(str(docs / document))
+            self.cov['features'].append(dict(self.cov['features'][0],
+                id='package.' + name.split('.framework.')[1], docs=['old/INDEX.md'], navigationInputs=['old/INDEX.md']))
+            task['functions'].append('UPMPackages/' + name + '/Example.cs#Example.Run()')
+        self.persist()
+        # 使用当前源码映射，模拟开发快照中已登记的函数。
+        with patch.object(cap, '_source_state', return_value='current'), patch.object(
+                api.Index, 'get_function', return_value=self.node):
+            rows = cap.inventory(self.root, self.agents, 'tasks', 'package.sdk.iap', None, 5, 0)
+        self.assertEqual(expected, [guide for pkg in rows['items'][0]['packages'] for guide in pkg['guides']])
+        mobile = cap.describe(self.root, self.agents, names[1])['feature']
+        self.assertEqual('local', mobile['packages'][0]['source'])
+        self.assertNotIn('old/INDEX.md', str(mobile))
+        (packages / 'manifest.json').write_text('{"dependencies":{}}')
+        mobile = cap.describe(self.root, self.agents, names[1])['feature']
+        self.assertEqual([], mobile['docs'])
+        self.assertNotIn('old/INDEX.md', str(mobile))
+
+    def test_specialty_rejects_untrusted_links_ambiguous_cache_and_drift(self):
+        """MAX 说明仅收录同目录直属页，链接、来源与版本不可信时均不披露越界路径。"""
+        root = self.consumer()
+        name = 'com.solotopia.nova.framework.sdk.max'
+        registry = 'https://registry.example.invalid'
+        self.write_lock(root, name, dict(version='0.2.9', source='registry', url=registry))
+        manifest = root / 'Packages/manifest.json'
+        manifest.write_text(json.dumps(dict(dependencies={name: '0.2.9'}, registry=registry)))
+        location = root / 'Library/PackageCache' / (name + '@fixture')
+        metadata = location / 'package.json'
+        docs = location / 'Nova/Doc'
+        docs.mkdir(parents=True)
+        index = docs / 'INDEX.md'
+        index.write_text('[good](MaxAdPlugin.md) ![image](Photo.md) [up](../Outside.md) [root](/Outside.md) '
+                         '[sub](Core/Outside.md) [url](https://example.invalid/Outside.md) [alias](Alias.md) '
+                         '[encoded](%2e%2e%2fOutside.md) [win](C:\\Outside.md) [self](INDEX.md)\n'
+                         '<!-- [comment](Photo.md) -->\n`[code](Photo.md)`\n~~~\n[example](Photo.md)\n~~~\n')
+        for path in (docs / 'MaxAdPlugin.md', docs / 'Photo.md', docs.parent / 'Outside.md'):
+            path.write_text('do not return this content')
+        (docs / 'Alias.md').symlink_to(docs.parent / 'Outside.md')
+
+        def query():
+            """每轮从当前 manifest、lock 与元数据重新发现。"""
+            return cap._package_navigation(root, name)
+
+        for wrong in [dict(name=name, version='0.2.8'), dict(name=name + '.other', version='0.2.9')]:
+            metadata.write_text(json.dumps(wrong))
+            self.assertEqual('unresolved', query()['status'])
+        metadata.write_text('{"name":"duplicate", "name":"' + name + '", "version":"0.2.9"}')
+        self.assertEqual('unresolved', query()['status'])
+        metadata.write_text(json.dumps(dict(name=name, version='0.2.9')))
+        self.assertEqual([str(docs / 'MaxAdPlugin.md')], query()['guides'])
+        self.assertNotIn('do not return', str(query()))
+        duplicate = location.with_name(name + '@second')
+        duplicate.mkdir()
+        shutil.copy(metadata, duplicate / 'package.json')
+        self.assertEqual('unresolved', query()['status'])
+        (duplicate / 'package.json').unlink()
+        original = cap._specialty_docs
+
+        def change_registry(folder):
+            """在读取索引后模拟 Unity 正在切换来源。"""
+            result = original(folder)
+            manifest.write_text(json.dumps(dict(dependencies={name: '0.2.9'}, registry=registry + '/other')))
+            return result
+
+        with patch.object(cap, '_specialty_docs', side_effect=change_registry):
+            self.assertEqual('unresolved', query()['status'])
+        self.assertNotIn('index', query())
+        manifest.write_text(json.dumps(dict(dependencies={name: '0.2.9'}, registry=registry)))
+        index.unlink()
+        index.symlink_to(docs.parent / 'Outside.md')
+        self.assertNotIn('index', query())
+        index.unlink()
+        docs.rename(root / 'external')
+        docs.symlink_to(root / 'external', target_is_directory=True)
+        (root / 'external/INDEX.md').write_text('# index')
+        self.assertNotIn('index', query())
+
+    def test_specialty_refuses_competing_indexes_and_inexact_case(self):
+        """文档目录没有优先级。跨平台大小写必须与当前包实际文件一致。"""
+        root = self.consumer()
+        name = 'com.solotopia.nova.framework.kit.network.gamesave'
+        self.write_lock(root, name, dict(version='0.2.1', source='embedded'))
+        package = root / 'Packages' / name
+        docs = package / 'Nova/Docs'
+        docs.mkdir(parents=True)
+        (package / 'package.json').write_text(json.dumps(dict(name=name, version='0.2.1')))
+        (docs / 'Save.md').write_text('guide')
+        (docs / 'INDEX.md').write_text('[可用](Save.md) [大小写不符](save.md)')
+        def query():
+            return cap._package_navigation(root, name)
+        row = query()
+        self.assertEqual([str(docs / 'Save.md')], row['guides'])
+        self.assertNotIn('_check', row)
+        alternate = package / 'Nova/Doc'
+        alternate.mkdir()
+        (alternate / 'INDEX.md').write_text('[旧文档](Save.md)')
+        self.assertEqual(dict(package=name, status='unresolved', evidence='disk-only'), query())
+        (docs / 'INDEX.md').unlink()
+        self.assertEqual(str(alternate / 'INDEX.md'), query()['index'])
+        self.assertEqual([], query()['guides'])
+
+    def test_specialty_rechecks_guide_membership_and_index_during_navigation(self):
+        """仅改入口或页面也会过期，不能将首次查到的路径作为当前结果。"""
+        root = self.consumer()
+        name = 'com.solotopia.nova.framework.sdk.iap.mobile'
+        self.write_lock(root, name, dict(version='0.2.7', source='embedded'))
+        package = root / 'Packages' / name
+        docs = package / 'Nova/DOCS'
+        docs.mkdir(parents=True)
+        (package / 'package.json').write_text(json.dumps(dict(name=name, version='0.2.7')))
+        index = docs / 'INDEX.md'
+        guide = docs / 'Guide.md'
+        original = cap._specialty_docs
+        for change in ('index', 'remove', 'replace'):
+            index.write_text('[first](Guide.md)')
+            guide.write_text('current')
+            def drift(location):
+                result = original(location)
+                if change == 'remove':
+                    guide.unlink(missing_ok=True)
+                elif change == 'replace':
+                    if guide.stat().st_size == 7:
+                        guide.write_text('a different guide')
+                elif index.read_text().startswith('[first]'):
+                    index.write_text('[other](Guide.md)')
+                return result
+            with patch.object(cap, '_specialty_docs', side_effect=drift):
+                row = cap._package_navigation(root, name)
+            self.assertEqual(dict(package=name, status='unresolved', evidence='disk-only'), row, change)
+            self.assertEqual('resolved', cap._package_navigation(root, name)['status'])
+
+    def test_selected_project_hides_disabled_skill_references_across_feature_and_function_views(self):
+        """任务禁用后静态导航仍可查源码，但不得附上已停用技能、任务或完整功能族的动作列表。"""
+        task = self.add_task()
+        family = self.cov['features'][0]
+        self.assertIn(task['skill'], cap.describe(self.root, self.agents, 'example')['feature']['skills'])
+        with patch.object(cap.nova_issues_agent, 'prompt_framework_scope', return_value=frozenset()):
+            for kind, name in (('features', 'feature'), ('functions', 'function')):
+                identity = 'example' if kind == 'features' else self.node['id']
+                one = cap.describe(self.root, self.agents, identity)[name]
+                page = cap.inventory(self.root, self.agents, kind, None, None, 5, 0, 'full')['items'][0]
+                for row in (one, page):
+                    self.assertEqual([], row['skills'])
+                    self.assertFalse(row.get('taskRefs'))
+                    self.assertNotIn('adapters', row)
+        with patch.object(cap.nova_issues_agent, 'prompt_framework_scope', return_value={task['skill']}), \
+             patch.object(cap.nova_issues_agent, 'prompt_entry_valid', return_value=True):
+            one = cap.describe(self.root, self.agents, 'example')['feature']
+            self.assertEqual([task['skill']], one['skills'])
+            self.assertEqual([task['id']], one['taskRefs'])
+        self.assertEqual(2, len(family['skills']))
+
+    def test_specialty_requires_reachable_transitive_dependency_and_matching_scope(self):
+        """移动子包可以由直接依赖引入。来源冲突、锁定边断开时不借用旧缓存。"""
+        root = self.consumer()
+        parent = 'com.solotopia.nova.framework.sdk.iap'
+        name = parent + '.mobile'
+        registry = 'https://registry.example.invalid'
+        self.write_lock(root, parent, dict(version='0.2.10', source='registry', depth=0, url=registry,
+                                           dependencies={name: '0.2.7'}))
+        self.write_lock(root, name, dict(version='0.2.7', source='registry', depth=1, url=registry))
+        location = root / 'Library/PackageCache' / (name + '@abc123')
+        docs = location / 'Nova/DOCS'
+        docs.mkdir(parents=True)
+        (location / 'package.json').write_text(json.dumps(dict(name=name, version='0.2.7')))
+        (docs / 'INDEX.md').write_text('# Mobile')
+        manifest = root / 'Packages/manifest.json'
+        config = dict(dependencies={parent: '0.2.10'}, scopedRegistries=[
+            dict(scopes=['com.solotopia'], url=registry + '/other'), dict(scopes=[parent], url=registry)])
+        manifest.write_text(json.dumps(config))
+        self.assertEqual('resolved', cap._package_navigation(root, name)['status'])
+        for route, expected in (({}, 'unresolved'), (dict(registry=registry + '/'), 'resolved'),
+                                (dict(registry=registry + '/other'), 'unresolved'),
+                                (dict(registry=registry, scopedRegistries=[dict(scopes=[name], url=registry),
+                                     dict(scopes=[name], url=registry + '/other')]), 'unresolved')):
+            manifest.write_text(json.dumps(dict(dependencies=config['dependencies'], **route)))
+            self.assertEqual(expected, cap._package_navigation(root, name)['status'])
+        config['scopedRegistries'][1]['url'] = registry + '/other'
+        manifest.write_text(json.dumps(config))
+        self.assertEqual('unresolved', cap._package_navigation(root, name)['status'])
+        self.write_lock(root, parent, dict(version='0.2.10', source='registry', depth=0,
+                                          url=registry, dependencies={}))
+        manifest.write_text(json.dumps(dict(dependencies={parent: '0.2.10'}, registry=registry)))
+        self.assertEqual('unresolved', cap._package_navigation(root, name)['status'])
+
+    def test_specialty_local_alias_and_embedded_version_are_not_authoritative(self):
+        """file 目录链接与嵌入版本冲突不能将旧入口留在当前项目。"""
+        root = self.consumer()
+        name = 'com.solotopia.nova.framework.sdk.max'
+        location = root / 'Plugins' / name
+        docs = location / 'Nova/Doc'
+        docs.mkdir(parents=True)
+        (location / 'package.json').write_text(json.dumps(dict(name=name, version='0.2.9')))
+        (docs / 'INDEX.md').write_text('# MAX')
+        (root / 'Alias').symlink_to(root / 'Plugins', target_is_directory=True)
+        spec = 'file:../Alias/' + name
+        self.write_lock(root, name, dict(version=spec, source='local'))
+        (root / 'Packages/manifest.json').write_text(json.dumps(dict(dependencies={name: spec})))
+        self.assertEqual('unresolved', cap._package_navigation(root, name)['status'])
+        installed = root / 'Packages' / name
+        location.rename(installed)
+        for spec, status in [('file:' + name, 'resolved'), ('0.2.9', 'resolved'), ('0.2.8', 'unresolved')]:
+            self.write_lock(root, name, dict(version=spec, source='embedded'))
+            self.assertEqual(status, cap._package_navigation(root, name)['status'])
 
     def test_fields_never_expose_initializer_or_effective_asset_value(self):
         """字段导航保留声明，初始化表达式与当前资产值均不进入快照或响应。"""

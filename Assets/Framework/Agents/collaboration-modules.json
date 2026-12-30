@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "package": "com.solotopia.nova.framework",
+  "modules": [
+    {
+      "id": "nova.framework.core",
+      "label": "基础协作",
+      "skills": [
+        "nova-project-router",
+        "nova-project-development",
+        "nova-project-check-readiness",
+        "nova-project-manage-upm-package",
+        "nova-project-upgrade-framework"
+      ],
+      "requires": [],
+      "aliases": []
+    },
+    {
+      "id": "nova.framework.setup",
+      "label": "配置与接入",
+      "skills": [
+        "nova-project-configure-runtime",
+        "nova-project-edit-settings",
+        "nova-project-onboard-sdk-kit",
+        "nova-project-resolve-android-dependencies"
+      ],
+      "requires": [],
+      "aliases": []
+    },
+    {
+      "id": "nova.framework.data",
+      "label": "数据与本地化",
+      "skills": [
+        "nova-project-integrate-table",
+        "nova-project-export-tables",
+        "nova-project-update-localization"
+      ],
+      "requires": [],
+      "aliases": []
+    },
+    {
+      "id": "nova.framework.ui",
+      "label": "UI 研发",
+      "skills": [
+        "nova-project-psd2ugui",
+        "nova-project-ui-create-view",
+        "nova-project-update-ui-view",
+        "nova-project-data-driven-ui"
+      ],
+      "requires": [],
+      "aliases": []
+    },
+    {
+      "id": "nova.framework.gameplay",
+      "label": "业务研发",
+      "skills": [
+        "nova-project-integrate-event",
+        "nova-project-integrate-procedure",
+        "nova-project-integrate-network-api",
+        "nova-project-integrate-persistence"
+      ],
+      "requires": [],
+      "aliases": []
+    },
+    {
+      "id": "nova.framework.assets",
+      "label": "资源与场景",
+      "skills": [
+        "nova-project-setup-entry-scene",
+        "nova-project-integrate-content-scene",
+        "nova-project-integrate-resource",
+        "nova-project-integrate-sound",
+        "nova-project-integrate-vibration"
+      ],
+      "requires": [],
+      "aliases": []
+    },
+    {
+      "id": "nova.framework.delivery",
+      "label": "构建与交付",
+      "skills": [
+        "nova-project-build-bundles",
+        "nova-project-build-player",
+        "nova-project-preflight-build",
+        "nova-project-refresh-hotfix-dlls",
+        "nova-project-generate-hybridclr-artifacts",
+        "nova-project-configure-pipeline",
+        "nova-project-upload-google-play"
+      ],
+      "requires": [],
+      "aliases": []
+    },
+    {
+      "id": "nova.framework.diagnostics",
+      "label": "诊断与排障",
+      "skills": [
+        "nova-project-diagnose-build",
+        "nova-project-diagnose-startup",
+        "nova-project-diagnose-device-runtime"
+      ],
+      "requires": [],
+      "aliases": []
+    }
+  ]
+}

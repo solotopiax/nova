@@ -20,6 +20,40 @@ Nova 全局配置窗口，三段式布局（顶栏 + 左树 + 右面板），集
 
 ---
 
+## 从运营物料导入
+
+**使用 AI**　可以说“只看线上物料差异，不要写入”或“帮我把最新的运营配置同步到 ConfigMaster”。首次先按下方步骤在窗口里绑定令牌。以后由 Unity 读取，聊天里不用粘贴令牌或完整配置。AI 会列出测试服和正式服的差异、接入开关、受影响的字段及文件，确认后才保存。只想修改一个模块或一个环境时，先核对本次发布还涉及哪些内容。
+
+[线上物料操作](../../../Agents/Skills/nova-project-configure-runtime/SKILL.md#线上物料)与窗口使用相同的比较和保存逻辑。AI 预览仅在当前编辑器保留 5 分钟，同一目标重新获取、进入运行模式或编辑器重载后须重新预览。保存后会按同一发布读回核对，不自动导出运行配置。后台还没有发布时，可继续本地开发。
+
+**在窗口中操作**
+
+在 **Nova → Open Config** 打开要配置的 ConfigMaster，点击顶栏的 **从运营物料导入**。窗口一次获取最近发布的测试服和正式服物料，核对项目登记的移动端包标识与本工程的 Player Settings，再显示差异。只有点击 **确认导入可写差异** 才会保存配置和附件。
+
+- **首次使用**　窗口先检查当前 ConfigMaster 在本机的绑定。没有可用令牌时不发送物料请求。点击 **前往后台获取客户端令牌**，或直接打开 [Nova Admin 项目配置](https://t-nova-admin.ahameet.com/#/project/settings)，选中对应项目，在 **项目管理 → 项目配置** 复制 **客户端令牌**。回到 Unity，粘贴到 **项目读取令牌**，点击 **获取最新物料**。通过服务鉴权和项目核对后，令牌以明文保存在工程私有文件 `ProjectSettings/Nova/MaterialTokens/MaterialsService.json` 中。目录不可写时仍可在本次窗口中继续导入。
+- **再次打开**　窗口自动填入已保存的令牌并请求一次。切换焦点或重绘不会重复请求。运营发布新版后，可手动点击 **获取最新物料**。如果尚未发布，请运营完成首次发布后重试。
+- **更换或清除**　默认遮挡令牌，可点击 **显示** 查看。修改令牌会取消原请求、清空旧预览。新令牌通过验证后才覆盖原凭据。点击 **清除** 只移除当前 ConfigMaster 和当前服务的绑定，保留其他项目的令牌。已保存的令牌被服务拒绝时，自动获取暂停，手动验证成功后恢复。
+
+在 Unity Console 搜索 `Nova物料回包`，每次成功读取双服物料后会看到一条日志，显示本次响应正文的总字节数。
+
+窗口只需填写项目读取令牌，无需选择项目、服务器或环境。研发在编辑器代码中统一指定物料服务。若点击获取后提示「当前版本尚未接入物料服务」，请联系研发接入。此时令牌只在当前窗口中保留，不会发送或保存。
+
+同一工程的不同 ConfigMaster 在这份文件中各有一条独立记录，测试服和正式服共用一次读取。保留资产的 `.meta` 和私有目录一起移动工程时，可继续使用原令牌。只克隆 Git 仓库或首次连接新服务时，请重新填写。不要把令牌目录提交或随示例分发。开发及联调请看[Unity 获取双服运营物料接口需求](../EditorUtil/EditorUtil.Config/EditorUtil.Config.MaterialService.md)。
+
+左侧列出本次可以写入的差异。点击模块只切换右侧详情，**确认导入可写差异** 会保存本次预览中的全部可写差异。测试服和正式服分别处理，发布为「接入」时自动勾选，发布为「不接入」时取消勾选并保留原有配置。切换顶栏开发模式即可查看两服的开关。
+
+**「字段比较范围」中的「未比较」只针对物料字段。** 例如，正式服选择「本期不接入」时，窗口跳过 Facebook 应用 ID 等字段的比较。如果正式服本地仍启用了 Facebook，左侧会列出停用差异。即使本次只有开关变化，也可以确认导入。
+
+**SDK 开关对该服的全部平台和渠道生效。** 例如，物料只覆盖 Google、Apple 渠道，测试服接入 Facebook、正式服不接入。确认后测试服启用 Facebook，正式服停用。Facebook 的应用 ID 等字段只写入物料覆盖的坐标，其他坐标保留原值，缺少实例时按手动勾选的规则补齐默认配置。导出时只有测试服包含 Facebook。
+
+可写字段按旧值、新值、平台、渠道和开发模式对照。支付按商品表 ID 匹配，广告保留平台、类型、组号和组内顺序。点击 **确认导入可写差异** 后，编辑器保存配置和附件，读回结果并自动与本次确认的物料重新比较。已一致的模块以绿色显示，左侧只保留仍有差异的模块。要查看运营之后发布的内容，请再点击 **获取最新物料**。
+
+MAX 和 AdMob 共用广告 SDK。某服任一渠道接入就开启总开关，两个渠道都明确不接入时才关闭总开关。若只安装了其中一个渠道，则按已安装渠道的决定处理。停用渠道会关闭交付范围内的对应渠道开关，保留广告位和应用参数。
+
+交付清单没有提供有效决定时，保留该模块的本地配置，不计作可写差异。没有可写差异时，确认按钮呈灰色。ConfigRuntime 仍需使用窗口原有的 **导出** 按钮生成。
+
+在线导入只接受 v4 双服物料，记录项目的实际平台与渠道。Framework 在 Editor 读取本包的 [应用规则](../../../Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/app.rules.json)，从各已注册包的 `Nova/Materials/<moduleId>.rules.json` 发现其他模块。普通文本字段按本地序列化属性绑定，支付、广告组和附件使用相应的专用合并逻辑。编辑器会指出无法写入的已确认模块或字段，项目升级包或调整后台启用字段后可重新获取。规则、Master 或工作副本变化时须重新比较。[模块声明格式](../../../Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/material-rules.schema.json) · [v4 公共合同](../../../Scripts/Editor/EditorUtil/EditorUtil.Config/Materials/material-delivery-v4.schema.json)
+
 ## §2 文件表
 
 | 文件 | 类 | 说明 |
@@ -29,9 +63,11 @@ Nova 全局配置窗口，三段式布局（顶栏 + 左树 + 右面板），集
 | [Editor/Windows/ConfigWindow/ConfigWindow.Methods.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.Methods.cs) | `ConfigWindow` | 总调度：`OnEnable`、`OnFocus`、`OnDisable`、`QueueEnvironmentRefresh`、`RefreshEnvironmentChecks`（通过统一入口重检全部环境）、`OnGUI`、`DrawBody`、`DrawMainTitle`、`ApplyPendingCoordSwitch`、`PollChannelChangeForRepaint`、`RefreshPluginCache`、`RunLubanCheck`、`RunPython3Check`、`RunHybridCLRCheck`、`CommitWorkingCopyToAsset`（保存后广播 `EditorUtil.Config.Events.ActiveConfigMasterSaved`）；`EnsureStyles`（GUIStyle 懒初始化） |
 | [Editor/Windows/ConfigWindow/ConfigWindow.AgentEditing.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.AgentEditing.cs) | `ConfigWindow` | 注册共享保存的草稿检测和保存后刷新；检查实际窗口的 dirty、未提交属性与待执行请求，不覆盖草稿，当前保存窗口保留是否重建副本的原调用参数。 |
 | [Editor/Windows/ConfigWindow/ConfigWindow.TopBar.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.TopBar.cs) | `ConfigWindow` | 顶栏：`DrawTopBar`、`OnClickSelectExportAsset`、`OnClickSave`、`RebindMaster`、`CreateMasterInteractive`、`PickMasterInteractive`、`RevealMasterInFinder`、`TryApplyPlatform` / `TryApplyChannel` / `TryApplyDevelopMode`（延迟切换坐标，见 PAT-22 升级）、`OnClickExport` / `TryExport`（先校验编辑平台与 Active BuildTarget 一致；Error 阻断；纯 Warning 要求显式确认后可继续；导出成功后追加场景 `DevelopMode` 快照回写） |
-| [Editor/Windows/ConfigWindow/ConfigWindow.LeftTree.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.LeftTree.cs) | `ConfigWindow` | 左树：`DrawLeftTree`、`DrawLeftTreeItem`、`DrawSDKTreeItem`、`DrawKitGroupItems`、`DrawKitTreeItem`；SDK/Kit 勾选写 WorkingCopy（`workingSrc.EnabledSDKs/EnabledKits`）+ `m_IsDirty=true`，不直写 `m_Master`，延迟保存机制对齐；`TryChangeSelection` 清除键盘焦点（`GUI.FocusControl(null)` + `EditorGUIUtility.editingTextField=false`）后更新选中状态 |
+| [Editor/Windows/ConfigWindow/MaterialImportWindow.cs](../../../Scripts/Editor/Windows/ConfigWindow/MaterialImportWindow.cs) | `MaterialImportWindow` | 展示双服比较范围和模块差异，处理确认操作并刷新保存结果。比较和写入逻辑见 [Materials 脚本分工](../EditorUtil/EditorUtil.Config/EditorUtil.Config.MaterialService.md#实现定位)。 |
+| [Editor/Windows/ConfigWindow/MaterialImportWindow.Sources.cs](../../../Scripts/Editor/Windows/ConfigWindow/MaterialImportWindow.Sources.cs) | `MaterialImportWindow` | 处理令牌输入、自动获取和手动刷新，切换项目或令牌时废弃旧请求和预览。 |
+| [Editor/Windows/ConfigWindow/ConfigWindow.LeftTree.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.LeftTree.cs) | `ConfigWindow` | 左树通过工作副本编辑 SDK 与 Kit 开关。SDK 勾选「开发模式」后，左树显示和编辑顶栏所选服的启用状态。`TryChangeSelection` 清除键盘焦点后更新选中项。 |
 | [Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.cs) | `ConfigWindow` | 右面板：`DrawRightPanel`、`DrawVerticalSeparator`、`DrawNamespacePanel`、`DrawAppConfigsPanel`、`DrawCustomConfigRows`、`DrawSDKPanel`、`DrawKitPanel`；应用配置面板编辑「启用远端应用配置」开关、后台项名称 `CustomName` 和本地 JSONPath 键值行；标题+掩码内联行由 `DrawPanelTitleWithMask` 统一绘制 |
-| [Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.Luban.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.Luban.cs) | `ConfigWindow` | Luban 面板：`DrawLubanSection`、`DrawLubanStatusAndButtons`、`DrawLubanWindowsExportWarning`、`DrawLubanInstallGuide`、`ResolveDotnetStatusText`、`ResolveLubanDllStatusText`、`IsDotnetReady`、`GetLubanWindowsExportWarningText` |
+| [Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.Luban.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.Luban.cs) | `ConfigWindow` | Luban 面板：`DrawLubanSection`、`DrawLubanStatusAndButtons`、`DrawLubanWindowsExportWarning`、`DrawLubanInstallGuide`、`ResolveDotnetStatusText`、`ResolveLubanStatusText`、`IsDotnetReady`、`GetLubanWindowsExportWarningText` |
 | [Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.Python3.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.Python3.cs) | `ConfigWindow` | Python3 面板：`DrawPython3Section`、`DrawPython3StatusAndButtons`、`ResolvePython3StatusText` |
 | [Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.HybridCLR.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.HybridCLR.cs) | `ConfigWindow` | HybridCLR 面板：`DrawHybridCLRPanel`、`DrawHybridCLREntranceSection`、`DrawHybridCLRAotMetadataSection`、`DrawHybridCLRGameDllSection`；ReorderableList 辅助：`EnsureHybridCLRAotMetadataDllsList`、`EnsureHybridCLRGameDllsList`、`DrawHybridCLRDllEntryElementCore`（三字段：源位置 / 目标位置 / Asset 地址）、`OnAddHybridCLRAotMetadataDllEntry`、`OnAddHybridCLRGameDllEntry`、`OnAddHybridCLRDllEntry`；维度化接线：`ResolveHybridCLRDllListProp`（按当前坐标+HybridEditorConfigsMask 解析 Dll 列表 SerializedProperty，IsGlobal 回落顶层，mask 非全局时进入坐标即建份经 `EnsureHybridEditorConfigsOverrideIndexAtCoord` 含顶层快照，list 绑 Override 内嵌列表）、`CommitHybridCLRDllEntryField`（单字段写入经 Ensure 懒创建落 Override 份）、`OnPickFolderForRelativePathForDllEntry`（Dll 元素"选择"按钮，写回走 Commit）、`PickRelativeFolder`（弹面板+算相对路径共享逻辑）、`SyncFoldoutCapacity`（折叠状态容量同步）；两个 Dll 列表与字符串字段同等遵循平台/渠道/开发模式批量部署 |
 | [Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.CDN.cs](../../../Scripts/Editor/Windows/ConfigWindow/ConfigWindow.RightPanel.CDN.cs) | `ConfigWindow` | CDN 面板包含“部署”“白名单部署”“Cloudflare 缓存清理”三个业务区；OSS 工具包缺失时显示安装引导并仅禁用前两项部署；白名单区直接编辑设备 ID 字符串数组、配置文件云端文件位置、三个 YooAsset 版本文件本地位置和版本文件云端目录，并通过独立按钮分别上传；所有字段沿用 `CDNEditorConfigsMask + CDNEditorConfigsOverrides` 维度快照、WorkingCopy 延迟保存与 `CreateCdnConfigSnapshot` 执行快照机制。 |
@@ -307,7 +343,9 @@ DrawRightPanel()
 
 SDK Config 可以由其 Editor 程序集通过 `SDKPluginConfigPanelActionAttribute` 声明快捷动作。窗口会在该 Config 的序列化字段上方显示按钮，并把点击转发到声明的 Unity 菜单路径；未安装或菜单不可用时只记录警告，不影响配置字段继续编辑。该入口不写入 ConfigMasterSO，也不参与 ConfigRuntimeSO 导出。
 
-SDK 配置字段通常按序列化顺序展示；同一配置中的引力引擎字段（`m_EnableGravityEngine` 和 `m_Gravity*`）统一排在其他字段之后。此排序只影响面板绘制，不改变字段绑定、WorkingCopy 保存或导出数据。
+SDK 配置字段优先使用字段上 `InspectorName` 声明的名称，其他字段沿用 Unity 的显示名。例如「广告隐私授权」下可填写「用户协议网址」和「隐私政策网址」。字段通常按序列化顺序展示，同一配置中的引力引擎字段（`m_EnableGravityEngine` 和 `m_Gravity*`）排在其他字段之后。
+
+「SDK 配置 → 广告隐私授权」顶部的「显示业务预弹框」默认开启。「业务预弹框预制体路径」填写 Resources 下的相对路径，不含扩展名，默认使用 `NovaAdPrivacy/AdPrivacyPrePromptView`。关闭总开关后保留并灰显路径及 GDPR 前置选项，跳过业务页和编辑器预览，仍按要求进行官方授权。启用时会校验实际预制体、画布、射线检测与按钮绑定。请修复提示并导出目标配置，预制体无效会阻止 Android 和 iOS 构建。无效协议网址只警告。新建 iOS 配置默认使用英语参考文案。选择 iOS 后，在协议网址下方可独立控制「覆盖默认用户跟踪用途说明」和「本地化用户跟踪用途说明」。8 种语言始终显示，未启用本地化时灰显只读，勾选后均可编辑。详见 [广告隐私授权](../../Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.md)。
 
 ### CDN 内容分发网络部署
 
@@ -353,16 +391,17 @@ DrawHybridCLRPanel()
 标题行：Label("Luban 环境检测", m_SectionTitleStyle)
 Space(8f)
 DrawLubanStatusAndButtons():
-  状态行：Space(8f) + [dotnet 图标+状态文本] + "|" 分隔 + [Luban.dll 图标+状态文本]
+  状态行：Space(8f) + [dotnet 图标+状态文本] + "|" 分隔 + [Luban 启动图标+状态文本]
   按钮行（右对齐）：FlexibleSpace + Button("重新检测", 80f) + Space(2f) + Button("打开官网", 80f)
+  工具启动未通过时，在按钮下方显示失败原因、宿主路径及实际诊断。修复环境后点击「重新检测」。
 DrawLubanWindowsExportWarning():
   触发条件：Application.platform == WindowsEditor
   在状态区与安装指南之间插入 HelpBox
   文案说明：Win11 可能在 Luban 导出时提示“应用程序控制策略已阻止此文件”，根因是操作系统智能应用控制限制，并给出关闭路径：
     设置 -> 隐私和安全性 -> Windows安全中心 -> 应用和浏览器控制 -> 智能应用控制设置 -> 关闭
 DrawLubanInstallGuide():
-  触发条件：DotnetIssue == DotnetNotFound 或 DotnetVersionTooLow 或 DotnetVersionTooHigh（三种情况均显示）
-  版本区间说明：建议区间为 [8.0.127, 10.0.203] 闭区间；过低/过高时面板继续提示异常，但导表仅输出 Warning 并继续执行
+  触发条件：DotnetIssue == DotnetNotFound 或 DotnetVersionTooLow 或 DotnetVersionTooHigh，且没有 Luban 启动检测错误
+  版本区间说明：建议区间为 [8.0.127, 10.0.203] 闭区间；过低/过高时面板继续提示异常，工具可启动时导表仅输出 Warning 并继续执行
   分平台精确锁版本安装命令（对应常量 c_InstallCmdMac / c_InstallCmdWin / c_InstallCmdLinux，均拼接 LubanChecker.c_MaxDotnetVersion，当前上限 10.0.203）：
     macOS:   curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --version 10.0.203
     Linux:   curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --version 10.0.203
@@ -435,10 +474,10 @@ OnClickExport()
 // 菜单打开（普通情况）
 // Nova → Open Config
 
-// Pipeline 中 Luban 环境检测失败时自动弹出并展开 Luban 面板
+// 工具启动检测失败时打开 Luban 面板。完整 SDK 处理见 Pipeline。
 EditorUtil.Environment.LubanChecker.EnvironmentCheckResult envResult =
     EditorUtil.Environment.LubanChecker.Check();
-if (!envResult.IsReady)
+if (!envResult.CanStartLuban)
 {
     ConfigWindow.OpenLubanSection(envResult);
     return false;

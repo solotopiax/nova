@@ -406,9 +406,7 @@ namespace NovaFramework.Editor
                 /// <returns>进程是否以零退出码完成。</returns>
                 private static bool RunLuban(LubanInvocation invocation)
                 {
-                    string dllPath = EditorUtil.Luban.CliRunner.GetLubanDllPath();
-                    string dotnetPath = EditorUtil.Luban.CliRunner.ResolveDotnetPath();
-                    if (string.IsNullOrEmpty(dllPath) || string.IsNullOrEmpty(dotnetPath))
+                    if (!Environment.LubanChecker.TryGetLaunchPaths(out string dotnetPath, out string dllPath))
                     {
                         return false;
                     }

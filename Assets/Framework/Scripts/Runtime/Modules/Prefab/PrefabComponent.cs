@@ -104,6 +104,14 @@ namespace NovaFramework.Runtime
         /// <param name="instance">待销毁的 GameObject。</param>
         public void Destroy(GameObject instance)
         {
+            // 退出 Play 或卸载场景时，组件可能先于业务页面的 OnDestroy 被销毁，Manager 引用已在 OnDestroy 断开。
+            // 此时实例随父级/场景统一销毁，资源句柄由 PrefabInstanceTag 销毁回调与 Manager.Shutdown 兜底释放；
+            // 对迟到的释放请求直接安全返回，避免空引用中断页面自身的销毁清理。
+            if (m_PrefabManager == null)
+            {
+                return;
+            }
+
             m_PrefabManager.Destroy(instance);
         }
     }

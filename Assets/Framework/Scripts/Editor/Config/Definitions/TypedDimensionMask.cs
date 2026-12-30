@@ -9,6 +9,8 @@
  ***************************************************************/
 
 using System;
+using System.Collections.Generic;
+using NovaFramework.Runtime;
 
 namespace NovaFramework.Editor
 {
@@ -30,5 +32,10 @@ namespace NovaFramework.Editor
         /// 该配置类型对应的面板维度掩码；默认全不勾（全局唯一）。
         /// </summary>
         public PanelDimensionMask Mask = new();
+
+        /// <summary>
+        /// SDK 按开发模式分别配置时，记录已停用的环境。旧资产和 Kit 面板的列表为空。
+        /// </summary>
+        public List<DevelopMode> DisabledSDKModes = new();
     }
 }

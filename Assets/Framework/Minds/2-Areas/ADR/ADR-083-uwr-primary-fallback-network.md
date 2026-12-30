@@ -84,7 +84,7 @@ App、Asset 与 Network Inspector 必须就这些配置直接说明：一轮会�
 - 传输失败、客户端数据处理失败、空正文、无效 JSON/版本规则、HTTP `404`、`408`、`429` 与 `5xx`：继续下一候选。
 - 其他正式 HTTP `4xx`：停止整链并按既有宽容语义返回 `NoDownload`。
 - 得到有效版本规则后停止；最近成功偏好只在取得有效规则时更新。
-- `AppManager.DownloadAsync()` 仍是既有 APK 占位能力，本决策不扩展其实现。
+- Android Player 的 APK 下载由 `AppApkDownloader` 按主地址和多个 HTTPS 备用地址依次执行，沿用下载自身的校验、失败和取消策略。
 
 ### 5. Asset 热更新规则
 
@@ -95,7 +95,8 @@ App、Asset 与 Network Inspector 必须就这些配置直接说明：一轮会�
 
 ### 6. HostKey + NetCmd 业务协议规则
 
-- `NetworkHostKeys.Value` 与 `FallbackValue` 生成主备完整 URL；请求体和请求头在首次发送前冻结，并在整条链中复用。
+- 域名表的区域列允许多个国家码，备用列允许多个有序地址。匹配国家行时只使用该行，未知或未匹配时使用通用行。请求头、请求体与当前行的完整地址列表在首次发送前冻结。
+- 为兼容原有三字段二进制读取器和按名称建索引的旧客户端，通用行保留原键和首个备用。国家及额外备用以独立内部键导出。配置约定见 [域名表导出规则](../../../Docs/Editor/DataPipeline/Implements/Networks/NetworkExcelPreFilter.md)。
 - 成功响应更新按 HostKey 隔离的最近成功域名。
 - 任意正式 HTTP 响应，包括 `4xx/5xx`，都会结束候选链并交给既有业务响应解析；只有未取得正式 HTTP 响应的传输失败才继续。
 - 服务端允许重复请求，因此不新增 operation-id 或客户端幂等协议。若请求可能已送达但未收到响应，`HttpResponse.DeliveryState` 保守标记为 `Unknown`。
@@ -114,6 +115,7 @@ Framework 去除 DoH 只约束 Nova 自己的 App、Asset、Network 与业务协
 
 ### 9. 消费项目升级迁移
 
+- 编辑器为已登记的标准项目域名表补齐缺列。App 与 Asset 反序列化时把旧备用地址移入有序列表，保留旧单值调用入口。
 - Framework Editor 在编辑器与 Package Manager 稳定后自动从 manifest 移除当前及历史 BestHTTP/TLS direct package 与 testables，并触发一次 UPM Resolve；`packages-lock.json` 与 Package Manager 工程镜像由 Unity 重建，不直接改写。
 - 旧 adapter 存在时，由 `versionDefines` 临时启用仅供首轮编译的旧 ABI 桥梁；注册为空操作且不参与请求，Resolve 移除 adapter 后桥梁自动退出编译，运行时始终只有 UWR。
 - 旧 adapter 首轮编译必须由桥梁提供它已编译依赖的公开全名 `NovaFramework.Runtime.IHttpTransport` 及旧方法签名。新运行时内部契约因此命名为 `IUwrHttpTransport`，使两套 ABI 只在自动迁移窗口内可以同时编译。该命名是迁移兼容隔离，不表示 Framework 重新开放了多传输实现 SPI；强行恢复新契约的 `IHttpTransport` 名称会导致同名类型冲突，或要求扩大条件编译与 UWR 兼容面。

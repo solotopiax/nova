@@ -4,7 +4,13 @@
 
 ## 日常研发的共同入口
 
-**消费项目在 Codex 中开始或恢复任务前，必须确认「Nova 自动反馈机制」的五项钩子全部已授权并启用。** 普通业务源码、文档和直接进入具体操作的任务也适用。定位工程和当前 Framework 后，先从工程根运行 `python3 -B "<FrameworkRoot>/Agents/Tools/nova_hook_review.py" --project . --task-start`（Windows 将 `python3` 换成 `py -3`）。升级收尾时用新包重新检查。
+**消费项目在 Codex 中开始或恢复任务前，必须确认「Nova 自动反馈机制」的五项钩子全部已授权并启用。** 普通业务源码、文档和直接进入具体操作的任务也适用。定位工程和当前 Framework 后，在任务所在目录运行 `python3 -B "<FrameworkRoot>/Agents/Tools/nova_hook_review.py" --project "<工程根>" --task-start`（Windows 将 `python3` 换成 `py -3`）。在工程根运行时可用 `--project .`。升级收尾时用新包重新检查。
+
+**已在 PlugPals 选择项目职责时**，五项通过后再看首行的 `skillDiscovery`。制作职责检查必须单独执行，等本轮结果返回后再决定是否查阅。即使用户点名，也不要同时或提前查找入口、读取绑定、核对缓存。若本次检查要求停止，只说明检查给出的原因，结束这次专项查阅，不再调用工具验证、补充通用示例或沿用旧答案。
+
+核对本次需要的每个入口。若当前会话用 `r1/…` 等缩写，先按**本次会话的技能根目录表**展开，再与本工程 `.agents/skills/<技能名>/SKILL.md` 核对。不要假定 `r1` 总是指向本工程。找不到映射、同名冲突或位置不符时，停在入口核对这一步，说明缺少哪项证据。
+
+仅使用本机检查和当前会话均已确认的对应入口。核对位置并重读已启用的当前入口文件。点名、磁盘文件和旧答案均不能代替本次启用检查。需求对应 `disabled` 中的职责时，说明本机已停用，不查包内正文或同名副本。独立查询不能刷新旧聊天，仅新开会话也可能保留旧列表。职责已关闭、入口未核实或状态不一致时，按[项目入口诊断](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#制作入口缺失或仍显示旧候选)处理。需要制作判断时，追加 `--menu --with-basics` 只列出候选。已明确职责可直接带名称检查，例如 `--menu qa-testing --with-basics`。同一次点名的职责要全部可用。任一项未选、停用、缺失或冲突时，不用剩余职责替代。下文的手册速查适用于尚未启用职责选择的默认项目。
 
 按[自动反馈检查与恢复](Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)判定。仅当命令退出码为 `0`、状态为 `ready`、脚本与当前包一致且五项均为 `ready` 时继续。未通过或无法确认时暂停原任务，只处理钩子所需的准备、授权、诊断和修复，或只读核验已有回执。成员回复“继续”后重新检查，不能跳过或代为授权。只要求“继续上次升级验收”时，直接进入[只读验收分支](../Agents/Skills/nova-project-upgrade-framework/SKILL.md#继续上次升级验收)，不借此恢复业务任务。
 
@@ -12,11 +18,11 @@
 
 进入任意 Nova 研发任务并定位当前 Framework 后，先读取[日常研发的最小原则](Onboarding/DEVELOPMENT_CONSTRAINTS.md#日常研发的最小原则)，再按任务选择相关 NA 条目和具体操作；在展开模块合同、业务日志或源码前完成这一步。相同工程、同一会话中已读取且未变化的共同上下文可以复用。这些原则覆盖所有 Nova 项目 Skill，不需要先触发 `nova-project-development`。
 
-**按用户想拿到的结果选制作方法。** 从[开工与交接](../Agents/Skills/nova-project-game-onboarding-handoff/SKILL.md)、[探索与原型](../Agents/Skills/nova-project-game-prototype/SKILL.md)、[玩法、关卡与数值](../Agents/Skills/nova-project-game-design-balance/SKILL.md)、[美术、音频与内容](../Agents/Skills/nova-project-game-art-audio-content/SKILL.md)、[试玩与交互](../Agents/Skills/nova-project-game-playtest-ux/SKILL.md)、[技术设计与审查](../Agents/Skills/nova-project-game-architecture-review/SKILL.md)、[排期与取舍](../Agents/Skills/nova-project-game-sprint-planning/SKILL.md)、[测试与验收](../Agents/Skills/nova-project-game-qa-testing/SKILL.md)、[发布准备与运营](../Agents/Skills/nova-project-game-release-live-ops/SKILL.md)中仅读相关入口。用户说“上次那版再试一轮”时，沿用同一任务里已明确的目标、构建和上轮观察。换题、拒绝或只要求单点改动时，不沿用旧流程。只算合计就直接回答，按游戏目标反推数值时再核对临界值。目标含糊时只追问会改变下一步的那一项。
+**按用户想拿到的结果选制作方法。** [制作目录](../Agents/INDEX.md#游戏制作怎么开始)说明随包能力。消费项目只使用当前工程核实可用的入口。开始、恢复、升级或更换工程后重新核对，不能沿用旧会话的候选或命令。遇到缺项、同名冲突或同步中断，保留现场，按[技能同步诊断](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#制作入口缺失或仍显示旧候选)核对。用户说“上次那版再试一轮”时，可沿用同一任务里已明确的目标、构建和上轮观察。换题、拒绝或只要求单点改动时，不沿用旧流程。局数已知，只算合计或余额就直接回答。反推玩家达标要多久、资源够玩几次或参数怎么设时，若数值入口可用，按当前手册核对临界值，即使数字已经给齐。目标含糊时只追问会改变下一步的那一项。
 
 先看已有材料能否直接给出答案。只需抄原值、执行已定步骤或换格式时，跳过制作建议。若还要做出新判断，按这一步选方法。例如，已有测试全绿，要判断是否漏验，选测试与验收。要改进助手在条件不全时的追问方式，选技术设计与审查里的方法改进。
 
-核对候选能否交付这项判断。即使只有一个候选，用途不符、没有建议或拿不准时，先用随包[手册查询](../Agents/Skills/nova-project-development/scripts/find-studio.py)的 `--menu` 看全部用途。已知方向可缩小范围，如 `--menu qa-testing playtest-ux`。选定后按提示[一次读取所属入口、做法和完成条件](Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md)，用它检查交付。引用、拒绝和无关话题跳过。明确的界面、文本、导表等操作直达相应 Operation。咨询只给结果与依据，不执行未授权改动。多项配合时按[制作与复杂需求梳理](../Agents/Skills/nova-project-development/SKILL.md)衔接。
+核对候选能否交付这项判断。即使只有一个候选，用途不符、没有建议或拿不准时，先用随包[手册查询](../Agents/Skills/nova-project-development/scripts/find-studio.py)的 `--menu` 看本工程可用的用途。已知方向可在命令后加当前可用的分组短名。选定后按提示[一次读取所属入口、做法和完成条件](Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md)，用它检查交付。引用、拒绝和无关话题跳过。明确的界面、文本、导表等操作直达相应 Operation。咨询只给结果与依据，不执行未授权改动。多项配合时按[制作与复杂需求梳理](../Agents/Skills/nova-project-development/SKILL.md)衔接。
 
 **重复做同一项工程操作时，先用已验证的步骤。** 全量导表、多个模块一起导出或再次构建时，按[日常批次](../Agents/Skills/nova-project-configure-pipeline/SKILL.md#直接复用日常批次)核对并复用。用户不需要说出工具名。只做局部操作时保持原范围。收尾核验各项实际结果，Codex 钩子自动整理适用的本机组合。
 
@@ -65,9 +71,19 @@ Nova 项目先执行 [NA-002：先核对当前能力，再选择接口或提出�
 
 Framework 包内 [Agents/](../Agents/) 提供开发态与消费态共用的内容；唯一 Git 真源在 Nova 开发仓的 [Agents/](../Agents/)。开发仓 Editor 会用这份真源在仓库根 `.agents/skills/` 生成 `nova-project-*` 的自动生成受管同步副本（下文简称“投影”），让开发者快速验证项目组消费态下的发现和触发效果；发布后，消费项目从已安装的 Framework 包获得同一份内容。该目录只包含项目组消费态 Skill：每个 Skill 的目录名、Catalog id 与 `SKILL.md` 的 `name` 都必须使用 `nova-project-*`。框架开发态 Skill 保留在仓库根 `.agents/skills/` 的既有 `nova-*` 命名空间；两者可在开发仓并列发现，但只有 `nova-project-*` 进入本 Catalog 与 UPM 同步范围。
 
-Nova Project Skills 随 `com.solotopia.nova.framework` 同版本管理。用户安装或升级 Nova 后首次打开 Unity，Editor 会在编译和包更新结束后检查，并按需把包内 Catalog Skill 同步为项目根 `.agents/skills/` 下的受管同步副本，供宿主和 Agent 发现；不需要执行 `sync` 或手工复制。
+默认模式下，Nova Project Skills 随 `com.solotopia.nova.framework` 同版本管理。用户安装或升级 Nova 后首次打开 Unity，Editor 会在编译和包更新结束后检查，并按需把包内 Catalog Skill 同步为项目根 `.agents/skills/` 下的受管同步副本，供宿主和 Agent 发现。不需要执行 `sync` 或手工复制。
 
-通过 NovaSpark 安装、矫正配置，以及手动升级 Framework 后，Editor 会自动补齐并绑定 Unity 官方 Agent 插件、Unity CLI、Coplay Unity MCP、Nova MCP 和 Nova Skills，无需项目组手动补装。Console 的 `[Nova AI 工具链]` 显示实际结果；失败自动重试，NovaSpark 等本地安装和绑定验证通过后才删除自身。需要立即重试时使用 **Nova → Check and Setup AI Toolchain**。当前聊天的工具列表仍需由 Agent 现场确认。触发、安装范围与连接边界见 [AI 工具链安装](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)。
+**项目职责隔离预览**　纯工程从 PlugPals 的 Framework 本体进入，已有制作选择时从 Game Studios 进入。如项目已声明 `ProjectSettings/Nova/Collaboration.json` 或使用版本 2 的入口登记，按 [项目选择核对](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md) 处理。下文关于全量入口和旧手册的说明只适用于默认模式。未核实可用性时停止取用，不能补装其他入口或从旧包查找替代资料。该预览尚未发布。
+
+已启用制作技能时，按[独立制作包的工作流查阅](Editor/EditorUtil/EditorUtil.PlugPals/EditorUtil.PlugPals.md#独立制作包的工作流查阅)操作。查 GameSave、MAX、IAP 或 IAP Mobile 时，可用 `python3 -B "<FrameworkRoot>/Agents/Tools/nova_capabilities.py" --root "<工程根>" describe package.kit.network.gamesave --json`，按需将功能编号换为 `package.sdk.max`、`package.sdk.iap` 或 `package.sdk.iap.mobile`。在 `feature.packages` 核对版本、来源、索引和排障题目。题目符合本次问题时再加 `--detail full` 阅读[对应小节](Runtime/Modules/SDK/INDEX.md#随包的只读排障说明)。`disk-only` 仅表示磁盘核对，不能证明 Editor 已加载、业务启用或具备执行权限。未装、未解析或缺少索引时继续使用通用排查路径，不读取其他缓存版本。
+
+通过 NovaSpark 安装、矫正配置，以及手动升级 Framework 后，Editor 会自动补齐并绑定 Unity 官方 Agent 插件、Unity CLI、Coplay Unity MCP、Nova MCP 和 Nova Skills，无需项目组手动补装。Console 的 `[Nova AI 工具链]` 显示实际结果。可恢复的失败按原策略重试。
+
+如果新版 NovaSpark 提示引导暂停，请先保留职责选择和登记，核对项目清单并恢复兼容的 Framework 及仓库配置，待编译完成后重新导入 `NovaSpark.cs`。本地引用 Framework（`file:`）时引导会跳过。
+
+若 Console 的 `[NovaSpark]` 提示仍在等待某个依赖包，先保留引导文件，在 Unity Package Manager 查该包的来源、版本及解析错误。恢复后会自动复查。关闭全部协作入口时仍需这项检查，无需为此安装 Game Studios。详见[自动触发与完成条件](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#自动触发与完成条件)。
+
+进入工具链检查后，选择、登记或来源不能核实时，先到 PlugPals 的「本地项目职责」检查并处理。NovaSpark 等本地安装和绑定验证通过后才删除自身。工具链需要立即重试时使用 **Nova → Check and Setup AI Toolchain**。当前聊天的工具列表仍需由 Agent 现场确认。触发、安装范围与连接边界见 [AI 工具链安装](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)。
 
 新项目工具就绪后，核对[首装工程文件](Onboarding/PROJECT_STRUCTURE.md#首装收尾的工程文件)和[入口场景](Onboarding/PROJECT_STRUCTURE.md#首装后的入口场景交接)，再按[本地启动准备顺序](Onboarding/PROJECT_STRUCTURE.md#新项目本地启动准备顺序)完成本次范围内的接续或交接待办。
 
@@ -79,7 +95,7 @@ Skill 发现与 MCP Tool 发现是两条不同链路：[当前目录](../Agents/
 - 已安装包快照：[Agents/Skills/](../Agents/Skills/)；它随当前 Framework 版本提供，只读且不可反向编辑。
 - Agent 发现入口：`<project>/.agents/skills/nova-project-*`；这是自动生成的受管同步副本（简称“投影”），不是第二真源。
 
-`.agents/skills/` 遇到同名用户目录、已修改或缺失的受管同步副本时会保守保留现场，并以 `partial` 报告无法完成的项；其他可安全完成的项仍会继续。同步器先恢复已有合法事务，再解析当前包真源；因此真源缺失时，已有事务仍可能完成已登记的投影写入或清理。当前真源不可用会阻止建立新同步计划，并在 Unity Console 报告错误。
+规划新同步时，`.agents/skills/` 中同名用户目录、已修改或缺失的受管同步副本会保留现场，并以 `partial` 报告无法完成的项。若当前目录仍声明的受管副本缺失，本轮暂缓新增，仍可更新已有且未改动的项目入口。按[历史缺项与新增](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#历史缺项与新增)核对。若有已登记的中断事务，同步器先整批检查。发现目标、暂存内容或备份冲突时停止并保留现场，按[同步中断后如何恢复](Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#同步中断后如何恢复)处理。真源缺失时，合法旧事务仍可能完成已登记的投影写入或清理。当前真源不可用会阻止建立新同步计划，并在 Unity Console 报告错误。
 
 `<project>/.agents/nova-skills.lock.json`、`.agents/nova-skills.transaction.json` 与 `.agents/.nova-skills-staging/` 同样属于项目本地生成状态，不应作为 Framework 或 Skill 真源提交。自动同步器不会创建、修改或覆盖消费者项目的 `.gitignore`。项目未自行跟踪 `.agents/` 时，无需改动 `.gitignore`；只有项目自行跟踪 `.agents/` 且用户已明确确认本次写入消费者 `.gitignore` 时，Agent 才可添加以下规则。不要忽略整个 `.agents/`，以免吞掉项目自己维护的 Agent 配置：
 
@@ -90,7 +106,7 @@ Skill 发现与 MCP Tool 发现是两条不同链路：[当前目录](../Agents/
 /.agents/.nova-skills-staging/
 ```
 
-当前 44 项能力均可发现。消费项目按任务目标、范围和约束，只调用需要的 Skill。写入、构建、外部发布和 Git 等副作用仍遵守对应 Skill 的确认门。当前未覆盖的任务仍按本页和具体模块 Docs 推进；完整目录和边界见 [Nova Project Skills](../Agents/INDEX.md)。
+默认目录当前 44 项能力的实际可用范围取决于项目选择、同步结果和个人设置。消费项目按任务目标、范围和约束，只调用需要的 Skill。写入、构建、外部发布和 Git 等副作用仍遵守对应 Skill 的确认门。当前未覆盖的任务仍按本页和具体模块 Docs 推进。完整目录和边界见 [Nova Project Skills](../Agents/INDEX.md)。
 
 已确认仅修改项目自有普通业务源码中的文案、常量等局部字面量，且不触及框架调用、配置/表源、序列化资产或生成链时，完成定位后按本项目源码编辑规则直接处理，并做相应局部检查。不强行套用页面 Operation 或复杂需求 Skill；经过只读 Router 时，先结束路由，再进入用户已授权的源码编辑，不能把 Router 自身写成可修改项目的操作。
 
@@ -125,6 +141,8 @@ Workflow 的 `requires` 只描述其内部 Operation 的依赖图，不影响安
 日常共同原则和按需方法从本页开头的[共同入口](#日常研发的共同入口)读取；具体执行仍由所选任务合同决定，不把复杂需求梳理作为每项操作的前置。
 
 任何新游戏先按 [NA-002：先核对当前能力，再选择接口或提出补充](Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-002先核对当前能力再选择接口或提出补充) 和 [标准产品预加载基线](Onboarding/PROJECT_STRUCTURE.md#标准产品预加载基线) 完整落实当前 MainDemo `ProcedurePreload` 的标准动作，连同固定启动 Resources、本地配置/导出与平台环境先准备、再验证、再开展依赖业务；不因体量小、单机或当前仅用部分模块自行裁减。前期缺 App 后台物料、远端拉取或连接失败时，按 NA-002 的启动底线和[缺外部物料的启动验收](Onboarding/VALIDATION.md#缺外部物料的启动验收) 确保 Editor、目标手机仍可加载进入游戏；本地启动结果与 App 远端状态分别报告。逐项记录来源、真实结果及待准备/待修复项，平台限制保留在节点内，进度完成不代替服务可用。现有项目局部任务只核对相关事实，不自动迁移或照搬整个 Sample。HybridCLR 的包、安装、启用与运行状态必须分开报告，不能因普通 APK 成功便省略安装失败。
+
+项目还缺 App 或 SDK 参数时，先提示可以[预览运营后台已发布的双服物料](../Agents/Skills/nova-project-configure-runtime/SKILL.md#线上物料)。项目组可以说“把最新线上配置同步到 ConfigMaster”。首次在 [Config 窗口](Editor/Windows/ConfigWindow.md#从运营物料导入)绑定项目读取令牌。获得读取授权后才获取差异，确认写入清单后才保存。只做就绪检查时不访问后台。
 
 新建或扩展 Excel 配表先按 [NA-002：先核对当前能力，再选择接口或提出补充](Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-002先核对当前能力再选择接口或提出补充) 与 [配表模板与样式](Onboarding/RESOURCE_WORKFLOW.md#配表模板与样式) 选择项目既有表或当前包官方模板，再填业务内容并核对样式保真；Table、网络、本地化、振动、Tracks、SDK/Kit 与未来新增表型同样适用。已有官方模板原样复制与 UI/Sound 行填入按该页分别选入口，工具支持范围不能缩小约束范围。此约束优先于通用表格工具的默认美化；数据可导出不等于工作簿风格已验收。
 

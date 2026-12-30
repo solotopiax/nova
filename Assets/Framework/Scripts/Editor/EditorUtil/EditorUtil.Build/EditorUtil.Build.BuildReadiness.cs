@@ -100,7 +100,7 @@ namespace NovaFramework.Editor
                 ConfigMasterSO master = InspectActiveConfig(target, result, rules);
                 if (master != null)
                 {
-                    InspectSceneChannels(result.enabledScenes, master.ExportTarget, rules);
+                    InspectSceneSnapshots(result.enabledScenes, master.ExportTarget, rules);
                     InspectBundle(master, requestedPackageName, result, rules);
                     InspectHybridClr(master, result, rules);
                 }
@@ -216,28 +216,29 @@ namespace NovaFramework.Editor
             }
 
             /// <summary>
-            /// 检查已保存场景中的 Asset/App 渠道快照是否与本次导出的 ConfigRuntime 一致。
+            /// 检查已保存场景中 Asset/App 启动时选址所用的渠道与开发模式是否与本次导出一致。
             /// </summary>
-            private static void InspectSceneChannels(string[] scenePaths, ConfigRuntimeSO runtime,
+            private static void InspectSceneSnapshots(string[] scenePaths, ConfigRuntimeSO runtime,
                 ICollection<BuildReadinessRule> rules)
             {
                 if (runtime == null)
                 {
                     AddRule(rules, "NOVA-BUILD-012", "config", BuildReadinessRuleStatus.Error,
-                        "无法检查场景渠道快照，请先重新导出 ConfigRuntimeSO。",
+                        "无法检查场景中的渠道和开发模式，请先重新导出 ConfigRuntimeSO。",
                         "ConfigRuntimeSO=null");
                     return;
                 }
 
-                rules.Add(InspectSceneChannelsForDiagnostics(scenePaths, runtime.Channel));
+                rules.Add(InspectSceneSnapshotsForDiagnostics(scenePaths, runtime.Channel, runtime.DevelopMode));
             }
 
             /// <summary>
-            /// 只读打开指定场景并生成渠道快照一致性规则，供构建检查与回归测试共用。
+            /// 只读打开指定场景，逐组件核对导出的渠道和开发模式，任一字段失配即报告错误。
             /// </summary>
-            internal static BuildReadinessRule InspectSceneChannelsForDiagnostics(
-                string[] scenePaths, ChannelType runtimeChannel)
+            internal static BuildReadinessRule InspectSceneSnapshotsForDiagnostics(
+                string[] scenePaths, ChannelType runtimeChannel, DevelopMode runtimeDevelopMode)
             {
+                string expected = $"runtimeChannel={runtimeChannel}; runtimeDevelopMode={runtimeDevelopMode}";
                 var evidence = new List<string>();
                 int componentCount = 0;
                 int mismatchCount = 0;
@@ -256,12 +257,12 @@ namespace NovaFramework.Editor
                         {
                             foreach (AssetComponent component in root.GetComponentsInChildren<AssetComponent>(true))
                             {
-                                InspectComponentChannel(component, path, runtimeChannel,
+                                InspectComponentSnapshot(component, path, runtimeChannel, runtimeDevelopMode,
                                     evidence, ref componentCount, ref mismatchCount);
                             }
                             foreach (AppComponent component in root.GetComponentsInChildren<AppComponent>(true))
                             {
-                                InspectComponentChannel(component, path, runtimeChannel,
+                                InspectComponentSnapshot(component, path, runtimeChannel, runtimeDevelopMode,
                                     evidence, ref componentCount, ref mismatchCount);
                             }
                         }
@@ -281,42 +282,42 @@ namespace NovaFramework.Editor
                 if (componentCount == 0 && mismatchCount == 0)
                 {
                     return CreateRule("NOVA-BUILD-012", "config", BuildReadinessRuleStatus.NotApplicable,
-                        "启用场景中没有可检查的 Asset/App 渠道快照。",
-                        $"runtimeChannel={runtimeChannel}; components=0");
+                        "启用场景中没有可检查渠道和开发模式的 Asset/App 组件。",
+                        $"{expected}; components=0");
                 }
 
                 bool matched = mismatchCount == 0;
                 return CreateRule("NOVA-BUILD-012", "config",
                     matched ? BuildReadinessRuleStatus.Pass : BuildReadinessRuleStatus.Error,
                     matched
-                        ? "场景中的 Asset/App 渠道快照与 ConfigRuntimeSO 一致。"
-                        : "场景渠道快照与 ConfigRuntimeSO 不一致，请在 Nova/Open Config 重新导出并保存场景后再构建。",
-                    $"runtimeChannel={runtimeChannel}; components={componentCount}; mismatches={mismatchCount}; " +
+                        ? "场景中 Asset/App 的渠道和开发模式均与 ConfigRuntimeSO 一致。"
+                        : "场景中 Asset/App 的渠道或开发模式与 ConfigRuntimeSO 不一致，可能选错启动地址。请逐一激活相关场景，在 Nova/Open Config 重新导出并保存场景后再构建。",
+                    $"{expected}; components={componentCount}; mismatches={mismatchCount}; " +
                     string.Join("; ", evidence));
             }
 
             /// <summary>
-            /// 读取单个 Asset/App 组件的隐藏渠道快照并累计一致性证据。
+            /// 记录单个组件的启动快照和失配字段。缺失字段同样算失配，每个组件只计一次。
             /// </summary>
-            private static void InspectComponentChannel(Component component, string scenePath,
-                ChannelType runtimeChannel, ICollection<string> evidence,
+            private static void InspectComponentSnapshot(Component component, string scenePath,
+                ChannelType runtimeChannel, DevelopMode runtimeDevelopMode, ICollection<string> evidence,
                 ref int componentCount, ref int mismatchCount)
             {
                 componentCount++;
-                var serializedComponent = new SerializedObject(component);
+                using var serializedComponent = new SerializedObject(component);
                 SerializedProperty channelProperty = serializedComponent.FindProperty("m_Channel");
-                string componentPath = AnimationUtility.CalculateTransformPath(component.transform, null);
-                if (channelProperty == null)
-                {
-                    mismatchCount++;
-                    evidence.Add($"scene={scenePath}; component={component.GetType().Name}; object={componentPath}; channel=<missing>");
-                    return;
-                }
+                SerializedProperty modeProperty = serializedComponent.FindProperty("m_DevelopMode");
+                ChannelType? channel = channelProperty == null ? null : (ChannelType)channelProperty.intValue;
+                DevelopMode? mode = modeProperty == null ? null : (DevelopMode)modeProperty.intValue;
+                var mismatches = new List<string>(2);
+                if (channel != runtimeChannel) mismatches.Add("channel");
+                if (mode != runtimeDevelopMode) mismatches.Add("developMode");
+                if (mismatches.Count > 0) mismatchCount++;
 
-                var sceneChannel = (ChannelType)channelProperty.enumValueIndex;
-                if (sceneChannel != runtimeChannel)
-                    mismatchCount++;
-                evidence.Add($"scene={scenePath}; component={component.GetType().Name}; object={componentPath}; channel={sceneChannel}");
+                string componentPath = AnimationUtility.CalculateTransformPath(component.transform, null);
+                string mismatch = mismatches.Count == 0 ? "none" : string.Join(",", mismatches);
+                evidence.Add($"scene={scenePath}; component={component.GetType().Name}; object={componentPath}; " +
+                             $"channel={channel?.ToString() ?? "<missing>"}; developMode={mode?.ToString() ?? "<missing>"}; mismatch={mismatch}");
             }
 
             /// <summary>

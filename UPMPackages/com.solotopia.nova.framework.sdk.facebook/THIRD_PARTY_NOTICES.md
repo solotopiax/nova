@@ -19,6 +19,8 @@ This file describes third-party sources, dependency declarations, and public dis
 
 The upstream SDK declares native dependencies in [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](Core/FacebookSDK/Plugins/Editor/Dependencies.xml).
 
+The Nova adapter declares the Google Play services advertising ID dependency in [FacebookReportDependencies.xml](Nova/Scripts/Editor/FacebookReportDependencies.xml). The Android library is resolved at build time and is subject to the applicable Google Play services terms.
+
 Android dependencies:
 
 - `com.parse.bolts:bolts-android:1.4.0`
@@ -27,6 +29,7 @@ Android dependencies:
 - `com.facebook.android:facebook-login:[18.0.0,19)`
 - `com.facebook.android:facebook-share:[18.0.0,19)`
 - `com.facebook.android:facebook-gamingservices:[18.0.0,19)`
+- `com.google.android.gms:play-services-ads-identifier:18.1.0`
 
 iOS pods:
 

@@ -107,10 +107,10 @@
 
 - `EnableHotfix`
 - `m_EnableStartupWhitelist`
-- `m_StartupWhitelistUrlDebug` / `m_StartupWhitelistUrlFallbackDebug`
-- `m_StartupWhitelistUrlRelease` / `m_StartupWhitelistUrlFallbackRelease`
-- `m_StartupWhitelistMetadataRootUrlDebug` / `m_StartupWhitelistMetadataRootUrlFallbackDebug`
-- `m_StartupWhitelistMetadataRootUrlRelease` / `m_StartupWhitelistMetadataRootUrlFallbackRelease`
+- `m_StartupWhitelistUrlDebug` / `m_StartupWhitelistUrlFallbacksDebug`
+- `m_StartupWhitelistUrlRelease` / `m_StartupWhitelistUrlFallbacksRelease`
+- `m_StartupWhitelistMetadataRootUrlDebug` / `m_StartupWhitelistMetadataRootUrlFallbacksDebug`
+- `m_StartupWhitelistMetadataRootUrlRelease` / `m_StartupWhitelistMetadataRootUrlFallbacksRelease`
 - `m_StartupWhitelistFallbackRoundCount`
 - `m_StartupWhitelistRetryRequestCount`
 - `m_StartupWhitelistPreferLastSuccessfulHost`
@@ -141,10 +141,12 @@ WebGL 构建可在 Pipify 中选择 `None`、`ClearAndCopyByTags` 或 `ClearAndC
 
 ### 4. 远端地址
 
+资源主机、白名单文件、白名单元数据各自维护有序备用列表。反序列化旧场景或预制体时，原单地址移入对应列表的首项，旧值随后清空。新建组件没有额外的默认备用主机。启动时按当前环境复制备用列表，旧自定义管理器仍可通过单地址字段读取第一个非空备用地址。配置方法见 [Asset 组件面板](../../../Editor/Inspectors/AssetComponentInspector/AssetComponentInspector.md)。
+
 - `m_HostServerUrlDebug`
-- `m_HostServerUrlFallbackDebug`
+- `m_HostServerUrlFallbacksDebug`
 - `m_HostServerUrlRelease`
-- `m_HostServerUrlFallbackRelease`
+- `m_HostServerUrlFallbacksRelease`
 
 ## 风险点 / 易错点
 

@@ -1,6 +1,6 @@
 ---
 name: nova-project-router
-description: Use when 处理 Nova 消费项目的日常任务，包括普通代码、文档、界面、资源、配置、存档、构建和排障。用户未提 Nova 的 Unity 项目任务也先识别是否接入 Nova。已接入后先核对自动反馈审查状态，再选择 Nova 能力，目标明确可直接进入对应 Operation。
+description: Use when 处理 Nova 消费项目的日常任务，包括普通代码、文档、界面、资源、配置、拉取线上运营物料到 ConfigMaster、存档、构建和排障。用户未提 Nova 的 Unity 项目任务也先识别是否接入 Nova。已接入后先核对自动反馈审查状态，再选择 Nova 能力，目标明确可直接进入对应 Operation。
 ---
 
 # Nova 项目任务路由
@@ -11,6 +11,7 @@ description: Use when 处理 Nova 消费项目的日常任务，包括普通代�
 
 ## 渐进式披露
 
+- 需要制作判断且尚未读全用途时，可在本次授权检查命令后加 `--menu --with-basics`。先核对首行结果，检查通过后再按附带的[方法用途](../../../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md)选择。普通操作只做原检查。
 - L0：只用 frontmatter、Catalog 与本页共同底线判断是否命中。
 - L1：命中后只读取本 Skill 与 [references/contract.json](references/contract.json)，冻结任务范围和副作用。
 - L2：仅在候选路径确定后，读取该路径所列的模块 Docs 或目标项目事实；不要先展开所有 Skill。
@@ -38,8 +39,10 @@ description: Use when 处理 Nova 消费项目的日常任务，包括普通代�
 | 新建 Nova 项目 / 开始做游戏 / 开工准备 | 按 PROJECT_STRUCTURE 的[三工具基线](../../../Docs/Onboarding/PROJECT_STRUCTURE.md#configpipifyplugpals-基线) 配置并实际使用 Config（ConfigMaster）、Pipify、PlugPals；缺项转既有入口。完整落实 MainDemo 八项动作，先准备本地环境、固定 Resources、配置/导出，再验证并开展依赖业务；不以体量小或单机裁减。缺外部物料按 NA-002 的启动底线准备，服务失败不得卡住本地游戏；交接 Editor 与目标手机的启动验收。已有项目局改不自动迁移，HybridCLR 包、安装、启用、产物和运行分别判断 |
 | PSD / PSB / PSD2UGUI / AI 转界面 | 查询、设计源同步、树编辑、生成或导图、AI识别/应用分别定位；先读取包与配置来源、persistentId和输出记录，普通生成不默认运行AI；业务UIView接入继续既有页面Skill |
 | 新游戏 / 页面 / 界面 | 只建 View，还是还需 Prefab、UI 注册、入口与运行验证；布局实施前按 UIComponent 文档发现并冻结屏幕适配方案，不能直接套用 Demo |
+| 自动录制视频 / 录屏时游戏暂停 | 先区分录制运行画面、验证失焦和处理已有素材。录制前按[自动录制游戏画面](../../../Docs/Onboarding/VALIDATION.md#自动录制游戏画面)短测，结束或取消后验证暂停策略恢复。仅选路不录制、不改业务 |
 | Unity 无响应 / 工具超时 / 启动弹窗 | 先按共同入口检查真实窗口、编译/导入进度和进程归属；只读路由仅报告，已授权开发由后续执行步骤及时处理窗口，不以反复重启替代诊断 |
 | 功能清单 / 参数解释 / Inspector 或 Window 选项 | 查询源码声明与默认值，还是当前项目有效值与配置修改；查询结果不证明已运行或已自动化 |
+| 拉取线上配置 / 一键导入运营物料 / 同步双服 / 只看物料差异 | 优先转[线上物料](../nova-project-configure-runtime/SKILL.md#线上物料)。先定位项目的 ConfigMaster，区分只读预览与确认导入。询问能力、检查缺配或明确不联网时只说明入口。单说“线上配置”且来源不明，先区分编辑器导入和游戏运行时远端配置 |
 | 表 / 配置 | Luban、UI、Localization、Network、Sound、Vibrate、ConfigMaster，还是项目自有SO/Prefab字段；表源修改不等于生成物修改 |
 | 日常流程 / 批量自动化 / Pipify | 维护已保存Batch配置，还是实际运行；目标Settings、Step顺序、字段与运行副作用分别冻结 |
 | 按目录生成图集 / 构建前更新图集 | 是否主动选择项目图集生产；配置、来源/排除、输出归属、预演或生成/恢复分别冻结，旧 Batch 不自动插入步骤 |
@@ -71,8 +74,11 @@ description: Use when 处理 Nova 消费项目的日常任务，包括普通代�
    - 只查功能、参数声明、源码/文档及技能执行入口：直接使用下面的共享查询 CLI；Router 交付查询和路由结果，不强制进入写入 Operation。
    - 查当前场景层级、运行已有 Unity 测试或截取 Game / Scene 视图：按 [NA-002：先核对当前能力，再选择接口或提出补充](../../../Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md#na-002先核对当前能力再选择接口或提出补充) 选通用工具。Router 只确认目标工程及实际可用的命令，交接给执行方。
    - 范围或项目事实不清：`nova-project-check-readiness`。
+   - 只查已安装包的依赖、反向依赖或清理前的影响，走[只查包依赖](../nova-project-check-readiness/SKILL.md#只查包依赖)。目标即使是 SDK 或 Kit，也不因此启动业务接入、安装或卸载。
    - 编译失败、Play 门禁、黑屏或启动链异常：`nova-project-diagnose-startup`；已有 WebGL 页面启动失败先按其浏览器参考只读 loader → Wasm/data → Unity/Nova，不自动启动服务、刷新页或清缓存。
    - 入口场景、Build Settings、Nova 根或 Content 职责：`nova-project-setup-entry-scene`。
+   - “帮我拉最新物料”“把后台配置同步到 ConfigMaster”“预览测试服和正式服差异”走 `nova-project-configure-runtime` 的 `materials-preview`。先由 Unity 检查目标配置的本地绑定。缺失时给出 [Nova Admin 项目配置](https://t-nova-admin.ahameet.com/#/project/settings)，引导用户复制当前项目的「客户端令牌」到 Unity 导入窗口。已绑定时按授权预览，用户要求导入时再走 `materials-import`，展示写入清单并等确认。无需提供三维坐标或导出路径。只要求单服或单模块时不得擅自扩大范围。游戏运行时的 `Nova.Config`、GM 远端配置、Luban 和手工字段修改各走原有入口。
+   - 建项、就绪检查、SDK 接入中缺 App 参数、广告位、SDK 参数或支付商品时，主动说明可预览后台已发布物料。发现缺项只作推荐，不读取令牌、不联网、不写入，继续可做的本地准备。
    - 一个已确认三维坐标的 ConfigMaster / ConfigRuntimeSO，或其已有面板字段/明确维度轴：`nova-project-configure-runtime`；非规范Master复用其中的独立 `normalize-master` 路线，明确合并保留锚点和整Master差异，整理后重新查阅及计划字段修改。
    - 项目自有 SO、Scene、Prefab 的 Inspector 字段、内置组件、变体/嵌套或已核实 UnityEvent：`nova-project-edit-settings`；普通资产优先受控 Action，场景及复杂 Prefab 按共享 Unity MCP 参考执行。ConfigMaster/ConfigRuntime/PipifySettings 仍走各自专用入口。
    - 创建、克隆、改名、排序或配置已保存Pipify Batch：`nova-project-configure-pipeline`；默认只保存，实际运行另冻结完整Batch副作用。

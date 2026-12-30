@@ -34,6 +34,8 @@ namespace NovaFramework.Editor
         internal const string NativePreviewSource = "3d62b1c2771b53838074d35356fef7d9f4e7b4743dcf6b6adfd0b686990f4fca";
         internal const string MaxEnabledChannelSource = "356f7e24d6e85a12f8eb38a9b198a82223362407878243298bfb3dbf483116d4";
         internal const string MaxFirstChannelSource = "3cef928bd4342b5590fbfed242390af089a900ea12750138b0744f332bf4bee7";
+        internal const string FacebookReportSource = "1f9c21d73d54f996336fba9a18a8f089673aa9da599fccb845f93d13cee64c70";
+        internal const string FacebookLoginSource = "794683c034f6e057180c9f8560d68cb6a4a9238d9690a43540ddf58335535f73";
         internal const string AdMobSharedAppIdSource = "9dffd72e3900230723844220b57127a532ca9079fb252a9828aaafd59abbf36a";
         internal const string AdMobResourcesSource = "7446d7fa8bd8701d1bbb9bb1f476ac8b1827b314c25cfe36795402273d472a26";
         internal const string AdMobFixedPathSource = "d1c3ff26598aae688413f612d4367138e55b3bc29ead804ca1cd174bafd672ba";
@@ -54,7 +56,7 @@ namespace NovaFramework.Editor
             new ProcessorSpec { type = "NovaFramework.Editor.NativeBuildProcessor", source = "Assets/Framework/Scripts/Editor/BuildProcessor/Native/NativeBuildProcessor.cs", sha256 = "e0fc638f00c79df294cae9a3ea4314cdb433845245d5c7b751eaacce86bdaea3", pre = 0, post = 0 },
             new ProcessorSpec { type = "NovaFramework.SDK.AppsFlyerPlugin.Editor.AppsFlyerPluginBuildProcessor", source = "UPMPackages/com.solotopia.nova.framework.sdk.appsflyer/Nova/Scripts/Editor/BuildProcessor/AppsFlyerPluginBuildProcessor.cs", sha256 = "7be334cf69d3787ad1f56e0527e7da4a9319d240b2cf05f966e061cf228d6ad2", pre = 300, post = 300 },
             new ProcessorSpec { type = "NovaFramework.SDK.AdMobAdPlugin.Editor.AdMobAdPluginBuildProcessor", source = "UPMPackages/com.solotopia.nova.framework.sdk.admob/Nova/Scripts/Editor/AdMobAdPluginBuildProcessor.cs", sha256 = AdMobSharedAppIdSource, pre = 599, post = 0 },
-            new ProcessorSpec { type = "NovaFramework.SDK.Facebook.Editor.FacebookPluginBuildProcessor", source = "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Editor/BuildProcessor/FacebookPluginBuildProcessor.cs", sha256 = "794683c034f6e057180c9f8560d68cb6a4a9238d9690a43540ddf58335535f73", pre = 600, post = 600 },
+            new ProcessorSpec { type = "NovaFramework.SDK.Facebook.Editor.FacebookPluginBuildProcessor", source = "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Editor/BuildProcessor/FacebookPluginBuildProcessor.cs", sha256 = FacebookReportSource, pre = 600, post = 600 },
             new ProcessorSpec { type = "NovaFramework.SDK.MaxAdPlugin.Editor.MaxAdPluginBuildProcessor", source = "UPMPackages/com.solotopia.nova.framework.sdk.max/Nova/Scripts/Editor/BuildProcessor/MaxAdPluginBuildProcessor.cs", sha256 = MaxEnabledChannelSource, pre = 600, post = 600 },
             new ProcessorSpec { type = "NovaFramework.SDK.GoogleSignIn.Editor.GoogleSignInPluginBuildProcessor", source = "UPMPackages/com.solotopia.nova.framework.sdk.googlesignin/Nova/Scripts/Editor/BuildProcessor/GoogleSignInPluginBuildProcessor.cs", sha256 = "0ccdcd9877faed9a5d04cadcd4fd6889a997855a692ae136809100646b1e22db", pre = 620, post = 620 },
             new ProcessorSpec { type = "NovaFramework.SDK.AppleSignIn.Editor.AppleSignInPluginBuildProcessor", source = "UPMPackages/com.solotopia.nova.framework.sdk.applesignin/Nova/Scripts/Editor/BuildProcessor/AppleSignInPluginBuildProcessor.cs", sha256 = "6787a735ea8d39d7d11376717e929cfe6f314c1b7312e6ec44878228949b8bb2", pre = 630, post = 630 },
@@ -588,11 +590,14 @@ namespace NovaFramework.Editor
             return result;
         }
 
-        /// <summary>只有 MAX 和 AdMob 的指定源码接受已核对的旧实现，各角色独立匹配。</summary>
+        /// <summary>
+        /// MAX、Facebook 和 AdMob 的指定源码接受已核对的旧实现，各角色独立匹配。
+        /// </summary>
         /// <param name="expected">审核表中该角色的当前摘要。</param><param name="actual">本次文件摘要。</param>
         /// <returns>实际文件与该角色的一份已审源码一致。</returns>
         internal static bool MatchesReviewedSource(string expected, string actual) =>
             expected != null && (expected == actual || (expected == MaxEnabledChannelSource && actual == MaxFirstChannelSource)
+                || (expected == FacebookReportSource && actual == FacebookLoginSource)
                 || (expected == AdMobSharedAppIdSource && (actual == AdMobFixedPathSource || actual == AdMobResourcesSource)));
 
         /// <summary>按路径排序冻结实际源码，复核时逐行比对同一版本。</summary>

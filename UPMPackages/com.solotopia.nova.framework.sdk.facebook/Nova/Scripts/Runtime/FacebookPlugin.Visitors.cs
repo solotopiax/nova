@@ -74,6 +74,11 @@ namespace NovaFramework.SDK.Facebook
         private FacebookAuthService m_AuthService;
 
         /// <summary>
+        /// 移动端上报服务，独立于 Facebook 账号登录和广告收入上报。
+        /// </summary>
+        private FacebookReportNetService m_ReportNetService;
+
+        /// <summary>
         /// Graph 服务。
         /// </summary>
         private FacebookGraphService m_GraphService;

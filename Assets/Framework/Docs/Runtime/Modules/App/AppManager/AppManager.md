@@ -42,7 +42,7 @@
 C × R × (K + 1)
 ```
 
-顺序为“首次执行/重试 → 完整轮次 → 当前候选”。主备齐全且 `R=1`、`K=1` 时为 `主 → 备 → 主 → 备`；因此 `RetryRequestCount=1` 表示失败后再执行一次完整主备计划，不是只把主或备重发一次。每次物理请求均使用完整的 `TimeoutSeconds`，没有共享链总超时。
+顺序为“首次执行/重试 → 完整轮次 → 当前候选”。主地址和两条备用地址都有效，且没有最近成功记录时，`R=1`、`K=1` 的完整顺序为 `主 → 备1 → 备2 → 主 → 备1 → 备2`；因此 `RetryRequestCount=1` 表示失败后再执行一次完整主备计划，不是只把主或备重发一次。每次物理请求均使用完整的 `TimeoutSeconds`，没有共享链总超时。
 
 一次候选完成后的处理如下：
 
@@ -90,13 +90,13 @@ C × R × (K + 1)
 
 - `DownloadRoute == Store`：只检查当前平台商店地址
 - `DownloadRoute == Apk`：只检查 `PrimaryDownloadUrl`
-- `FallbackDownloadUrl`：当前启动期版本检查不校验，也不会作为 `TargetDownloadUrl` 的回退值
+- `FallbackDownloadUrls` 及兼容旧配置的 `FallbackDownloadUrl` 在开始下载前校验，版本检查仍要求提供主地址
 
 ### 4. `DownloadAsync()` 下载并提交本地 APK 文件
 
 公开签名保持 `UniTask<string> DownloadAsync(CancellationToken)`。内置实现只在 Android Player 执行，要求已初始化、`EnableAppUpdate=true`、`DownloadRoute=Apk`，且当前命中强更或推荐更新。Editor、iOS、WebGL 会抛 `PlatformNotSupportedException`，不写文件。
 
-每次调用冻结 `TargetDownloadUrl` 与可选 `FallbackDownloadUrl`，按规范完整 URL 去重、主地址在前。只允许无内嵌凭据和片段的绝对 HTTPS，保留 Unity 默认 TLS 证书校验，最多跟随五次 HTTPS 重定向。每个候选最多尝试一次，网络、响应或归档结构失败才推进备用；本地文件 IO 故障停止，取消不推进备用。
+每次调用冻结 `TargetDownloadUrl` 与 `FallbackDownloadUrls` 中的备用地址，旧配置仍可单独提供 `FallbackDownloadUrl`，按规范完整 URL 去重、主地址在前。只允许无内嵌凭据和片段的绝对 HTTPS，保留 Unity 默认 TLS 证书校验，最多跟随五次 HTTPS 重定向。每个候选最多尝试一次，网络、响应或归档结构失败才推进备用；本地文件 IO 故障停止，取消不推进备用。
 
 响应通过 `DownloadHandlerFile` 直接写入 `Path.Hotfix.ApkDownloadedFullPath` 同目录的唯一 `.part` 文件，不把 APK 全量放入内存。每个候选含重定向最多 30 分钟，连续 60 秒无新字节会中止，单文件上限 1 GiB；仅接受 HTTP 200 与 identity 内容编码，存在 `Content-Length` 时必须与实际文件长度一致。这些限制是下载器内部固定值，不使用版本规则 GET 的轮次、重试、偏好、埋点或 `TimeoutSeconds`。
 
@@ -122,7 +122,7 @@ C × R × (K + 1)
 
 - CheckAsync 开始先清 MatchedRule/targets；合法 JSON 解析后也先清再匹配。并发检查共享这些字段，无独立代际或锁；不要用返回结果推导另一条在途检查的状态。
 - `DownloadRoute == Apk` 仍需 Android Player、有效 HTTPS 地址及已命中的更新规则；下载路径只表示文件提交完成。
-- 默认 `VersionCheckFallbackRoundCount=1`、`RetryRequestCount=1`。主备均配置且一直可重试失败时，默认最多会发送 4 次，不是 2 次。
+- 默认 `VersionCheckFallbackRoundCount=1`、`RetryRequestCount=1`。若主地址和两条备用地址都有效且不同，持续遇到可重试的错误时最多发送 6 次。
 - 远端 JSON 版本号和 `Application.version` 都需要满足 `System.Version` 格式；非法格式会记 warning，并按“不命中更新”处理。
 - 推荐提示间隔缺失、为 `0` 或负数时保持原行为，每次命中推荐规则都提示；本地时间回拨时也会重新提示，避免形成无限期抑制。
 
@@ -138,7 +138,7 @@ Initialize 非空配置成功后保存 DTO 原引用，不深复制或热读 Ins
 
 UWR 埋点只在支持物理接口且开关开启时发，operation=`app_version_check`、scene=`app`。链 ID 为每次新建；attemptsStarted 计真正准备发送的次数，request/total 耗时为毫秒，TimeoutSeconds 为秒；telemetry send index 为 0-based 且饱和到 int，日志显示的轮次/发送序号加 1，重试周期仍原值。primary/fallback/other 只作标签，空正文与无效规则叶子码分别 empty_response/invalid_version_rule；上报不改变路由，也不证明远端接收，tracker/日志异常仍可中断处理。
 
-APK 内部下载器还要求 1..2 个候选、单实例独占；内部构造器的传输委托替身不改变真实路径、校验与提交。目标规范为绝对文件路径并拒绝现存祖先/目标的链接，父目录创建可先发生。每候选以 CreateNew 创建唯一 part，只有 InvalidDataException 推进备用，取消/本地 IO 和其他异常停止；finally 删除 part 的失败可能覆盖原异常。没有回滚已提交正式文件的 Cancel。
+APK 内部下载器要求至少一个候选，单实例独占；内部构造器的传输委托替身不改变真实路径、校验与提交。目标规范为绝对文件路径并拒绝现存祖先/目标的链接，父目录创建可先发生。每候选以 CreateNew 创建唯一 part，只有 InvalidDataException 推进备用，取消/本地 IO 和其他异常停止；finally 删除 part 的失败可能覆盖原异常。没有回滚已提交正式文件的 Cancel。
 
 Content-Length 缺失为未知 -1，非法值失败而非忽略；下载关闭后按 ZIP 结构验证不超过 100000 条目且唯一非空 AndroidManifest.xml。ZipArchive 先解析目录，条目数检查不是硬内存上限；结构通过不校验包名/versionCode、签名或目标检查版本。
 

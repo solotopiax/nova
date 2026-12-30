@@ -93,7 +93,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>读取模板或已有工作簿内的指定 XML 部件，缺失时停止生成。</summary>
-        private static XElement LoadPart(ZipArchive zip, string path)
+        internal static XElement LoadPart(ZipArchive zip, string path)
         {
             var entry = zip.GetEntry(path) ?? throw new InvalidDataException($"Excel 缺少部件 {path}。");
             using var stream = entry.Open();

@@ -79,9 +79,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_StartupWhitelistUrlDebug;
 
         /// <summary>
-        /// Debug 启动白名单文件备用 URL。
+        /// Debug 启动白名单文件备用 URL 列表。
         /// </summary>
-        private SerializedProperty m_StartupWhitelistUrlFallbackDebug;
+        private SerializedProperty m_StartupWhitelistUrlFallbacksDebug;
 
         /// <summary>
         /// Release 启动白名单文件 URL。
@@ -89,9 +89,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_StartupWhitelistUrlRelease;
 
         /// <summary>
-        /// Release 启动白名单文件备用 URL。
+        /// Release 启动白名单文件备用 URL 列表。
         /// </summary>
-        private SerializedProperty m_StartupWhitelistUrlFallbackRelease;
+        private SerializedProperty m_StartupWhitelistUrlFallbacksRelease;
 
         /// <summary>
         /// Debug 白名单版本元数据根 URL。
@@ -99,9 +99,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_StartupWhitelistMetadataRootUrlDebug;
 
         /// <summary>
-        /// Debug 白名单版本元数据备用根 URL。
+        /// Debug 白名单版本元数据备用根 URL 列表。
         /// </summary>
-        private SerializedProperty m_StartupWhitelistMetadataRootUrlFallbackDebug;
+        private SerializedProperty m_StartupWhitelistMetadataRootUrlFallbacksDebug;
 
         /// <summary>
         /// Release 白名单版本元数据根 URL。
@@ -109,9 +109,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_StartupWhitelistMetadataRootUrlRelease;
 
         /// <summary>
-        /// Release 白名单版本元数据备用根 URL。
+        /// Release 白名单版本元数据备用根 URL 列表。
         /// </summary>
-        private SerializedProperty m_StartupWhitelistMetadataRootUrlFallbackRelease;
+        private SerializedProperty m_StartupWhitelistMetadataRootUrlFallbacksRelease;
 
         /// <summary>
         /// 启动白名单主备完整轮数。
@@ -144,9 +144,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_HostServerUrlDebug;
 
         /// <summary>
-        /// Debug 备用主机服务器地址 URL。
+        /// Debug 备用主机服务器地址列表。
         /// </summary>
-        private SerializedProperty m_HostServerUrlFallbackDebug;
+        private SerializedProperty m_HostServerUrlFallbacksDebug;
 
         /// <summary>
         /// Release 主机服务器地址 URL。
@@ -154,9 +154,9 @@ namespace NovaFramework.Editor
         private SerializedProperty m_HostServerUrlRelease;
 
         /// <summary>
-        /// Release 备用主机服务器地址 URL。
+        /// Release 备用主机服务器地址列表。
         /// </summary>
-        private SerializedProperty m_HostServerUrlFallbackRelease;
+        private SerializedProperty m_HostServerUrlFallbacksRelease;
 
         /// <summary>
         /// 失败或取消时是否强制退出。

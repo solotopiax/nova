@@ -523,6 +523,17 @@ input, select, textarea { font-weight: 400; }
 .issue-selection input[type="checkbox"] { width: 1rem; height: 1rem; accent-color: var(--accent); }
 .issue-selection td:first-child { width: 1%; text-align: center; }
 .issue-selection tr:has(td:first-child input:checked) { background: rgba(47, 212, 163, 0.07); }
+.recent-issues td { padding: 0.6rem 0.75rem; overflow-wrap: anywhere; }
+.recent-issues td:first-child { width: 36%; }
+.recent-issues td:nth-child(2) { width: 28%; }
+.recent-issues td:nth-child(3) > span { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.recent-issues td:nth-child(4) { white-space: nowrap; }
+.recent-issues td:last-child { grid-column: 1 / -1; }
+/* 表格保留两行摘要，完整处理记录可从问题标题进入详情查看。 */
+.recent-issue-note {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; color: var(--muted);
+}
 .toolbar .unread-filter { display: flex; align-items: center; flex: none; width: auto; min-height: 2.6rem; }
 .unread-filter input { accent-color: var(--accent); }
 
@@ -1004,6 +1015,31 @@ dialog::backdrop { background: rgba(3, 8, 14, 0.74); backdrop-filter: blur(3px);
 .project-rankings :is(th,td):nth-child(2), .workspace-table :is(th,td):is(:nth-child(5),:nth-child(6)) { text-align: right; }
 .project-rankings :is(th,td):last-child { text-align: right; }
 
+.workspace-groups { container: members / inline-size; }
+.workspace-groups details { margin: 0; }
+.workspace-member + .workspace-member { border-top: 1px solid var(--line); }
+.workspace-groups .workspace-device { margin: 0.2rem 0 0.5rem 1rem; border-inline-start: 2px solid var(--line); }
+.workspace-groups summary {
+  display: grid; grid-template-columns: 0.75rem minmax(0, 1fr) 6rem 7.25rem repeat(2, 10.5rem);
+  gap: 0.5rem 1rem; align-items: center; padding: 0.85rem 0.75rem; list-style: none;
+  color: var(--ink); border-radius: var(--radius-sm); font-size: 0.95rem;
+}
+.workspace-groups summary::-webkit-details-marker { display: none; }
+.workspace-groups summary::before { content: "▸"; color: var(--accent); }
+.workspace-groups details[open] > summary::before { content: "▾"; }
+.workspace-groups summary:hover, .workspace-groups details[open] > summary { background: var(--surface-raise); }
+.workspace-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0.18rem 0.6rem; overflow-wrap: anywhere; }
+.workspace-heading > .muted { flex-basis: 100%; }
+.workspace-metric { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.workspace-metric > .muted, .workspace-heading > .muted { display: block; font-size: 0.82rem; font-weight: 450; }
+.workspace-metric time { font-size: 0.88rem; font-weight: 500; }
+@container members (max-width: 56rem) {
+  .workspace-groups summary { grid-template-columns: 0.75rem repeat(2, minmax(0, 1fr)); gap: 0.45rem 0.6rem; }
+  .workspace-heading { grid-column: 2 / -1; }
+  .workspace-metric { text-align: left; }
+  .workspace-metric:nth-child(even) { grid-column: 2; }
+  .workspace-groups .workspace-device { margin-inline-start: 0.35rem; }
+}
 .workspace-table :is(td,th) { padding: 0.75rem 0.7rem; }
 .workspace-table td { white-space: nowrap; }
 .workspace-table td:is(:first-child, :nth-child(3)) { max-width: 13rem; overflow-wrap: anywhere; white-space: normal; min-width: 5em; }
@@ -1639,9 +1675,11 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .project-card:hover { background: var(--surface-raise); border-color: var(--rail, var(--line-strong)); }
 .project-card-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; padding-right: 2rem; }
 .project-coverage {
-  display: flex; align-items: center; gap: 0.5rem; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 0.25rem 0.5rem; min-width: 0; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
-.project-coverage :is(progress, .coverage-empty) {
+.project-coverage small { flex-basis: 100%; white-space: normal; }
+.project-coverage progress {
   flex: 1; min-width: 0; height: 0.4rem; background: #2b394b; border-radius: 1rem;
 }
 .project-coverage strong { color: var(--ink); }

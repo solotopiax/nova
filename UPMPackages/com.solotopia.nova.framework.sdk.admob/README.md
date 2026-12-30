@@ -70,3 +70,4 @@ Android 构建从已导出的独立 AdMob 渠道配置读取 App ID。iOS 根据
 | `com.solotopia.nova.framework` | `Docs/INDEX.md` | `Docs/Editor/Windows/PlugPalsWindow.md` |
 | `com.solotopia.nova.framework.sdk.ad` | `Nova/Doc/INDEX.md` | `Nova/Doc/AdPlugin.md#显式选择广告渠道`<br>`Nova/Doc/AdChannelPluginBase.md`<br>`Nova/Doc/AdPluginConfig.md`<br>`Nova/Doc/AdPluginConfig.md#4-关键字段表`<br>`Nova/Doc/AdPluginEvents.md#11-使用示例`<br>`Nova/Doc/INDEX.md#广告收益上报-proto-协议层` |
 | `com.solotopia.nova.framework.sdk.max` | `Nova/Doc/INDEX.md` | `Nova/Doc/MaxAdPluginBuildProcessor.md` |
+| `com.solotopia.nova.framework.sdk.ad.privacy` | `Nova/Doc/INDEX.md` | `Nova/Doc/AdRequestEligibility.md` |

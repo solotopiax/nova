@@ -32,9 +32,11 @@ AssetManager 启动配置，由 `AssetComponent.Start()` 现场 `new AssetManage
 | `EnableHotfix` | `bool` | `true` | **常规资源热更总开关**；不影响 App 大版本检查。WebGL 的 Tags/All 启动 Warmup 独立于此开关 |
 | `EnableStartupWhitelist` | `bool` | `false` | 启动设备白名单开关；仅在 EnableHotfix=true 且有效模式为 HostPlayMode 时生效 |
 | `StartupWhitelistUrl` | `string` | `null` | 当前 DevelopMode 对应的 `VersionsCheckWhiteList.json` 主 URL |
-| `StartupWhitelistUrlFallback` | `string` | `null` | 当前 DevelopMode 对应的白名单文件备用 URL |
+| `StartupWhitelistUrlFallback` | `string` | `null` | 白名单文件的旧版单备用地址，组件写入列表的首个非空值 |
+| `StartupWhitelistUrlFallbacks` | `string[]` | `null` | 白名单文件的有序备用地址，列表为空或未传时兼容单值 |
 | `StartupWhitelistMetadataRootUrl` | `string` | `null` | 白名单设备优先使用的 YooAsset 版本元数据根主 URL |
-| `StartupWhitelistMetadataRootUrlFallback` | `string` | `null` | 白名单设备优先使用的版本元数据根备用 URL |
+| `StartupWhitelistMetadataRootUrlFallback` | `string` | `null` | 白名单元数据根的旧版单备用地址，组件写入列表的首个非空值 |
+| `StartupWhitelistMetadataRootUrlFallbacks` | `string[]` | `null` | 白名单元数据根的有序备用地址，列表为空或未传时兼容单值 |
 | `StartupWhitelistFallbackRoundCount` | `int` | `1` | 白名单文件请求每个重试周期内的主备完整轮数 |
 | `StartupWhitelistRetryRequestCount` | `int` | `1` | 白名单文件全部轮次失败后的重试次数 |
 | `StartupWhitelistPreferLastSuccessfulHost` | `bool` | `true` | 白名单文件的新请求是否优先最近成功域名 |
@@ -51,7 +53,8 @@ AssetManager 启动配置，由 `AssetComponent.Start()` 现场 `new AssetManage
 | `WebGLBundleRequestTimeout` | `int` | `300` | WebGL Bundle 单次物理请求超时秒数；同时作用于 WebServer（StreamingAssets）和 WebNetwork（CDN），非 WebGL 不使用 |
 | `IdleTimeout` | `int` | `20` | 非 WebGL 文件下载空闲超时秒数（连续无新字节流入时中止下载） |
 | `HostServerUrl` | `string` | `null` | 当前节点 `DevelopMode` 已选定的主下载地址 URL；默认直接填写完整 URL 模板 |
-| `HostServerUrlFallback` | `string` | `null` | 当前节点 `DevelopMode` 已选定的备用下载地址 URL |
+| `HostServerUrlFallback` | `string` | `null` | 资源主机的旧版单备用地址，组件写入列表的首个非空值 |
+| `HostServerUrlFallbacks` | `string[]` | `null` | 资源主机的有序备用地址，列表为空或未传时兼容单值 |
 | `Channel` | `ChannelType` | `None` | Config 导出时同步到 AssetComponent 的启动期渠道快照 |
 | `LaunchHotfixTags` | `List<string>` | `null` | 非 WebGL：启动期补丁检查/下载范围，空列表为整包；WebGL：仅 `TagsOnLaunch` 的预热范围，空白/重复清理后为空会降级 `OnDemand` |
 | `AutoClearUnusedCacheOnHotfix` | `bool` | `false` | 非 WebGL 热更下载完成后是否自动执行 ClearUnusedCacheAsync 清理冗余磁盘缓存 |
@@ -74,8 +77,14 @@ m_AssetManager.Initialize(new AssetManagerConfig
     EnableStartupWhitelist = m_EnableStartupWhitelist,
     StartupWhitelistUrl = ResolveStartupWhitelistUrl(),
     StartupWhitelistUrlFallback = ResolveStartupWhitelistUrlFallback(),
+    StartupWhitelistUrlFallbacks = DevelopMode == DevelopMode.Debug
+        ? HttpFallbackUrls.Values(m_StartupWhitelistUrlFallbacksDebug, m_StartupWhitelistUrlFallbackDebug)
+        : HttpFallbackUrls.Values(m_StartupWhitelistUrlFallbacksRelease, m_StartupWhitelistUrlFallbackRelease),
     StartupWhitelistMetadataRootUrl = ResolveStartupWhitelistMetadataRootUrl(),
     StartupWhitelistMetadataRootUrlFallback = ResolveStartupWhitelistMetadataRootUrlFallback(),
+    StartupWhitelistMetadataRootUrlFallbacks = DevelopMode == DevelopMode.Debug
+        ? HttpFallbackUrls.Values(m_StartupWhitelistMetadataRootUrlFallbacksDebug, m_StartupWhitelistMetadataRootUrlFallbackDebug)
+        : HttpFallbackUrls.Values(m_StartupWhitelistMetadataRootUrlFallbacksRelease, m_StartupWhitelistMetadataRootUrlFallbackRelease),
     StartupWhitelistFallbackRoundCount = m_StartupWhitelistFallbackRoundCount,
     StartupWhitelistRetryRequestCount = m_StartupWhitelistRetryRequestCount,
     StartupWhitelistPreferLastSuccessfulHost = m_StartupWhitelistPreferLastSuccessfulHost,
@@ -93,6 +102,9 @@ m_AssetManager.Initialize(new AssetManagerConfig
     IdleTimeout = m_IdleTimeout,
     HostServerUrl = ResolveHostServerUrl(),
     HostServerUrlFallback = ResolveHostServerUrlFallback(),
+    HostServerUrlFallbacks = DevelopMode == DevelopMode.Debug
+        ? HttpFallbackUrls.Values(m_HostServerUrlFallbacksDebug, m_HostServerUrlFallbackDebug)
+        : HttpFallbackUrls.Values(m_HostServerUrlFallbacksRelease, m_HostServerUrlFallbackRelease),
     Channel = m_Channel,
     LaunchHotfixTags = m_LaunchHotfixTags,
     AutoClearUnusedCacheOnHotfix = m_AutoClearUnusedCacheOnHotfix,

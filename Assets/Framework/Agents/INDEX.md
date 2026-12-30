@@ -6,6 +6,8 @@
 
 本页的 `<FrameworkRoot>` 指当前项目实际解析的 `com.solotopia.nova.framework` 根目录；定位及规则编号引用统一见 [开发与 Agent 执行约束](../Docs/Onboarding/DEVELOPMENT_CONSTRAINTS.md)。框架内文件使用同包相对链接，不把开发仓目录当作消费项目安装位置。
 
+项目配置可直接说“帮我把运营后台配置同步到 ConfigMaster”或“只看线上物料差异，不写入”。同步时先检查本地绑定。缺失时从 [Nova Admin 项目配置](https://t-nova-admin.ahameet.com/#/project/settings) 复制当前项目的 **客户端令牌**，在 [Config 窗口](../Docs/Editor/Windows/ConfigWindow.md#从运营物料导入)绑定项目读取令牌。AI 先展示差异，列明要改动的文件，获得确认后才保存。无需另外安装个人技能。
+
 ## 执行模型
 
 ```text
@@ -52,8 +54,9 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 |---|---|
 | [Agents/Skills/](Skills/) 下的 `<skill-id>/` | 开发态由 Git 维护真源，消费态为当前已解析包中的只读快照；仅存项目组 `nova-project-*` Skill，并保持一层平铺 |
 | [&lt;Nova 开发仓&gt;/.agents/skills/nova-project-*/（项目发现入口）](../Docs/START_HERE.md#先确定框架位置与文档入口) | 开发仓打开 Unity 时从框架根的 [Agents/](./) 生成的受管同步副本（简称“投影”），用于快速验证消费态发现效果；可与根目录既有开发态 `nova-*` Skill 并列 |
-| [&lt;consumer project&gt;/.agents/skills/&lt;skill-id&gt;/（项目发现入口）](../Docs/START_HERE.md#先确定框架位置与文档入口) | 首次打开 Unity 后自动生成的全量受管同步副本（简称“投影”），仅供宿主和 Agent 发现，不是第二真源 |
+| [&lt;consumer project&gt;/.agents/skills/&lt;skill-id&gt;/（项目发现入口）](../Docs/START_HERE.md#先确定框架位置与文档入口) | 默认生成全量受管同步副本（简称“投影”）。职责选择预览只保留已选入口，制作资料仍由包管理 |
 | [catalog.json](catalog.json) | 全量 Skill 清单、能力分组、用户旅程、副作用、最低证据与机器可选项 |
+| [collaboration-modules.json](collaboration-modules.json) | 隔离预览中的基础与工程职责分组。技能合同、依赖和执行限制仍由原入口声明 |
 | [coverage.json](coverage.json) | 功能族、Docs、既有工具与用户任务的导航；任务引用真实 Skill/入口，不维护第二份安全契约或 Action Catalog |
 | [api-index.jsonl（定位）](../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md) | 发布器自动生成的便携符号/输入定位索引；开发快照与 SQLite 缓存只放 [Library/Nova/AgentIndex/（定位）](../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md) |
 | [Tools/nova_studio.py](Tools/nova_studio.py) | 在项目根目录查看、授权或停用[制作体系观测](../Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)。默认关闭，独立于各项检查。 |
@@ -63,19 +66,48 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 
 框架根的 [Agents/](./) 只管理项目组消费态的 `nova-project-*` 命名空间；框架开发态 Skill 继续留在 Nova 开发仓根 [.agents/skills/（项目发现入口）](../Docs/START_HERE.md#先确定框架位置与文档入口) 的既有 `nova-*` 命名空间，不进入 Catalog 或 UPM 包。开发仓与消费项目使用同一 Catalog 和同一份 Skill 内容：前者用于快速验证，后者是正式项目组使用路径。
 
-用户安装或升级 Nova 后，首次打开 Unity 时 Editor 会在编译和包更新结束后检查，并按需把包内全部 Catalog Skill 同步为项目根 [.agents/skills/（项目发现入口）](../Docs/START_HERE.md#先确定框架位置与文档入口) 下的受管同步副本；不需要执行 `sync` 或手工复制。该目录不是第二真源，不能反向编辑真源。
+默认模式下，用户安装或升级 Nova 后首次打开 Unity 时，Editor 会在编译和包更新结束后检查，并按需把包内全部 Catalog Skill 同步为项目根 [.agents/skills/（项目发现入口）](../Docs/START_HERE.md#先确定框架位置与文档入口) 下的受管同步副本，不需要执行 `sync` 或手工复制。该目录由项目同步器管理，不要手工修改。
+
+采用职责选择预览时，从实际工作目录执行[任务开始检查](../Docs/Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)。五项通过后，核对 `skillDiscovery` 与当前会话中同名入口的位置和启用状态。独立检查无法刷新已有聊天。遇到冲突、未启用或无法确认时，按[入口诊断](../Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#制作入口缺失或仍显示旧候选)处理。
 
 同一流程还会自动安装、绑定并复核五项 AI 工具链依赖，未完成项自动重试，无需项目组补装。当前聊天的工具可见性仍需现场核验。NovaSpark 首装、配置矫正及手动升级后的触发与重试规则见 [AI 工具链安装](../Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)。
 
 受管同步副本的冲突保留、已有事务恢复、真源缺失、项目本地状态和 Git 忽略边界统一见 [Agent 快速入口](../Docs/START_HERE.md)。能力分组只帮助 Router、导航和展示当前能力，不控制同步范围。Skill 也不是固定执行序列：Agent 只调用当前自然语言任务匹配的 Router、Workflow 或 Operation；多个有依赖的操作才由 Workflow 形成 DAG，且 Unity Editor、AssetDatabase、活动场景和同一导出目录仍是单写者资源。
 
+## 插件专项资料怎样维护
+
+第一批仅纳入 GameSave、MAX、IAP 与 IAP Mobile。使用[当前工程的专项查询](../Docs/START_HERE.md#ai-project-skills共同底线自动发现与执行边界)检查包名、版本、来源和索引。包内 `INDEX.md` 用相对 Markdown 链接直达同目录说明。沿用当前包的 `Nova/Doc`、`Nova/Docs` 或 `Nova/DOCS` 实际目录，保持一个明确索引。不要通过软链接、缓存扫描、示例代码里的链接或其他包的同名目录补齐。
+
+每个排查条目写明适用版本、前提、只读检查、已知限制、升级和撤销路径。先用 GameSave 核对本地配置和同步前提，保留未读远端数据的说明。MAX 区分插件初始化和广告实际回调。IAP 与 IAP Mobile 分别说明包、平台与验证范围。找到说明不授权读取账号、下单、广告操作或访问线上服务。
+
+维护时用缺包、装入、升级、卸载四组样本复核，另测换源、损坏索引和冲突缓存。信息不一致时撤回专项路径，通用入口继续保留。
+
+### 专项排障条目的写法
+
+在插件自己的说明页填写下列各项，不要把正文复制到 Framework。四个试点包在唯一的 `INDEX.md` 中各保留一条独立的 Markdown 链接。链接文字以“只读排障：”开头，后接题目，例如“云存档在请求前找不到配置”。链接指向同目录的实际页面和标题锚点，文件名大小写完全一致。题目使用 2–64 个汉字、英文字母或数字，锚点和正文二级标题与题目逐字一致。
+
+正文以“适用于 GameSave `0.2.1`。”这样的插件名称和当前版本起头，版本使用行内代码。四个名称分别为 `GameSave`、`MAX 渠道包`、`IAP 核心包`、`Mobile IAP`。正文限制 1,200 字符，不放代码块、隐藏注释或下级标题。改版时先核对代码和平台行为，再更新适用版本。开发仓运行 `test_nova_capabilities.py` 中的 `test_specialty_development_pages_match_own_package_and_version` 可检查实际包、版本和说明格式。
+
+常规导航只核对索引和目标文件信息。[精确查阅](../Docs/Runtime/Modules/SDK/INDEX.md#随包的只读排障说明)时才读取对应页面，前后比对同一版本、索引与页面内容。出现多个索引、文件变化或包位置不稳定时，先等待包解析后重新查询。旧版没有入口时继续用通用任务。
+
+| 每个条目写清的事项 | GameSave 0.2.1 的只读示例 |
+|---|---|
+| 现象和范围 | 云存档出现 `KitConfigMissingException`。先区分云端读写与本机存储。嵌入、本地和仓库来源单独说明 |
+| 本版依据 | 从 `package.kit.network.gamesave` 核对实际版本及索引，按索引查看 `SaveKitConfig.md` 和 `Save.md`。没有当前版本资料就停在通用检查 |
+| 检查顺序 | 核对目标场景与配置坐标，再看「Save 云存储」启用和当前导出证据。`Save.ResolveGetCmdRow`、`Save.ResolveSetCmdRow` 都先取得 `SaveKitConfig`。返回空会在发请求前抛异常 |
+| 可确认的结论 | 只能在当前调用点确认配置未取得，仍需区分未启用、未导出或加载的配置不同。缺少运行证据时继续标记未知 |
+| 操作边界 | 排查阶段不改配置、不执行导出、不读写远端存档。排查依据、修复授权、实际回执和业务验证分开记录 |
+| 升级和撤销 | 替换、移除或回退后重新查当前包。保留通用任务入口，撤回专项路径不随意卸载插件 |
+
 ## 游戏制作怎么开始
+
+**采用项目选择的隔离预览**　先核对[项目职责](../Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md)及当前会话。只通过 [已声明的制作查询](../Docs/Editor/EditorUtil/EditorUtil.PlugPals/EditorUtil.PlugPals.md#独立制作包的工作流查阅)取用当前包内容。下面的内置手册、查询工具与全量投影适用于默认模式。
 
 用项目里的说法直接描述想得到的结果。比如“看看玩家为什么找不到重试”会用[试玩与交互](Skills/nova-project-game-playtest-ux/SKILL.md)分析行为，“把重试按钮往上移”直接走[界面更新](Skills/nova-project-update-ui-view/SKILL.md)。如果接着说“那下版该怎么测”，结合前面的目标和版本继续，无需重复填表。
 
 下表的九个游戏制作入口各自解决一个问题。它们共用[制作手册](Skills/nova-project-development/references/studio-workflows.md)和[查询工具](Skills/nova-project-development/scripts/find-studio.py)，按需使用相关岗位、品类卡、模板与评审。先对照候选用途和[本轮要交付的结果](../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md#从玩家目标开始)，文件名和候选编号都不能单独决定要做什么。要求实施时沿用原工程操作和验收要求，单人自查与团队独立复核分别记录。
 
-直接读手册或查候选均可离线进行。明确采用某项方法时，可用正式编号加 `--kind workflows --with-skill --select` 一次取得所属入口和方法。已读过入口时可省略 `--with-skill`。只在已提供本轮匿名编号时附加 `--turn <匿名编号>`。是否记录按[制作观测授权](../Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)决定。名称出现在提示中、实际选用方法和完成交付分别核对。
+消费项目先完成[任务开始检查](../Docs/Onboarding/NOVA_ISSUES.md#在-codex-任务开始时检查审查状态)。下表描述随包能力，当前工程可用的制作方法以从工程根目录运行的[速查](../Docs/Onboarding/NATURAL_LANGUAGE_DEVELOPMENT.md#从玩家目标开始)为准。恢复旧会话、切换工程或换包后重新核对。入口缺失或内容冲突时暂停该方向，保留人工文件和项目登记。明确采用某项方法时，可用正式编号加 `--kind workflows --with-skill --select` 一次取得所属入口和方法。已读过入口时可省略 `--with-skill`。只在已提供本轮匿名编号时附加 `--turn <匿名编号>`。是否记录按[制作观测授权](../Docs/Onboarding/NOVA_ISSUES.md#制作体系能力使用观测)决定。名称出现在提示中、实际选用方法和完成交付分别核对。
 
 按正式原名和类别查工作流，可同时看到「何时接下一步」和需要时才查的资料。先看本次结果是否已满足要求。只有任务还需要继续、证据符合条件且已获授权时，才进入下一项。
 
@@ -94,10 +126,10 @@ Catalog 与 Skill 契约通过 `external-write`、`credential` 单独声明外�
 | [`nova-project-game-release-live-ops`](Skills/nova-project-game-release-live-ops/SKILL.md) | Router | 评估游戏版本能否上线，核对平台与交接风险、整理更新说明、规划或复盘线上活动 | 有核对依据的上线建议和缺项、可用的版本说明，或活动的观测与停止条件。 |
 | [`nova-project-development`](Skills/nova-project-development/SKILL.md) | Router | 按中文或原名查玩法、制作步骤和专业评审，离线查完整原表，供单人制作或团队交接 | 可逐件核对目标构建约定的交付物，项目可启用会话收尾检查。试玩和放行由对应人员确认 |
 | `nova-project-router` | Router | 不确定应调用哪个消费端能力时路由任务 | 静态定位 |
-| `nova-project-check-readiness` | Operation | 接手、接入或修改前评估项目就绪条件 | 静态定位 |
+| `nova-project-check-readiness` | Operation | 接手、接入或修改前评估项目就绪条件，也可[只查包依赖](Skills/nova-project-check-readiness/SKILL.md#只查包依赖) | 静态定位 |
 | `nova-project-diagnose-startup` | Operation | 编译失败、Play 门禁、黑屏或启动链故障的只读诊断 | 静态定位 |
 | `nova-project-setup-entry-scene` | Operation | 配置入口场景、Build Settings、Nova 根和 Content 职责 | Play |
-| `nova-project-configure-runtime` | Operation | 检查、规范化或修改一个 Master 的三维配置及已开放面板，再正式导出 `ConfigRuntimeSO` | 编译；仅保存不代替 Runtime 导出 |
+| `nova-project-configure-runtime` | [拉取线上配置、预览双服差异并确认导入 ConfigMaster](Skills/nova-project-configure-runtime/SKILL.md#线上物料)，或按坐标编辑和导出运行配置 | 预览核对本次发布和差异，导入读回核对。另行要求导出时验证 Runtime 和编译 |
 | `nova-project-edit-settings` | Operation | 解释或修改已有 Scene、Prefab、普通 SO 的字段与 UnityEvent，并核对保存 | 精确字段与文件保存；游戏行为另验收 |
 | `nova-project-configure-pipeline` | Operation | [复用日常导出](Skills/nova-project-configure-pipeline/SKILL.md#直接复用日常批次)、[查找和组合项目步骤](Skills/nova-project-configure-pipeline/SKILL.md#组合现有步骤和定制步骤)、定位已有构建、创建或调整项目批次，含可选图集预演/生成/恢复 | 目录只读，配置只保存，运行须核对步骤、产物及适用的外部证据 |
 | `nova-project-manage-upm-package` | Operation | 计划、确认并验证单个最新版本安装/升级或 direct dependency 卸载 | UPM 精确解析状态 |

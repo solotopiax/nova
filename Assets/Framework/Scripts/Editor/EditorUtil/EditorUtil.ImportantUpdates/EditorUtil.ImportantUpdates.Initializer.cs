@@ -172,7 +172,7 @@ namespace NovaFramework.Editor
                         OnPresentationWindowClosed();
                         throw;
                     }
-                    // Show 立即返回；只有真实关闭回调才释放 showing，后续 update 再独立复核已读记录。
+                    // 非模态展示立即返回，只有关闭回调才释放 showing，后续 update 再独立复核已读记录。
                 }
                 catch (Exception exception)
                 {

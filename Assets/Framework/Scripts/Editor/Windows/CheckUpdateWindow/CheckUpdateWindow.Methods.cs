@@ -26,12 +26,12 @@ namespace NovaFramework.Editor
         {
             s_Instance = GetWindow<CheckUpdateWindow>(true, c_WindowTitle, true);
             s_Instance.minSize = new Vector2(c_MinWidth, c_MinHeight);
-            if (s_Instance.m_IsChecking) { s_Instance.Focus(); return; }
+            // 切回已有窗口可能刚触发可见性复核。手动查询优先，只有已在查新列表时才合并请求。
+            if (s_Instance.m_IsChecking && s_Instance.m_Items == null) { s_Instance.Focus(); return; }
             s_Instance.m_Items = null;
             s_Instance.m_ExternalItems = null;
             s_Instance.m_InternalItems = null;
-            s_Instance.m_IsChecking = true;
-            s_Instance.Repaint();
+            s_Instance.m_SkipDay = default;
             s_Instance.StartCheckAsync();
         }
 
@@ -51,12 +51,13 @@ namespace NovaFramework.Editor
         {
             s_Instance = GetWindow<CheckUpdateWindow>(true, c_WindowTitle, true);
             s_Instance.minSize = new Vector2(c_MinWidth, c_MinHeight);
-            s_Instance.m_ExternalItems = externalItems ?? new List<EditorUtil.CheckUpdate.UpdateInfo>();
-            s_Instance.m_InternalItems = internalItems ?? new List<EditorUtil.CheckUpdate.UpdateInfo>();
-            s_Instance.m_Items = MergeItems(s_Instance.m_ExternalItems, s_Instance.m_InternalItems);
-            s_Instance.m_IsChecking = false;
             s_Instance.m_SkipDay = default;
-            s_Instance.Repaint();
+            s_Instance.m_Items = null;
+            s_Instance.m_ExternalItems = null;
+            s_Instance.m_InternalItems = null;
+            // 外部调用方可能在异步复核期间修改传入列表，先固定本次输入。
+            s_Instance.StartCheckAsync(externalItems == null ? new() : new(externalItems),
+                internalItems == null ? new() : new(internalItems));
         }
 
         /// <summary>在 Unity 主窗口上方展示非模态更新提示，已有窗口保留当前选择。</summary>
@@ -92,27 +93,34 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 并行检查两侧仓库，查询结束后只更新发起检查的原窗口。
+        /// 无入参时查询两侧仓库，带列表时只复核展示资格。旧请求不得覆盖已复用的窗口。
         /// </summary>
-        private async void StartCheckAsync()
+        private async void StartCheckAsync(List<EditorUtil.CheckUpdate.UpdateInfo> externalItems = null,
+            List<EditorUtil.CheckUpdate.UpdateInfo> internalItems = null, bool recheck = false)
         {
+            int revision = ++m_CheckRevision;
+            m_IsChecking = true;
+            Repaint();
             try
             {
-                var (externalItems, internalItems) = await EditorUtil.CheckUpdate.CheckRegistriesAsync();
-                if (this == null || s_Instance != this)
-                {
-                    return;
-                }
+                if (externalItems == null && internalItems == null)
+                    (externalItems, internalItems) = await EditorUtil.CheckUpdate.CheckRegistriesAsync();
+                if (this == null || s_Instance != this || revision != m_CheckRevision) return;
 
-                m_ExternalItems = externalItems ?? new List<EditorUtil.CheckUpdate.UpdateInfo>();
-                m_InternalItems = internalItems ?? new List<EditorUtil.CheckUpdate.UpdateInfo>();
+                bool sensitive = EditorUtil.CheckUpdate.ContainsReleaseCandidates(externalItems) ||
+                    EditorUtil.CheckUpdate.ContainsReleaseCandidates(internalItems);
+                bool allowed = sensitive && await EditorUtil.PlugPals.CanViewReleaseCandidatesAsync();
+                if (this == null || s_Instance != this || revision != m_CheckRevision) return;
+                if (recheck && allowed) return;
+                m_ExternalItems = EditorUtil.CheckUpdate.VisibleUpdates(externalItems, allowed);
+                m_InternalItems = EditorUtil.CheckUpdate.VisibleUpdates(internalItems, allowed);
                 m_Items = MergeItems(m_ExternalItems, m_InternalItems);
-                m_SkipDay = default;
+                if (recheck && m_Items.Count == 0) Close();
             }
             catch (System.Exception e)
             {
                 Log.Warning(LogTag.Editor, "CheckUpdateWindow.StartCheckAsync 检查失败: {0}", e.Message);
-                if (this != null && s_Instance == this)
+                if (this != null && s_Instance == this && revision == m_CheckRevision)
                 {
                     m_ExternalItems = new List<EditorUtil.CheckUpdate.UpdateInfo>();
                     m_InternalItems = new List<EditorUtil.CheckUpdate.UpdateInfo>();
@@ -121,7 +129,7 @@ namespace NovaFramework.Editor
             }
             finally
             {
-                if (this != null && s_Instance == this)
+                if (this != null && s_Instance == this && revision == m_CheckRevision)
                 {
                     m_IsChecking = false;
                     Repaint();
@@ -290,7 +298,7 @@ namespace NovaFramework.Editor
             GUI.contentColor = IsInternalItem(info) ? s_InternalPackageNameColor : Color.white;
             EditorGUI.LabelField(packageRect, info.PackageName);
             GUI.contentColor = prevColor;
-            EditorGUI.LabelField(currentRect, info.CurrentVersion ?? "—", m_RightAlignedStyle);
+            EditorGUI.LabelField(currentRect, info.CurrentVersionHidden ? "已安装" : info.CurrentVersion ?? "—", m_RightAlignedStyle);
 
             Color previousLatestColor = GUI.contentColor;
             try
@@ -320,7 +328,7 @@ namespace NovaFramework.Editor
         /// <returns>远端版本更高且可播放动态色彩返回 true。</returns>
         private static bool HasAvailableUpgrade(EditorUtil.CheckUpdate.UpdateInfo info)
         {
-            return info != null
+            return info?.CurrentVersionHidden == true || info != null
                    && !string.IsNullOrEmpty(info.CurrentVersion)
                    && !string.IsNullOrEmpty(info.LatestVersion)
                    && EditorUtil.PlugPals.CompareSemVer(info.LatestVersion, info.CurrentVersion) > 0;
@@ -339,7 +347,7 @@ namespace NovaFramework.Editor
 
         /// <summary>
         /// 异步获取并用系统默认程序打开指定包最新版本的更新日志。
-        /// 失败或包内无 CHANGELOG.md 时用 DisplayDialog 提示，不污染窗口内容区。
+        /// 等待期间窗口关闭或列表被替换时不打开旧结果，仓库变化时提示重新检查。
         /// </summary>
         /// <param name="info">更新信息。</param>
         private async void OpenChangelogAsync(EditorUtil.CheckUpdate.UpdateInfo info)
@@ -348,10 +356,23 @@ namespace NovaFramework.Editor
             m_IsFetchingChangelog = true;
             try
             {
-                string path = await EditorUtil.PlugPals.FetchChangelogAsync(GetRegistryUrl(info), info.PackageName, info.LatestVersion, CancellationToken.None);
+                int revision = m_CheckRevision;
+                string registry = GetRegistryUrl(info);
+                if (!info.MatchesChangelog(registry))
+                {
+                    ShowNotification(new GUIContent("更新来源已变化或无法核实，请重新检查更新。"));
+                    return;
+                }
+                string path = await EditorUtil.PlugPals.FetchChangelogAsync(registry, info.PackageName, info.LatestVersion, CancellationToken.None);
+                if (this == null || revision != m_CheckRevision || m_Items?.Contains(info) != true) return;
+                if (registry != GetRegistryUrl(info))
+                {
+                    ShowNotification(new GUIContent("更新来源已变化，请重新检查更新。"));
+                    return;
+                }
                 if (path == null)
                 {
-                    EditorUtility.DisplayDialog("更新日志", "该包未发布更新日志。", "确定");
+                    EditorUtility.DisplayDialog("更新日志", "未能读取更新日志，请检查仓库连接和包内日志。", "确定");
                     return;
                 }
                 EditorUtility.OpenWithDefaultApp(path);

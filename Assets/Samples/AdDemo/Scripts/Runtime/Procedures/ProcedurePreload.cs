@@ -194,6 +194,9 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
                 CompleteStep();
 
                 Log.Debug(LogTag.Procedure, "Preload Step 4/8 — 初始化 SDK。");
+                // 只检查示例必需的配置，插件初始化时自动启动授权，广告渠道独立等待结果。
+                EnsureLoadSucceeded(Nova.Config.GetSDKPluginConfig<IAdPrivacyPluginConfig>() != null,
+                    "广告隐私授权配置（请启用并导出）");
                 await Nova.SDK.InitializeTask;
                 ThrowIfPreloadObsolete(cancellationToken, enterGeneration, attemptGeneration);
                 // 全局任务只表示所有插件已结束，不以此声称厂商服务可用。

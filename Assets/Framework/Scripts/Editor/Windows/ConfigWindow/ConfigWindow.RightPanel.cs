@@ -9,6 +9,7 @@
  ***************************************************************/
 
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text;
 using NovaFramework.Runtime;
 using UnityEditor;
@@ -373,7 +374,9 @@ namespace NovaFramework.Editor
                     {
                         $"(1) 当前按【{activeAxes}】分别保存：勾选的每个维度，其每种取值各存一份，互不影响",
                         $"(2) 正在编辑【{editingDesc}】这一份；平台/渠道/模式均可在顶部切换",
-                        "(3) 未勾选的维度仍然共用同一份",
+                        panelKind == EditorUtil.Config.DimensionProjector.PanelKind.SDK && mask.ByDevelopMode
+                            ? "(3) 左侧 SDK 开关只控制当前开发模式，切换顶部开发模式可以查看另一服"
+                            : "(3) 未勾选的维度仍然共用同一份",
                         "(4) ⚠ 取消任一维度的勾选 = 把当前份合并到该维全部取值，其它份内容会被永久丢弃",
                     }, false, GUILayout.ExpandWidth(true));
                 }
@@ -893,7 +896,7 @@ namespace NovaFramework.Editor
                 }
                 else
                 {
-                    DrawIndentedPropertyFieldWithTooltip(child);
+                    DrawIndentedPropertyFieldWithTooltip(child, GetSDKFieldDisplayName(m_SelectedPluginType, child));
                 }
 
                 enterChildren = false;
@@ -903,7 +906,7 @@ namespace NovaFramework.Editor
             {
                 foreach (SerializedProperty gravityField in gravityFields)
                 {
-                    DrawIndentedPropertyFieldWithTooltip(gravityField);
+                    DrawIndentedPropertyFieldWithTooltip(gravityField, GetSDKFieldDisplayName(m_SelectedPluginType, gravityField));
                 }
             }
 
@@ -916,6 +919,28 @@ namespace NovaFramework.Editor
                 EditorUtil.Config.DimensionProjector.BroadcastWithinGroup(workingSrc, m_MasterSO, EditorUtil.Config.DimensionProjector.PanelKind.SDK, sdkTypeName, new EditorUtil.Config.DimensionProjector.Coord(m_EditingPlatform, workingSrc.CurrentChannel, workingSrc.CurrentDevelopMode));
             }
             EditorUtil.Draw.Space(16f);
+        }
+
+        /// <summary>
+        /// 读取 SDK 配置字段声明的显示名，未指定时沿用 Unity 生成的标签。
+        /// </summary>
+        /// <param name="configType">当前面板使用的 SDK 配置类型。</param>
+        /// <param name="property">当前绘制的顶层序列化字段。</param>
+        /// <returns>显示在该字段左侧的标签。</returns>
+        private static string GetSDKFieldDisplayName(System.Type configType, SerializedProperty property)
+        {
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+            for (var type = configType; type != null; type = type.BaseType)
+            {
+                var field = type.GetField(property.name, flags);
+                if (field == null) continue;
+
+                var name = field.GetCustomAttribute<InspectorNameAttribute>()?.displayName;
+                if (!string.IsNullOrEmpty(name)) return name;
+                break;
+            }
+
+            return property.displayName;
         }
 
         /// <summary>

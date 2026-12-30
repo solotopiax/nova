@@ -84,7 +84,7 @@ public static bool ExportAll(LubanExportContext ctx)
 
 ```
 ExportData(ctx)
-  ├── Environment.LubanChecker.Check() → 未就绪时 ConfigWindow.OpenLubanSection(envResult) + return false
+  ├── Environment.LubanChecker.Check() → 启动失败或 SDK 检查有阻断错误时 ConfigWindow.OpenLubanSection(envResult) + return false
   ├── SyncSchema：先初始化/更新 conf，再扫描实际输入、构建 manifest、发布 XML、独立保存 manifest；不是整体原子事务
   ├── 创建临时目录 _luban_temp_{guid8}
   ├── CliRunner.RunDataExport → 临时目录
@@ -100,7 +100,7 @@ ExportData(ctx)
 
 ```
 ExportCode(ctx)
-  ├── Environment.LubanChecker.Check() → 未就绪时 ConfigWindow.OpenLubanSection(envResult) + return false
+  ├── Environment.LubanChecker.Check() → 启动失败或 SDK 检查有阻断错误时 ConfigWindow.OpenLubanSection(envResult) + return false
   ├── SyncSchema：先初始化/更新 conf，再扫描实际输入、构建 manifest、发布 XML、独立保存 manifest；不是整体原子事务
   ├── 单文件时 BuildRelevantFileNames(manifest, sourcePath, managerName)
   ├── CliRunner.RunCodeGen → ctx.OutputCodeDir（直接输出到目标目录，无临时目录）
@@ -114,7 +114,7 @@ ExportCode(ctx)
 
 ```
 ExportAll(ctx)
-  ├── Environment.LubanChecker.Check() → 未就绪时 ConfigWindow.OpenLubanSection(envResult) + return false
+  ├── Environment.LubanChecker.Check() → 启动失败或 SDK 检查有阻断错误时 ConfigWindow.OpenLubanSection(envResult) + return false
   ├── SyncSchema：先初始化/更新 conf，再扫描实际输入、构建 manifest、发布 XML、独立保存 manifest；不是整体原子事务
   ├── 创建临时目录 _luban_temp_{guid8}
   ├── ctx.OutputCodeDir 非空?
@@ -161,7 +161,7 @@ bool dataSuccess = EditorUtil.Luban.Pipeline.ExportData(ctx);
 
 | 场景 | 说明 |
 |------|------|
-| 环境检查 guard | `ExportData` / `ExportCode` / `ExportAll` 首步执行 `LubanChecker.Check()`；仅 `.NET SDK` 版本低于/高于建议区间时输出 Warning 并继续，未安装、无法执行或缺少 `Luban.dll` 时仍自动弹出 `ConfigWindow` 并返回 false |
+| 环境检查 guard | `ExportData` / `ExportCode` / `ExportAll` 首步执行 `LubanChecker.Check()`；仅在工具可启动且 SDK 版本超出建议区间时告警继续。缺宿主、SDK 不可执行、缺工具或工具启动探测失败时打开 `ConfigWindow` 并返回 false。未通过检查时不进入 Schema 同步 |
 | 临时目录残留 | 进入 `try` 后由 `finally` 尝试清理；删除失败或 Unity 崩溃可能残留 `_luban_temp_*` 目录，需核对归属后清理 |
 | AssetDatabase.Refresh | `ExportData` 的 finally 在成功清理临时目录后 Refresh；`ExportCode`、`ExportAll` 仅正常末尾 Refresh。失败路径不保证刷新，编译结束日志不代表编译通过 |
 | ExportAll 的 OutputCodeDir | 为 null 时退化为纯数据导出（仅调用 `RunDataExport`），不生成代码 |

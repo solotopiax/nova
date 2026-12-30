@@ -33,6 +33,8 @@ namespace NovaFramework.Editor
         internal const string Google = "NovaFramework.SDK.GoogleSignIn.Editor.GoogleSignInPluginBuildProcessor";
         internal const string Apple = "NovaFramework.SDK.AppleSignIn.Editor.AppleSignInPluginBuildProcessor";
         internal const string Firebase = "NovaFramework.SDK.FirebasePlugin.Editor.FirebasePluginBuildProcessor";
+        private const string FacebookReportConfigSource = "ce3608b148f8a6a4fd0f9136eea65c2245a688bd77b7f3c1c53c3ff6ac5647c8";
+        private const string FacebookLoginConfigSource = "e73ebdf590863ac0c08820f24a941fa14369521a47c9faa3ce3e5621fe91892d";
         private const string AdMobConfigSource = "9ac6d4a44ebc5f0d128af9bae30ebeb3fcfc2383384a80d52abc9fd3773516b6";
         private const string AdMobFixedPathConfigSource = "15d83b5e44b5e05fe44340d6641d4e707e6ffa4e4f99396b1e4704fce0a18d72";
         private const string AppLovinSettingsSource = "Library/PackageCache/com.applovin.mediation.ads@6c8fcb4e757f/Scripts/IntegrationManager/Editor/AppLovinSettings.cs";
@@ -59,7 +61,7 @@ new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Native/NativeBuildPrevie
             new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Native/NativeBuildProcessor.cs", "e0fc638f00c79df294cae9a3ea4314cdb433845245d5c7b751eaacce86bdaea3" },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.appsflyer/Nova/Scripts/Editor/BuildProcessor/AppsFlyerPluginBuildProcessor.cs", "7be334cf69d3787ad1f56e0527e7da4a9319d240b2cf05f966e061cf228d6ad2" },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.admob/Nova/Scripts/Editor/AdMobAdPluginBuildProcessor.cs", Parent.AdMobSharedAppIdSource },
-            new[] { "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Editor/BuildProcessor/FacebookPluginBuildProcessor.cs", "794683c034f6e057180c9f8560d68cb6a4a9238d9690a43540ddf58335535f73" },
+            new[] { "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Editor/BuildProcessor/FacebookPluginBuildProcessor.cs", Parent.FacebookReportSource },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.max/Nova/Scripts/Editor/BuildProcessor/MaxAdPluginBuildProcessor.cs", Parent.MaxEnabledChannelSource },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.googlesignin/Nova/Scripts/Editor/BuildProcessor/GoogleSignInPluginBuildProcessor.cs", "0ccdcd9877faed9a5d04cadcd4fd6889a997855a692ae136809100646b1e22db" },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.applesignin/Nova/Scripts/Editor/BuildProcessor/AppleSignInPluginBuildProcessor.cs", "6787a735ea8d39d7d11376717e929cfe6f314c1b7312e6ec44878228949b8bb2" },
@@ -69,7 +71,7 @@ new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Native/NativeBuildPrevie
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.ad/Nova/Scripts/Runtime/AdPluginConfig.cs", "c7c7c32a0562b9d1c7422bff466dcf69611718fb97b4420436f3760d0b077337" },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.ad/Nova/Scripts/Runtime/AdChannelPluginBase/AdChannelConfigList.cs", "0a4d7081a2419b321ae80e9c9c2c82a8003533f0f613dcfc7e41aa3c11869227" },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.appsflyer/Nova/Scripts/Runtime/AppsFlyerPluginConfig.cs", "e22cf4ab5a748a1cd5cb1f527917f326eb5e65d2ba76787a65bc9f00dc84ef27" },
-            new[] { "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/FacebookPluginConfig.cs", "e73ebdf590863ac0c08820f24a941fa14369521a47c9faa3ce3e5621fe91892d" },
+            new[] { "UPMPackages/com.solotopia.nova.framework.sdk.facebook/Nova/Scripts/Runtime/FacebookPluginConfig.cs", FacebookReportConfigSource },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.googlesignin/Nova/Scripts/Runtime/GoogleSignInPluginConfig.cs", "5d7ef0e0ba8ced2398e53c5954c887bc0f59cf9bacabaebbde0e2f6a0b0b9f51" },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.max/Nova/Scripts/Runtime/MaxAdChannelConfig.cs", "572b5df8c8e98f5c266b5415a4ec18a8b1e78f8cc13ad09bcff5ad73eb801f2b" },
             new[] { "UPMPackages/com.solotopia.nova.framework.sdk.admob/Nova/Scripts/Runtime/AdMobAdChannelConfig.cs", AdMobConfigSource },
@@ -427,15 +429,17 @@ new[] { "Assets/Framework/Scripts/Editor/BuildProcessor/Native/NativeBuildPrevie
                 if (!includesAppsFlyer && NovaAndroidParentBuildContract.IsAppsFlyerSupportSource(source[0])) continue;
                 if (!includesMax && source[0] == AppLovinSettingsSource) continue;
                 // 配套 SDK 的行为与当前父工厂冻结的实际处理器一致，不能在同一计划内更换版本。
-                if (source[1] == Parent.MaxEnabledChannelSource || source[1] == Parent.AdMobSharedAppIdSource)
+                if (source[1] == Parent.MaxEnabledChannelSource || source[1] == Parent.AdMobSharedAppIdSource || source[1] == Parent.FacebookReportSource)
                 {
-                    string type = source[1] == Parent.MaxEnabledChannelSource ? Max : AdMob;
+                    string type = source[1] == Parent.MaxEnabledChannelSource ? Max : source[1] == Parent.FacebookReportSource ? Facebook : AdMob;
                     string hash = factory.discovered.Single(row => row.type == type).sourceSha256;
                     if (!Parent.MatchesReviewedSource(source[1], hash)) throw new InvalidOperationException("叶子缺少已审处理器身份：" + type);
                     yield return new[] { source[0], hash };
                 }
                 else if (source[1] == AdMobConfigSource && factory.discovered.Any(row => row.type == AdMob && row.sourceSha256 == Parent.AdMobFixedPathSource))
                     yield return new[] { source[0], AdMobFixedPathConfigSource };
+                else if (source[1] == FacebookReportConfigSource && factory.discovered.Any(row => row.type == Facebook && row.sourceSha256 == Parent.FacebookLoginSource))
+                    yield return new[] { source[0], FacebookLoginConfigSource };
                 else yield return source;
             }
         }

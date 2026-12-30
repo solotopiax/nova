@@ -8,9 +8,19 @@
   "requires": [],
   "actionAdapters": [
     {
+      "kind": "cli",
+      "entry": "python3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> package-impact <packageName>",
+      "when": "macOS/Linux 只读核对当前工程已从仓库解析的 Nova 包依赖和反向依赖"
+    },
+    {
+      "kind": "cli",
+      "entry": "py -3 -B \"<resolved Framework package>/Agents/Tools/nova_capabilities.py\" --root <projectRoot> package-impact <packageName>",
+      "when": "Windows 只读核对当前工程已从仓库解析的 Nova 包依赖和反向依赖"
+    },
+    {
       "kind": "agent-action",
       "entry": "nova.project.build.inspect-readiness",
-      "when": "Android 新工程首装就绪检查，在活动 Android 目标只读取得 NOVA-BUILD-013、状态及工程自有配置路径"
+      "when": "Android 新工程首装就绪检查，在活动 Android 目标只读取得 NOVA-BUILD-013、状态及工程自有配置路径。首次接入或重建预加载时可按当前合同传 localizationLanguage，只读取得独立的本地化报告"
     },
     {
       "kind": "cli",
@@ -60,6 +70,11 @@
   ],
   "inputs": [
     {
+      "name": "localizationLanguage",
+      "required": false,
+      "constraint": "仅首次运行前的本地化检查使用。读取项目实际目标语言的 Language 枚举名，排除 Unspecified。先核实当前 Action 支持此字段。"
+    },
+    {
       "name": "projectRoot",
       "required": true
     },
@@ -83,7 +98,7 @@
     {
       "name": "startupPreparationInventory",
       "required": false,
-      "constraint": "新游戏/开工准备/预加载基线分支必需：按 Docs/Onboarding/PROJECT_STRUCTURE.md#标准产品预加载基线 与 NA-002 读取当前 MainDemo，冻结八节点来源、本地配置/资源/正式导出、公开调用、本地加载条件与外部服务状态。保留八节点及平台能力分支，不因体量小/单机/离线裁减；本地启动与服务可用分别记录已就绪/待准备/阻塞。缺App后台物料或App远端请求/连接失败不得阻断Editor与目标手机启动；这些远端等待须有限结束并保留真实失败，SDK及Sample继续现有初始化与就绪契约；本地配置/资源/DLL等故障仍须修复。按 VALIDATION.md#缺外部物料的启动验收 分别交接Editor/真机证据，未取得保持未验证；环境/Resources/程序集/HybridCLR仍分层验收。已有工程局改不自动迁移，不新增Action请求字段。 准备项同时记录Skill/contract、实际Adapter、输入来源与依赖；NA-014下区分可加载Demo素材、项目本地值首次准备与外部缺配，真实Demo外部凭据仅可选。只读检查不生成/代填密钥或后台编号；配置转对应Operation，不能仅因App后台缺配判整个游戏启动阻塞。"
+      "constraint": "新游戏/开工准备/预加载基线分支必需：按 Docs/Onboarding/PROJECT_STRUCTURE.md#标准产品预加载基线 与 NA-002 读取当前 MainDemo，冻结八节点来源、本地配置/资源/正式导出、公开调用、本地加载条件与外部服务状态。保留八节点及平台能力分支，不因体量小/单机/离线裁减；本地启动与服务可用分别记录已就绪/待准备/阻塞。缺App后台物料或App远端请求/连接失败不得阻断Editor与目标手机启动；这些远端等待须有限结束并保留真实失败，SDK及Sample继续现有初始化与就绪契约；本地配置/资源/DLL等故障仍须修复。按 VALIDATION.md#缺外部物料的启动验收 分别交接Editor/真机证据，未取得保持未验证；环境/Resources/程序集/HybridCLR仍分层验收。已有工程局改不自动迁移。 准备项同时记录Skill/contract、实际Adapter、输入来源与依赖；NA-014下区分可加载Demo素材、项目本地值首次准备与外部缺配，真实Demo外部凭据仅可选。只读检查不生成/代填密钥或后台编号；配置转对应Operation，不能仅因App后台缺配判整个游戏启动阻塞。"
     }
   ],
   "effects": [
@@ -115,10 +130,12 @@
     "not_applicable"
   ],
   "evidence": [
+    "首启本地化检查单独核对 localization.ready、issues、场景、语言、文件和类型。缺报告保留未核验，构建顶层 ready 不证明本地化通过。",
     "Android 新工程记录 NOVA-BUILD-013 匹配的项目资产路径。缺失交给入口场景操作，无法读取时保留待核验。",
     "UPM 解析与版本",
     "定向检查 Nova 自动反馈授权入口时，分别交付本机准备状态及脚本取得的 Codex 审查状态。说明未通过原因和当前宿主审查路径。只读诊断不能放行原任务",
     "项目拓扑和托管范围",
+    "仅查包依赖时，按本轮已确认的入口核对唯一包名、声明、锁定来源和深度、磁盘版本、直接依赖的要求及锁定值、直接引用它的包和可核实的包内索引。未知项说明停止原因。此分支不要求配置或运行证据，不推断可卸载。",
     "已安装 Nova SDK/Kit 的 package id、版本、source、INDEX 路径及 Config/路由/资源/平台前置证据缺口",
     "nova.project.config.inspect-plugin-types 的只读类型发现证据（取得时）",
     "静态、Unity、Play 证据的明确分级",

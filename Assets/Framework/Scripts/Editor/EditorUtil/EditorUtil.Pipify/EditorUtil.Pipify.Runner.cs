@@ -11,6 +11,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -24,6 +25,64 @@ namespace NovaFramework.Editor
     {
         public static partial class Pipify
         {
+            /// <summary>只在本次调用内保留有序定义。批次和覆盖字典都可能在排队或等待异步步骤时被编辑。</summary>
+            internal sealed class BatchRunGuard
+            {
+                private readonly string m_Name;
+                private readonly string m_Description;
+                private readonly (string StepId, string Parameters)[] m_Steps;
+                private readonly KeyValuePair<string, string>[] m_Overrides;
+                private readonly PipifySettingsSO m_Owner;
+                private readonly int m_BatchIndex;
+                private readonly BuildTarget? m_Target;
+
+                /// <summary>登记前或进入 Runner 时固定步骤和覆盖顺序，不向作业文件、日志写入参数。</summary>
+                internal BatchRunGuard(Batch batch, IReadOnlyDictionary<string, string> overrides,
+                    PipifySettingsSO owner = null, BuildTarget? target = null)
+                {
+                    m_Name = batch.Name;
+                    m_Description = batch.Description;
+                    m_Steps = batch.Items.Select(item => (item.StepId, item.ParamsJson)).ToArray();
+                    m_Overrides = overrides?.ToArray();
+                    m_Owner = owner;
+                    m_BatchIndex = owner == null ? -1 : owner.Batches.IndexOf(batch);
+                    m_Target = target;
+                }
+
+                /// <summary>迭代上限来自原计划，不能因删除剩余步骤而提前宣告成功。</summary>
+                internal int Count => m_Steps.Length;
+
+                /// <summary>只预期旧 Config 初始化产生的确定值。不能把保存回调对其他步骤的编辑一起接纳。</summary>
+                internal void ExpectLegacyConfig(int index, PipifyStepInfo info, ConfigMasterSO master)
+                {
+                    if (info.ParamsType == typeof(PipifySteps.ConfigExportParams) &&
+                        string.IsNullOrWhiteSpace(m_Steps[index].Parameters))
+                        m_Steps[index].Parameters = Util.Json.Serialize(PipifySteps.CreateConfigExportParams(master));
+                }
+
+                /// <summary>比较步骤标识、原始参数和实际覆盖顺序。变化时保留现场，不回写、不回放。</summary>
+                internal void RequireMatch(Batch batch, IReadOnlyDictionary<string, string> overrides)
+                {
+                    const string changed = "Pipify 批次或参数已变化。请核对已执行步骤和产物，重新计划，勿直接重跑。";
+                    // 保存操作也可能整条替换 Batch，原引用上的参数并不会随之改变。
+                    if (!ReferenceEquals(m_Owner, null) && (m_Owner == null || (m_BatchIndex < 0
+                        ? !ReferenceEquals(DailyBatches.OwnerOf(batch), m_Owner)
+                        : m_BatchIndex >= m_Owner.Batches.Count || !ReferenceEquals(m_Owner.Batches[m_BatchIndex], batch))))
+                        throw new InvalidOperationException(changed);
+                    if (m_Target.HasValue && EditorUserBuildSettings.activeBuildTarget != m_Target.Value)
+                        throw new InvalidOperationException("Pipify 目标平台已变化，请核对产物并重新计划。");
+                    if (batch.Name != m_Name || batch.Description != m_Description || batch.Items?.Count != Count ||
+                        (m_Overrides == null ? overrides != null : overrides == null || !m_Overrides.SequenceEqual(overrides)))
+                        throw new InvalidOperationException(changed);
+                    for (int i = 0; i < Count; i++)
+                    {
+                        var item = batch.Items[i];
+                        if (item == null || item.StepId != m_Steps[i].StepId || item.ParamsJson != m_Steps[i].Parameters)
+                            throw new InvalidOperationException(changed);
+                    }
+                }
+            }
+
             /// <summary>
             /// 纯执行引擎：按 Batch Item 顺序执行，任一步 throw 即中断。
             /// 不依赖 UI，不做 CLI 解析；由外部 public 入口对外暴露。
@@ -61,6 +120,7 @@ namespace NovaFramework.Editor
                     if (reporter == null) throw new ArgumentNullException(nameof(reporter));
                     if (IsBatchRunning) throw new InvalidOperationException($"{c_LogPrefix} 已有 Batch 正在执行，不能并发启动第二个 Batch。");
                     Registry.EnsureAllStepsRegistered(batch);
+                    var target = EditorUserBuildSettings.activeBuildTarget;
                     if (!Config.WorkspaceActive.TryGetPersistedConfigMaster(
                             out ConfigMasterSO frozenMaster, out string frozenMasterGuid, out _, out string masterError))
                     {
@@ -72,13 +132,14 @@ namespace NovaFramework.Editor
                         throw new InvalidOperationException($"{c_LogPrefix} {pipifyError}");
                     }
 
+                    var definition = new BatchRunGuard(batch, overrides, frozenSettings, target);
                     Stopwatch total = Stopwatch.StartNew();
                     string attempt = checkpoint?.FeedbackAttempt ?? Guid.NewGuid().ToString("N");
                     var origin = checkpoint == null ? NovaIssues.CurrentUsageOrigin : checkpoint.FeedbackOrigin;
-                    reporter.BeginBatch(batch.Name, batch.Items.Count);
+                    reporter.BeginBatch(batch.Name, definition.Count);
                     bool success = false, cancelled = false, ranStep = false;
                     PipifySteps.FeishuFailure notificationFailure = null;
-                    string platform = EditorUserBuildSettings.activeBuildTarget.ToString();
+                    string platform = target.ToString();
                     string channel = frozenMaster.CurrentChannel.ToString();
                     string mode = frozenMaster.CurrentDevelopMode.ToString();
                     string currentStep = "workspace";
@@ -92,22 +153,25 @@ namespace NovaFramework.Editor
                     // HybridCLR Generate 与 Player 构建可能请求脚本编译；窗口上传前单独交接重载，不能假设整批没有重载。
                     try
                     {
+                        definition.RequireMatch(batch, overrides);
                         string hotUpdateReport = RestoreHotUpdateReport(batch, checkpoint);
                         PipifySettingsSO settings = FindSettingsContaining(batch);
                         if (!ReferenceEquals(settings, frozenSettings))
                         {
                             throw new InvalidOperationException($"{c_LogPrefix} Batch 所属 PipifySettings 与冻结工作区不一致。");
                         }
-                        for (int i = checkpoint?.NextStepIndex ?? 0; i < batch.Items.Count; i++)
+                        for (int i = checkpoint?.NextStepIndex ?? 0; i < definition.Count; i++)
                         {
                             ct.ThrowIfCancellationRequested();
                             currentStep = "workspace";
                             ValidateFrozenWorkspace(frozenMasterGuid, frozenPipifyGuid);
+                            definition.RequireMatch(batch, overrides);
                             BatchItem item = batch.Items[i];
                             currentStep = item.StepId;
                             PipifyStepInfo info = Registry.FindById(item.StepId);
                             if (info == null) throw new InvalidOperationException(string.Format("{0} 未注册的 StepId：{1}", c_LogPrefix, item.StepId));
 
+                            definition.ExpectLegacyConfig(i, info, frozenMaster);
                             object paramsInstance = ResolveParamsForRun(
                                 info,
                                 i,
@@ -120,7 +184,7 @@ namespace NovaFramework.Editor
                             {
                                 BatchName = batch.Name,
                                 CurrentStepIndex = i,
-                                TotalSteps = batch.Items.Count,
+                                TotalSteps = definition.Count,
                                 Reporter = reporter,
                                 CancellationToken = ct,
                                 Values = stepValues,
@@ -142,6 +206,9 @@ namespace NovaFramework.Editor
                                 }
 
                                 if (reporter.ReportStep(i, info.DisplayName, 0f)) throw new OperationCanceledException(ct);
+                                // 进度通知可以重入编辑逻辑。再次确认后才交接上传或调用本步。
+                                ct.ThrowIfCancellationRequested();
+                                definition.RequireMatch(batch, overrides);
 
                                 Stopwatch sw = new Stopwatch();
                                 try
@@ -187,6 +254,7 @@ namespace NovaFramework.Editor
                                 sw.Stop();
                                 ranStep = true;
                                 reporter.EndStep(i, true, sw.Elapsed, null);
+                                definition.RequireMatch(batch, overrides);
                             }
                             finally
                             {

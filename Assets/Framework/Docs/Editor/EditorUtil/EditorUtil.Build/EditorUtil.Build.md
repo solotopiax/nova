@@ -13,6 +13,10 @@ iOS 导出使用 EDM4U 生成 Podfile 时，`IOSPodsDeploymentTargetPostprocesso
 
 iOS 隐私构建处理器从当前已导出的 `ConfigRuntimeSO.PrivacyConfigs` 读取两份配置：`PrivacyInfoConfig` 合并到应用级 `PrivacyInfo.xcprivacy`，`InfoPlistUsageDescriptions` 按键写入应用 `Info.plist`。后者仅接受非空的 `UsageDescription` 文案，不自动补齐 SDK 可能需要的键；归档提交前仍需检查最终 `.app/Info.plist`。
 
+Android 和 iOS 构建在「显示业务预弹框」开启时校验目标配置导出的 Resources 路径。留空使用内置预制体。资源不存在、根组件、画布、射线检测或继续按钮无效时会中止构建。两份协议网址无效只警告。关闭预弹框时跳过这项资源检查。
+
+启用 `com.solotopia.nova.framework.sdk.ad.privacy` 后，构建从「SDK 配置 → 广告隐私授权」读取 iOS 跟踪用途说明。勾选「覆盖默认用户跟踪用途说明」时，优先采用项目填写的默认文案，取消覆盖时使用英语参考文案。其他权限说明保持不变。勾选「本地化用户跟踪用途说明」后，非空翻译生成到 `NovaAdPrivacy/<语言代码>.lproj/InfoPlist.strings`，加入主应用的资源复制阶段。单语和多语言模式都需要有效的默认说明。启用插件且无法确定最终默认说明，或启用本地化后翻译全部为空、检测到重复的本地化表时，构建会中止。重新导出并追加构建时，已清空或停用的语言会从本包资源和工程引用中移除。详见 [广告隐私授权](../../../Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.md)。
+
 ---
 
 ## SDK 和 Kit 依赖检查
@@ -26,6 +30,7 @@ iOS 隐私构建处理器从当前已导出的 `ConfigRuntimeSO.PrivacyConfigs` 
 | 文件 | 类 | 说明 |
 |------|------|------|
 | [EditorUtil.Build.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.cs) | `EditorUtil.Build` | public API：BuildPlayer |
+| [EditorUtil.Build.TemporaryBuildSettings.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.TemporaryBuildSettings.cs) | `TemporaryBuildSettings` | 核对并恢复开发构建和 Android App Bundle 临时开关 |
 | [EditorUtil.Build.Visitors.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.Visitors.cs) | `EditorUtil.Build` | 常量：c_LogPrefix |
 | [EditorUtil.Build.Methods.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.Methods.cs) | `EditorUtil.Build` | 私有方法：ResolveScenes |
 | [EditorUtil.Build.BuildReadiness.cs](../../../../Scripts/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.BuildReadiness.cs) | `EditorUtil.Build` | 内部只读构建前置探针，供 `nova.project.build.inspect-readiness` 使用 |
@@ -113,7 +118,7 @@ public static BuildReport BuildPackage(BuildTarget target, string outputFolder, 
 
 **Android Build Settings 临时还原说明：**
 
-`BuildPackage` 仅在 `target == Android` 时快照并临时写入以下两项，构建结束后在 `try/finally` 中还原，不污染工程 Build Settings：
+`BuildPackage` 仅在 `target == Android` 时使用以下临时选项，并在 `finally` 中还原。
 - `EditorUserBuildSettings.buildAppBundle`
 - `PlayerSettings.Android.splitApplicationBinary`（核实 API：unity_reflect 确认，非 obsolete 的 `useAPKExpansionFiles`）
 
@@ -123,9 +128,17 @@ public static BuildReport BuildPackage(BuildTarget target, string outputFolder, 
 
 **HybridCLR Development ABI 校验：**
 
-当 HybridCLR 已启用时，`BuildPlayer` 会在调用 `BuildPipeline.BuildPlayer` 前临时将显式参数 `developmentBuild` 镜像到 `EditorUserBuildSettings.development`，再严格校验生成的 `MethodBridge.cpp` 中 `// DEVELOPMENT=0|1` 标记；构建完成、失败或取消后恢复原全局值。
+`BuildPlayer` 在调用 `BuildPipeline.BuildPlayer` 前将 `EditorUserBuildSettings.development` 临时对齐到参数 `developmentBuild`。启用 HybridCLR 时还会校验生成的 `MethodBridge.cpp` 中的 `// DEVELOPMENT=0|1` 标记。
 
 标记缺失、格式非法或与 `developmentBuild` 不一致时会抛出 `InvalidOperationException` 并停止导出，要求先以相同 DevelopmentBuild 档位执行 HybridCLR Generate All。这样可避免条件编译类型在桥接代码和最终 IL2CPP 产物之间出现 ABI 不一致。
+
+**打包后开发模式已恢复，重新加载配置却仍是开发模式**
+
+构建期间 Unity 可能把临时值保存进活动 Build Profile。构建成功、失败或取消后，先核对活动配置是否仍是原对象，避免把原值写到其他配置。没有活动配置时只恢复全局开关。
+
+使用 `BuildPlayer` 或 Pipify `build.package` 时，记录构建前的配置路径、开发模式和 Android AAB 选项。结束后对照同一文件中的 `m_Development` 与 `m_BuildAppBundle`，同时检查编辑器显示值。只有原资产干净、路径和 GUID 一致、恢复后内存与原快照一致、文件差异仅为本次切换的值时，才单独保存该配置并回读。未发生文件变化时无需保存。
+
+看到带路径的警告时，保留草稿，核对配置切换、文件差异和写入权限，再手动合并并保存需要保留的值。二进制或字段不明确的文件也需人工核对。详见[活动配置的恢复验证](../../../../Minds/2-Areas/Patterns/PAT-175-active-build-profile-temporary-settings.md)。
 
 **iOS Entitlements 命名注意：**
 
@@ -200,13 +213,27 @@ catch (InvalidOperationException ex)
 
 `EditorUtil.Build.InspectBuildReadiness` 为内部探针，由 `nova.project.build.inspect-readiness` Action 公开。消费端通过 `nova-project-preflight-build` 获取 live Schema 后执行，不直接调用内部 C# 方法。
 
-保留的 `NOVA-BUILD-001` 至 `NOVA-BUILD-012` 检查覆盖活动目标、Build Support、启用场景、持久化 ConfigMaster 绑定与有效坐标、Runtime 坐标和场景渠道快照、YooAsset 配置与 Package、HybridCLR 安装和 link.xml。探针不初始化缺失配置、不保存、不生成、不构建；报告的 `ready` 只代表当前前置条件。
+保留的 `NOVA-BUILD-001` 至 `NOVA-BUILD-012` 检查覆盖活动目标、Build Support、启用场景、持久化 ConfigMaster 绑定与有效坐标、Runtime 坐标和场景中的渠道与开发模式、YooAsset 配置与 Package、HybridCLR 安装和 link.xml。探针不初始化缺失配置、不保存、不生成、不构建；报告的 `ready` 只代表当前前置条件。
+
+即使渠道相同，切换调试与正式环境后，已保存的场景也可能仍使用旧的资源和版本检查地址。`NOVA-BUILD-012` 会逐一比对启用场景中 AssetComponent、AppComponent 的渠道和开发模式与 ConfigRuntimeSO 的对应值。字段缺失或不一致时，预检返回 `ready=false`。按规则证据找到场景、对象和失配字段，逐一将相关场景设为活动场景，在 `Nova/Open Config` 确认目标渠道和开发模式，重新导出并保存场景，再运行预检。
 
 启用 HybridCLR 时，`NOVA-BUILD-009` 要求本地安装目录存在，且安装器读出的本地工具链版本与当前包版本完全一致。版本缺失或不一致会阻断预检，规则证据列出两个版本。升级后出现此项错误，请用当前包的 Installer 完成本地安装，再重新预检。`hybridClrInstalled` 字段只记录安装器是否找到本地目录。
 
 `NOVA-BUILD-013` 只读枚举项目 Assets 中标准 Android 平台的 Build Profile，排除导入的 Samples。匹配时报出所有路径，缺项报 Warning，其他构建目标返回 NotApplicable。Android 新工程交接还须满足[首装工程文件](../../../Onboarding/PROJECT_STRUCTURE.md#首装收尾的工程文件)。导入准备调用 `EditorUtil.Build.EnsureAndroidBuildProfile()`，返回沿用或新建的资产路径。重复准备保留原有配置，目标路径冲突会报告具体位置。
 
 已删除的 Project Guard 场景结构与 Resources 规则不属于该探针，不再执行 canonical Prefab/根数量/Resources 策略扫描或自动 Play 拦截。场景使用约束与真实运行由当前任务按 [验证与构建](../../../Onboarding/VALIDATION.md) 落实。
+
+### 本地化首启检查
+
+首次接入或重建预加载时，可以在第一次 Play 前检查目标语言的正式数据和读表代码。先在 Unity 打开已保存的入口场景，等待导入、编译及重载完成。在 `nova_project_action` 中查询 `nova.project.build.inspect-readiness` 的 `describe`，确认有 `localizationLanguage` 字段后按当前合同只读检查。比如活动平台为 Android、准备以英语启动时，请求为 `{"target":"Android","localizationLanguage":"English"}`。语言用项目实际目标的 [Language](../../../../Scripts/Runtime/Core/Definitions/Language.cs) 精确枚举名，不能传数字或 `Unspecified`。
+
+[构建就绪检查](../../../../Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/BuildInspectReadinessAction.cs)的本地化结果单独看 `DataJson.localization`。省略该参数时沿用旧请求，顶层 `ready`、规则和计数始终只表示构建前置条件。旧宿主没有该报告时，标为未核验。Execute 与 Verify 按请求重新读取当前活动场景，核对 `scenePath` 是否仍为预期入口。
+
+- `ready` 表示已核对本次静态范围，`issues` 列出具体缺项。先确认场景与配置已保存，内置本地化管理器可识别，已绑定的 ConfigMaster 和导出的 ConfigRuntime 命名空间一致。自定义管理器需要按项目实现另查。
+- `files` 列出支持语言、目标语言文本及已配置字体单元的正式数据路径。检查资源地址已填写、路径后缀与格式一致、文件存在且非空。JSON 另查支持列表含目标语言。二进制内容、实际资源寻址和各表业务数据需运行核验。
+- `types` 按生成脚本所属程序集和完整名称核对 Tables 接口，JSON 查加载构造函数，Binary 另查同一程序集的 Binding。未配置字体单元时不强加示例字体。缺项按[本地化操作](../../../../Agents/Skills/nova-project-update-localization/SKILL.md#首次接入或重建预加载)分别恢复文本和字体，验证本次编译与导出回执后重查。
+
+这个[静态检查](../../../../Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Inspect/LocalizationReadiness.cs)不切换场景或语言，不导出、不拦截普通 Play，也不证明构建后数据已随包发布。进入游戏后按[本地化组件](../../../Runtime/Modules/Localization/LocalizationComponent.md)核对实际语言、必需文本、字体资源与字形。
 
 ## 三平台构建与验收导航
 
@@ -268,7 +295,7 @@ Use AfterNova hooks only for SDK official tools or supplemental work that depend
 
 薄 BuildPlayer 只在 BuildResult.Failed 主动抛错，Cancelled/Unknown 仍可能返回 BuildReport；调用方必须检查 summary，不能以有返回值判成功。ResolveScenes 只构造 Options，没有显式冻结 scenes，实际沿 Unity 启用场景；目标模块、活动平台一致性与输出归属由上层任务合同承担。
 
-Development 全局值在 finally 恢复，随后 YooSettings CleanupAfterBuild 本身可能抛 InvalidOperationException 并覆盖原构建异常，冲突副本/marker 留作恢复，不能保证所有入口最终总是无残留。BuildPackage 的分钟级名字也不保证唯一；文件名 DevelopMode、Unity DevelopmentBuild 和实际导出的 Runtime Config 三者独立，薄 API 不替调用方导出或修正配置。
+临时开关在 finally 中按原配置恢复，配置切换或文件差异无法确认时会告警。随后 YooSettings CleanupAfterBuild 本身可能抛 InvalidOperationException 并覆盖原构建异常，冲突副本/marker 留作恢复，不能保证所有入口最终总是无残留。BuildPackage 的分钟级名字也不保证唯一；文件名 DevelopMode、Unity DevelopmentBuild 和实际导出的 Runtime Config 三者独立，薄 API 不替调用方导出或修正配置。
 
 ## 中央回调、规则模型与观察租约
 

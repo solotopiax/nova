@@ -97,14 +97,10 @@ namespace NovaFramework.Runtime
             return false;
         }
 
+        /// <summary>第零项是主地址，其余均为备用地址，排序不改变角色。</summary>
         private static HttpFallbackRouteRole ResolveRole(int originalIndex)
         {
-            return originalIndex switch
-            {
-                0 => HttpFallbackRouteRole.Primary,
-                1 => HttpFallbackRouteRole.Fallback,
-                _ => HttpFallbackRouteRole.Other,
-            };
+            return originalIndex == 0 ? HttpFallbackRouteRole.Primary : HttpFallbackRouteRole.Fallback;
         }
     }
 }

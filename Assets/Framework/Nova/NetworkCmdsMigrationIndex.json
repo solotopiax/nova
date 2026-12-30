@@ -198,6 +198,15 @@
         "Path": "/v1/user/report-appsflyer"
       }
     ],
+    "com.solotopia.nova.framework.sdk.facebook": [
+      {
+        "Name": "FacebookReport",
+        "Desc": "Facebook 转化资料上报",
+        "Way": "HTTP_POST",
+        "HostKey": "GameServer",
+        "Path": "/v1/user/report-facebook"
+      }
+    ],
     "com.solotopia.nova.framework.sdk.firebase": [
       {
         "Name": "FirebasePush",

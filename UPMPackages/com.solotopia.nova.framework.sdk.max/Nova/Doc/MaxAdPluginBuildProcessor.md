@@ -54,7 +54,7 @@ public sealed class MaxAdPluginBuildProcessor : NovaSDKBuildProcessor
 | xcframework | 说明 |
 |---|---|
 | `DTBiOSSDK.xcframework` | Amazon TAM |
-| `IASDKCore.xcframework` | IronSource Core |
+| `IASDKCore.xcframework` | Fyber（DT Exchange），由 [Fyber Marketplace SDK](https://cdn.cocoapods.org/Specs/1/7/3/Fyber_Marketplace_SDK/8.5.1/Fyber_Marketplace_SDK.podspec.json) 提供 |
 | `OMSDK_Pubmatic.xcframework` | Open Measurement SDK（Pubmatic） |
 | `OMSDK_Pubnativenet.xcframework` | Open Measurement SDK（Pubnativenet） |
 | `OMSDK_Smaato.xcframework` | Open Measurement SDK（Smaato） |
@@ -62,6 +62,8 @@ public sealed class MaxAdPluginBuildProcessor : NovaSDKBuildProcessor
 ---
 
 ## 构建前广告配置边界
+
+启用了 Nova 广告隐私 `com.solotopia.nova.framework.sdk.ad.privacy` 的项目，应先迁移 MAX 的政策链接与 ATT 说明，再关闭 MAX Integration Manager 的 `Enable MAX Terms and Privacy Policy Flow`。同一移动端构建里两个流程同时启用时，MAX 构建处理器读取本次导出的配置并报错停止构建，Nova 配置校验也会提示。接入步骤在广告隐私包的 `Nova/Doc/INDEX.md`。
 
 构建处理器从本次正式导出的 `ConfigRuntimeSO → AdPluginConfig → ChannelConfigs.Items` 选取第一项已启用的 `MaxAdChannelConfig`，将 SDK Key 和目标平台的 Google App ID 写入 `AppLovinSettings`。没有启用的 MAX 项时跳过注入。该处理器本身允许空值，项目组应按实际使用的广告源填写。
 

@@ -1,0 +1,58 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework",
+  "moduleId": "app",
+  "contractRevision": 1,
+  "displayName": "应用配置",
+  "kind": "fields",
+  "platforms": [
+    "Android",
+    "iOS",
+    "WebGL"
+  ],
+  "global": false,
+  "target": {
+    "kind": "app"
+  },
+  "fields": [
+    {
+      "key": "AppID",
+      "label": "应用 ID",
+      "description": "公司 GM 后台登记的应用 ID",
+      "type": "string",
+      "format": "int32",
+      "required": true,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "AppID"
+      }
+    },
+    {
+      "key": "AppAesKey",
+      "label": "应用 AES Key",
+      "description": "公司 GM 后台登记的应用 AES 密钥",
+      "type": "string",
+      "format": "aes16",
+      "required": true,
+      "sensitive": true,
+      "binding": {
+        "kind": "property",
+        "path": "AppAesKey"
+      }
+    },
+    {
+      "key": "AppAesIV",
+      "label": "应用 AES IV",
+      "description": "与应用 AES 密钥配套的初始化向量",
+      "type": "string",
+      "format": "aes16",
+      "required": true,
+      "sensitive": true,
+      "binding": {
+        "kind": "property",
+        "path": "AppAesIV"
+      }
+    }
+  ]
+}

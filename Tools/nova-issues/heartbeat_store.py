@@ -29,7 +29,8 @@ SCHEMA = (
         reporter TEXT, failure_reasons TEXT, environment_snapshot_id TEXT, environment_checked_at INTEGER,
         PRIMARY KEY(project,workspace,framework)) WITHOUT ROWID""",
     """CREATE TABLE heartbeat_identity(
-        id INTEGER PRIMARY KEY, project TEXT, workspace TEXT, observed_at INTEGER, reporter TEXT, os TEXT)""",
+        id INTEGER PRIMARY KEY, project TEXT, workspace TEXT, observed_at INTEGER, reporter TEXT, os TEXT,
+        profile TEXT)""",
     """CREATE TABLE heartbeat_imports(
         project TEXT, report_id TEXT, digest TEXT NOT NULL, PRIMARY KEY(project,report_id)) WITHOUT ROWID""",
     "CREATE TABLE heartbeat_seen(token BLOB PRIMARY KEY, day INTEGER NOT NULL) WITHOUT ROWID",
@@ -44,7 +45,7 @@ SCHEMA = (
 # 所有写入共用原表的自增序号。普通报告仅在主库明确延迟处理身份时加入待同步项。
 ON_INSERT = """
 CREATE TRIGGER heartbeat_latest AFTER INSERT ON heartbeats BEGIN
-    INSERT INTO heartbeat_identity SELECT
+    INSERT INTO heartbeat_identity(id,project,workspace,observed_at,reporter,os) SELECT
         NEW.id,NEW.project,NEW.workspace,NEW.observed_at,NEW.reporter,NEW.os WHERE NEW.from_report=0;
     INSERT INTO heartbeat_versions VALUES(
         NEW.project,NEW.workspace,NEW.framework,NEW.id,NEW.observed_at,NEW.received_at,
@@ -106,6 +107,11 @@ def install(db, calendar, identity_cursor=0):
         db.execute("UPDATE sqlite_sequence SET seq=? WHERE name='heartbeats' AND seq<?",
                    (identity_cursor, identity_cursor))
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='heartbeat_segments'").fetchone():
+        # 已经压缩的监控库只扩展待同步队列，不能重建旧心跳或重置主库的同步游标。
+        if "profile" not in {row[1] for row in db.execute("PRAGMA table_info(heartbeat_identity)")}:
+            db.execute("ALTER TABLE heartbeat_identity ADD COLUMN profile TEXT")
+            db.execute("DROP TRIGGER IF EXISTS heartbeat_latest")
+            db.execute(ON_INSERT)
         return
     db.execute("ALTER TABLE heartbeats ADD COLUMN environment_snapshot_id TEXT")
     db.execute("ALTER TABLE heartbeats ADD COLUMN environment_checked_at INTEGER")
@@ -119,7 +125,8 @@ def install(db, calendar, identity_cursor=0):
                           (now,)):
         _defer(db, (*row[1:], None, None, int(row[0] <= identity_cursor)))
     db.execute("DELETE FROM heartbeats WHERE observed_at>?", (now,))
-    db.execute("""INSERT INTO heartbeat_identity SELECT id,project,workspace,observed_at,reporter,os
+    db.execute("""INSERT INTO heartbeat_identity(id,project,workspace,observed_at,reporter,os)
+                  SELECT id,project,workspace,observed_at,reporter,os
                   FROM heartbeats WHERE id>?""", (identity_cursor,))
     db.execute("""INSERT INTO heartbeat_versions
         SELECT project,workspace,framework,id,observed_at,received_at,reporter,failure_reasons,NULL,NULL
@@ -163,9 +170,12 @@ def _apply(db, values, now):
         # 迟到样本参加历史质量统计，但不能把已经恢复的工作区重新标为故障。
         if not previous or (stamp, received) >= previous[:2]:
             _change(db, project, workspace, stamp, json.loads(previous[2] or "[]") if previous else (), failures)
-    db.execute("""INSERT INTO heartbeats(project,workspace,observed_at,received_at,framework,unity,reporter,os,
+    # 旧版暂存的未来心跳只有前 14 项。扩展字段只交给同事务中触发器生成的身份队列。
+    cursor = db.execute("""INSERT INTO heartbeats(project,workspace,observed_at,received_at,framework,unity,reporter,os,
                   session,package_name,failure_reasons,environment_snapshot_id,environment_checked_at,from_report)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", values)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", values[:14])
+    if len(values) > 14 and values[14] and not values[13]:
+        db.execute("UPDATE heartbeat_identity SET profile=? WHERE id=?", (values[14], cursor.lastrowid))
     if recent:
         db.execute("""INSERT INTO heartbeat_activity(project,workspace,framework,day,observed_at,samples)
                       VALUES(?,?,?,?,?,1) ON CONFLICT DO UPDATE SET
@@ -187,7 +197,7 @@ def _accept(db, values, event_id, now):
         previous = db.execute("""SELECT observed_at,framework,unity,reporter,os,session,package_name,failure_reasons,
                                  environment_snapshot_id,environment_checked_at FROM heartbeats
                                  WHERE project=? AND workspace=?""", (project, workspace)).fetchone()
-        if previous and tuple(previous) == (stamp, *values[4:-1]):
+        if previous and tuple(previous) == (stamp, *values[4:13]):
             return False
     if stamp > now:
         _defer(db, values)
@@ -199,11 +209,13 @@ def _accept(db, values, event_id, now):
 def record(db, project, event, received_at):
     """记录已验证的专用入口心跳。延迟上报保留其实际发生时间。"""
     data = event["data"]
+    profile = {key: data[key] for key in ("device_id", "project_name", "application_identifiers") if key in data}
     return _accept(db, (
         project, event["workspace"], event["observed_at"], received_at, data["framework"], data["unity"],
         data["reporter"], data["os"], data.get("session", "editor"), data.get("package_name"),
         json.dumps(data.get("failure_reasons", ()), ensure_ascii=False),
         data.get("environment_snapshot_id"), data.get("environment_checked_at"), 0,
+        json.dumps(profile, ensure_ascii=False) if profile else None,
     ), event.get("id"), received_at)
 
 
@@ -212,7 +224,7 @@ def prepare(db, reports, now):
     receipts = []
     for row in reports:
         _, project, workspace, stamp, received, framework, unity, reporter, os, session, failures, *extra = row
-        snapshot, checked, event_id, digest, package, deferred = (extra + [None] * 6)[:6]
+        snapshot, checked, event_id, digest, package, deferred, profile = (extra + [None] * 7)[:7]
         if not event_id:
             # 兼容旧的 11 列投影，行号只作为重试标识，不能影响观察顺序。
             digest = sha256(json.dumps(tuple(row)).encode()).hexdigest()
@@ -222,7 +234,7 @@ def prepare(db, reports, now):
             # 旧版已同步时钟超前的署名，以主库标记为准。仅无标记列的过渡投影按时间推断。
             observed_in_primary = not deferred if deferred is not None else stamp <= received
             _accept(db, (project, workspace, stamp, received, framework, unity, reporter, os, session, package,
-                         failures, snapshot, checked, int(observed_in_primary)), event_id, now)
+                         failures, snapshot, checked, int(observed_in_primary), profile), event_id, now)
         elif not db.execute("SELECT 1 FROM heartbeat_imports WHERE project=? AND report_id=? AND digest=?",
                             receipt).fetchone():
             raise ValueError("同一心跳编号对应不同的上报内容。")

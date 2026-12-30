@@ -21,23 +21,25 @@ Network 路由管理器加载 HostKey 与 NetCmd 两套 Luban 表，构建运行
 
 | 缓存 | 作用 |
 |---|---|
-| m_HostKeyCache | HostKey 名称到主、备基础地址的映射 |
+| m_HostKeyCache | 通用及各国路由键到有序基础地址数组的映射 |
 | m_CmdCache | 表类型名 + 指令行名到 HostKey、Path 的映射 |
 | m_CmdRowIndex | 指令行 Name 到 INetworkCmdRow 的索引 |
 
-HostKey 的 Value 是主域名，FallbackValue 是备用域名。运行时只接收 HTTP(S) 绝对基础地址，首尾不能有空格，末尾不能带 /；两个地址都有效时保留相同协议的备用地址。这个检查保留原值，不规范化 URI，也未禁止 userinfo、query、fragment 或路径。NetCmd.Path 应为空或以 / 开头，此约束由配置/导出链维护，运行时缓存不重新校验，解析仍直接拼接字符串。
+HostKey 的 Value 是主域名，FallbackValue 是首个备用域名。加载时按顺序收集同一张表中该行的其余备用。运行时只接收 HTTP(S) 绝对基础地址，首尾不能有空格，末尾不能带 /；仅保留与首个有效地址协议相同的后续地址。这个检查保留原值，不规范化 URI，也未禁止 userinfo、query、fragment 或路径。NetCmd.Path 应为空或以 / 开头，此约束由配置/导出链维护，运行时缓存不重新校验，解析仍直接拼接字符串。
 
-需要按表内名称读取原始配置时使用 `ResolveHostKeyRow(hostKeyName)`。它从已加载的 `ITable<INetworkHostKeyRow>` 中按 `Name` 忽略大小写查询，空名称或未命中返回 `null`，非空名称未命中记录告警；同名行按已加载表遍历顺序取最后一条。此查询不触发加载、不校验或修改路由缓存，因此取到原始行不代表其主备地址都能用于请求。实际发送继续走原有 URL 解析链。生成表入口 `GetNetCmd<T>()` / `GetNetCmd(tbName)` 仍可读取 HostKey 和 NetCmd 两种表。
+用逻辑名调用 `ResolveHostKeyRow(hostKeyName)` 时，先查当前国家，再查通用行。它返回原始行，区域行的 Name 含内部后缀，FallbackValue 仅含第一个备用。空名称、内部键或未命中时返回 null。查询忽略大小写，并按已加载表遍历顺序取最后一条同键记录，不加载表或改写路由缓存。`GetNetCmd<T>()` / `GetNetCmd(tbName)` 直接读取生成表，可见内部行。
 
 ## URL 解析
 
 ~~~text
 ResolveNetCmdUrls(cmdRow)
   ├─ 主地址 + Path
-  └─ 备用地址 + Path
+  └─ 按表内顺序依次拼接各备用地址 + Path
 ~~~
 
-运行时按顺序保留有效地址：主地址无效时备用地址成为唯一候选；备用地址无效时忽略；主备相同时去重。ResolveNetCmdUrl 只返回列表中的首项，以保持已有单 URL 调用方式。
+每次解析用当前 `CountryCode` 优先选择同名专用行。国家未知或没有专用行时选择通用行。命中专用行后，即使地址全部无效或请求全部失败，也不会改走其他行。国家变化只影响新请求，已创建的请求保留本次地址列表。表格填写示例见[区域专用域名和多个备用地址](../../../../Editor/Inspectors/NetworkComponentInspector/NetworkComponentInspector.md#设置区域专用域名和多个备用地址)。
+
+运行时忽略无效或重复的地址，主域名无效时从首个有效备用开始。`GetNetCmdUrl` 和 `ResolveNetCmdUrl` 只返回首项。启用最近成功优先时，发送计划只会把当前地址列表中的成功地址提前。
 
 NetService 使用 ResolveNetCmdUrls 的完整顺序发送业务请求。每次请求仍由 HTTP 管理器用系统 DNS 解析，服务器给出任意正式 HTTP 响应后不再切换备用域名。
 
@@ -48,9 +50,9 @@ NetService 使用 ResolveNetCmdUrls 的完整顺序发送业务请求。每次�
 3. 构造 HostKey 表、NetCmd 表与三份运行时索引。
 4. 构造成功后标记 Network Ready。
 
-同步逐项读取，异步并行读取；资源加载代理取得 TextAsset 后立即 Release 句柄，再供数据接收器处理。Manager 层没有并发合流、取消 token 或加载代际校验；构表逐项写入现有缓存，失败不回滚，也不预先清旧缓存。无效 HostKey 行可能留下同名旧值；HostKey 错误不一定阻止整体 Ready。ConfigManager 不存在时失败，Namespace 为空时则跳过构表仍可能返回成功；成功标志不能替代预期表和路由存在性检查。
+同步逐项读取，异步并行读取；资源加载代理取得 TextAsset 后立即 Release 句柄，再供数据接收器处理。Manager 层没有并发合流、取消 token 或加载代际校验；构建域名表时先清空域名地址缓存再逐表填充，指令缓存和生成表字典仍逐项写入，失败不回滚。HostKey 错误不一定阻止整体 Ready。ConfigManager 不存在时失败，Namespace 为空时则跳过构表仍可能返回成功；成功标志不能替代预期表和路由存在性检查。
 
-HostKey、复合指令键与单 Name 索引用 OrdinalIgnoreCase；表对象字典用默认大小写比较，并以类型短名为键。不同 namespace 同短名或跨表同 Name 可能覆盖。候选 URL 也忽略大小写去重，连 Path 大小写一起比较；它不执行 URI 路径规范化。传入自定义 row 的 null HostKey 仍可能触发字典参数异常，接口本身没有字段校验体。
+HostKey、复合指令键与单 Name 索引用 OrdinalIgnoreCase；表对象字典用默认大小写比较，并以类型短名为键。不同 namespace 同短名或跨表同 Name 可能覆盖。候选 URL 也忽略大小写去重，连 Path 大小写一起比较；它不执行 URI 路径规范化。空 HostKey 或保留的内部键不会产生请求地址。
 
 ## 使用示例
 
@@ -63,6 +65,13 @@ if (!await Nova.Network.LoadAsync())
 string url = Nova.Network.GetNetCmdUrl("TbUserCmd", "Login");
 INetworkCmdRow row = Nova.Network.ResolveNetCmdRow("Login");
 ~~~
+
+## 国家码的生命周期
+
+- **启动**。运行时 `Initialize` 取得 HTTP 管理器后即启动后台查询。`LoadAsync` 加载路由表，不负责启动查询，也不保证国家码已就绪。内置 HTTP 使用独立的单次 GET，不走业务主备重试链。重试按真实时间等待，每轮结束先归还池化响应。请求次数及超时见 [NetworkComponent.CountryCode](../NetworkComponent.md#查询与更新顺序)。
+- **写入**。Trace 的 `loc` 只补空值。[成功业务回包](../NetService.md#业务响应中的可选国家码)的 `X-Country-Code` 优先，头名忽略大小写。两种来源均去除首尾空白、转成大写、将 `UK` 归一为 `GB`，再按 ISO 3166-1 两位国家和地区代码校验。无效值不覆盖已有结果。
+- **取消**。收到有效业务国家码时取消查询及重试等待。重新初始化或释放时还会清空国家码并使旧会话失效。仅支持普通 GET 的自定义 HTTP 管理器可能继续执行已发送的请求，迟到结果会被丢弃。
+- **兼容性**。原有 `INetworkManager` 实现无需增加成员。自定义 Network 管理器未提供国家码能力时，组件返回空字符串。
 
 ## 注意事项
 

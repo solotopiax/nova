@@ -39,6 +39,10 @@ Nova 当前是“`Nova` 根组件 + 多个 `FrameworkComponent` 子模块 + 多�
 
 ## 关键边界
 
+### Framework 的程序集依赖
+
+基础包的 [Runtime](../Scripts/Runtime/NovaFramework.Runtime.asmdef) 与 [Editor](../Scripts/Editor/NovaFramework.Editor.asmdef) 只引用框架自身或[包清单](../package.json)声明的依赖所提供的程序集。Unity 6000.4 中，内置的 TextMeshPro 包通过 uGUI 提供 `Unity.TextMeshPro`。基础运行时不依赖 `Unity.Timeline`。业务使用时间轴时，由项目保留自己的 Timeline 包和程序集引用。
+
 ### Asset 与 Prefab 已分层
 
 - `AssetComponent` / `IAssetManager` 负责资源句柄、场景句柄、原始文件、批量下载。

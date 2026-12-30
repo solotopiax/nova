@@ -17,6 +17,29 @@ namespace NovaFramework.Editor
 {
     public sealed partial class PlugPalsWindow : EditorWindow
     {
+        // 制作职责草稿、确认凭据及请求编号只在本次窗口中有效，不随域重载恢复。
+        [System.NonSerialized] private EditorUtil.PlugPals.StudioChoices m_Roles;
+        [System.NonSerialized] private EditorUtil.AgentSkills.SelectionPreview m_RolePlan;
+        [System.NonSerialized] private EditorUtil.PlugPals.PackageDisplayEntry m_RoleEntry;
+        [System.NonSerialized] private string m_RoleStatus;
+        [System.NonSerialized] private bool m_CheckingRoles;
+        [System.NonSerialized] private EditorApplication.CallbackFunction m_PendingRoleAction;
+        [System.NonSerialized] private EditorApplication.CallbackFunction m_PendingPackageChange;
+        // 记录本次窗口尚未核对的注册变更。域重载后由新列表重新核对。
+        [System.NonSerialized] private readonly HashSet<string> m_RegistrationChanges = new HashSet<string>();
+        [System.NonSerialized] private bool m_ShowFrameworkRoles;
+        [System.NonSerialized] private bool m_ShowRetainedRoles;
+        [System.NonSerialized] private int m_RoleRequest;
+        // 本地职责页只复用选择草稿，不创建可供包管理操作的仓库条目。
+        [System.NonSerialized] private bool m_LocalRoles;
+        [System.NonSerialized] private Vector2 m_LocalRoleScroll;
+        [System.NonSerialized] private EditorUtil.PlugPals.RoleModule[] m_LocalModules;
+        [System.NonSerialized] private string m_LocalGeneration;
+        [System.NonSerialized] private bool m_ReadingModules;
+        // 仅在当前项目的脚本域内保留两条检查摘要。关闭窗口可以回看，不保留草稿、凭据或异常原文。
+        private static string s_LastFrameworkCheck;
+        private static string s_LastStudioCheck;
+
         /// <summary>
         /// 公网 registry 根地址，OnEnable 由 EditorUtil.PlugPals.LoadRegistries() 填充。
         /// </summary>
@@ -171,7 +194,12 @@ namespace NovaFramework.Editor
         /// <summary>
         /// 是否正在请求远程包列表。
         /// </summary>
-        private bool m_IsFetching;
+        [System.NonSerialized] private bool m_IsFetching;
+
+        // 可见范围仅属于本轮请求，重载后按当前项目署名重新查询。
+        [System.NonSerialized] private bool m_ReleaseDeveloper;
+        [System.NonSerialized] private bool m_CheckingIdentity;
+        [System.NonSerialized] private int m_IdentityRequest;
 
         /// <summary>
         /// 错误信息（非空表示上次请求失败）。

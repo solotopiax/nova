@@ -10,7 +10,7 @@
     {
       "kind": "agent-action",
       "entry": "nova.project.build.inspect-readiness",
-      "when": "Unity 已连接且稳定，并已冻结唯一 BuildTarget 与可选 YooAsset Package；仅执行只读规则检查"
+      "when": "Unity 已连接且稳定，并已冻结唯一 BuildTarget 与可选 YooAsset Package；仅执行只读规则检查。首次接入或重建预加载时可按当前合同传 localizationLanguage，只读取得独立的本地化报告"
     },
     {
       "kind": "workspace-inspection",
@@ -19,6 +19,11 @@
     }
   ],
   "inputs": [
+    {
+      "name": "localizationLanguage",
+      "required": false,
+      "constraint": "仅首次运行前的本地化检查使用。读取项目实际目标语言的 Language 枚举名，排除 Unspecified。先核实当前 Action 支持此字段。"
+    },
     {
       "name": "projectRoot",
       "required": true
@@ -66,10 +71,12 @@
     "not_applicable"
   ],
   "evidence": [
+    "首启本地化检查单独核对 localization.ready、issues、场景、语言、文件和类型。缺报告保留未核验，构建顶层 ready 不证明本地化通过。",
     "运行中的 nova.project.build.inspect-readiness Descriptor 与本次冻结请求",
     "目标 BuildTarget、activeBuildTarget 与 Build Support 规则",
     "NOVA-BUILD-013 的 Android 配置路径或缺项。已有工程传统构建保留 Warning，Android 首装缺项须交接准备后复验。",
     "启用场景、Globals ConfigMaster 绑定、三维坐标与 ConfigRuntimeSO 一致性规则",
+    "NOVA-BUILD-012 核对启用场景中 Asset/App 的渠道和开发模式，失配时列出场景、对象、组件、实际值和失配字段。",
     "YooAsset Settings、Collector、目标 Package 与 HybridCLR 前置规则。启用时核对安装目录以及当前包版本与本地工具链版本，版本缺失或不匹配返回 blocked",
     "data.ready、错误/警告计数、逐条规则及未执行任何修复或构建的边界",
     "HybridCLR包、本地安装、启用策略与所需产物分别说明；禁用分支预检未阻断不表示已安装或热更可用，不改开关绕过。data.ready仅覆盖当前探针范围，不替代全部新项目开工与运行验收。",

@@ -45,16 +45,16 @@
 
 - 解析忽略 fenced code 和 HTML 注释内的伪标题，保留正文。重复 Important、错误大小写/层级、无版本归属、重要版本的非法 SemVer/日期或含 Important 的重复版本节均明确报错；没有重要声明的旧格式继续兼容。
 - 本地状态损坏会在 Console 明确报告，保留原文件，不静默重置成已读。修复后继续检查。
-- 自动声明窗口只在 Editor 稳定后以普通非模态窗口打开，保持 Editor.update、CLI 和 MCP 可响应；未确认关闭后会在安全时机恢复。batchmode 不弹窗、不确认，留给后续交互式 Editor。
+- Editor 稳定后自动打开[非模态置顶窗口](../../Windows/ImportantUpdatesWindow.md)，阅读期间仍可继续操作编辑器。未确认关闭后会在安全时机恢复。batchmode 不弹窗、不确认，留给后续交互式 Editor。
 - 提示工具随 Framework 分发。旧 Framework 不会自动具备本能力；工具因编译错误无法加载时，待恢复后再补查。本机制不替用户执行迁移，也不证明用户已完成声明中的操作。
 - 不提供手动菜单。回查历史沿用 PlugPals 更新日志入口；Agent 不得通过反射、脚本、修改状态文件或自动勾选代替人的阅读确认。
 - 真正展示前再次核对 Editor 和工程包安装状态；重要声明待人工确认期间不启动下一轮工具链安装，普通自动更新提示也须等待。串行调度依靠只读状态，不阻断编辑器消息循环。这里只协调 Nova 自有入口；Unity 6000.4 下不能自动识别全部第三方原生模态，超时仍须按[窗口处理与恢复顺序](../../../Onboarding/VALIDATION.md#unity-窗口处理与恢复顺序)查看真实窗口。
 
 ## 只读等待状态
 
-SessionState 的 `Nova.ImportantUpdates.PendingPresentation.v1` 在检查已排队、待展示或正在人工确认时为 true，检查无内容或确认结束后才为 false；`Nova.ImportantUpdates.Showing.v1` 从实际显示一直保留到窗口关闭通知，不能因为非模态 Show 已返回就清除。`Nova.ImportantUpdates.Phase.v1` 提供 `queued / waiting / checking / awaiting-confirmation / blocked / complete`，`Nova.ImportantUpdates.WaitingReason.v1` 提供中文原因。独立引导脚本可读取这些键安排后续窗口，不能把它们当作阅读确认或包安装成功。
+SessionState 的 `Nova.ImportantUpdates.PendingPresentation.v1` 在检查已排队、待展示或正在人工确认时为 true，检查无内容或确认结束后才为 false；`Nova.ImportantUpdates.Showing.v1` 从实际显示一直保留到窗口关闭通知，不能因为 `ShowUtility()` 已返回就清除。`Nova.ImportantUpdates.Phase.v1` 提供 `queued / waiting / checking / awaiting-confirmation / blocked / complete`，`Nova.ImportantUpdates.WaitingReason.v1` 提供中文原因。独立引导脚本可读取这些键安排后续窗口，不能把它们当作阅读确认或包安装成功。
 
-域重载重新核对尚未完成的检查；待核验批次仍来自既有 State.json。上述观察键不会修改 `Acknowledged`、`Observed` 或 `Pending` 的持久化语义，关闭模态也不会清除待确认要求。
+域重载重新核对尚未完成的检查；待核验批次仍来自既有 State.json。上述观察键不会修改 `Acknowledged`、`Observed` 或 `Pending` 的持久化语义，关闭窗口也不会清除待确认要求。
 
 ## 关联
 
@@ -66,4 +66,4 @@ SessionState 的 `Nova.ImportantUpdates.PendingPresentation.v1` 在检查已排�
 
 展示摘要覆盖所有不高于当前实际版本的 Important 版本和原始正文，长度前缀拼接后摘要；确认时重读实际安装版本、正文和完整适用集合。即使只是补写旧版本声明，也会使旧展示失效，必须重新阅读。构建元数据只参与 SemVer 语法验证，不参与版本优先级；超大数字按长度比较，避免整数溢出。
 
-BeginBatch 只维护嵌套内存范围，不是安装事务或资源锁。显式目标先写 Pending 再提交 manifest；提交失败只撤销准确目标，已提交的其他目标保留，Dispose 恢复外层范围并安排核验，不回滚或重放安装。SaveState 用唯一临时文件替换/移动，任何保存或临时清理异常均向上报，不能声称确认成功。调度错误按去重日志并隔 30 秒重试；未确认关闭约 2 秒后可再次提示。
+`SaveState` 用唯一临时文件替换/移动，任何保存或临时清理异常均向上报，不能声称确认成功。调度错误按去重日志并隔 30 秒重试；未确认关闭约 2 秒后可再次提示。

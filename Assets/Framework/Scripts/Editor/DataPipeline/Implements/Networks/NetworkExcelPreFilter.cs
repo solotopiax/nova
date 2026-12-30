@@ -175,6 +175,7 @@ namespace NovaFramework.Editor
             }
         }
 
+        /// <summary>验证每张环境页后，仅向导出器提交当前模式的兼容行。</summary>
         private static Dictionary<string, List<IReadOnlyList<string>>> ProjectHostKeySheets(
             string filePath,
             Dictionary<string, List<IReadOnlyList<string>>> allSheets,
@@ -189,7 +190,7 @@ namespace NovaFramework.Editor
             var pairs = new Dictionary<string, SheetPair>(StringComparer.Ordinal);
             foreach (KeyValuePair<string, List<IReadOnlyList<string>>> pair in exportable)
             {
-                ValidateHostKeySheet(filePath, pair.Key, pair.Value);
+                var projected = ProjectHostKeyRows(filePath, pair.Key, pair.Value);
                 string suffix;
                 bool isDebug;
                 if (pair.Key.EndsWith(c_DebugSuffix, StringComparison.Ordinal))
@@ -221,11 +222,11 @@ namespace NovaFramework.Editor
 
                 if (isDebug)
                 {
-                    sheetPair.Debug = pair.Value;
+                    sheetPair.Debug = projected;
                 }
                 else
                 {
-                    sheetPair.Release = pair.Value;
+                    sheetPair.Release = projected;
                 }
             }
 
@@ -248,48 +249,86 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 校验单个 HostKey Sheet 的主备域名格式，并在错误中保留 Sheet 与 Excel 行号。
-        /// Value 列必须存在；旧表缺少可选 FallbackValue 列时仍校验主域名。
+        /// 校验两种模式下的原始配置。区域列只在源表使用，输出仍遵循旧 Luban 主键和二进制布局。
         /// </summary>
-        /// <param name="filePath">工作簿路径。</param>
-        /// <param name="sheetName">Sheet 名称。</param>
-        /// <param name="rows">Sheet 全部行。</param>
-        private static void ValidateHostKeySheet(
-            string filePath,
-            string sheetName,
-            IReadOnlyList<IReadOnlyList<string>> rows)
+        private static List<IReadOnlyList<string>> ProjectHostKeyRows(
+            string filePath, string sheetName, List<IReadOnlyList<string>> rows)
         {
             if (!TryFindColumn(rows, "Value", out int primaryColumn))
-            {
                 throw SheetError(filePath, sheetName, 1, "缺少必需的 Value 主域名列。");
-            }
-            // 兼容没有备用列的旧表，GetCell 会将未找到的列视为空值。
-            TryFindColumn(rows, "FallbackValue", out int fallbackColumn);
-            TryFindColumn(rows, "Name", out int nameColumn);
+            if (!TryFindColumn(rows, "Name", out int nameColumn))
+                throw SheetError(filePath, sheetName, 1, "缺少必需的 Name 域名标识列。");
 
-            for (int rowIndex = 4; rowIndex < rows.Count; rowIndex++)
+            TryFindColumn(rows, "FallbackValue", out int fallbackColumn);
+            TryFindColumn(rows, "RegionType", out int regionColumn);
+            var routes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var projected = new List<IReadOnlyList<string>>(rows.Count);
+            for (int index = 0; index < rows.Count; index++)
             {
-                IReadOnlyList<string> row = rows[rowIndex];
-                if (nameColumn >= 0 && string.IsNullOrWhiteSpace(GetCell(row, nameColumn)))
+                IReadOnlyList<string> row = rows[index];
+                string name = GetCell(row, nameColumn);
+                if (index < 4 || string.IsNullOrWhiteSpace(name) || GetCell(row, 0).StartsWith("#", StringComparison.Ordinal))
                 {
+                    projected.Add(WithoutRegion(row, regionColumn));
                     continue;
                 }
 
+                if (NetworkHostKeyProjection.IsReserved(name))
+                    throw SheetError(filePath, sheetName, index, $"域名标识 {name} 包含保留字 @nova:。");
                 string primary = GetCell(row, primaryColumn);
                 string fallback = GetCell(row, fallbackColumn);
                 if (string.IsNullOrWhiteSpace(primary) && string.IsNullOrWhiteSpace(fallback))
+                    throw SheetError(filePath, sheetName, index, "主域名和备用域名不能同时为空。");
+
+                Uri primaryUri = ValidateBaseUrl(filePath, sheetName, index, primary, "主域名");
+                // 新表用英文逗号，竖线仅兼容旧表。只去除分隔符后的空白，单个 URL 仍按原规则校验。
+                string[] backups = string.IsNullOrWhiteSpace(fallback) ? Array.Empty<string>() : fallback.Split(',', '|');
+                for (int i = 0; i < backups.Length; i++)
                 {
-                    throw SheetError(filePath, sheetName, rowIndex, "主域名和备用域名不能同时为空。");
+                    if (i > 0) backups[i] = backups[i].TrimStart();
+                    Uri uri = ValidateBaseUrl(filePath, sheetName, index, backups[i], "备用域名");
+                    if (primaryUri.Scheme != uri.Scheme)
+                        throw SheetError(filePath, sheetName, index, "主域名与备用域名必须使用相同协议。");
                 }
 
-                Uri primaryUri = ValidateBaseUrl(filePath, sheetName, rowIndex, primary, "主域名", false);
-                Uri fallbackUri = ValidateBaseUrl(filePath, sheetName, rowIndex, fallback, "备用域名", true);
-                if (primaryUri != null && fallbackUri != null &&
-                    !string.Equals(primaryUri.Scheme, fallbackUri.Scheme, StringComparison.OrdinalIgnoreCase))
+                // 只有尚未升级、完全没有区域列的旧表才隐式使用通用行。
+                string region = regionColumn < 0 ? "Default" : GetCell(row, regionColumn).Trim();
+                if (region.Length == 0)
+                    throw SheetError(filePath, sheetName, index, "区域类型 RegionType 必填。通用行请填 Default，专用行请填国家码，例如 RU, KZ。");
+                bool common = string.Equals(region, "Default", StringComparison.OrdinalIgnoreCase);
+                foreach (string token in common ? new[] { string.Empty } : region.Split(',', '，'))
                 {
-                    throw SheetError(filePath, sheetName, rowIndex, "主域名与备用域名必须使用相同协议。");
+                    string country = NetworkManager.NormalizeCountryCode(token);
+                    if (!common && country.Length == 0)
+                        throw SheetError(filePath, sheetName, index, $"区域类型“{region}”无效。请单独填写 Default 或两位国家码，多个国家码用英文逗号分隔。");
+                    string key = NetworkHostKeyProjection.RouteKey(name, country);
+                    if (!routes.Add(key))
+                        throw SheetError(filePath, sheetName, index, $"域名 {name} 的区域 {(common ? "通用" : country)} 重复。");
+
+                    var cells = new List<string>(row);
+                    while (cells.Count < rows[1].Count) cells.Add(string.Empty);
+                    cells[nameColumn] = key;
+                    if (fallbackColumn >= 0) cells[fallbackColumn] = backups.Length > 0 ? backups[0] : string.Empty;
+                    projected.Add(WithoutRegion(cells, regionColumn));
+                    // 旧客户端按原名只会取得主地址与第一备用，额外地址也保持为有效的单个 URL。
+                    for (int i = 1; i < backups.Length; i++)
+                    {
+                        cells[nameColumn] = NetworkHostKeyProjection.BackupKey(key, i + 1);
+                        cells[primaryColumn] = backups[i];
+                        cells[fallbackColumn] = string.Empty;
+                        projected.Add(WithoutRegion(cells, regionColumn));
+                    }
                 }
             }
+            return projected;
+        }
+
+        /// <summary>复制单行并去除源表专用列，保留项目其他列的顺序，不改写读取器的原始数据。</summary>
+        private static IReadOnlyList<string> WithoutRegion(IReadOnlyList<string> row, int regionColumn)
+        {
+            var copy = row == null ? new List<string>() : new List<string>(row);
+            if (regionColumn >= 0 && regionColumn < copy.Count) copy.RemoveAt(regionColumn);
+            return copy;
         }
 
         /// <summary>
@@ -328,24 +367,18 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
-        /// 校验主备基础地址；备用地址允许为空，非空地址必须是无尾斜杠和尾空格的 HTTP(S) 绝对地址。
+        /// 校验主地址及每个已填写的备用地址，禁止空列表项、尾斜杠和首尾空格。
         /// </summary>
-        /// <returns>规范有效的 URI；允许为空且实际为空时返回 null。</returns>
+        /// <returns>有效的 HTTP(S) 绝对地址。</returns>
         private static Uri ValidateBaseUrl(
             string filePath,
             string sheetName,
             int rowIndex,
             string value,
-            string label,
-            bool allowEmpty)
+            string label)
         {
             if (string.IsNullOrWhiteSpace(value))
             {
-                if (allowEmpty)
-                {
-                    return null;
-                }
-
                 throw SheetError(filePath, sheetName, rowIndex, $"{label}不能为空。");
             }
 

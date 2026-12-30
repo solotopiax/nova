@@ -4,6 +4,20 @@ This file records notable changes to `com.solotopia.nova.framework.sdk.facebook`
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-30
+
+### Added
+
+- 随包提供「Facebook」的运营物料规则，在 Config 窗口可核对最新发布的双服配置并确认导入。
+
+- Android 和 iOS 可在游戏登录后将安装标识、追踪授权和设备资料一起发给游戏服，供服务器向 Meta 上报转化。该功能默认开启，请刷新并导出内置指令表，接入 FacebookReport。系统与应用均允许时才传有效广告标识，撤回授权后游戏服需清除旧值。广告收入沿用原有上报方式。
+
+### Changed
+
+- 游戏服转化上报改用 Nova.Native 查询构建号和系统追踪状态，需要 Framework 0.7.38 的新接口。匿名安装标识仍取自 Meta SDK。
+
+- 示例工程的域名表已更新，通用配置在「区域类型」填写 `Default`，也可按国家或地区配置域名，并用英文逗号分隔多个备用地址。
+
 ## [0.2.5] - 2026-12-10
 
 ### Changed

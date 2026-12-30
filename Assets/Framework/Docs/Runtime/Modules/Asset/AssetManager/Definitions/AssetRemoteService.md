@@ -19,9 +19,6 @@ YooAsset 远端寻址服务。常规主备地址负责 Bundle 与默认元数据
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `m_HostServerUrl` | `string` | 主下载地址配置值 |
-| `m_HostServerUrlFallback` | `string` | 备用下载地址配置值 |
-| `m_MetadataRootUrl` / `m_MetadataRootUrlFallback` | `string` | 白名单设备的版本元数据主备根地址 |
 | `m_Platform` | `PlatformType` | Player 编译宏对应的运行平台枚举，构造器内通过 `Util.UrlTemplate.ResolveRuntimePlatform()` 缓存 |
 | `m_Channel` | `ChannelType` | Config 导出时同步到场景的启动期渠道快照 |
 | `m_Package` | `string` | 包名，构造器缓存 |
@@ -49,7 +46,9 @@ public IReadOnlyList<string> GetRemoteUrls(string fileName)
 
 ## 关键算法
 
-`BuildRemoteUrlCache()`：先解析主/备配置值，解析顺序为：
+内部构造器接收常规地址和白名单元数据两组候选，每组按主地址、备用列表顺序传入。已有的三个公共构造器仍接受单个备用地址，复用相同处理逻辑。
+
+`BuildRemoteUrlCache()` 按顺序处理每一项。
 
 1. 若配置值以 http/https 开头，则替换模板后去掉尾部斜杠
 2. 为空或不是 URL，则该地址视为不可用
@@ -69,9 +68,9 @@ public IReadOnlyList<string> GetRemoteUrls(string fileName)
 ## 使用示例
 
 ```csharp
-// AssetManager.BuildPlayModeOptions 内部构造（不直接调用）
+// 旧版直接传入单个备用地址的调用仍然有效。
 var remoteService = new AssetRemoteService(
-    launch.HostServerUrl, launch.HostServerUrlFallback, packageName);
+    "https://cdn.example.com/{Package}", "https://backup.example.com/{Package}", "Default");
 ```
 
 ---

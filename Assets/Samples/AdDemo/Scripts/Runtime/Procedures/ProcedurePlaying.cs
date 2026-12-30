@@ -21,6 +21,9 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
     /// </summary>
     public class ProcedurePlaying : ProcedureBase
     {
+        /// <summary>
+        /// 本次流程请求的广告首页序列号，离开时仅关闭对应页面。
+        /// </summary>
         private int m_DemoAdViewSerialID = -1;
 
         /// <summary>
@@ -62,20 +65,29 @@ namespace NovaFramework.Sdk.Ad.Samples.Runtime
         }
 
         /// <summary>
-        /// 离开流程时调用。
+        /// 离开流程时关闭本次打开的广告首页，启动隐私流程由插件独立管理。
         /// </summary>
         /// <param name="procedureOwner">流程持有者。</param>
         /// <param name="isShutdown">是否因流程管理器关闭而离开。</param>
         protected override void OnLeave(ProcedureOwner procedureOwner, bool isShutdown)
         {
-            Nova.UI.OnOpenUIViewFail -= OnOpenUIViewFail;
-            if (m_DemoAdViewSerialID >= 0 && Nova.UI.IsLoadingUIView(m_DemoAdViewSerialID))
+            try
             {
-                Nova.UI.CloseUIView(m_DemoAdViewSerialID);
+                if (Nova.UI != null)
+                {
+                    Nova.UI.OnOpenUIViewFail -= OnOpenUIViewFail;
+                    if (m_DemoAdViewSerialID >= 0 && (Nova.UI.IsLoadingUIView(m_DemoAdViewSerialID)
+                        || Nova.UI.HasUIView(m_DemoAdViewSerialID)))
+                    {
+                        Nova.UI.CloseUIView(m_DemoAdViewSerialID);
+                    }
+                }
             }
-
-            m_DemoAdViewSerialID = -1;
-            base.OnLeave(procedureOwner, isShutdown);
+            finally
+            {
+                m_DemoAdViewSerialID = -1;
+                base.OnLeave(procedureOwner, isShutdown);
+            }
         }
     }
 }

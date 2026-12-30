@@ -162,7 +162,7 @@ def _section(path, heading):
     return "\n".join(lines[start:end]).rstrip()
 
 
-def _workflow_menu(references, groups, *, with_basics=False):
+def _workflow_menu(references, groups, *, with_basics=False, visible=None):
     """只列可按自然语言选择的方法及其用途，不触发单项查阅或选用。"""
     if with_basics:
         agents = _source_agents()
@@ -178,11 +178,23 @@ def _workflow_menu(references, groups, *, with_basics=False):
     selected = dict.fromkeys(g.removeprefix("nova-project-game-") for g in groups)
     if selected.keys() - routes.keys():
         raise ValueError("未知制作入口，可用分组短名或完整技能名。单独使用 --menu 查看全部入口")
+    if visible is not None:
+        if selected.keys() - visible:
+            raise ValueError("指定的制作入口在当前工程不可用，请核对技能登记和同步状态")
+        if not selected:
+            selected = {group: None for group in routes if group in visible}
+        if not selected:
+            raise ValueError("当前工程没有可用的制作入口")
     if with_basics:
         docs = agents.parent / "Docs"
         start = _section(docs / "START_HERE.md", "## 日常研发的共同入口")
         rules = _section(docs / "Onboarding/DEVELOPMENT_CONSTRAINTS.md", "### 日常研发的最小原则")
-        print(start, rules, "## 制作方法速查（只列用途，未选用）", sep="\n\n")
+        print(start, rules,
+              "先看这次要交付什么。只查现成结果、整理格式或照给定值操作时，直接处理。"
+              "需要判断时，即使没有候选，也按下表选最贴近目标的用途。候选只说中了背景就换掉。"
+              "例如，已估过工时还要安排先后就选排期，已经排好只要重排序号就跳过。"
+              "本组都不合适时再用 --menu 看全部。选定后按提示单独读取方法。",
+              "## 制作方法速查（只列用途，未选用）", sep="\n\n")
     for group in selected or routes:
         print(f"[nova-project-game-{group}]")
         for name, cues in routes[group].items():
@@ -226,19 +238,24 @@ def _source_agents():
     return agents if agents.name == "Agents" and agents.resolve() == agents else None
 
 
-def _workflow_candidates(query):
-    """只复用随包反馈工具中的纯查询函数。不按调用目录或用户输入查找 Python 模块。"""
+def _workflow_search(query, *, offer_directions=False):
+    """只加载一次随包的纯查询函数。分组提示单独返回，不能计入检索结果。"""
     agents = _source_agents()
     if not agents:
-        return []
+        return [], ""
     tool = agents / "Tools/nova_issues_agent.py"
     if not tool.is_file() or tool.resolve() != tool:
-        return []
-    match = runpy.run_path(str(tool)).get("studio_candidates")
-    return [name for _, name in match(agents, query, lookup=True)] if match else []
+        return [], ""
+    tools = runpy.run_path(str(tool))
+    match = tools.get("studio_candidates")
+    names = [name for _, name in match(agents, query, lookup=True)] if match else []
+    directions = tools.get("studio_search_directions")
+    if offer_directions and not names and directions:
+        return [], directions(agents, query)
+    return names, ""
 
 
-def _matches(references, query, kind):
+def _matches(references, query, kind, *, offer_directions=False):
     """同时保留精确命中标记，防止把仅有一项结果的关键词检索当成条目查阅。"""
     query = query.strip().casefold()
     if re.fullmatch(r"/[a-z0-9_.-]+", query):
@@ -268,13 +285,15 @@ def _matches(references, query, kind):
                 prominent = all(term in title for term in terms)
                 candidates.append((prominent, entry))
     if exact:
-        return exact, True
+        return exact, True, ""
     found = [entry for _, entry in sorted(candidates, key=lambda item: item[0], reverse=True)]
+    directions = ""
     if workflows and not any(prominent for prominent, _ in candidates):
         # 精确 ID、原有名称及用途搜索优先，句意只补充候选，绝不冒充 --select 的精确命中。
-        related = [workflows[name] for name in _workflow_candidates(query) if name in workflows]
+        names, directions = _workflow_search(query, offer_directions=offer_directions and not found)
+        related = [workflows[name] for name in names if name in workflows]
         found = related + [entry for entry in found if entry not in related]
-    return found, False
+    return found, False, directions
 
 
 def find_entries(references, query, kind=None):
@@ -303,9 +322,23 @@ def _read_sources(references):
     return sources
 
 
-def _show_sources(references, path, query):
+def _show_sources(references, path, query, *, visible_workflows=None):
     """按精确路径输出原始 UTF-8 字节，或按不区分大小写的路径关键词列出匹配项。"""
     sources = _read_sources(references)
+    if visible_workflows is not None:
+        # 部分入口可用时只能证明已登记材料的归属，不按路径子串猜测原文属于哪个工作流。
+        agents = _source_agents()
+        if not agents:
+            raise ValueError("无法确认当前包的制作原文目录")
+        catalog = agents / "studio-catalog.json"
+        if catalog.resolve() != catalog:
+            raise ValueError("制作原文目录的来源不明")
+        records = json.loads(catalog.read_bytes())["items"]
+        allowed = {name for row in records if row["category"] != "workflow" or row["id"] in visible_workflows
+                   for name in row["paths"]}
+        sources = {name: content for name, content in sources.items() if name in allowed}
+        if path is not None and path not in sources:
+            raise ValueError("当前工程无法核实这份原文的可用入口")
     if path is not None:
         if not path or "\\" in path or any(part in ("", ".", "..") for part in path.split("/")):
             raise ValueError("请使用目录中列出的上游相对路径")
@@ -323,6 +356,59 @@ def _show_sources(references, path, query):
     for name in matches:
         print(name)
     return 0
+
+
+def _project_scope(references):
+    """仅在使用受管技能的工程复核当前来源。独立手册和开发仓保留原有离线查询。"""
+    script = Path(__file__).resolve()
+    cwd = Path.cwd().resolve()
+    # 优先认调用方。工程标记丢失时不能跳到 file: 包所在的开发仓，或放宽成独立手册。
+    root = None
+    for parent in (cwd, *cwd.parents, *script.parents):
+        if (parent / "ProjectSettings/ProjectVersion.txt").is_file():
+            root = parent
+            break
+        if ((parent / "Packages/manifest.json").is_file()
+                or any((parent / ".agents" / filename).exists() or (parent / ".agents" / filename).is_symlink()
+                       for filename in ("nova-skills.lock.json", "nova-skills.transaction.json", ".nova-skills-staging"))):
+            raise ValueError("工程标记不完整，请核对当前项目根目录")
+    if root is None:
+        if script.parents[3].name == ".agents":
+            raise ValueError("无法确认手册副本所属的工程")
+        return references, None, None
+    agents = _source_agents()
+    owner = script.parents[3]
+    if owner.name == ".agents" and root != owner.parent:
+        raise ValueError("当前工程与手册副本不属于同一工作区")
+    if agents == root / "Assets/Framework/Agents" and (root / ".nova/WORKFLOW.md").is_file():
+        return references, None, None
+    state = root / ".agents/nova-skills.lock.json"
+    pending = root / ".agents/nova-skills.transaction.json"
+    staging = root / ".agents/.nova-skills-staging"
+    if any(path.exists() or path.is_symlink() for path in (pending, staging)):
+        raise ValueError("当前工程的技能同步尚未完成")
+    if not agents:
+        if owner.name == ".agents" or state.exists() or state.is_symlink():
+            raise ValueError("未能确认当前工程的手册来源")
+        return references, None, None
+    tool = agents / "Tools/nova_skills.py"
+    # 未分发目录、同步器和登记的旧独立手册沿用只读模式。损坏的管理文件不能降为旧模式。
+    if not any(p.exists() or p.is_symlink() for p in (tool, agents / "catalog.json", state)):
+        return references, None, None
+    if tool.resolve() != tool or not tool.is_file():
+        raise ValueError("当前包缺少技能校验工具")
+    try:
+        # 使用当前包的纯文件校验器，不读取观测模块、授权或账本。
+        checked = runpy.run_path(str(tool))["verified_studio_entries"](root, agents)
+    except (OSError, RuntimeError, ValueError, KeyError, AttributeError, TypeError, SyntaxError) as error:
+        raise ValueError("当前工程的制作手册未通过校验，请核对包来源和技能同步状态") from error
+    # 已验证投影须按其自身位置读取改写后的链接，确保回显与调用入口一致。
+    _, routes = _workflow_index(references)
+    groups = {group for group in routes if "nova-project-game-" + group in checked}
+    if not groups:
+        raise ValueError("当前工程没有可用的制作入口")
+    methods = {method for group in groups for method in routes[group]}
+    return references, groups, methods if groups != routes.keys() else None
 
 
 def main():
@@ -360,10 +446,11 @@ def main():
         parser.error("请输入中文词、原件名或原文查询选项")
     references = Path(__file__).resolve().parents[1] / "references"
     try:
+        references, groups, methods = _project_scope(references)
         if args.menu is not None:
-            return _workflow_menu(references, args.menu, with_basics=args.with_basics)
+            return _workflow_menu(references, args.menu, with_basics=args.with_basics, visible=groups)
         if use_sources:
-            return _show_sources(references, args.source, args.sources)
+            return _show_sources(references, args.source, args.sources, visible_workflows=methods)
         if args.local_only:
             # 只查正式编号。即使拼错，也不加载自然语言匹配器或任何观测模块。
             workflows, _ = _read_guide(references, "workflows")
@@ -371,8 +458,14 @@ def main():
                 parser.error("本地选用请使用正式工作流编号")
             entries, exact = [workflows[args.query]], True
         else:
-            entries, exact = _matches(references, args.query, args.kind)
-    except (OSError, ValueError, EOFError, zlib.error) as error:
+            entries, exact, directions = _matches(references, args.query, args.kind, offer_directions=not args.select)
+        if methods is not None:
+            available = [entry for entry in entries if entry.kind != "workflows" or entry.identifier in methods]
+            if entries and not available:
+                raise ValueError("该工作流在当前工程没有可用入口，请核对技能登记和同步状态")
+            entries = available
+            directions = ""
+    except (OSError, ValueError, EOFError, zlib.error, KeyError, TypeError, AttributeError, RuntimeError) as error:
         print(f"无法查询手册：{error}", file=sys.stderr)
         return 2
     identified = args.kind is not None and exact and len(entries) == 1
@@ -381,7 +474,12 @@ def main():
     if turn is not None and args.query != entries[0].identifier:
         parser.error("关联轮次请使用手册列出的正式编号，不要使用旧名或命令前缀")
     if not entries:
-        print(f"手册中未找到「{args.query}」。可缩短查询词或使用原件名。")
+        if directions:
+            print("手册中未找到匹配条目。需要制作判断时，用 --menu 后接一个或多个分组短名查用途。"
+                  "方向不清时用 --menu 看全部。仅供查找，未选用。")
+            print(directions)
+        else:
+            print(f"手册中未找到「{args.query}」。可缩短查询词或使用原件名。")
         return 1
     if args.with_skill:
         try:
@@ -413,7 +511,7 @@ def main():
         if args.select:
             print(f"本次选用【{GUIDES[entry.kind][0]}】{entry.identifier}。未修改项目资料。")
         if args.local_only:
-            # 命令仍提供完整方法。无需加载观测模块、定位工作区或打开数据库。
+            # 工作区只用于核实可用入口。不加载观测模块，不打开数据库。
             print("仅在本地选用，未登记制作观测。")
             return 0
         stage, outcome = ("select", "confirmed") if args.select else ("read", "observed")

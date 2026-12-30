@@ -18,6 +18,7 @@ related:
   - "[[ADR-012-third-party-info-isolation|ADR-012]]"
   - "[[ADR-022-sdk-plugin-architecture|ADR-022]]"
   - "[[ADR-088-sdk-dependency-and-login-delivery|ADR-088]]"
+  - "[[ADR-095-ad-privacy-flow-ownership|ADR-095]]"
   - "[[ADR-072-iap-mobile-passthrough-param-layout|ADR-072]]"
   - "[[PAT-33-sdk-plugin-sop|PAT-33]]"
   - "[[RES-007-acquisition-and-analytics-platforms|RES-007]]"
@@ -114,6 +115,7 @@ ISDKPlugin
 - 首启归因、数数实时数据、GA4 转化与受众 → [[RES-007-acquisition-and-analytics-platforms|三个平台的记录口径]]。一次曝光如何派发给各接收方，见[通用埋点接口的派发示例](../../../Docs/Runtime/Modules/SDK/Plugins/Tracking/ITrackPlugin.md#一次事件的多个接收方)。
 - 玩家扣款未到账、重复发奖或错单 → [[PAT-171-payment-fulfillment-reconciliation|原单归属与持久发货]]。三家 Store 的恢复与对账见支付父包 `com.solotopia.nova.framework.sdk.iap` 内的 `Nova/Doc/PaymentTroubleshooting.md`（[按包定位](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)）。
 - 切换游戏账号后收到商店的待确认单 → [[ADR-077-mobile-iap-order-key-tableid-receiptparam|按购买 UID 找存档、按商品表 ID 和透传值找订单]]。
+- 网络国家未知、业务预弹框未出现或广告尚未初始化 → [[ADR-095-ad-privacy-flow-ownership|广告隐私流程与启动许可]]。
 - 广告有加载报价，如何核对曝光收入或判断激励发奖 → [[PAT-148-ad-revenue-track-callback-boundary|加载报价、收益回调与奖励资格]]。
 - 商店确认期限、沙盒查货与上架 → [[RES-008-store-billing-and-release|Google Play 与 App Store 验收]]。
 - 广告或内购收入已记录，目标平台仍查不到 → [[RES-010-taiji-v2-server-revenue-reporting|太极收入规则、区间取值与打点流水]]。

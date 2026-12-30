@@ -1,10 +1,10 @@
 # AdPlugin
 
-**类签名**：`public sealed partial class AdPlugin : SDKPluginBase, IAdPlugin, ISDKLoginReceiver, ISDKInitializationDependencies`
+**类签名**：`public sealed partial class AdPlugin : SDKPluginBase, IAdPlugin, ISDKLoginReceiver, ISDKLoginSessionEndReceiver, ISDKInitializationDependencies`
 **命名空间**：`NovaFramework.SDK.AdPlugin.Runtime`
 **全局访问**：`Nova.SDK.Get<AdPlugin>()` / `Nova.SDK.Get<IAdPlugin>()`
 
-广告聚合调度层；初始化时按配置反射创建渠道实例，RequestAsync 并行广播给所有渠道，ShowAsync 按 EnableBidding 选择最高收益或配置序首个就绪渠道执行，渠道事件统一桥接到 Events 容器。启用广告配置的「上报广告收益」后，MAX / AdMob 在各自收益派发处显式调用基类 `StartRevenueReport`；原始收益业务通知不触发协议，自定义渠道也须显式接入。派发不表示服务端已接收，完整边界见[收益上报说明](./INDEX.md#广告收益上报-proto-协议层)。
+广告聚合按配置调度渠道。使用 Nova 广告隐私时，本次授权流程完成且允许请求广告后才创建渠道。业务通过 `RequestAsync` 并行请求，通过 `ShowAsync` 按竞价开关选最高收益或配置序首个就绪渠道，渠道事件汇总到 `Events`。启用广告配置的「上报广告收益」后，MAX / AdMob 在各自收益派发处显式调用基类 `StartRevenueReport`；原始收益业务通知不触发协议，自定义渠道也须显式接入。派发不表示服务端已接收，完整边界见[收益上报说明](./INDEX.md#广告收益上报-proto-协议层)。
 
 ---
 
@@ -14,7 +14,7 @@
 |---|---|---|
 | [Nova/Scripts/Runtime/AdPlugin.cs](../Scripts/Runtime/AdPlugin.cs) | `AdPlugin` | 公开 API：IAdPlugin 实现（RequestAsync / IsReady / ShowAsync）、IBannerControl 委托实现、SDKPluginBase 生命周期 |
 | [Nova/Scripts/Runtime/AdPlugin.Visitors.cs](../Scripts/Runtime/AdPlugin.Visitors.cs) | `AdPlugin` | 渠道列表与 ChannelRegistration 所有权、请求汇聚状态、生命周期取消源、共享释放结果、Events 及插件元数据 |
-| [Nova/Scripts/Runtime/AdPlugin.Methods.cs](../Scripts/Runtime/AdPlugin.Methods.cs) | `AdPlugin` | 私有方法：`SelectBestChannel`、`BroadcastRequestAsync`、`ObserveChannelRequestAsync`、`CreateChannel`、`PrepareAndInitializeChannelAsync`、`WireChannelEvents`、`TryUnsubscribeChannelEvent`、`DisposeChannelsAsync`、`RegisterChannel`、`OnChannelInitResult`、`TryPublishCountryCodeFromChannel`、`TryPublishCountryCode` |
+| [Nova/Scripts/Runtime/AdPlugin.Methods.cs](../Scripts/Runtime/AdPlugin.Methods.cs) | `AdPlugin` | 私有方法：`SelectBestChannel`、`BroadcastRequestAsync`、`ObserveChannelRequestAsync`、`StartChannelsAsync`、`CreateChannel`、`PrepareAndInitializeChannelAsync`、`WireChannelEvents`、`TryUnsubscribeChannelEvent`、`DisposeChannelsAsync`、`RegisterChannel`、`OnChannelInitResult`、`TryPublishCountryCodeFromChannel`、`TryPublishCountryCode` |
 
 ---
 
@@ -22,7 +22,7 @@
 
 ```
 SDKPluginBase
-  └── AdPlugin（sealed partial，实现 IAdPlugin、ISDKLoginReceiver、ISDKInitializationDependencies）
+  └── AdPlugin（sealed partial，实现 IAdPlugin、ISDKLoginReceiver、ISDKLoginSessionEndReceiver、ISDKInitializationDependencies）
         IAdPlugin 继承 ISDKPlugin + IBannerControl
 ```
 
@@ -39,12 +39,14 @@ SDKPluginBase
 | `m_RuntimeConfig` | `AdPluginConfig` | `null` | SDKManager 注入的广告运行时配置，提供国家码等待超时时间 |
 | `m_ChannelRegistrations` | `Dictionary<IAdInternalPlugin, ChannelRegistration>` | 空字典 | 持有全部已构造实例，保存有效门、精确退订动作及准备/初始化退出信号；失败实例也保留释放所有权 |
 | `m_ChannelDisposalCompletion` | `UniTaskCompletionSource` | `null` | 首次释放创建；重复调用等待同一次实际清理完成 |
+| `m_ChannelStartupCompletion` | `UniTaskCompletionSource` | `null` | 首次调度创建，用于防止重复启动，并在释放时等待渠道创建循环退出 |
+| `m_CurrentUserId` | `string` | `null` | 为延后登记的渠道保留当前登录账号，登出与释放时清除 |
 | `m_ChannelLifetimeCts` | `CancellationTokenSource` | 构造时创建，readonly | 聚合自有生命周期；释放时取消 Request 观察与尚未结束的渠道初始化，最后释放 |
 | `m_ChannelsDisposed` | `bool` | `false` | 释放开始置 true，拒绝后续 Initialize / Request / Show；不会复位 |
 | `Events` | `AdPluginEvents` | `new AdPluginEvents()` | 只读属性，持有 7 个 readonly ObservableEvent 字段 |
 | `Name` | `string` | `"AdPlugin"` | 插件友好名 |
 | `Priority` | `int` | `80` | 稳定遍历和释放排序；初始化先后由能力依赖决定 |
-| `InitializationDependencies` | `IReadOnlyList<SDKInitializationDependency>` | 可选 `ITrackPlugin` 依赖 | 已启用该能力时等待其初始化完成；未启用时仍可初始化广告，不等待所有收益打点 SDK |
+| `InitializationDependencies` | `IReadOnlyList<SDKInitializationDependency>` | 可选 `ITrackPlugin` 和 `IAdPrivacyFlow` | SDKManager 等待已启用的提供者完成初始化调度。广告渠道的授权等待由聚合单独执行 |
 
 ---
 
@@ -69,7 +71,7 @@ public bool IsUserConsentSet();
 /// 查询用户是否明确同意；必须结合 IsUserConsentSet() 判断。
 public bool HasUserConsent();
 
-/// 等待所有已启用广告渠道初始化期间的隐私授权流程结束。
+/// 自管模式等待隐私插件首轮流程结算，原厂模式等待已登记渠道的隐私流程。
 public async UniTask WaitForPrivacyFlowAsync(CancellationToken ct = default);
 
 /// 异步获取广告 SDK 返回的有效国家或地区代码。
@@ -154,20 +156,21 @@ public void SetBannerBackgroundColor(Color color);
 
 ### SDKPluginBase 生命周期
 
-初始化按配置构造渠道，构造成功后立即登记释放所有权，再应用全局参数、桥接事件和登记业务列表，最后通过可选 `IAdChannelLifecycle` 启动渠道 SDK。首轮加载策略由渠道决定。MAX 和独立 AdMob 各自初始化成功后，默认在后台预加载已有效配置的激励视频、插屏和开屏。Banner 由业务按需请求。渠道原厂初始化完成后发 InitResult，单渠道构造、准备或初始化异常不阻塞其他渠道，失败实例退出业务列表但保留释放所有权。
+聚合就绪后，业务即可打开 AdDemo 首页并订阅事件。自管隐私插件自动更新 UMP，按配置加载适用的业务预弹框，随后处理必需的表单和首次 iOS ATT 请求。启用后，聚合等插件放行再创建渠道。用户拒绝和 ATT 调用返回未决定都可以结束这次等待。恢复前台时单独补请求 ATT 不会重启渠道。MAX 和独立 AdMob 各自初始化成功后，按有效广告位预加载激励视频、插屏和开屏。Banner 由页面按需请求。
 
-释放先保存共享完成源，回到主线程关闭入口并失效全部记录，冻结所有权快照、清业务列表和 Banner 引用，再取消生命周期。逐渠道等待准备和实际初始化方法退出后，最终准确退订七类桥接并释放；一个事件移除器或一个渠道释放抛错时继续其余清理。最后清事件、配置与取消源。重复释放等待同一次清理完成；调用方令牌已取消也不会跳过必要清理。
+释放时先在主线程关闭业务入口、退订隐私许可通知，取消等待授权及渠道初始化的生命周期。待渠道创建循环退出后，聚合取出全部已持有实例、清空业务列表和 Banner 引用，逐个等待准备及初始化方法退出，再退订并释放。单项清理失败时继续其余清理，重复释放等待同一次清理结果。
 
-正常生命周期由 SDKManager 每轮创建新的 AdPlugin 和渠道；同一渠道实例只初始化一次。已释放聚合对象再次 InitializeAsync 抛 ObjectDisposedException，不恢复旧渠道或 Events；Manager 完整释放后再次初始化会创建新的聚合，业务应重新获取并订阅。SDKComponent.InitializeTask 缓存本组件的首次初始化，重复等待不重启 SDK。未释放时重复直接调用聚合 InitializeAsync 没有统一幂等保护，也不受支持；这些实例管理约定不等于 ISDKPlugin 对所有实现规定永久单次初始化。
+SDKManager 每轮创建新的聚合。活动实例已经安排渠道启动后，再次执行初始化调度会直接返回，同一轮只启动一次。已释放实例再次初始化会抛出 `ObjectDisposedException`。Manager 开始新一轮时，业务应重新取得插件并订阅事件。`SDKComponent.InitializeTask` 缓存组件首次初始化结果。
 
-SDKManager 通过 `ISDKLoginReceiver.OnSDKLogin(userId, sessionId)` 交付当前登录账号，聚合层逐渠道调用 `SetUserId`；没有额外 UserLogin 事件订阅。该能力的公开入口如下，通常由 SDKManager 驱动：
+SDKManager 交付登录账号后，聚合向已登记渠道调用 `SetUserId`，并在其余渠道登记时补交最新账号。登出时清除待补交账号。以下入口由 SDKManager 驱动。
 
 ```csharp
 public void OnSDKLogin(string userId, long sessionId);
+public void OnSDKLoginSessionEnded(long sessionId);
 public IReadOnlyList<SDKInitializationDependency> InitializationDependencies { get; }
 ```
 
-聚合插件初始化完成表示渠道列表与桥接已创建，各原厂渠道仍可能在初始化中。`Events.InitResult` 每次转发一个渠道的结果，Sticky 保存最近一条，该事件没有渠道 ID。是否已缓存可播广告以展示前的就绪查询为准。 [启动预加载与直接展示](#启动预加载与直接展示)
+聚合的 `Ready` 表示调度已就绪。单个渠道的原厂初始化结果通过 `Events.InitResult` 通知，该事件保存最近一条结果，回调参数只包含成功标记。业务展示前通过 `IsReady` 或 `IsChannelReady` 核对素材是否可播。[启动预加载与直接展示](#启动预加载与直接展示)
 
 ### 关键私有方法
 
@@ -195,20 +198,20 @@ private void TryPublishCountryCode(string countryCode);
 
 命中基类缓存时，结果保留该创意的加载报价、币种、广告网络和附加属性。每次返回独立结果和属性字典，字典内对象按原引用保留。后续展示使用当前就绪广告的报价，早先展示的实收收益按笔通知业务。
 
-所有状态 API 由 Unity 主线程调用。聚合自身不对全部查询逐一检查线程；基类请求、Ready 与展示会检查，自定义渠道须遵守约定。聚合 RequestAsync 没有渠道时返回 -1；渠道异常或独立取消按 `-3` 失败处理，全部渠道未给结果时返回 `-2`。调用方取消抛取消异常；聚合释放后的新 Request / Show 抛 `ObjectDisposedException`。
+所有状态 API 由 Unity 主线程调用。自管隐私尚未放行时，请求返回 `-13`。允许请求后，没有渠道返回 `-1`，渠道异常或独立取消返回 `-3`，全部渠道未给结果返回 `-2`。调用方取消抛取消异常。聚合释放后的新 Request / Show 抛 `ObjectDisposedException`。
 
 ShowAsync 按 EnableBidding 选择最高收益渠道或配置序首个 Ready 渠道，基类渠道内固定选最高真实 Ready 收益。当前比价开关只从业务列表首项读取，且该项必须是 AdChannelPluginBase；首项是非基类自定义渠道时走配置序选择。RV / Inter / AppOpen 的跨格式占用查询只覆盖基类渠道；第二次 Show 通过 Events.ShowFailed 反馈 Busy。IsAdPlaying 不感知直接实现内部接口的自定义渠道占用。没有 Ready 时保留日志并跳过。
 
-聚合 `IsReady` 本身只遍历业务列表，没有独立的释放态/null 列表兜底，也不逐项隔离自定义渠道查询异常；正常释放清空列表与基类渠道自己的门禁应分别理解。国家码只做 Trim、大写并排除空值/`IV`，不是 ISO 地区表校验。渠道收益比较使用 float，竞价初值会排除小于等于 -1 的值；接口存在不替代原厂有效收益和 Ready 查询。
+聚合 `IsReady` 先检查广告许可，允许后才遍历已登记渠道。渠道在初始化或素材加载中时，业务应在展示前按广告格式再次查询。国家码只做 Trim、大写并排除空值/`IV`，不是 ISO 地区表校验。渠道收益比较使用 float，竞价初值会排除小于等于 -1 的值；接口存在不替代原厂有效收益和 Ready 查询。
 
 ### 取消令牌的作用范围
 
 | 入口 | 当前保证 |
 |---|---|
-| 聚合初始化 ct | 仅在每个渠道的准备与初始化期间链接聚合生命周期；取消需等渠道方法退出才失效该记录。成功退出后不再长期关联原初始化 ct，后续取消不会关闭其事件或请求 |
+| 聚合初始化 ct | 等授权、按配置创建渠道、各渠道准备与初始化期间均与聚合生命周期关联。成功退出的渠道随后由聚合生命周期管理 |
 | 聚合 Request ct | 取消调用方的本轮等待。聚合释放也会取消本轮。首个成功会收回其余渠道对本批的观察，已发出的原厂加载和其他请求仍可得到结果 |
 | 聚合 Show ct | 入口检查取消后将 ct 传给选中渠道，聚合层没有 linked lifetime 或 AttachExternalCancellation 包装。基类 Show 自带业务 ct 与渠道生命周期的外部取消，等待取消仍保留原生占用；非基类渠道须自行实现取消和释放结算 |
-| 聚合 WaitForPrivacyFlowAsync ct | 将 ct 传给各渠道再 WhenAll。MAX 自行处理取消和释放，独立 AdMob 的隐私等待立即完成。忽略 ct 且释放时仍未结算的自定义渠道可能持续挂起 |
+| 聚合 WaitForPrivacyFlowAsync ct | 启用 Nova 广告隐私时等待共享流程首轮结算。原厂模式将 ct 传给各渠道再 WhenAll，MAX 自行处理取消和释放，独立 AdMob 的隐私等待立即完成。忽略 ct 且释放时仍未结算的自定义渠道可能持续挂起 |
 | Dispose ct | 必需清理不使用调用方 ct 中断；等待真实准备与初始化退出后释放全部持有渠道 |
 
 渠道事件桥接只检查聚合释放状态和 ChannelRegistration.Active，直接在渠道触发事件的线程转发。基类已经统一主线程派发；非基类自定义渠道应自行保证线程、Ready 和回调终态语义。
@@ -235,11 +238,11 @@ Banner 的预加载候选与显示归属分别保存。首次 `ShowBanner` / `Tr
 
 ## §8 初始化时序
 
-1. 校验并构造渠道；成功后立即登记 `ChannelRegistration` 所有权和初始化退出信号。
-2. 应用基类全局配置；首次事件绑定前保存完整准确退订动作，再桥接七类事件、登记业务渠道。每个可回调阶段后检查取消和释放门。
-3. 渠道实现 `IAdChannelLifecycle` 时调用其 `InitializeAsync`；没有此接口的旧渠道保留准备后的可用性，不自动初始化。准备和初始化所有退出路径都完成独立信号。
-4. 有效记录的 InitResult 回桥接，成功时发布规范化国家码；准备或初始化异常失效记录并移出业务列表，保留后续释放所有权。
-5. Dispose 失效记录后取消聚合 waiter 与初始化；等待各渠道方法退出，再最终退订并释放，全部完成后结算共享结果。
+1. SDKManager 注入广告配置，聚合在活动实例上安排一次渠道启动。移动端或编辑器已启用自管隐私配置时，聚合必须取得 `IAdPrivacyFlow`。此时预加载继续，授权由隐私插件并行处理。
+2. 自管模式先等首轮隐私流程结算，然后核对广告请求许可。仍待用户选择、业务提示未确认或广告许可暂停时，渠道继续等待。UMP 更新或表单明确失败时，隐私插件跳过 ATT，仍需等适用的业务提示确认关闭后才能启动渠道。隐私包在编辑器首次显示默认或自定义页面时保存预览记录。之后的 Play 跳过面板，两种情况下广告渠道都保持关闭。原厂模式由配置的渠道处理其启动流程。
+3. 允许创建后，聚合按配置顺序构造渠道、登记释放所有权、应用配置、桥接事件和补交当前登录账号。实现 `IAdChannelLifecycle` 的渠道在调用 `InitializeAsync` 前再次检查当前许可。
+4. `InitResult` 转发单渠道结果。初始化成功可发布有效国家码并按渠道策略预加载广告。某渠道准备或初始化抛错时，聚合将其移出业务列表并保留释放责任，其他渠道可以继续。
+5. 释放时取消等待，先等渠道创建循环退出，再逐个等待准备与初始化方法退出并释放实例。授权结果在释放后到达时，此轮不会再创建渠道。
 
 渠道释放优先调用 `IAdChannelLifecycle.DisposeAsync(CancellationToken.None)`，其次调用 `IDisposable.Dispose()`；两者兼具时只调用异步生命周期入口。未实现两者的旧渠道仍兼容，但资源由渠道自行管理。基类已实现可选生命周期，MAX 和 AdMob 派生类自动接入。
 
@@ -260,7 +263,7 @@ Banner 的预加载候选与显示归属分别保存。首次 `ShowBanner` / `Tr
 
 `AdPlugin` 按渠道配置顺序查询 `IAdInternalPlugin.IsUserConsentSet()`，采用第一个已经取得明确决定的渠道结果。业务侧必须组合判断：`IsUserConsentSet() == false` 表示尚未设置或渠道不支持查询；只有它为 `true` 时，`HasUserConsent() == false` 才表示明确拒绝。
 
-启动页如需防止 CMP 展示期间跳转，应在 `Nova.SDK.InitializeTask` 完成后通过 `IAdPlugin.WaitForPrivacyFlowAsync(ct)` 等待。该任务聚合当前已登记渠道的隐私流程；不支持隐私流程的渠道立即完成。取消和释放能否结束等待由各渠道实现决定，当前聚合没有额外包装，见[取消令牌的作用范围](#取消令牌的作用范围)。
+启用自管广告隐私后，插件会自动启动。其他模块可在 `Nova.SDK.InitializeTask` 完成后通过 `IAdPlugin.WaitForPrivacyFlowAsync(ct)` 等待首轮结算。启用 `com.solotopia.nova.framework.sdk.ad.privacy` 时，聚合先等本轮隐私流程结束并取得有效请求许可，再创建和初始化渠道，首轮隐私结算和广告允许请求各自报告。在[实际安装的隐私包](../../README.md#跨包文档定位)中查看 `Nova/Doc/INDEX.md` 的设置条件和 `Nova/Doc/AdRequestEligibility.md` 的场景说明。原厂模式仍等待已登记渠道，见[取消令牌的作用范围](#取消令牌的作用范围)。
 
 ---
 

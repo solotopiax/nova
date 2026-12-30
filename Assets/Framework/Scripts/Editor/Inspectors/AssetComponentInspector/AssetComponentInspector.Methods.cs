@@ -16,6 +16,7 @@ namespace NovaFramework.Editor
 {
     internal sealed partial class AssetComponentInspector : BaseComponentInspector
     {
+        private const float c_UrlLabelWidth = 180f;
         private const float c_StartupWhitelistUrlLabelWidth = 185f;
 
         /// <summary>
@@ -151,7 +152,7 @@ namespace NovaFramework.Editor
                         {
                             "(1)运行时按当前 Debug 或 Release 配置选择对应地址",
                             "(2)支持 {Platform}/{Channel}/{Package}/{Version} 占位符",
-                            "(3)主地址不可用时会尝试备用地址"
+                            "(3)可按需增删和排序备用地址。每轮按顺序尝试，开启最近成功域名优先后会先试该地址"
                         }, false, GUILayout.ExpandWidth(true));
                     });
 
@@ -159,22 +160,22 @@ namespace NovaFramework.Editor
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("主机服务器URL-Debug：", m_HostServerUrlDebug, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.Property("主机服务器URL-Debug：", m_HostServerUrlDebug, true, GUILayout.Width(c_UrlLabelWidth));
                     });
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("主机服务器URL-Debug [备用]：", m_HostServerUrlFallbackDebug, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.FallbackUrls("主机服务器URL-Debug 备用地址", m_HostServerUrlFallbacksDebug, c_UrlLabelWidth);
                     });
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("主机服务器URL-Release：", m_HostServerUrlRelease, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.Property("主机服务器URL-Release：", m_HostServerUrlRelease, true, GUILayout.Width(c_UrlLabelWidth));
                     });
                     EditorUtil.Draw.Layout.Horizontal(() =>
                     {
                         EditorUtil.Draw.Space(16f);
-                        EditorUtil.Draw.Property("主机服务器URL-Release [备用]:", m_HostServerUrlFallbackRelease, true, GUILayout.Width(180f));
+                        EditorUtil.Draw.FallbackUrls("主机服务器URL-Release 备用地址", m_HostServerUrlFallbacksRelease, c_UrlLabelWidth);
                     });
                     // 启动白名单 —— 热更配置下的二级折叠组，标题复选框控制功能开关
                     bool whitelistExpanded = false;
@@ -221,7 +222,7 @@ namespace NovaFramework.Editor
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
                                 EditorUtil.Draw.Space(32f);
-                                EditorUtil.Draw.Property("配置文件URL-Debug [备用]：", m_StartupWhitelistUrlFallbackDebug, true, GUILayout.Width(c_StartupWhitelistUrlLabelWidth));
+                                EditorUtil.Draw.FallbackUrls("配置文件URL-Debug 备用地址", m_StartupWhitelistUrlFallbacksDebug, c_StartupWhitelistUrlLabelWidth);
                             });
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
@@ -231,7 +232,7 @@ namespace NovaFramework.Editor
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
                                 EditorUtil.Draw.Space(32f);
-                                EditorUtil.Draw.Property("配置文件URL-Release [备用]：", m_StartupWhitelistUrlFallbackRelease, true, GUILayout.Width(c_StartupWhitelistUrlLabelWidth));
+                                EditorUtil.Draw.FallbackUrls("配置文件URL-Release 备用地址", m_StartupWhitelistUrlFallbacksRelease, c_StartupWhitelistUrlLabelWidth);
                             });
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
@@ -241,7 +242,7 @@ namespace NovaFramework.Editor
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
                                 EditorUtil.Draw.Space(32f);
-                                EditorUtil.Draw.Property("版本文件根URL-Debug [备用]：", m_StartupWhitelistMetadataRootUrlFallbackDebug, true, GUILayout.Width(c_StartupWhitelistUrlLabelWidth));
+                                EditorUtil.Draw.FallbackUrls("版本文件根URL-Debug 备用地址", m_StartupWhitelistMetadataRootUrlFallbacksDebug, c_StartupWhitelistUrlLabelWidth);
                             });
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
@@ -251,7 +252,7 @@ namespace NovaFramework.Editor
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
                                 EditorUtil.Draw.Space(32f);
-                                EditorUtil.Draw.Property("版本文件根URL-Release [备用]：", m_StartupWhitelistMetadataRootUrlFallbackRelease, true, GUILayout.Width(c_StartupWhitelistUrlLabelWidth));
+                                EditorUtil.Draw.FallbackUrls("版本文件根URL-Release 备用地址", m_StartupWhitelistMetadataRootUrlFallbacksRelease, c_StartupWhitelistUrlLabelWidth);
                             });
                             EditorUtil.Draw.Layout.Horizontal(() =>
                             {
@@ -450,7 +451,7 @@ namespace NovaFramework.Editor
                         EditorUtil.Draw.Layout.Horizontal(() =>
                         {
                             EditorUtil.Draw.Space(16f);
-                            EditorUtil.Draw.HelpBox(MessageType.Info, new[] { "每轮依次尝试全部有效的 CDN 主备地址。" }, false, GUILayout.ExpandWidth(true));
+                            EditorUtil.Draw.HelpBox(MessageType.Info, new[] { "每个文件独立按主备候选顺序重试，每轮依次尝试所有有效地址。" }, false, GUILayout.ExpandWidth(true));
                         });
                         EditorUtil.Draw.Layout.Horizontal(() =>
                         {
@@ -460,7 +461,7 @@ namespace NovaFramework.Editor
                         EditorUtil.Draw.Layout.Horizontal(() =>
                         {
                             EditorUtil.Draw.Space(16f);
-                            EditorUtil.Draw.HelpBox(MessageType.Info, new[] { "单个 CDN 资源完成全部轮次仍失败后的重试次数。" }, false, GUILayout.ExpandWidth(true));
+                            EditorUtil.Draw.HelpBox(MessageType.Info, new[] { "单文件全部轮次失败后的重试次数，每次重试都会重新执行完整轮次。" }, false, GUILayout.ExpandWidth(true));
                         });
 
                         EditorUtil.Draw.Layout.Horizontal(() =>

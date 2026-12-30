@@ -59,6 +59,8 @@ WebGL 本机验收复用随包 [scripts/serve_webgl.py](scripts/serve_webgl.py)�
 
 Artifact 是 `BuildReport.summary.outputPath` 指向的本地 APK、AAB、Xcode/Android 工程或 WebGL 目录，以及对应 BuildReport。只有 BuildResult 为 `Succeeded`、输出存在并对应冻结的 Target、Scene、模式和路径时才返回 `success`；代码编译、旧包存在或 Bundle 成功都不能代替 Player 构建证据。
 
+有活动 Build Profile 时，构建前后分别核对同一配置文件与编辑器中的开发模式、Android App Bundle 选项。遇到恢复警告时，报告工程相对路径和未确认的差异，保留草稿供人工核对，不自动保存或重跑。
+
 报告实际 Adapter、冻结参数、BuildReport 摘要、产物路径、临时设置恢复结果与未执行的 Player smoke。YooAsset staging 只复制并同步导入本轮临时资产；不会全局保存其他正在编辑的资产。同步清理失败会保留副本与 marker 并抛错，须处理冲突后重新执行；不能以 BuildReport 成功替代清场结果。构建失败、产物归属不明或恢复异常时返回 `partial` 或 `blocked`；本 Skill 不据此声称真机运行、商店上传或外部服务验证成功。
 
 用户同时要求运行、原生编译、签名设备或存档验收时，按参考逐层采集证据并分别报告；默认本地构建成功不代表组合任务完成。Batch Job 的 `Succeeded` 只证明 Runner 结束。清理本轮临时对象、生成噪声与测试态配置，保留要求交付的正式产物和用户已有数据；清场结果须随产物交付。

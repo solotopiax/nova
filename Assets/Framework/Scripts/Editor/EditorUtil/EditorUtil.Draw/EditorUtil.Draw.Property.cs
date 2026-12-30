@@ -10,7 +10,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 
 namespace NovaFramework.Editor
@@ -885,6 +887,77 @@ namespace NovaFramework.Editor
                 EditorGUI.BeginDisabledGroup(disableOnPlaying && EditorApplication.isPlaying);
                 EditorGUILayout.PropertyField(property, new GUIContent(label), includeChildren, options);
                 EditorGUI.EndDisabledGroup();
+            }
+
+            // 每个 Inspector 的属性单独保留拖动和选中状态，切换目标后随属性一并回收。
+            private static readonly ConditionalWeakTable<SerializedProperty, FallbackUrlList> s_FallbackUrlLists = new();
+            private static GUIStyle s_FallbackFieldStyle;
+
+            /// <summary>沿用主地址的标签列宽，标题、数量和列表共同遵循外层禁用状态。</summary>
+            internal static void FallbackUrls(string label, SerializedProperty property, float labelWidth)
+            {
+                if (property == null) return;
+                using var disabled = new EditorGUI.DisabledScope(EditorApplication.isPlaying);
+                using var column = new EditorGUILayout.VerticalScope();
+                // 明确使用常规字体，保留预制体覆盖蓝线与右键菜单，不改写 Unity 的全局样式。
+                s_FallbackFieldStyle ??= new GUIStyle(EditorStyles.textField)
+                {
+                    font = EditorStyles.standardFont,
+                    fontStyle = FontStyle.Normal
+                };
+                EditorGUI.BeginChangeCheck();
+                Rect field;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    // 与 Property 的标签和无标题输入框采用相同布局，避免列表采用随窗口变化的默认标签宽度。
+                    Rect title = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight, EditorStyles.label,
+                        GUILayout.Width(labelWidth));
+                    field = EditorGUILayout.GetControlRect(false, EditorGUIUtility.singleLineHeight);
+                    title.xMin -= EditorStyles.foldout.padding.left - EditorStyles.label.padding.left;
+                    var size = new Rect(field.xMax - 48f, field.y, 48f, field.height);
+                    title.xMax = size.x - 6f;
+                    bool expanded = GUI.Toggle(title, property.isExpanded, label, EditorStyles.foldout);
+                    if (expanded != property.isExpanded) property.isExpanded = expanded;
+                    using var count = property.FindPropertyRelative("Array.size");
+                    using var scope = new EditorGUI.PropertyScope(size, GUIContent.none, count);
+                    using var change = new EditorGUI.ChangeCheckScope();
+                    int value = EditorGUI.DelayedIntField(size, count.intValue, s_FallbackFieldStyle);
+                    if (change.changed) count.intValue = Mathf.Max(0, value);
+                }
+                if (property.isExpanded)
+                {
+                    var list = s_FallbackUrlLists.GetValue(property, p => new FallbackUrlList(p));
+                    list.FieldLeft = field.x;
+                    list.DoList(EditorGUILayout.GetControlRect(false, list.GetHeight()));
+                }
+                if (EditorGUI.EndChangeCheck()) property.serializedObject.ApplyModifiedProperties();
+            }
+
+            /// <summary>保留 Unity 的增删和拖动排序，单独控制地址输入框的左边界。</summary>
+            private sealed class FallbackUrlList : ReorderableList
+            {
+                internal float FieldLeft;
+
+                internal FallbackUrlList(SerializedProperty property)
+                    : base(property.serializedObject, property, true, false, true, true)
+                {
+                    headerHeight = 0f;
+                    drawElementCallback = DrawUrl;
+                }
+
+                private void DrawUrl(Rect rect, int index, bool active, bool focused)
+                {
+                    rect.y += (rect.height - EditorGUIUtility.singleLineHeight) * 0.5f;
+                    rect.height = EditorGUIUtility.singleLineHeight;
+                    float left = Mathf.Clamp(FieldLeft, rect.x, rect.xMax);
+                    EditorGUI.LabelField(new Rect(rect.x, rect.y, left - rect.x, rect.height), $"备用 {index + 1}");
+                    rect.xMin = left;
+                    using var url = serializedProperty.GetArrayElementAtIndex(index);
+                    using var scope = new EditorGUI.PropertyScope(rect, GUIContent.none, url);
+                    using var change = new EditorGUI.ChangeCheckScope();
+                    string value = EditorGUI.TextField(rect, url.stringValue, s_FallbackFieldStyle);
+                    if (change.changed) url.stringValue = value;
+                }
             }
 
             /// <summary>

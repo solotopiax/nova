@@ -11,6 +11,8 @@ description: 在 Nova 项目设计玩法、关卡或数值，组织内容制作�
 
 ## 渐进式披露
 
+新项目准备时发现 App 或 SDK 外部配置缺失，主动推荐[从运营后台预览并导入 ConfigMaster](../nova-project-configure-runtime/SKILL.md#线上物料)。仅作推荐，不自行读取凭据或发起同步。没有已发布物料时继续本地准备。
+
 - 先读 [contract.json](references/contract.json)，确认本次需要梳理的问题及已有事实。
 - 按[阅读导航](../../../Docs/Onboarding/AI_DEVELOPMENT_WORKFLOW.md#按需阅读导航)只读当前决策分支。需要设计、制作、试玩或交接时，从下表进入对应小节。
 - 仅在用户分析方法依据或评估取舍时读取[来源分析](references/source-analysis.md)。
@@ -27,17 +29,21 @@ description: 在 Nova 项目设计玩法、关卡或数值，组织内容制作�
 | “我一人怎么做”“另一名成员怎么接手” | 从[岗位与交付](references/studio-roles.md)确定谁决策、谁制作、谁复核；把同一版本的入口、复现和待办填入[交接记录](references/task-templates.md#交接或恢复)。 |
 | “QA 说测完了，这一版能放行吗” | 用[需求验收与放行](references/studio-checks.md#需求验收与放行)对照原需求和同版结果。列明已观察到的失败、漏测的阻断项和可后续处理的建议。项目负责人决定放行。 |
 
-用户描述了场景但没说方法名时，先按要交付的结果选择。候选可能有误或遗漏。知道方向但不确定方法时，用 `python3 -B find-studio.py --menu qa-testing playtest-ux` 对照功能测试和真人试玩。可换成任一入口的短名或完整技能名。方向未定才用 `--menu` 看全部用途。只在不同理解会影响交付时问一个关键问题。
+消费项目从工程根目录执行以下命令。每次开始或恢复任务都先按共同入口完成五项检查。速查、选用和 `--local-only` 都要核对当前包及受管入口。无法确认时保留现场，按[同步诊断](../../../Docs/Editor/EditorUtil/EditorUtil.AgentSkills/EditorUtil.AgentSkills.md#制作入口缺失或仍显示旧候选)处理。不要切换到包目录重试或沿用旧会话命令。
 
-首次查阅可用 `python3 -B find-studio.py --menu qa-testing playtest-ux --with-basics` 同时取得当前包的两段共同说明与所选方向的用途。省略分组名可以对照全部自然入口。已读过且未变化时只查需要的部分。速查始终只读，可以保留提示中的 `--local-only`，不登记选用，也不替代共同入口中的授权检查。
+用户描述了场景但没说方法名时，先按要交付的结果选择。候选可能有误或遗漏。知道方向但不确定方法时，用 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" --menu qa-testing playtest-ux` 对照功能测试和真人试玩。可换成任一入口的短名或完整技能名。方向未定才用 `--menu` 看可用方法。只在不同理解会影响交付时问一个关键问题。
 
-用原名、短词或一句需求定位材料时，可使用随包的[游戏制作手册查询](scripts/find-studio.py)。例如在脚本所在目录运行 `python3 -B find-studio.py sprint-plan` 或 `python3 -B find-studio.py 数值平衡 --kind workflows`。Windows 将 `python3` 换成 `py -3`。同名条目可按岗位、工作流、模板、品类或专业评审区分。结果给出相应手册和行号，项目组也可直接使用上表。
+首次查阅可用 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" --menu qa-testing playtest-ux --with-basics` 同时取得当前包的两段共同说明与所选方向的用途。省略分组名可以对照全部自然入口。已读过且未变化时只查需要的部分。速查始终只读，可以保留提示中的 `--local-only`，不登记选用，也不替代共同入口中的授权检查。
 
-项目已确定本次要用的方法时，指定类别和精确原名，另外加 `--select`。例如 `python3 -B find-studio.py sprint-plan --kind workflows --with-skill --select` 一次取得排期入口全文、做法和完成条件，已读过入口时可省略 `--with-skill`。用 `python3 -B find-studio.py QL-STORY-READY --kind reviews --select` 选用评审。若提交提示已给出本轮匿名编号，使用正式原名并加 `--turn <本轮编号>`，不要猜测编号或串用其他轮次。选用只确认本次选择，不修改项目资料，也不表示已执行或通过。查找候选时省略 `--select`。
+用原名、短词或一句需求定位材料时，可使用随包的[游戏制作手册查询](scripts/find-studio.py)。例如从当前工程根目录运行 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" sprint-plan` 或 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" 数值平衡 --kind workflows`。Windows 将 `python3` 换成 `py -3`。同名条目可按岗位、工作流、模板、品类或专业评审区分。结果给出相应手册和行号，项目组也可直接使用上表。
 
-提示给出唯一方法时，先核对用途。只求给定数值的合计就直接回答，需要按游戏目标推算参数时再用 `balance-check` 验证临界值。选用工作流时可加 `--local-only`，仅接受正式编号，命令只读本地手册。提示已带此选项时保留它，不为查阅而开启观测。
+整句检索没有找到条目时，命令仍返回退出码 `1`。若出现分组短名，助手按目标自行用 `--menu` 查用途，无需让用户改写需求。只查清单里有没有某一项时直接查原表。要判断已有证据能否证明需求达成时再查验收方法。
 
-要查看原版的完整字段或对照判断条件，可在同一目录运行 `python3 -B find-studio.py --sources accessibility` 搜索随包原文，再用 `python3 -B find-studio.py --source .claude/docs/templates/accessibility-requirements.md` 打印整份原表。两步都可离线使用。原文中的模型、路径和命令属于原作者的项目，Nova 项目的执行方式按本项目规则决定。
+项目已确定本次要用的方法时，指定类别和精确原名，另外加 `--select`。例如 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" sprint-plan --kind workflows --with-skill --select` 一次取得排期入口全文、做法和完成条件，已读过入口时可省略 `--with-skill`。用 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" QL-STORY-READY --kind reviews --select` 选用评审。若提交提示已给出本轮匿名编号，使用正式原名并加 `--turn <本轮编号>`，不要猜测编号或串用其他轮次。选用只确认本次选择，不修改项目资料，也不表示已执行或通过。查找候选时省略 `--select`。
+
+提示给出唯一方法时，先核对用途。已知局数求合计或余额就直接回答。反推玩家达标要多久、资源够玩几次或参数该设多少时，用 `balance-check` 验证临界值。选用工作流时可加 `--local-only`，仅接受正式编号，命令只读本地手册。提示已带此选项时保留它，不为查阅而开启观测。
+
+要查看原版的完整字段或对照判断条件，可在工程根目录运行 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" --sources accessibility` 搜索随包原文，再用 `python3 -B "<FrameworkRoot>/Agents/Skills/nova-project-development/scripts/find-studio.py" --source .claude/docs/templates/accessibility-requirements.md` 打印整份原表。两步都可离线使用。原文中的模型、路径和命令属于原作者的项目，Nova 项目的执行方式按本项目规则决定。
 
 团队约定了一版必须交哪些文件时，在[需求验收](references/studio-checks.md#需求验收与放行)中逐件列出，单人项目也可用同一份记录自查。希望 Codex 收尾时自动核对的项目可按[会话交付检查](../../../Docs/Onboarding/NOVA_ISSUES.md#在指定会话收尾时检查交付)启用，未启用时可以直接运行验收脚本。
 

@@ -4,6 +4,20 @@
 
 ## 日常任务的执行落点
 
+接入广告隐私授权、自定义业务预弹框或替换 MAX 自动隐私流程时，按准确包名 `com.solotopia.nova.framework.sdk.ad.privacy` 读取其 `Nova/Doc/INDEX.md`。使用已有插件配置与导出入口，在 Persist 就绪后初始化 SDK，插件会自动更新 UMP。配置「业务预弹框预制体路径」时使用 Resources 相对路径，默认值为 `NovaAdPrivacy/AdPrivacyPrePromptView`。无需首页注册或调用启动接口。启用预弹框时，Android 和 iOS 构建会检查导出路径、根组件和继续按钮。协议网址无效只警告。设置页按 `AdPrivacy.RequiresPrivacyOptions` 和 `PrivacyOptionsRequirementChanged` 刷新入口，仅在点击时调用 `AdPrivacy.ShowPrivacyOptionsAsync(ct)`。美国州级消息需要关联本应用并发布，入口不受登录或首次展示记录限制。地区模拟仅在开发构建用 UMP 测试设备哈希启用，正式配置不保留哈希。MAX 双开构建检查和 Android／iOS 真机授权分别验收。
+
+用户只要求关闭业务预弹框时，在「SDK 配置 → 广告隐私授权」顶部取消勾选「显示业务预弹框」，保留插件和官方授权。实际展示 GDPR 表单仍记录首次机会。选择 iOS 后可分别配置「覆盖默认用户跟踪用途说明」和「本地化用户跟踪用途说明」。8 种翻译始终显示，未启用本地化时灰显。单语和多语言构建都要核对有效的默认说明。先检查已有的 `InfoPlist.strings` 或 `InfoPlist.xcstrings`，每种语言只保留一处生成。只修改配置工具已开放的字段，其余通过 ConfigWindow 编辑，按目标平台、渠道和模式导出。核对主应用资源、归档和未决定授权状态下的真机弹框。[iOS 构建说明](../../../../Docs/Editor/EditorUtil/EditorUtil.Build/EditorUtil.Build.md)
+
+排查打包后没有预弹框时，按目标平台的导出配置分别检查总开关、GDPR 前置开关和首次记录。普通表单只在 33 国及国家未知时按 UMP 结果处理。名单外的普通提示由总开关与首次记录决定，更新失败也要等适用的提示确认关闭。名单外保留原始 Required，仍按适用的 ATT 规则结算广告。美国隐私选项独立处理。地区来源见 `Nova.Network.CountryCode`，具体分支和日志见隐私包的「普通启动表单与国家范围」。
+
+排查 iOS 没有弹出 ATT 时，对照「广告隐私预弹判定」和「广告隐私 ATT 判定」。本轮更新成功且确认位于 33 国名单外，若已按地区跳过 `Required` 或无需收集，首次启动尚无目的 1 选择时，即使全球消息标记 GDPR 适用，仍应看到 `结果=检查系统权限`。业务提示的开关和展示记录不影响这项检查。目的 1 明确拒绝，或已收集选择且 GDPR 适用但缺少目的 1 同意时跳过。系统已经处理过的权限不重复申请。首次 ATT 返回未决定时，下次恢复前台最多再检查一次，不重新启动广告。
+
+每次冷启动都更新 UMP，应用只保存业务预弹框展示记录。更新、读取、预加载或展示明确失败时跳过 ATT，等适用的业务提示确认后尝试启动广告。若 UMP 正常返回但仍待选择，在官方隐私选项补选后可以继续启动。已放行后改选仍需隔离本会话库存。广告启动不代表用户同意或已有填充。
+
+项目可参考广告聚合包 `com.solotopia.nova.framework.sdk.ad` 的 AdDemo 示例。默认页和编辑器预览由隐私包提供。自定义预制体需要独立的 Overlay 画布，在根节点挂 `AdPrivacyPrePromptView` 并绑定继续按钮，按包内 `Nova/Doc/PrePromptExample.md` 检查协议入口。需要让玩家阅读协议时，在「SDK 配置 → 广告隐私授权」填写用户协议和隐私政策的网页地址，保存并按目标维度导出。本轮 UMP 已收集选择、明确无需收集或按地区跳过普通表单，且适用的首次 ATT 尝试已结束后，广告自动启动。拒绝也算完成。Google 的 `CanRequestAds()` 仅供诊断，差异见隐私包 `Nova/Doc/AdRequestEligibility.md`。[广告隐私接口](../../../../Docs/Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.md)
+
+项目反馈再次 Play 看不到 AdDemo 协议面板时，先确认 SDK 调度、预制体路径和默认页与自定义页共用的本地预览记录。项目需要重看时，引导其清除这一条预览记录。手机上的 CMP 展示记录和广告启动时机由正式隐私流程管理。[编辑器预览与重看](../../../../Docs/Runtime/Modules/SDK/Plugins/Ad/IAdPrivacyFlow.md#addemo-编辑器预览)
+
 先区分查阅参数、修改配置、接入业务代码与执行真实服务。查阅只读当前配置和匹配版本文档；已开放字段的配置修改复用共用路径的 `inspect-panel → patch-panels → export-runtime`；已配置服务的业务调用通过本 Skill 契约已有 `csharp-api` Adapter，落到已授权的项目自有入口、程序集和生命周期。Config、商品目录与 Tracks 的既有 Action/CLI 继续承担各自声明的任务，普通 SDK 方法无需逐个新增 Action。已有入口满足目标时直接复用，只有参数、配置或业务行为变化才修改对应部分，避免重复安装、初始化、导出、导入 Sample 或构建。
 
 目标仅为 Skill 驱动链审查，且用户明确已验收业务、无需复测时，核对当前 Skill、契约 Adapter、匹配版本声明及项目入口即可；不为取得“可执行”结论再次登录、看广告、购买、创建工单、发送事件/任务或曝光。用户业务验收与本轮静态驱动证据分别记录；保留原未执行或未授权历史，不将静态审查记成新设备或后台执行。
@@ -78,9 +92,10 @@ ThirdPay 的 Android 购买前补单、五项线上行为配置及优先级，�
 |---|---|---|
 | `sdk.tga` / `ITrackPlugin`、`IDeviceIdProvider` | `TGAPluginConfig.AppID/EnableService/EnableIdentifierReport/Mode/TimeZone/IsTestUser/AssignDeviceIdToDistinctId` | [Nova/Doc/TGAPlugin.md/TGAPluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；Ready、地址解析与设备/用户标识已发布，仅报告非空状态 |
 | `sdk.appsflyer` / `IAttributionPlugin` | `AppsFlyerPluginConfig.DevKey/AppId/EnableIdentifierReport`、日志与 OneLink 相关项 | [Nova/Doc/AppsFlyerPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；目标 Ready、归因完成/失败信号；Editor mock 不证明真实归因 |
+| `sdk.facebook` / 登录、App Events、游戏服转化资料 | `FacebookPluginConfig.EnableIdentifierReport` 默认开启。项目有独立隐私开关时用 `FacebookPlugin.SetApplicationTrackingEnabled(bool)` 同步明确选择 | [Nova/Doc/FacebookPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)。在 Android、iOS 游戏登录后核对内置指令 `FacebookReport`、游戏服接收及撤回授权后清除旧广告标识的结果。无需 Facebook 账号登录，广告收入沿用原协议 |
 | `sdk.firebase` / Analytics、`IPushPlugin`、push task | `FirebasePluginConfig.EnableIdentifierReport/EnablePushTasks/PushFlushIntervalSeconds/PushFlushBatchSize/AutoRequestNotificationPermission` | [Nova/Doc/FirebasePlugin.md/FirebasePluginConfig.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；依赖就绪与初始化信号，通知权限、Token 和真实送达分别验证 |
 | `sdk.aihelp` / 客服、语言和用户资料 | `AIHelpPluginConfig.EnableService/AppId/InitialLanguage/EnableLogging` | [Nova/Doc/AIHelpPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；初始化信号和非空 SDK 版本；已授权展示才验证 Show/IsShowing |
-| `sdk.datamaster.abtest` / `DataMasterPlugin` | `DataMasterPluginConfig.AppId/AesKey/DefaultConfig` 与六项网络策略 | [Nova/Doc/DataMasterPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；默认配置读取、`WaitForRefreshAsync(ct)` 的结果与账号；真实实验命中需要设备 |
+| `sdk.datamaster.abtest` / `DataMasterPlugin` | `DataMasterPluginConfig.AppId/AesKey/DefaultConfig` 与当前包的主备、重试和超时设置 | [Nova/Doc/DataMasterPlugin.md（包内定位）](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；默认配置读取、`WaitForRefreshAsync(ct)` 的结果与账号；真实实验命中需要设备 |
 
 TGA 埋点地址使用 `TGAServerUrl`，账号上报使用 `TGAReport`。AIHelp 地址使用 `AIHelpServerUrl`，AppsFlyer 上报使用 `AppsFlyerReport`，Firebase 的账号上报及推送分别使用 `FirebaseReport`、`FirebasePush`。SDK 从正式导出的指令表读取各自路由。全新创建的配置默认开启以上服务、标识上报、广告收益或推送任务，仍须启用对应 SDK 并满足原有业务条件。升级旧资产时，缺少相应旧指令名字段、值为空或全为空白都会保留该功能的关闭状态。
 
@@ -88,7 +103,9 @@ AppsFlyer 当前通过 `ISDKInitializationDependencies` 要求 `ITrackPlugin`，
 
 Firebase 的真实 Analytics/Messaging 限 Android/iOS，WebGL 不编译插件。默认 push 缓存阈值为 100 秒/5 条，`AutoRequestNotificationPermission=true` 可能在初始化后触发系统权限弹窗；接入前读当前项目策略并冻结是否允许触发。权限、Token 生成和消息送达不同，Token 不回显、不为验收自动订阅主题或发送 push task。原生服务文件与后台配置按目标包和平台文档核对。
 
-DataMaster 直接启用 Config 类型，无需 SDK 能力族选型。首次拉取需要业务属性时使用统一 `Login(uid, properties)` 一次交付；默认网络策略为 `FeatureFallbackRounds=1/FeatureRetries=1/ReportFallbackRounds=1/ReportRetries=1/RequestTimeoutSeconds=10/PreferLastSuccessfulHost=true`，完整轮数和额外重试不同。Editor 只验证默认值，不证明远端实验命中。`AesKey` 通过包文档化安全入口配置，不进入计划、脚本或日志。
+DataMaster 直接启用 Config 类型，无需 SDK 能力族选型。首次拉取需要业务属性时使用统一 `Login(uid, properties)` 一次交付；默认网络策略为 `FeatureFallbackRounds=1/FeatureRetries=1/ReportFallbackRounds=1/ReportRetries=1/RequestTimeoutSeconds=10/PreferLastSuccessfulHost=true`，完整轮数和额外重试不同。对接 1.3.1 的适配包新增 `FeatureRequestTimeoutSeconds=3` 控制拉参超时，原超时字段控制事件上报。旧包按其实际配置核对。Editor 只验证默认值，不证明远端实验命中。`AesKey` 通过包文档化安全入口配置，不进入计划、脚本或日志。
+
+排查 DataMaster 超时或重试恢复率时，先按[包文档发现](../../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)核对 `com.solotopia.nova.framework.sdk.datamaster.abtest` 的 `Nova/Doc/DataMasterPlugin.md` 网络结果统计，以及实际安装的 `com.starlus.sdk.datamaster` 是否有请求结果回调。在 Player 核对已就绪的通用埋点插件，再按 `nova_dm_network_summary` 中的 `operation` 分开拉参和事件上报。启用持久化合批时，`report` 按实际批次请求计数，离线入队不计成功，后续重新发送另算请求。汇总缺失时先查版本、插件与上报时机，不能按零失败处理。日志条数、客户端最终结果、后台接收与落库分别核对。
 
 AIHelp 当前不实现 `ISDKLoginSessionEndReceiver`，项目登出除统一 `EndLoginSession()` 外仍需对已就绪实例调用 `ResetUserInfo()`；该业务生命周期修改交给匹配 Operation。
 
@@ -97,6 +114,13 @@ AIHelp 当前不实现 `ISDKLoginSessionEndReceiver`，项目登出除统一 `En
 新增埋点复用 `ITrackPlugin/IAttributionPlugin` 和项目既有事件路径，读取现有 Tracks 登记与字段归属，不把请求点击当广告素材点击，不重复上报统一注册/登录。客服只在项目已有入口使用公开 Plugin；不直接引入原厂 API。
 
 登记和汇总按[Tracks 维护](tracks-maintenance.md)分清权威 Workbook、业务 source、已有生成接口与尚无受控执行器的范围。
+
+## 构建号和广告追踪
+
+选择 `native.device-region.read`，先核对当前 Framework 的 [Native 查询接口与平台依赖](../../../../Docs/Runtime/Modules/Native/NativeComponent.md#读取应用构建号和广告追踪状态)。在 Native 初始化后的主线程调用。
+
+- 读取已安装版本的构建号用 `Nova.Native.GetAppBuildNumber()`，仅使用状态为 `Available` 的值。
+- 查询系统追踪状态用 `await Nova.Native.GetAdvertisingTrackingStatus(ct: ct)`，不会申请 ATT。应用内已获明确许可且需要标识时才传 `includeAdvertisingId: true`。系统未许可或标识无效时返回空串。不要在日志中打印广告标识。Android 需核对 Google Play 服务依赖与混淆保留规则。
 
 ## 地区、时区和指定外部应用
 
@@ -108,7 +132,7 @@ AIHelp 当前不实现 `ISDKLoginSessionEndReceiver`，项目登出除统一 `En
 | “iOS 能否打开合作方的 App？” | 在生效 Native 组件登记 URL scheme 并重新构建，传完整 URL 调用 `Nova.Native.CanOpenUrl(url)`。结果只代表有程序能处理该链接。问“获取已安装的应用列表”时，说明框架提供单个目标查询。 |
 | “立即拿广告国家码，没值就继续。” | 已接入广告时选 `sdk-kit.ad.country-code`。在 SDK 就绪的业务入口用 `Nova.SDK.TryGet<IAdPlugin>(out var ad)` 和 `ad.TryGetCountryCode(out string countryCode)`。本次没有值就将缺值交还业务；不启动轮询、广告请求或后台服务。 |
 | “怎么在手机上实测或查看 Native 地区、VPN 或指定应用？” | 打开 MainDemo → 2.Modules 模块库 → 2.17 Native 原生能力组件。勾选字段，点“读取所选字段”；也可“切换示例目标”或填写包名／完整 URL，再查询并记录状态。示例配置只属于 MainDemo 场景。 |
-| “查玩家当前出口 IP 的国家。” | 选[业务网络接口](../../nova-project-integrate-network-api/SKILL.md)，使用项目已确认的 IP 地区服务。先从项目协议核对 Host、路由和有效期。没有服务时指出缺项，不能拿系统地区填入同一个结果。 |
+| “查玩家当前出口 IP 的国家。” | 选[业务网络接口](../../nova-project-integrate-network-api/SKILL.md)，读取 `Nova.Network.CountryCode`。它优先采用本次运行的有效业务响应头，内置 Network 启动时自动查询 Cloudflare Trace 补空，没有有效值时为空。不要用系统地区补值。 |
 
 Native 接入直接复用项目自有业务源码。需要开启 VPN 查询、新增 Android 包可见性声明或登记 iOS scheme 时，再用[已有对象设置](../../nova-project-edit-settings/SKILL.md)维护生效的项目资产。手机地区或时区无需额外配置。项目可从[字段、状态和可复制示例](../../../../Docs/Runtime/Modules/Native/NativeComponent.md#读取手机地区时区和外部应用)核对时效和缺值；平台声明核对最终 Android Manifest 或 iOS Info.plist，设备取值另行验证。国家分组、品牌名单、重试与返回策略由项目组自行组织。
 

@@ -19,8 +19,22 @@ namespace NovaFramework.Runtime
     /// 资源组件，对业务侧暴露 IAssetManager 的薄代理。
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed partial class AssetComponent : FrameworkComponent
+    public sealed partial class AssetComponent : FrameworkComponent, ISerializationCallbackReceiver
     {
+        /// <summary>保存时只持久化当前列表，不向旧字段回填已移除的地址。</summary>
+        void ISerializationCallbackReceiver.OnBeforeSerialize() { }
+
+        /// <summary>按用途和环境分别接收旧场景、预制体的备用地址，只操作本组件序列化数据。</summary>
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            HttpFallbackUrls.Migrate(ref m_StartupWhitelistUrlFallbackDebug, ref m_StartupWhitelistUrlFallbacksDebug);
+            HttpFallbackUrls.Migrate(ref m_StartupWhitelistUrlFallbackRelease, ref m_StartupWhitelistUrlFallbacksRelease);
+            HttpFallbackUrls.Migrate(ref m_StartupWhitelistMetadataRootUrlFallbackDebug, ref m_StartupWhitelistMetadataRootUrlFallbacksDebug);
+            HttpFallbackUrls.Migrate(ref m_StartupWhitelistMetadataRootUrlFallbackRelease, ref m_StartupWhitelistMetadataRootUrlFallbacksRelease);
+            HttpFallbackUrls.Migrate(ref m_HostServerUrlFallbackDebug, ref m_HostServerUrlFallbacksDebug);
+            HttpFallbackUrls.Migrate(ref m_HostServerUrlFallbackRelease, ref m_HostServerUrlFallbacksRelease);
+        }
+
         /// <summary>
         /// 唤醒：反射创建 IAssetManager。
         /// </summary>
@@ -52,8 +66,14 @@ namespace NovaFramework.Runtime
                 EnableStartupWhitelist = m_EnableStartupWhitelist,
                 StartupWhitelistUrl = ResolveStartupWhitelistUrl(),
                 StartupWhitelistUrlFallback = ResolveStartupWhitelistUrlFallback(),
+                StartupWhitelistUrlFallbacks = DevelopMode == DevelopMode.Debug
+                    ? HttpFallbackUrls.Values(m_StartupWhitelistUrlFallbacksDebug, m_StartupWhitelistUrlFallbackDebug)
+                    : HttpFallbackUrls.Values(m_StartupWhitelistUrlFallbacksRelease, m_StartupWhitelistUrlFallbackRelease),
                 StartupWhitelistMetadataRootUrl = ResolveStartupWhitelistMetadataRootUrl(),
                 StartupWhitelistMetadataRootUrlFallback = ResolveStartupWhitelistMetadataRootUrlFallback(),
+                StartupWhitelistMetadataRootUrlFallbacks = DevelopMode == DevelopMode.Debug
+                    ? HttpFallbackUrls.Values(m_StartupWhitelistMetadataRootUrlFallbacksDebug, m_StartupWhitelistMetadataRootUrlFallbackDebug)
+                    : HttpFallbackUrls.Values(m_StartupWhitelistMetadataRootUrlFallbacksRelease, m_StartupWhitelistMetadataRootUrlFallbackRelease),
                 StartupWhitelistFallbackRoundCount = m_StartupWhitelistFallbackRoundCount,
                 StartupWhitelistRetryRequestCount = m_StartupWhitelistRetryRequestCount,
                 StartupWhitelistPreferLastSuccessfulHost = m_StartupWhitelistPreferLastSuccessfulHost,
@@ -71,6 +91,9 @@ namespace NovaFramework.Runtime
                 IdleTimeout = m_IdleTimeout,
                 HostServerUrl = ResolveHostServerUrl(),
                 HostServerUrlFallback = ResolveHostServerUrlFallback(),
+                HostServerUrlFallbacks = DevelopMode == DevelopMode.Debug
+                    ? HttpFallbackUrls.Values(m_HostServerUrlFallbacksDebug, m_HostServerUrlFallbackDebug)
+                    : HttpFallbackUrls.Values(m_HostServerUrlFallbacksRelease, m_HostServerUrlFallbackRelease),
                 Channel = m_Channel,
                 LaunchHotfixTags = m_LaunchHotfixTags,
                 AutoClearUnusedCacheOnHotfix = m_AutoClearUnusedCacheOnHotfix,
@@ -88,13 +111,13 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
-        /// 根据当前场景快照中的开发模式，解析当前应使用的备用主机服务器地址。
+        /// 根据当前场景快照中的开发模式，为旧版管理器保留首个备用主机服务器地址。
         /// </summary>
         private string ResolveHostServerUrlFallback()
         {
             return DevelopMode == DevelopMode.Debug
-                ? m_HostServerUrlFallbackDebug
-                : m_HostServerUrlFallbackRelease;
+                ? HttpFallbackUrls.First(m_HostServerUrlFallbacksDebug, m_HostServerUrlFallbackDebug)
+                : HttpFallbackUrls.First(m_HostServerUrlFallbacksRelease, m_HostServerUrlFallbackRelease);
         }
 
         /// <summary>
@@ -108,13 +131,13 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
-        /// 根据当前场景快照中的开发模式，解析启动白名单文件备用地址。
+        /// 根据当前场景快照中的开发模式，为旧版管理器保留首个启动白名单备用地址。
         /// </summary>
         private string ResolveStartupWhitelistUrlFallback()
         {
             return DevelopMode == DevelopMode.Debug
-                ? m_StartupWhitelistUrlFallbackDebug
-                : m_StartupWhitelistUrlFallbackRelease;
+                ? HttpFallbackUrls.First(m_StartupWhitelistUrlFallbacksDebug, m_StartupWhitelistUrlFallbackDebug)
+                : HttpFallbackUrls.First(m_StartupWhitelistUrlFallbacksRelease, m_StartupWhitelistUrlFallbackRelease);
         }
 
         /// <summary>
@@ -128,13 +151,13 @@ namespace NovaFramework.Runtime
         }
 
         /// <summary>
-        /// 根据当前场景快照中的开发模式，解析白名单版本元数据根备用地址。
+        /// 根据当前场景快照中的开发模式，为旧版管理器保留首个白名单元数据备用根地址。
         /// </summary>
         private string ResolveStartupWhitelistMetadataRootUrlFallback()
         {
             return DevelopMode == DevelopMode.Debug
-                ? m_StartupWhitelistMetadataRootUrlFallbackDebug
-                : m_StartupWhitelistMetadataRootUrlFallbackRelease;
+                ? HttpFallbackUrls.First(m_StartupWhitelistMetadataRootUrlFallbacksDebug, m_StartupWhitelistMetadataRootUrlFallbackDebug)
+                : HttpFallbackUrls.First(m_StartupWhitelistMetadataRootUrlFallbacksRelease, m_StartupWhitelistMetadataRootUrlFallbackRelease);
         }
 
         /// <summary>

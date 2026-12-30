@@ -1,0 +1,31 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.googlesignin",
+  "moduleId": "google",
+  "contractRevision": 1,
+  "displayName": "Google登录",
+  "kind": "fields",
+  "platforms": [
+    "Android"
+  ],
+  "global": false,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.GoogleSignIn.GoogleSignInPluginConfig"
+  },
+  "fields": [
+    {
+      "key": "ClientID",
+      "label": "网页客户端 ID",
+      "description": "获取身份令牌所用的 Google 网页客户端 ID",
+      "type": "string",
+      "format": "googleClientId",
+      "required": true,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "m_ClientId"
+      }
+    }
+  ]
+}

@@ -7,6 +7,8 @@ MAX 广告聚合插件，提供广告展示服务。
 
 本包只包含 Nova MAX 适配层，第三方 MAX SDK 由官方 UPM 包 `com.applovin.mediation.ads@8.6.6` 提供，不再内置 `Core/MaxSdk`。MAX mediation adapters 也由本包 [package.json](package.json) 统一声明为 AppLovin 官方 UPM 依赖。
 
+**使用 ironSource Bidding 的项目请在升级前核对收益。** 本包已移除 Android 和 iOS 的 ironSource Ads 适配器。请先确认 MAX 后台已为相关广告单元启用 Unity Ads，并完成[迁移与验证](Nova/Doc/MaxAdPlugin.md#广告网络迁移)。
+
 Google 和 Google Ad Manager 两个 iOS adapter 的 UPM 版本均为 `13120000.0.0`。它们分别引入原生 adapter `13.12.0.0`，共同要求 `Google-Mobile-Ads-SDK` `13.12.0`，与独立 AdMob 使用的 Google Unity SDK `11.7.0` 的 CocoaPods 声明 `~> 13.12` 相容。Unity Ads 双平台 UPM 版本为 `4210001.0.0`，LINE iOS 为 `3010102.0.0`。[包清单](package.json)
 
 iOS 构建的 Nova 顺序 `44` 后处理会将 LINE、Unity Ads 原生 adapter 统一交给 CocoaPods，避免两项 SPM adapter 与其他 MAX Pods 同时生产 `AppLovinSDK.framework`，并保留 Firebase 等其他 SDK 的 SPM 配置。处理器不再限制固定 adapter 版本，Pod/SPM 版本从当前已安装包的官方依赖 XML 读取；依赖身份、结构和工程引用仍会检查。具体行为与恢复边界见[构建文档](./Nova/Doc/MaxAdPluginBuildProcessor.md#ios-原生依赖归属)。
@@ -23,7 +25,7 @@ MAX 需要广告基础包 `com.solotopia.nova.framework.sdk.ad` 1.2.6 或更高�
 
 若仍报错，请核对 `Packages/packages-lock.json` 和 Unity 实际注册的广告基础包版本，并检查 `NovaFramework.SDK.AdPlugin.Runtime` 自身最早的编译错误。包版本符合要求但程序集损坏或编译失败时，仍需修复该错误。复验时保留 Console 记录，检查从提交升级到脚本重载完成的每次编译，确认中途也没有报错。
 
-本包需要 Nova Framework `0.7.27` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。最低 Unity 为 `6000.4.2f1`。MAX `8.6.6` 仍声明旧 Google 包名，工程保留 OpenUPM scope 以便首次解析，Unity 会为旧包名生成兼容占位包。[包清单](package.json)
+本包需要 Nova Framework `0.7.38` 或更高版本。安装或升级 Framework 时会自动配置 Unity EDM。最低 Unity 为 `6000.4.2f1`。MAX `8.6.6` 仍声明旧 Google 包名，工程保留 OpenUPM scope 以便首次解析，Unity 会为旧包名生成兼容占位包。[包清单](package.json)
 
 NovaSpark 配置项目共用的 OpenUPM scope，PlugPals 在安装 MAX 时添加 AppLovin 注册表。通过 Unity 原生 Package Manager 或直接改 manifest 安装时，请核对项目顶层 `Packages/manifest.json` 已包含以下两家注册表。
 

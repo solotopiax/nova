@@ -11,6 +11,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditorInternal;
@@ -37,6 +38,8 @@ namespace NovaFramework.Editor
             // UPM 尚未提供注册包时，限制本地状态探测频率。
             private static double s_NextPackageReadAttempt;
             private static AutomaticUpdateSnapshot s_AutomaticSnapshot;
+            // 当前用户不再能看见快照中的目标时，至多重查一次，避免 Git 不稳定时反复请求。
+            private static bool s_RetriedVisibility;
 
             /// <summary>已经查询但尚未展示的两来源列表；来源分开保留，避免改变跳过配置的归属。</summary>
             private sealed class AutomaticUpdateSnapshot
@@ -46,6 +49,8 @@ namespace NovaFramework.Editor
                 public bool Supplemental;
                 public string ExternalUrl;
                 public string InternalUrl;
+                // 只在真正可以展示时异步核验，绝不把用户身份或可见性判定写入跨重载快照。
+                public Task<bool> VisibilityCheck;
             }
 
             /// <summary>恢复会话中的待展示结果；没有已完成结果时才安排一次只读网络查询。</summary>
@@ -112,11 +117,14 @@ namespace NovaFramework.Editor
                         return;
                     }
                 }
-                if (s_AutomaticSnapshot?.Supplemental == true && !CanAttemptSupplementalPresentation()) return;
+                if (s_AutomaticSnapshot?.VisibilityCheck?.IsCompleted == false) return;
+                if (s_AutomaticSnapshot?.Supplemental == true && s_AutomaticSnapshot.VisibilityCheck == null &&
+                    !CanAttemptSupplementalPresentation()) return;
                 string reason = AutomaticWindowGate.ReadWaitReason(s_AutomaticSnapshot == null
                     ? AutomaticWindowGate.Stage.RegistryQuery : AutomaticWindowGate.Stage.UpdateWindow);
                 if (!string.IsNullOrEmpty(reason))
                 {
+                    if (s_AutomaticSnapshot != null) s_AutomaticSnapshot.VisibilityCheck = null;
                     SetAutomaticCheckState("waiting", reason);
                     return;
                 }
@@ -130,6 +138,7 @@ namespace NovaFramework.Editor
                 if ((s_AutomaticSnapshot.External.Count > 0 || s_AutomaticSnapshot.Internal.Count > 0)
                     && !InternalEditorUtility.isApplicationActive)
                 {
+                    s_AutomaticSnapshot.VisibilityCheck = null;
                     SetAutomaticCheckState("waiting", "已保留更新检查结果，等待切回 Unity 后显示。");
                     return;
                 }
@@ -140,13 +149,17 @@ namespace NovaFramework.Editor
                     IReadOnlyDictionary<string, string> installed = PlugPals.ReadInstalledVersions();
                     if (installed == null || installed.Count == 0)
                     {
+                        s_AutomaticSnapshot.VisibilityCheck = null;
                         s_NextPackageReadAttempt = EditorApplication.timeSinceStartup + 1d;
                         SetAutomaticCheckState("waiting", "等待 Unity 提供当前已安装包状态；已查询的更新列表仍保留。");
                         return;
                     }
+                    List<UpdateInfo> external = RefreshAutomaticUpdateInfos(s_AutomaticSnapshot.External, installed);
+                    List<UpdateInfo> internalItems = RefreshAutomaticUpdateInfos(s_AutomaticSnapshot.Internal, installed);
+                    if (!TryGetPresentationVisibility(external, internalItems, out bool allowCandidates)) return;
                     SkipConfig config = LoadConfigForDay(presentationDay);
-                    List<UpdateInfo> external = FilterSkippedUpdates(RefreshAutomaticUpdateInfos(s_AutomaticSnapshot.External, installed), false, config);
-                    List<UpdateInfo> internalItems = FilterSkippedUpdates(RefreshAutomaticUpdateInfos(s_AutomaticSnapshot.Internal, installed), true, config);
+                    external = FilterSkippedUpdates(external, false, config);
+                    internalItems = FilterSkippedUpdates(internalItems, true, config);
                     if (s_AutomaticSnapshot.Supplemental)
                     {
                         PlugPals.RegistriesConfig registries = PlugPals.LoadRegistries();
@@ -158,9 +171,12 @@ namespace NovaFramework.Editor
                     reason = AutomaticWindowGate.ReadWaitReason(AutomaticWindowGate.Stage.UpdateWindow);
                     if (!string.IsNullOrEmpty(reason))
                     {
+                        s_AutomaticSnapshot.VisibilityCheck = null;
                         SetAutomaticCheckState("waiting", reason);
                         return;
                     }
+                    external = VisibleUpdates(external, allowCandidates);
+                    internalItems = VisibleUpdates(internalItems, allowCandidates);
                     if (external.Count > 0 || internalItems.Count > 0)
                     {
                         if (!CheckUpdateWindow.TryOpenAutomatic(external, internalItems))
@@ -181,6 +197,40 @@ namespace NovaFramework.Editor
                 }
             }
 
+            /// <summary>待展示结果含候选版本时才异步复核。核验未完成或需要重查时由原队列继续，不阻塞编辑器。</summary>
+            private static bool TryGetPresentationVisibility(List<UpdateInfo> external, List<UpdateInfo> internalItems,
+                out bool allowCandidates)
+            {
+                allowCandidates = false;
+                if (!ContainsReleaseCandidates(external) && !ContainsReleaseCandidates(internalItems)) return true;
+                if (UnityEngine.Resources.FindObjectsOfTypeAll<CheckUpdateWindow>().Length != 0)
+                {
+                    s_AutomaticSnapshot.VisibilityCheck = null;
+                    s_NextPackageReadAttempt = EditorApplication.timeSinceStartup + 1d;
+                    return false;
+                }
+                Task<bool> check = s_AutomaticSnapshot.VisibilityCheck ??= PlugPals.CanViewReleaseCandidatesAsync();
+                if (!check.IsCompleted) return false;
+                s_AutomaticSnapshot.VisibilityCheck = null;
+                allowCandidates = check.Status == TaskStatus.RanToCompletion && check.Result;
+                if (allowCandidates || s_RetriedVisibility ||
+                    (!external.Exists(item => PlugPals.IsReleaseCandidate(item.LatestVersion)) &&
+                     !internalItems.Exists(item => PlugPals.IsReleaseCandidate(item.LatestVersion)))) return true;
+
+                // 快照每个包只有一个目标。换人后重查才能找回被候选版本替代的正式更新。
+                s_RetriedVisibility = true;
+                bool supplemental = s_AutomaticSnapshot.Supplemental;
+                s_AutomaticSnapshot = null;
+                if (supplemental)
+                {
+                    s_AutomaticCheckQueued = false;
+                    var sources = PlugPals.LoadRegistries();
+                    _ = CheckSupplementalAsync(sources.externalUrl, sources.internalUrl);
+                }
+                else SessionState.EraseString(c_AutomaticSnapshotSessionKey);
+                return false;
+            }
+
             /// <summary>保存已经取得的只读结果，等待安全展示；不提前过滤或写入跳过记录。</summary>
             /// <param name="external">公网仓库查询结果。</param>
             /// <param name="internalItems">内部仓库查询结果。</param>
@@ -194,17 +244,25 @@ namespace NovaFramework.Editor
                 SetAutomaticCheckState("queued", "更新查询已结束，等待安全展示；不会因等待而重复请求仓库。");
             }
 
-            /// <summary>只保存包名和版本，按来源分开，避免把地址、凭据或网络原文写入会话。</summary>
+            /// <summary>按来源保留包名、版本和日志目标摘要，避免把仓库地址或网络原文写入会话。</summary>
             /// <param name="external">公网结果。</param>
             /// <param name="internalItems">内部结果。</param>
             /// <returns>供同一 Editor 会话跨重载恢复的短期 JSON。</returns>
             private static string SerializeAutomaticUpdateSnapshot(IReadOnlyList<UpdateInfo> external, IReadOnlyList<UpdateInfo> internalItems)
             {
+                // 仅扩展本地快照，公开 UpdateInfo 的序列化结果保持原样。
+                JArray Capture(IReadOnlyList<UpdateInfo> rows)
+                {
+                    var result = JArray.FromObject(rows ?? Array.Empty<UpdateInfo>());
+                    for (int i = 0; i < result.Count; i++)
+                        if (rows[i]?.ChangelogKey != null) result[i]["changelogKey"] = rows[i].ChangelogKey;
+                    return result;
+                }
                 return new JObject
                 {
                     ["schemaVersion"] = 1,
-                    ["external"] = JArray.FromObject(external ?? Array.Empty<UpdateInfo>()),
-                    ["internal"] = JArray.FromObject(internalItems ?? Array.Empty<UpdateInfo>()),
+                    ["external"] = Capture(external),
+                    ["internal"] = Capture(internalItems),
                 }.ToString(Newtonsoft.Json.Formatting.None);
             }
 
@@ -216,10 +274,14 @@ namespace NovaFramework.Editor
                 JObject document = JObject.Parse(json);
                 if ((int?)document["schemaVersion"] != 1 || !(document["external"] is JArray external) || !(document["internal"] is JArray internalItems))
                     throw new InvalidOperationException("自动更新提示缓存结构无效。");
+                // 旧快照仍能显示版本，不凭当前配置猜测当时的日志来源。
+                List<UpdateInfo> Restore(JArray rows) => rows.Select(row => new UpdateInfo(
+                    (string)row[nameof(UpdateInfo.PackageName)], (string)row[nameof(UpdateInfo.CurrentVersion)],
+                    (string)row[nameof(UpdateInfo.LatestVersion)], (string)row["changelogKey"] ?? string.Empty)).ToList();
                 var result = new AutomaticUpdateSnapshot
                 {
-                    External = external.ToObject<List<UpdateInfo>>(),
-                    Internal = internalItems.ToObject<List<UpdateInfo>>(),
+                    External = Restore(external),
+                    Internal = Restore(internalItems),
                 };
                 if (result.External.Concat(result.Internal).Any(item => item == null || string.IsNullOrEmpty(item.PackageName)
                     || string.IsNullOrEmpty(item.CurrentVersion) || string.IsNullOrEmpty(item.LatestVersion)))
@@ -237,7 +299,7 @@ namespace NovaFramework.Editor
                 foreach (UpdateInfo item in updates)
                 {
                     if (!installed.TryGetValue(item.PackageName, out string current) || PlugPals.CompareSemVer(item.LatestVersion, current) <= 0) continue;
-                    result.Add(new UpdateInfo(item.PackageName, current, item.LatestVersion));
+                    result.Add(new UpdateInfo(item.PackageName, current, item.LatestVersion, item.ChangelogKey));
                 }
                 return result;
             }
@@ -261,6 +323,7 @@ namespace NovaFramework.Editor
             private static void FinishAutomaticCheckForDay(DateTime day)
             {
                 s_AutomaticCheckQueued = false;
+                s_RetriedVisibility = false;
                 s_LastAutomaticCheckDay = day;
             }
 

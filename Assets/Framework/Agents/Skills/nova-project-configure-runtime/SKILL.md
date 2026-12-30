@@ -1,19 +1,33 @@
 ---
 name: nova-project-configure-runtime
-description: Use when 项目组要在已确认的 Platform、Channel、DevelopMode 三维坐标配置 Nova ConfigMaster，并导出和编译验证对应 ConfigRuntimeSO 时使用。
+description: Use when 项目组要拉取线上配置、从运营物料导入到 ConfigMaster、预览双服差异、同步运营后台的 App 参数、广告位、SDK 参数或支付商品，或按平台、渠道和开发模式编辑配置、正式导出并验证 ConfigRuntimeSO。
 ---
 
-# Nova 配置运行时快照
+# Nova 项目配置与运行时快照
 
 触发后先读取当前 Framework 的 [Docs/START_HERE.md](../../../Docs/START_HERE.md)，作为所有 `nova-project-*` Skill 的共同底线。
 
 ## 渐进式披露
 
-再读取 [references/contract.json](references/contract.json)。仅在需要确认设计态边界时读 [Docs/Editor/Config/ConfigMasterSO.md](../../../Docs/Editor/Config/ConfigMasterSO.md)；批量固定字段编辑或保存当前渠道/开发模式时读 [Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md](../../../Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md)；窗口编辑或保存时读 [Docs/Editor/Windows/ConfigWindow.md](../../../Docs/Editor/Windows/ConfigWindow.md)；执行导出时读 [Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.Exporter.md](../../../Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.Exporter.md) 和 [Docs/Runtime/Modules/Config/ConfigRuntimeSO.md](../../../Docs/Runtime/Modules/Config/ConfigRuntimeSO.md)；面板编辑或非规范 Master 整理时按需读 [面板编辑参考](references/panel-editing.md)；复用既有 Batch 时才读 [Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md)。若冻结字段触及已安装 SDK/Kit，先确认实际解析的 package id、版本、source 与根路径，并先读取其首个存在的 [Nova/Doc/INDEX.md（包内定位）](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[Nova/Docs/INDEX.md（包内定位）](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) 或 [Nova/DOCS/INDEX.md（包内定位）](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；随后只按该 INDEX 读取目标 Config、路由、资源和平台前置。不要递归读取其他 SDK、Kit、YooAsset 或 CDN 文档。
+先读 [references/contract.json](references/contract.json) 并区分目标。拉取运营后台已发布的项目配置、同步物料或核对差异，直接进入[线上物料](#线上物料)。其余坐标编辑和导出按下文执行。仅发现外部参数缺失时，建议先预览已发布物料，用户授权前不发请求。
+
+仅在需要确认设计态边界时读 [Docs/Editor/Config/ConfigMasterSO.md](../../../Docs/Editor/Config/ConfigMasterSO.md)；批量固定字段编辑或保存当前渠道/开发模式时读 [Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md](../../../Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.DesignTimeEditing.md)；窗口编辑或保存时读 [Docs/Editor/Windows/ConfigWindow.md](../../../Docs/Editor/Windows/ConfigWindow.md)；执行导出时读 [Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.Exporter.md](../../../Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.Exporter.md) 和 [Docs/Runtime/Modules/Config/ConfigRuntimeSO.md](../../../Docs/Runtime/Modules/Config/ConfigRuntimeSO.md)；面板编辑或非规范 Master 整理时按需读 [面板编辑参考](references/panel-editing.md)；复用既有 Batch 时才读 [Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md](../../../Docs/Editor/EditorUtil/EditorUtil.Pipify/PipifySteps.md)。若冻结字段触及已安装 SDK/Kit，先确认实际解析的 package id、版本、source 与根路径，并先读取其首个存在的 [Nova/Doc/INDEX.md（包内定位）](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)、[Nova/Docs/INDEX.md（包内定位）](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现) 或 [Nova/DOCS/INDEX.md（包内定位）](../../../Docs/Runtime/Modules/SDK/INDEX.md#sdk--kit-包文档发现)；随后只按该 INDEX 读取目标 Config、路由、资源和平台前置。不要递归读取其他 SDK、Kit、YooAsset 或 CDN 文档。
 
 改写 App 字段时先读 [AppConfigs：取值来源与格式](../../../Docs/Runtime/Modules/Config/AppConfigs.md#取值来源与格式)；涉及其它面板参数时按 live `inspect-panel` 的字段类型/Tooltip 读取对应模块 Docs 和真实消费者。仅知道字段名、JSON 类型或非空要求不足以选值。
 
 只有用户要求完整三平台或配置后的 Player 验收时，按需读取 [三平台验收参考](../nova-project-build-player/references/platform-validation.md) 的坐标、场景快照与串行恢复部分。
+
+## 线上物料
+
+此分支只处理编辑器内已发布的双服物料。输入为工程根和一个现有 ConfigMaster，导入再加预览编号。按交付与本地规则确定实际范围，不要求提供三维坐标、手工字段清单或 Runtime 路径。下文的坐标与导出成功条件只适用于另行要求的配置任务。
+
+1. **先查本地绑定。** 从当前项目、工作区和资产确定唯一的 ConfigMaster 路径与 GUID。多个候选无法区分时先让用户选择，不能默认选 Sample。通过 `nova_project_action` 的 `describe` 核查参数，然后只传 `masterGuid` 给 `nova.project.config.preview-materials` 的 Plan。由 Unity 检查当前 Master 和服务的本地绑定，Plan 不联网。不要自行打开令牌文件或根据文件是否存在判断项目已绑定。
+   - `bindingStatus=missing` 时停止同步，直接给用户这个可点击链接 [Nova Admin 项目配置](https://t-nova-admin.ahameet.com/#/project/settings)。请用户选择对应项目，在 **项目管理 → 项目配置** 复制 **客户端令牌**，粘贴到 Unity 的 **Nova → Open Config → 从运营物料导入 → 项目读取令牌**，点击 **获取最新物料**。验证成功后重新 Plan。
+   - `paused` 或 `rejected` 时说明上次验证未通过，提供同一链接和更换步骤。文件损坏或权限异常单独报告，不能自动清空、覆盖或重试。缺少当前操作的旧版本引导用户到[导入窗口](../../../Docs/Editor/Windows/ConfigWindow.md#从运营物料导入)。
+   - 仅在用户请求同步或预览时检查绑定。不要在聊天里索取、接收或复述令牌、附件或完整 JSON，不自动打开后台、不自行发 HTTP。
+2. **预览** 用 `project.config.materials.preview`（`materials-preview`），沿用上一步的计划。`bindingStatus=bound` 表示已有本地绑定，仍需服务校验。确认已有本项目读取授权后才执行，若绑定发生变化则重新 Plan。报告目标、发布时间、测试服与正式服的包含、跳过、待定和阻断模块、字段范围、开关方向、增删数量及附件路径。只有可写差异为零时说明无需写入，待定项另列。只看差异、只拉取或询问能力时不执行导入。
+3. **导入** 用 `project.config.materials.import`（`materials-import`），只传同一 `masterGuid` 和上一步返回的 `previewId` 给 `nova.project.config.import-materials`。先展示本次差异与 Plan 的完整 `write_set`，包括涉及的配置、附件、目录和元数据。明确确认后才 Execute 一次。若用户仅要单服或单个 SDK 且实际范围更大，停在预览，告知范围差异。不能裁剪物料或擅自扩大保存范围。
+4. 两个操作均按[受控操作](#受控-action-adapter)单独 Plan 和确认执行。预览编号与计划编号用途不同。同一 Master 再次获取、经过 5 分钟、进入运行模式、编辑器重载或关闭后，须重新预览。草稿、绑定、包标识、规则或文件变化时不沿用旧确认。导入不二次下载，成功以同一份物料读回无剩余差异和实际写入证据为准。中断只按恢复回执 Verify，证据不足报告 `partial`，禁止重放。保存后不自动导出 ConfigRuntime、切平台、写场景或打包。
 
 ## 冻结输入与决策门
 
@@ -90,6 +104,8 @@ Plan/Execute复核完整资产和精确物理写集，只保存Master；Verify�
 
 | 目的 | Action ID | 关键请求 |
 |---|---|---|
+| 读取已发布双服物料并预览 | `nova.project.config.preview-materials` | `masterGuid`，读取需授权 |
+| 确认导入同一预览 | `nova.project.config.import-materials` | `masterGuid/previewId` |
 | 校验并读取单一坐标 | `nova.project.config.validate-coordinate` | `masterGuid/platform/channel/developMode` |
 | 保存当前渠道与开发模式 | `nova.project.config.patch-coordinate` | `masterGuid/operation=coordinate-switch/coordinate`；当前平台，省略 patches |
 | 批量编辑固定字段并保存 | `nova.project.config.patch-coordinate` | `masterGuid/patches[]`；字段使用 `{value}` 包装 |
@@ -103,19 +119,21 @@ Plan/Execute复核完整资产和精确物理写集，只保存Master；Verify�
 | 定位 Bundle Collector | `nova.project.config.inspect-bundle-collector` | `masterGuid` |
 | 导出 Runtime 快照 | `nova.project.config.export-runtime` | `masterGuid/platform/channel/developMode/savePath` |
 
-统一调用 `plan`。只读 Inspect Action 的 ready 计划可直接调用 `execute`，写入型 Ensure/Export 必须先展示精确 write set 并取得用户确认。Execute 必须同时传 `action_id` 与 `plan_id`；需要确认时再传 `confirmation_token=plan_id`。断线、编译或 domain reload 后只使用 `recovery_token` 调 `verify`，不得重放 Execute。
+统一调用 `plan`。仅当不要求确认时，Inspect 的 ready 计划可直接调用 `execute`，物料预览使用项目凭据，需确认读取范围。写入型 Ensure/Export 必须先展示精确写集并取得用户确认。Execute 必须同时传 `action_id` 与 `plan_id`；需要确认时再传 `confirmation_token=plan_id`。断线、编译或 domain reload 后只使用 `recovery_token` 调 `verify`，不得重放 Execute。
 
 `validate-coordinate` 额外返回 `coordinateState`：Master 当前坐标、已有 App 槽坐标、Namespace/App 掩码勾选轴、按请求解析的 Namespace 和该物理格 App 字段。App AES Key/IV 仅报告 `hasValue`，不返回值；空掩码轴表示共享，`unavailable` 表示掩码缺失。`availableCoordinates` 只证明 App 槽存在，不证明 SDK/Kit/Privacy、导出或运行就绪。读取直接使用既有槽，不补结构；每次 Execute/Verify 读取当前值，不能把 Plan 当固定运行快照。
 
-这些 Action 不负责任意字段或活动场景快照。固定字段以外的已有面板配置优先走 `inspect-panel` / `patch-panels`；未开放字段、实例类型变化和其它结构仍通过 ConfigWindow/对应专门入口完成，不得退化为任意 C# 字符串执行。`patch-coordinate` 只证明 Master 保存，`export-runtime` 只证明静态配置和目标 Artifact，Skill 的最终 `success` 仍需等待 Unity 编译通过。
+这些 Action 不负责任意字段或活动场景快照。固定字段以外的已有面板配置优先走 `inspect-panel` / `patch-panels`；未开放字段、实例类型变化和其它结构仍通过 ConfigWindow/对应专门入口完成，不得退化为任意 C# 字符串执行。`patch-coordinate` 只证明 Master 保存，`export-runtime` 只证明静态配置和目标 Artifact，完整导出任务的最终 `success` 仍需等待 Unity 编译通过。
 
 `ensure-plugin-instances` 还会预演完整维度矩阵：已有矩阵不一致、补实例或启用后仍缺格时会在写入前拒绝。`scope=matrix` 会扩大到全部有效坐标，必须与本次已授权范围一致；不能为消除报错自动升级单格范围。`inspect-bundle-collector` 只接收 `masterGuid`，读取该 Master 的当前坐标，不接收任意目标坐标；其结果只能证明路径与资产定位，不证明 Collector 成员或地址正确。
 
 ## 执行与验证边界
 
+以下验收适用于运行配置导出。只预览或导入运营物料时按[线上物料](#线上物料)单独验收。
+
 按“保存 Master → 导出单一 Runtime 快照 → Unity 编译”执行。Exporter 会覆盖已存在的目标 `ConfigRuntimeSO`，并可能按已配置的维度解析更新对应 [YooAssetSettings.asset（定位）](../../../Docs/Editor/EditorUtil/EditorUtil.Config/EditorUtil.Config.YooAssetInjector.md)；因此目标资产和该坐标的解析结果必须在确认的写入集内。项目 Master 尚无有效导出目标时，`export-runtime` 计划还会列出 Master，成功导出后保存其 `ExportTarget`，并读回确认。已有有效目标沿用。导出时只验证本次坐标的 `EnabledSDKConfigs` / `EnabledKitConfigs` 快照，不把其他坐标、Bundle、Player、CDN 或厂商运行时结果推断为成功。
 
-`export-runtime` Action 与 Pipify `export.config` 均不回写 Master 当前 Channel/DevelopMode，也不调用场景快照写入器。需要保存当前选择时使用上方 `coordinate-switch`；需要构建时核对 Master 当前坐标、Runtime 与已保存入口场景的 Asset/App 渠道。ConfigWindow 导出会写当前活动场景，仍须保存并检查全部启用场景；场景准备在已授权范围内经既有窗口/受控 Unity 编辑完成。每平台显式切换、坐标保存、导出与构建按单写者串行进行，批次外独立保留 Master、Runtime、Scene 与 PlayerSettings 基线；Batch Plan 不提供这些状态的完整冻结。
+`export-runtime` Action 与 Pipify `export.config` 均不回写 Master 当前 Channel/DevelopMode，也不调用场景快照写入器。需要保存当前选择时使用上方 `coordinate-switch`；需要构建时核对 Master 当前坐标、Runtime 与全部已保存的启用场景中 Asset/App 的渠道和开发模式。ConfigWindow 导出会写当前活动场景，仍须保存并检查全部启用场景；场景准备在已授权范围内经既有窗口/受控 Unity 编辑完成。每平台显式切换、坐标保存、导出与构建按单写者串行进行，批次外独立保留 Master、Runtime、Scene 与 PlayerSettings 基线；Batch Plan 不提供这些状态的完整冻结。
 
 最低成功证据是指定 `ConfigRuntimeSO` 导出成功且 Unity 编译通过。只有资产保存、只有静态 diff、或只运行 Pipify 而没有确认编译时返回 `partial`。不把远端 Config 内容、Bundle、Player、CDN 或真机行为推断为本 Skill 的成功。
 

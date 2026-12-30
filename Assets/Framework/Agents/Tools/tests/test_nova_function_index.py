@@ -605,6 +605,48 @@ public unsafe class Outer<T> {
         self.assertEqual(result['parseIssues'], [])
         self.assertEqual({n['type'] for n in result['fields']}, {'int', 'string'})
 
+    def test_conditional_ids_ignore_line_endings_but_spans_verify_original_bytes(self):
+        # 分开声明的同签名实现用正文区分；同一源码区间内的条件返回类型用语法变体区分。
+        text = '''class Example {
+#if A
+ public int Open() {
+     return 1;
+ }
+#else
+ public string Open() {
+     return "ok";
+ }
+#endif
+ public
+#if A
+ int
+#else
+ string
+#endif
+ Shared(string value = @"first
+second") => default;
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='nova-index-eol-') as temp:
+            root = Path(temp)
+            folder = root / 'Assets/Framework/Scripts'
+            folder.mkdir(parents=True)
+            for name, eol in [('lf', '\n'), ('crlf', '\r\n')]:
+                (folder / (name + '.cs')).write_bytes(text.replace('\n', eol).encode())
+            result = index.build_index(root)
+            self.assertEqual(result['parseIssues'], [])
+            ids = {'lf': {}, 'crlf': {}}
+            for node in result['functions']:
+                path = root / node['source']
+                raw = path.read_bytes()
+                body = raw[node['startChar']:node['endChar']]  # 此样例仅含 ASCII。
+                self.assertEqual(node['sourceHash'], hashlib.sha256(body).hexdigest())
+                self.assertEqual(node['sourceFileHash'], hashlib.sha256(raw).hexdigest())
+                key = node['name'], node['returns']
+                ids[path.stem][key] = node['id'].split('#', 1)[1]
+            self.assertEqual(len(set(ids['lf'].values())), 4)
+            self.assertEqual(ids['lf'], ids['crlf'])
+
     def test_real_build_index_exposes_inputs_and_full_file_hashes(self):
         with tempfile.TemporaryDirectory(prefix='nova-build-index-test-') as temp:
             root = Path(temp)

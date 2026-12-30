@@ -107,8 +107,26 @@ def _transport_registry(root, snapshot):
     return snapshot
 
 
+def _registered_packages(packages):
+    """按 Unity 的包名顺序冻结注册信息，路径按宿主平台比较，仅合并完全相同的注册身份。"""
+    unique = {}
+    for package in packages:
+        required = {'name', 'version', 'assetPath', 'resolvedPath', 'source'}
+        table._keys(package, required, required, 'registered package')
+        if any(not isinstance(package[k], str) for k in required):
+            raise Error('已解析包元数据无效。')
+        asset = package['assetPath'].replace('\\', '/').rstrip('/')
+        resolved = package['resolvedPath'].replace('\\', '/')
+        path = Path(resolved) if resolved else None
+        if path and (not path.is_absolute() or '..' in path.parts):
+            raise Error('已解析包必须使用无导航的绝对路径。')
+        key = (package['name'], package['version'], asset, path, package['source'])
+        unique.setdefault(key, dict(package, assetPath=asset, resolvedPath=path.as_posix() if path else ''))
+    return sorted(unique.values(), key=lambda p: p['name'])
+
+
 def _registry(root, snapshot):
-    """核对 Unity 只读快照、固定来源集合、全部源/meta/包元数据及跨源唯一页名。"""
+    """在快照副本中统一注册包身份，核对完整有序来源、元数据及跨源唯一页名。"""
     fields = {'projectRootHash', 'registeredPackages', 'sources', 'metadata'}
     table._keys(snapshot, fields, fields, 'registry')
     if snapshot['projectRootHash'] != table._hash(str(root).encode()):
@@ -116,23 +134,29 @@ def _registry(root, snapshot):
     for field in ('registeredPackages', 'sources', 'metadata'):
         if not isinstance(snapshot[field], list):
             raise Error('登记快照集合无效。')
+    snapshot['registeredPackages'] = _registered_packages(snapshot['registeredPackages'])
     roots = []
+    aliases = set()
     for package in snapshot['registeredPackages']:
-        required = {'name', 'version', 'assetPath', 'resolvedPath', 'source'}
-        table._keys(package, required, required, 'registered package')
-        if any(not isinstance(package[k], str) for k in required):
-            raise Error('已解析包元数据无效。')
-        path = Path(package['resolvedPath']).absolute()
+        path = Path(package['resolvedPath'])
         if package['resolvedPath'] and package['assetPath'].startswith('Packages/') and path.is_dir():
             roots.append(path)
+            aliases.add(root / package['assetPath'])
+    aliases.difference_update(roots)
     physical = []
     for directory in ('UPMPackages', 'Packages'):
         parent = root / directory
         if parent.is_symlink():
             raise Error('包根目录含符号链接。')
-        entries = sorted((p for p in parent.iterdir() if p.is_dir()), key=lambda p: str(p)) if parent.is_dir() else []
-        for path in entries:
-            _file(path / 'package.json')
+        entries = []
+        for path in sorted(parent.iterdir(), key=lambda p: p.name) if parent.is_dir() else ():
+            if not path.is_dir():
+                continue
+            manifest = _file(path / 'package.json')
+            # Unity 将已注册的虚拟路径重定向到解析根。空目录不占物理顺序，独立清单仍须核验。
+            if directory == 'Packages' and path in aliases and not manifest['exists']:
+                continue
+            entries.append(path)
         physical.append(entries)
     package_roots = list(dict.fromkeys([*physical[1], *roots]))
     candidates = [root / 'Assets/Framework/Tracks/Tracks.xlsx']

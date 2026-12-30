@@ -1,0 +1,27 @@
+{
+  "name": "com.solotopia.nova.framework.sdk.ad.privacy",
+  "version": "0.1.0",
+  "license": "MIT",
+  "displayName": "Nova Framework - SDK - Ad Privacy",
+  "description": "广告隐私授权。支持自定义业务预弹框、Google UMP、iOS ATT、隐私选项和广告启动等待。",
+  "unity": "6000.4",
+  "unityRelease": "2f1",
+  "keywords": [
+    "ads",
+    "privacy",
+    "ump",
+    "att"
+  ],
+  "author": {
+    "name": "Solotopia"
+  },
+  "dependencies": {
+    "com.solotopia.nova.framework": "0.7.38",
+    "com.solotopia.unitask": "10.0.6",
+    "com.unity.ugui": "2.0.0"
+  },
+  "nova": {
+    "requiredFrameworkApiVersion": "0.7.38",
+    "releaseTime": "2026-12-30T11:23:40Z"
+  }
+}

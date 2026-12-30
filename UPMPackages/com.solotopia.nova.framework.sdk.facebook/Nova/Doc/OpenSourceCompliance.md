@@ -17,7 +17,7 @@ The whole package must not be described as pure MIT because it includes upstream
 
 ## Third-Party Dependency List
 
-Declared in [Core/FacebookSDK/Plugins/Editor/Dependencies.xml](../../Core/FacebookSDK/Plugins/Editor/Dependencies.xml).
+The [upstream manifest](../../Core/FacebookSDK/Plugins/Editor/Dependencies.xml) declares the Facebook dependencies. The [Nova adapter manifest](../Scripts/Editor/FacebookReportDependencies.xml) adds Google Play services for reading Android advertising ID availability and tracking limits.
 
 Android dependencies resolved by Unity EDM:
 
@@ -27,6 +27,7 @@ Android dependencies resolved by Unity EDM:
 - `com.facebook.android:facebook-login:[18.0.0,19)`
 - `com.facebook.android:facebook-share:[18.0.0,19)`
 - `com.facebook.android:facebook-gamingservices:[18.0.0,19)`
+- `com.google.android.gms:play-services-ads-identifier:18.1.0`
 
 iOS pods resolved by Unity EDM:
 

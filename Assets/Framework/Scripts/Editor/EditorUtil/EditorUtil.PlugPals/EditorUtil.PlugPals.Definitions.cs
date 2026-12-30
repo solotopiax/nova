@@ -18,7 +18,7 @@ namespace NovaFramework.Editor
         public static partial class PlugPals
         {
             /// <summary>
-            /// 包分类枚举，用于分类标签过滤（基于包名前缀匹配）。
+            /// 包分类枚举。协作包使用完整包名，新增项追加在末尾以保留旧窗口选择。
             /// </summary>
             public enum PackageCategory
             {
@@ -46,6 +46,9 @@ namespace NovaFramework.Editor
                 /// 其他（前面都未匹配）。
                 /// </summary>
                 Other,
+
+                /// <summary>已接入 Nova 协作体系的独立内容包。</summary>
+                Collaboration,
             }
 
             /// <summary>
@@ -143,6 +146,14 @@ namespace NovaFramework.Editor
                 /// </summary>
                 [JsonIgnore]
                 public Dictionary<string, string> VersionReleaseTimes;
+
+                /// <summary>仅替换本轮可见时间表，不改动身份变化后还要重新筛选的原始目录行。</summary>
+                internal VerdaccioPackageInfo WithReleaseTimes(Dictionary<string, string> times)
+                {
+                    var copy = (VerdaccioPackageInfo)MemberwiseClone();
+                    copy.VersionReleaseTimes = times;
+                    return copy;
+                }
             }
 
             /// <summary>
@@ -262,6 +273,10 @@ namespace NovaFramework.Editor
                 /// </summary>
                 public string releaseTime;
 
+                /// <summary>仓库公布的本次 Framework 钩子差异。仅供版本预览，不能证明个人授权。</summary>
+                [JsonProperty("hookImpact", NullValueHandling = NullValueHandling.Ignore)]
+                internal Newtonsoft.Json.Linq.JToken HookImpact;
+
                 /// <summary>
                 /// 必须的三方库引导信息（依赖包名 -> 引导信息）。
                 /// </summary>
@@ -364,6 +379,10 @@ namespace NovaFramework.Editor
             /// </summary>
             public class ManifestData
             {
+                /// <summary>没有匹配作用域时用于核对已解析来源。保存时保留项目原值。</summary>
+                [JsonProperty("registry", NullValueHandling = NullValueHandling.Ignore, Required = Required.DisallowNull)]
+                internal string registry;
+
                 /// <summary>
                 /// 作用域仓库列表（为 null 时序列化自动忽略）。
                 /// </summary>

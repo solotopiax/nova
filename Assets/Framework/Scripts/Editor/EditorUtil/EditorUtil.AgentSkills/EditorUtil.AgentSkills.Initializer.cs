@@ -46,8 +46,12 @@ namespace NovaFramework.Editor
                 /// <param name="eventArgs">Unity Package Manager 的本次注册变更。</param>
                 private static void OnRegisteredPackages(PackageRegistrationEventArgs eventArgs)
                 {
-                    if (eventArgs != null
-                        && (ContainsFramework(eventArgs.added) || ContainsFramework(eventArgs.changedTo)))
+                    if (eventArgs == null) return;
+                    PlugPals.ObserveStudioRegistration(eventArgs.removed);
+                    PlugPals.ObserveStudioRegistration(eventArgs.changedFrom);
+                    PlugPals.ObserveStudioRegistration(eventArgs.added);
+                    PlugPals.ObserveStudioRegistration(eventArgs.changedTo);
+                    if (ContainsFramework(eventArgs.added) || ContainsFramework(eventArgs.changedTo))
                     {
                         QueueAutomaticReconcile();
                         // 同版本重新安装也需检查，不能只依赖版本号变化。
@@ -120,6 +124,8 @@ namespace NovaFramework.Editor
                     EditorApplication.update -= TryRunAutomaticReconcile;
                     try
                     {
+                        // 协作项目只通过确认过的 PlugPals 计划写入。仍由 finally 检查基础工具。
+                        if (HasSelection(ResolveProjectRoot())) return;
                         ReconcileResult result = AgentSkills.Reconcile();
                         if (result.Conflicts.Count > 0)
                         {

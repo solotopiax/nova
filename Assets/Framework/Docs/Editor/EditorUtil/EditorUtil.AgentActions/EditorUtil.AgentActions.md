@@ -28,8 +28,11 @@ TMP、Facebook、Generate SceneVisibility、输入设置、NativePreview 等相�
 
 | Action ID | Operation | RequiredEvidence | MCP |
 |---|---|---|---|
+| [`nova.project.studio.read-guide`](../EditorUtil.PlugPals/EditorUtil.PlugPals.md#独立制作包的工作流查阅) | Inspect | Static | 开放 |
 | `nova.project.upm.manage-latest` | Package | PackageResolution | 开放 |
 | `nova.project.upm.uninstall-direct` | Package | PackageResolution | 开放 |
+| `nova.project.config.preview-materials` | Inspect | Static + External | 开放 |
+| `nova.project.config.import-materials` | Ensure | Static + Artifact | 开放 |
 | `nova.project.config.validate-coordinate` | Inspect | Static | 开放 |
 | `nova.project.config.patch-coordinate` | Ensure | Static | 开放 |
 | `nova.project.config.inspect-panel` | Inspect | Static | 开放 |
@@ -45,7 +48,7 @@ TMP、Facebook、Generate SceneVisibility、输入设置、NativePreview 等相�
 | `nova.project.config.inspect-bundle-collector` | Inspect | Static | 开放 |
 | `nova.project.config.export-runtime` | Generate | Static + Artifact | 开放 |
 | `nova.project.hotfix.refresh-game-dlls` | Generate | Compile + Artifact | 开放 |
-| `nova.project.build.inspect-readiness` | Inspect | Static | 开放 |
+| `nova.project.build.inspect-readiness` | Inspect | Static | 开放，可选 `localizationLanguage` 另查[本地化首启](../EditorUtil.Build/EditorUtil.Build.md#本地化首启检查) |
 | `nova.project.table.export` | Generate | Static + Artifact | 开放 |
 | `nova.project.ui.export` | Generate | Compile + Artifact | 开放 |
 | `nova.project.ui.inspect-bindings` | Inspect | Static | 开放；只读既有普通 Prefab |
@@ -330,6 +333,8 @@ nova_project_action
 ```text
 nova.project.upm.manage-latest
 nova.project.upm.uninstall-direct
+nova.project.config.preview-materials
+nova.project.config.import-materials
 nova.project.config.validate-coordinate
 nova.project.config.patch-coordinate
 nova.project.config.inspect-panel
@@ -373,9 +378,13 @@ nova.project.iap.upload-product-catalog
 
 Gateway 要求 Registry 的全部 Action 与显式 `ExposurePolicy` 集合完全一致；任一遗漏、陈旧 ID、非法 Schema 或 Registry issue 都会使 Action 面整体 fail-closed。`Destructive / ExternalWrite / Credential / Delivery` 不再作为隐藏已注册 Action 的条件，但仍必须准确声明，并继续受一次性确认、资源锁、Receipt、脱敏和 Verify 约束。
 
-`nova.project.pipify.run-batch` 要求活动 `PipifySettings` 的 GUID 与精确 Batch 名称。省略 `source` 沿用已保存批次，显式 `source="daily"` 只查[Codex 日常批次](../EditorUtil.Pipify/EditorUtil.Pipify.ConfigurationEditing.md#codex-日常批次)。Plan 冻结设置文件 SHA-256、活动 BuildTarget 和有序 Step/参数。日常批次另核对已保存场景身份和 Master 文件摘要。Execute 登记异步任务并在真实运行期重新持有资源锁，Job 状态原子写入 `Library/Nova/Pipify/Jobs/`。domain reload 前未结束的 Job 只会变为 `Interrupted`，不会恢复或重放。其 `success` 仅证明 Runner 顺序完成且无异常，不替代具体 Player、Bundle、CDN、浏览器或设备证据。
+`nova.project.pipify.run-batch` 要求活动 `PipifySettings` 的 GUID 与精确 Batch 名称。省略 `source` 沿用已保存批次，显式 `source="daily"` 只查[Codex 日常批次](../EditorUtil.Pipify/EditorUtil.Pipify.ConfigurationEditing.md#codex-日常批次)。Plan 冻结设置文件 SHA-256、活动 BuildTarget 和有序 Step/参数。日常批次另核对已保存场景身份和 Master 文件摘要。Execute 登记异步任务并在真实运行期重新持有资源锁，Job 状态写入 `Library/Nova/Pipify/Jobs/`。domain reload 前未结束的 Job 只会变为 `Interrupted`，不会恢复或重放。其 `success` 仅证明 Runner 顺序完成且无异常，不替代具体 Player、Bundle、CDN、浏览器或设备证据。
 
-这里公开 Step 快照按 `PipifyPassword` 标记脱敏，不能保证未标记的任意自定义参数无秘密；实际 Batch 仍是设置中的引用，不是整个工程、Master、场景及全部未保存内存的深冻结。Core 取消令牌用于登记前检查，不自动取消已登记的后台 Batch；Runner 的步骤、Persist/Dispose 次序和重载失败仍按 [Pipify](../EditorUtil.Pipify/EditorUtil.Pipify.md) 的实际链处理。
+空批次不能进入运行计划。作业从排队开始保存脱敏批次摘要。Verify 按作业编号核对名称与摘要，要求 `Succeeded`、开始和结束时间齐全、无错误，且回执至少有一个步骤，序号从零连续、步骤 ID 非空。缺少证据、失败或中断时返回 `partial`，不展示内部异常原文。可通过 [Pipify 状态查询](../EditorUtil.Pipify/EditorUtil.Pipify.md)核对旧作业和原始产物，不补录成功或自动重跑。
+
+[批次执行器](../../../../Scripts/Editor/EditorUtil/EditorUtil.AgentActions/Handlers/Build/PipifyRunBatchAction.cs)在登记前和取得运行租约后复核计划，包含仅在内存中比对的完整批次指纹。即使某字段在公开快照中已打码，值变了也要重新计划。公开快照依赖 `PipifyPassword` 标记，自定义参数仍需正确标注。作业回执不保存这份内部指纹。[Runner](../EditorUtil.Pipify/EditorUtil.Pipify.Runner.md#运行态覆盖与取消边界)在步骤之间复核批次，其他工程输入仍可能变化。
+
+登记前检查请求取消状态。已登记的作业独立运行，取消请求或断线后先按原回执 Verify。排队时改动批次可导致作业在第一步之前失败，中途变更时前面已完成的写入仍保留。运行状态保存失败时不启动 Runner。成功记录未保存时按中断处理，详见 [Pipify 异步任务](../EditorUtil.Pipify/EditorUtil.Pipify.md#editor-外部异步任务)。
 
 Tool 只返回安全 DTO；项目根路径替换为 `<project-root>`，敏感字段打码，URL 去除认证、query 和 fragment。包依赖为 `Framework -> Nova MCP -> Unity MCP`；程序集依赖保持单向：`NovaFramework.Mcp.Editor` 只定义中立 SPI 和 Gateway，独立 `NovaFramework.Mcp.UnityMcp.Editor` 适配默认 Provider，Framework 在 domain load 注册唯一 Action Provider。消费端 Skill 不会逐个成为 MCP Tool；默认 Adapter 只注册 `nova_project_action`，再由 live `describe` 返回当前开放 Action。
 
@@ -416,6 +425,13 @@ WebGL Generate 在同一内部 Player partial adapter 中复用准确 callbacks�
 新增 Action 前必须证明输入、写入集、稳定领域 API 和自动证据均已成立。Table、Localization、Network、Sound、Vibration 与 UI 已提供设置解析和精确输出规划；UI 以及带新来源契约的 Sound、Vibration、Network、Localization 代码导出验证还绑定本次编译与代码重载证据。环境检查需要先抽取无 `SessionState` 写入的 pure probe；CDN Delivery 需要可信审批、凭据隔离与外部审计。
 
 不得通过新增 Handler 绕过这些前置条件，也不得建立静态 Action Catalog 与 Registry 竞争真相。
+
+### 双服物料预览与导入
+
+[线上物料](../EditorUtil.Config/EditorUtil.Config.MaterialService.md#通过-ai-预览与导入)的预览和导入分别使用自己的 `plan_id` 确认。
+
+- 预览使用 `preview-materials`（Inspect）。Plan 只在本地检查当前 ConfigMaster 与物料服务的令牌绑定。未绑定或已暂停时返回操作指引，不生成可执行计划。用户确认后，Execute 复核绑定再联网获取物料，返回脱敏差异和预览编号。用 `static` 和 `external` 核对本次发布。
+- 导入使用 `import-materials`（Ensure）。用同一目标和预览编号列出实际写入范围。确认保存后用 `static` 和 `artifact` 核对读回结果。预览编号仅用于选择内存中的物料，不能代替用户确认或恢复回执。
 
 ### 配置只读发现
 

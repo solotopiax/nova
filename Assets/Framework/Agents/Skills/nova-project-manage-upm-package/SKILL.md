@@ -37,7 +37,7 @@ description: Use when Nova 项目组要安装某个已配置 registry 包的最�
 2. 展示精确动作、包名、当前/目标版本、registry、缺失依赖、卸载消费者和清理边界。`blocked` / `not_applicable` 不得绕过。
 3. 安装、升级与卸载 Action 均可通过 MCP 执行；卸载仍含 `Destructive`，必须绑定当前一次性 PlanId 确认。Tool 缺失或 Action 未注册时返回 `blocked`，不得改用任意 C#、反射、手写 manifest 或旧 Action 绕过。
 4. 核对用户当前授权或上述长期安装授权是否覆盖精确计划；已覆盖时直接继续，不重复询问。未覆盖的动作先取得所需授权，再使用同一 action_id 调用 execute，并把当前 planId 作为 confirmation_token。任一状态漂移后重新计划并核对授权覆盖范围，不得自动重放；计划 token 不能替代授权，已有授权也不能替代当前 token。
-5. Execute 提交 Resolve 后只能报告 `partial`。Unity 稳定后用同一 action_id 验证。安装和升级须核对目标仓库、精确版本、Unity 实际注册的目标版本和锁定包声明的 Nova 直接依赖。卸载须同时从 direct manifest 和解析图消失。
+5. Execute 提交 Resolve 后只能报告 `partial`。Unity 稳定后用同一 action_id 验证。安装和升级须核对目标仓库、精确版本、Unity 实际注册的目标版本和锁定包声明的 Nova 直接依赖。卸载时确认项目清单、锁文件和 Unity 已注册包列表均可读且都已移除目标包。任何一处尚未确认时保留 `partial`。
 
 后台长期停留在 `partial` 时，先只读核对原回执、目标 manifest 与当前解析图。若目标写入已完成且仅解析未跟进，可按当前 live Schema 使用包外受控宿主的 Resolve 能力继续解析，再 Verify 原回执；不重新执行安装/卸载，不修改目标、registry 或其它依赖。宿主无此能力则保留 `partial`，不改用任意代码。
 
@@ -45,8 +45,12 @@ description: Use when Nova 项目组要安装某个已配置 registry 包的最�
 
 安装/升级复用 PlugPals 的 dependencies 预检与 scoped registry 维护，不降级。卸载只处理 direct dependency；仍有其他节点消费时必须 `blocked`。不手写 packages-lock，不删 PackageCache、清缓存、修改 registry 配置或重放失败操作。
 
+安装或升级 Game Studios 时，按[协作包的验证范围](../../../Docs/Editor/EditorUtil/EditorUtil.PlugPals/EditorUtil.PlugPals.md#协作包的验证范围)检查当前宿主是否核准目标及其依赖。分别核对制作包和 Framework 的生效仓库。优先取最长匹配作用域，未命中时检查项目显式默认仓库。未知或不一致时停止，不改选旧版。包内资料未核实时保留 `partial` 和回执。核实成功后分别报告包状态、项目入口和当前会话已取得的证据，不自动改选职责或授权。
+
+卸载 `com.solotopia.nova.collaboration.studio` 前，先核对项目职责。制作入口仍在使用时停止卸载。在 PlugPals 的「本地项目职责 → 检查 Game Studios」中清空制作选择并保留需要的工程入口。若两类都要停用，选择「关闭官方入口」。仅在职责调整获准并按预览应用后重新计划卸载。不要代改选择或授权。卸载后复核入口状态并刷新会话，包已移除但入口状态异常时保留 `partial`。
+
 ## 结果与边界
 
-安装完成后，如已安装包的 [CHANGELOG.md（当前包定位）](../../../Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) 正式版本含 `### Important`，Editor 会按当前单包范围自动弹出重要升级声明，跨版本内容按版本分组。提示只在用户亲自阅读并明确确认后记为已读；Agent 不得自动勾选、调用确认函数或修改 [Library/Nova/ImportantUpdates（定位）](../../../Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md)。模态窗口等待用户确认时，应说明此等待项，不将其误判为 Resolve 卡死或重放升级。仅在需要解释提示/本地恢复时读取 [Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md](../../../Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md)。已安装包的技术核验与人工阅读确认分别报告。
+安装完成后，如已安装包的 [CHANGELOG.md（当前包定位）](../../../Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md) 正式版本含 `### Important`，Editor 会按当前单包范围自动弹出重要升级声明，跨版本内容按版本分组。提示只在用户亲自阅读并明确确认后记为已读；Agent 不得自动勾选、调用确认函数或修改 [Library/Nova/ImportantUpdates（定位）](../../../Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md)。窗口浮在 Unity 主窗口上方，等待人工确认时仍可操作编辑器。告知用户仍需阅读确认，避免误判为 Resolve 卡死或重放升级。仅在需要解释提示/本地恢复时读取 [Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md](../../../Docs/Editor/EditorUtil/EditorUtil.ImportantUpdates/EditorUtil.ImportantUpdates.md)。已安装包的技术核验与人工阅读确认分别报告。
 
 Plan 未执行不算成功；Execute 已提交但未完成后验时为 `partial`；达到精确后验才为 `success`。不默认启用 SDK/Kit、修改 ConfigMaster、导入 Sample、改业务代码、运行 Play、构建 Bundle/Player、发布包或执行 Git 操作。

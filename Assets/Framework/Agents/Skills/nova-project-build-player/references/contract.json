@@ -166,6 +166,7 @@
     "BuildReport.summary.result 和 outputPath",
     "本次本地 Player 或平台工程产物",
     "临时 Build Settings、YooAsset staging 与签名值的恢复结果",
+    "有活动 Build Profile 时核对同一文件和编辑器的开发模式、Android App Bundle 选项，列出恢复警告和未确认的差异",
     "未执行真机、商店、CDN、Git 与 UPM 发布的边界说明",
     "现存Batch发现与有序依赖审查；本次适用生成代码在热更DLL前完成的证据",
     "Batch外Scene/Master/Runtime/PlayerSettings基线、多平台/Batch组合时每平台切换稳定、前后漂移与显式preflight结果；Job成功不代替产物",

@@ -23,13 +23,36 @@ namespace NovaFramework.Editor
         public static partial class CheckUpdate
         {
             /// <summary>
-            /// 异步拉取所有有更新的包信息列表（latest > current）。
+            /// 异步拉取当前可见且高于实际安装版本的更新。不可见的本地版本号不随结果返回。
             /// </summary>
             /// <returns>有可用更新的 UpdateInfo 列表，网络失败时返回空列表。</returns>
             public static async Task<List<UpdateInfo>> CheckAsync()
             {
                 var (externalUpdates, internalUpdates) = await CheckRegistriesAsync();
-                return MergeAndSortUpdateInfos(externalUpdates, internalUpdates);
+                var updates = MergeAndSortUpdateInfos(externalUpdates, internalUpdates);
+                if (!ContainsReleaseCandidates(updates)) return updates;
+                return VisibleUpdates(updates, await PlugPals.CanViewReleaseCandidatesAsync());
+            }
+
+            /// <summary>常规版本无需额外读取 Git；目标和已安装版本都可能包含候选版本号。</summary>
+            internal static bool ContainsReleaseCandidates(List<UpdateInfo> updates) =>
+                updates?.Exists(item => item != null && (PlugPals.IsReleaseCandidate(item.LatestVersion) ||
+                    PlugPals.IsReleaseCandidate(item.CurrentVersion))) == true;
+
+            /// <summary>按展示时的身份投影更新列表。隐藏候选目标，不把更低的正式版本当成可升级版本。</summary>
+            internal static List<UpdateInfo> VisibleUpdates(IEnumerable<UpdateInfo> updates, bool allowCandidates)
+            {
+                var result = new List<UpdateInfo>();
+                foreach (UpdateInfo item in updates ?? Array.Empty<UpdateInfo>())
+                {
+                    if (item == null) continue;
+                    bool target = PlugPals.IsReleaseCandidate(item.LatestVersion);
+                    bool current = PlugPals.IsReleaseCandidate(item.CurrentVersion);
+                    if (target && !allowCandidates) continue;
+                    if ((target || current) && PlugPals.CompareSemVer(item.LatestVersion, item.CurrentVersion) <= 0) continue;
+                    result.Add(current && !allowCandidates ? item.WithoutCurrentVersion() : item);
+                }
+                return result;
             }
 
             /// <summary>
@@ -95,11 +118,11 @@ namespace NovaFramework.Editor
                 SkipConfig config = LoadConfigForDay(selectedDay);
                 foreach (UpdateInfo info in externalItems ?? Array.Empty<UpdateInfo>())
                 {
-                    config.SkipVersions[BuildSkipKey(info.PackageName, false)] = info.LatestVersion;
+                    config.SkipVersions[ReminderKey(info, false)] = info.LatestVersion;
                 }
                 foreach (UpdateInfo info in internalItems ?? Array.Empty<UpdateInfo>())
                 {
-                    config.SkipVersions[BuildSkipKey(info.PackageName, true)] = info.LatestVersion;
+                    config.SkipVersions[ReminderKey(info, true)] = info.LatestVersion;
                 }
 
                 SaveConfig(config);
@@ -160,7 +183,8 @@ namespace NovaFramework.Editor
 
                         if (PlugPals.CompareSemVer(remote.Version, currentVersion) > 0)
                         {
-                            result.Add(new UpdateInfo(remote.Name, currentVersion, remote.Version));
+                            result.Add(new UpdateInfo(remote.Name, currentVersion, remote.Version,
+                                PlugPals.ChangelogKey(registryUrl, remote.Name, remote.Version) ?? string.Empty));
                         }
                     }
 
@@ -210,7 +234,7 @@ namespace NovaFramework.Editor
                 for (int i = 0; i < updates.Count; i++)
                 {
                     UpdateInfo info = updates[i];
-                    if (config.SkipVersions.TryGetValue(BuildSkipKey(info.PackageName, isInternal), out string skippedVersion) &&
+                    if (config.SkipVersions.TryGetValue(ReminderKey(info, isInternal), out string skippedVersion) &&
                         skippedVersion == info.LatestVersion)
                     {
                         continue;
@@ -229,6 +253,10 @@ namespace NovaFramework.Editor
             {
                 return (isInternal ? "internal:" : "external:") + packageName;
             }
+
+            /// <summary>候选版本的已展示和跳过记录单独保存，不覆盖同仓库同名正式版本的记录。</summary>
+            private static string ReminderKey(UpdateInfo item, bool isInternal) =>
+                (PlugPals.IsReleaseCandidate(item.LatestVersion) ? "rc:" : string.Empty) + BuildSkipKey(item.PackageName, isInternal);
 
             /// <summary>
             /// 更新项统一排序：按包名、最新版本、当前版本升序。

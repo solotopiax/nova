@@ -18,8 +18,14 @@ namespace NovaFramework.SDK.Facebook
     /// Facebook SDK 插件。
     /// </summary>
     [SDKPluginConfigType(typeof(FacebookPluginConfig))]
-    public sealed partial class FacebookPlugin : SDKPluginBase, IAuthPlugin, IAcquisitionTrackPlugin, ISDKLoginReceiver
+    public sealed partial class FacebookPlugin : SDKPluginBase, IAuthPlugin, IAcquisitionTrackPlugin, ISDKLoginReceiver, ISDKLoginSessionEndReceiver
     {
+        /// <summary>
+        /// 在游戏有独立隐私开关时同步当前账号的广告追踪选择。只影响游戏服转化资料。
+        /// </summary>
+        /// <param name="enabled">用户在游戏中明确作出的选择，不能用广告可展示状态代替。</param>
+        public void SetApplicationTrackingEnabled(bool enabled) => m_ReportNetService?.SetApplicationTrackingEnabled(enabled);
+
         /// <summary>
         /// 异步发起 Facebook 登录流程。
         /// </summary>

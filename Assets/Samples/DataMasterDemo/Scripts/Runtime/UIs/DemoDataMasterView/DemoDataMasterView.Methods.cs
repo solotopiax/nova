@@ -241,12 +241,12 @@ namespace NovaFramework.Sdk.Datamaster.Samples.Runtime
             };
             dataMaster.LogExperimentEvent("play_btn_click", 1, extraContext);
             AppendFeedback(
-                "已上报实验事件：play_btn_click (value=1, extraContext: source=datamaster_demo, button=play)",
+                "已提交 play_btn_click，SDK 将合批发送。请在后台核对接收结果。",
                 FeedbackLevel.Info);
         }
 
         /// <summary>
-        /// 清理 SDK 运行时缓存（ClearRuntimeCache）：清掉服务端下发的 new_value、experiment 状态与事件序号，
+        /// 清理 SDK 运行时缓存（ClearRuntimeCache）：清掉服务端参数、实验状态及增量指纹，保留待发事件与序号，
         /// 回到仅默认配置初始态。配合「模拟登录并拉取」换新 uid 即可模拟新设备首次分桶。
         /// </summary>
         private void OnClearCacheClick()
@@ -256,7 +256,7 @@ namespace NovaFramework.Sdk.Datamaster.Samples.Runtime
                 return;
             }
             dataMaster.ClearRuntimeCache();
-            AppendFeedback("已清理 SDK 运行缓存（new_value / experiment / 事件序号）。点「模拟登录并拉取」以新 uid 重新分桶。", FeedbackLevel.Info);
+            AppendFeedback("已请求重置实验配置，保留待发事件和序号。点「模拟登录并拉取」可用新账号重新分桶。", FeedbackLevel.Info);
         }
 
         /// <summary>

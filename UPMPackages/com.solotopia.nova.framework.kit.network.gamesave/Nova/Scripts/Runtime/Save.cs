@@ -25,14 +25,14 @@ namespace NovaFramework.Kit.Network.GameSave.Runtime
     {
         /// <summary>
         /// 当前 Service 实例缓存的游戏存档版本号。
-        /// 由业务侧通过 SetGameVersion 注入，未设置时所有请求 GameVersion 字段保持空串。
+        /// 由业务侧通过 SetGameVersion 注入；该缓存只写入后续 Set 上传请求（SetAsync/SetFullAsync），Get 请求不携带 GameVersion 字段，未设置时上传字段保持空串。
         /// </summary>
         private string m_GameVersion = string.Empty;
 
         /// <summary>
         /// 设置当前 Service 实例的游戏存档版本号。
-        /// 业务侧（登录/初始化阶段）调用一次后，所有 Get/Set 请求自动写入 GameVersion 字段；
-        /// 传 null 时按空串处理。
+        /// 业务侧（登录/初始化阶段）调用一次后，后续 SetAsync / SetFullAsync 上传请求会自动写入 GameVersion 字段；
+        /// Get 请求（GetAsync/GetFullAsync）的协议体不含该字段，不会写入；传 null 时按空串处理。
         /// </summary>
         /// <param name="gameVersion">游戏存档版本号。</param>
         public void SetGameVersion(string gameVersion)

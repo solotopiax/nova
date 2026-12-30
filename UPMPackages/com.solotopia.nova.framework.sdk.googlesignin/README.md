@@ -50,6 +50,8 @@ client-side caching of stale tokens.
 
 ## Configuration
 
+首次接入时，在云端项目的 **在线获取物料** 中自动创建 Google 登录。物料发布后，在 Unity 中[导入网页客户端 ID](./Nova/Docs/GoogleSignInPluginConfig.md#在线获取物料)。
+
 Configure `GoogleSignInPluginConfig` before Nova SDK initialization:
 
 - `ClientId`: Android Google Sign-In web client ID used for ID Token requests.

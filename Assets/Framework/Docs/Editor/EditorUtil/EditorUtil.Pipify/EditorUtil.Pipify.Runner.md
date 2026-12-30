@@ -39,8 +39,8 @@
 
 1. batch / reporter 为 null 抛 `ArgumentNullException`
 2. 在读取工作区和执行任何 Step 前预检整个 Batch；存在未注册 Step 时一次性列出缺失 StepId 并抛 `InvalidOperationException`
-3. `Stopwatch` 全程计时；`reporter.BeginBatch` 通知开始
-4. 按索引遍历 `batch.Items`：
+3. 先用 `BatchRunGuard` 记录本次批次定义，再开始计时并通知 `reporter.BeginBatch`
+4. 以启动时的步骤数为上限，按索引读取 `batch.Items`
    - `ct.ThrowIfCancellationRequested()` 响应外部取消
    - `Registry.FindById` 查元信息，未命中抛 `InvalidOperationException`
    - 有参 Step：ParamsJson 非空时 `Util.Json.Deserialize(json, type)` 反序列化，否则创建默认实例；随后 `ApplyOverridesForItem` 覆盖 CLI 参数，并以 Unity Active BuildTarget 覆盖所有平台字段
@@ -55,7 +55,7 @@
 
 ### ApplyOverridesForItem Key 匹配优先级
 
-精确格式 `stepId[itemIndex].fieldName` > 通配格式 `stepId.fieldName`（key 不含 `[`）。字段不存在抛 `InvalidOperationException`。
+`stepId[itemIndex].fieldName` 只匹配指定位置，`stepId.fieldName` 匹配该 Step 的所有位置。二者都匹配同一可写字段时，按字典实际枚举顺序赋值，后写的值生效。字段不存在抛 `InvalidOperationException`。
 
 `export.config.Platform`、`build.package.Target`、`bundlebuilder.build.Target`、`bundlebuilder.build_raw_file.Target` 属于只读同步字段：CLI 中即使保留这些旧 key 也会跳过值解析，并在参数解析的最后一步同步为 Unity 当前 Active BuildTarget。
 
@@ -93,9 +93,11 @@ await EditorUtil.Pipify.Runner.RunBatchAsync(batch, reporter, overrides, ct);
 
 ## 运行态、覆盖与取消边界
 
-Runner 只按启动时 Master/Pipify GUID 在每步前后复核工作区，同 GUID 内容、Batch 参数和产物仍可能变化；BeginBatch 在执行 try 前，参数解析及部分取消检查在 EndStep 的调用保护外，不能保证任意失败都先 EndStep。Reporter 的结束/通知异常也可能遮原错。旧域重载不保证异步 finally，窗口重载钩子只清进度并记录中断，不撤销已完成副作用。
+Runner 每步前后核对活动 Master 与 Pipify 设置的 GUID。在 `BeginBatch` 返回后、每步解析前、`ReportStep` 返回后和成功的 `EndStep` 返回后，另查目标平台、批次归属、名称与描述、步骤顺序、`ParamsJson` 及覆盖键值顺序。已保存批次须仍是原位置的同一对象，临时日常批次须仍关联原设置。发现变化即终止，最后一步成功通知期间的变化也会使整批失败。旧版空 `export.config` 参数仅接纳按当前 Master 推导的初始化值。
 
-CLI plain 与 indexed override 都匹配时按字典遍历顺序写，不能依标题“优先级”推断固定赢家；转换用当前 Culture。平台字段跳过覆盖解析后强制当前 ActiveBuildTarget，WebGL 不支持首包模式在 Pipify 归一为 ClearAndCopyAll。字符串占位只递归公开字段和 IList，不覆盖属性或 Dictionary 值，未知 token 保留；旧 Config 空 ParamsJson 是明确例外，会初始化并可能保存所属 Settings。
+这些检查只比较检查时可见的状态。它们不能保证同 GUID 下的其他内容、外部源文件和产物不变，也无法撤销已经执行的步骤。`BeginBatch` 在执行保护块之前，部分参数解析和取消路径不会触发 `EndStep`。Reporter 的结束或通知异常可能遮住原错。脚本重载后旧域的异步 `finally` 不保证执行，窗口重载钩子只清理进度并记录中断。
+
+覆盖值转换使用当前 Culture。平台字段跳过覆盖解析后强制当前 ActiveBuildTarget，WebGL 不支持首包模式在 Pipify 归一为 ClearAndCopyAll。字符串占位只递归公开字段和 IList，不覆盖属性或 Dictionary 值，未知占位符保留。旧 Config 初始化可能保存所属 Settings。
 
 HybridCLR 步骤只镜像第一个后续 build.package 的 DevelopmentBuild，finally 恢复；普通同步 Step 多数不消费 token，取消发生在 Runner/配合的异步点，不能强制中止引擎或回滚。AllExcel 固定19项且不含 Config、Proto、包扩展，前成功产物保留。Helpers FindAnyObjectByType 包含 inactive，未限制 Active Scene 或唯一 Nova，不能推广为严格源绑定。
 

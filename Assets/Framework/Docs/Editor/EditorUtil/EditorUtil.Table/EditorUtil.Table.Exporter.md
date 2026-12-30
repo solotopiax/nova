@@ -2,6 +2,8 @@
 
 `EditorUtil.Table.Exporter` 直接消费一个或多个正式 `luban.conf + schema + data`，为全部已启用导出描述建立独立工作区，并通过 `OutputApplier` 发布。
 
+每次实际调用工具前复用 [Luban 启动检查](../EditorUtil.Environment/EditorUtil.Environment.LubanChecker.md)。检查未通过时报告宿主及具体原因并中止，不发布该次产物。结构化参数和正式导出的零退出码要求保持不变。
+
 ## API
 
 ```csharp

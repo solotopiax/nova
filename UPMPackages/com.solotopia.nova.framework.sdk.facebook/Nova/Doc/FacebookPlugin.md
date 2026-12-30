@@ -17,6 +17,7 @@
 | `LogoutAsync(CancellationToken ct = default)` | Calls Facebook logout and clears local current-user state. |
 | `EnsureFriendsPermissionAsync(CancellationToken ct = default)` | Requests `user_friends` permission for platform-visible friend data. |
 | `SetUserId(string userId)` | Syncs the Nova business user id to Facebook App Events through `FB.Mobile.UserID`. |
+| `SetApplicationTrackingEnabled(bool enabled)` | 同步游戏内明确的广告追踪选择，仅作用于游戏服转化资料。 |
 | `TrackEvent(TrackEvent evt)` | Logs a Facebook App Event from the common Nova event payload. |
 | `TrackEvent(string eventName, Dictionary<string, object> parameters)` | Logs a Facebook App Event through `FB.LogAppEvent`. |
 | `TrackEvent(string eventName, float? valueToSum, Dictionary<string, object> parameters)` | Logs a Facebook App Event with an explicit numeric value, such as revenue from one ad impression. |
@@ -31,6 +32,8 @@
 | `FacebookClientToken` | Facebook Client Token. |
 | `AutoDownloadAvatarOnLogin` | Whether to download the current user's avatar after login. |
 | `AvatarSize` | Avatar request size. Defaults to `FacebookPluginConfig.DefaultAvatarSize`. |
+| `EnableIdentifierReport` | 默认开启。关闭后停止游戏服转化资料同步，登录和 App Events 保持原有行为。 |
+| `ReportCmdName` | 固定为 `FacebookReport`。需要调整地址时编辑内置指令表。 |
 | `DisplayName => "Facebook"` | Display name used by configuration UI. |
 
 The default login request asks only for `public_profile`. `email` is not requested by default. Friend lists require an additional `user_friends` request through `EnsureFriendsPermissionAsync`.
@@ -88,6 +91,55 @@ me/friends?fields=id,name,picture
 `Share.ShareLinkAsync(FacebookShareRequest request, CancellationToken ct = default)` wraps `FB.ShareLink` and returns `FacebookShareResult`.
 
 `FacebookShareRequest` must include a shareable link. If the link is empty, the service returns a failed result and writes `ErrorMessage`. For a broader Facebook Unity SDK API map extracted from the removed examples, see [FacebookSdkUsage.md](./FacebookSdkUsage.md).
+
+## 游戏服转化资料
+
+Facebook 模块在 Android 和 iOS 真机初始化成功后准备上报服务。游戏账号和插件都就绪时，插件异步同步当前资料。玩家无需登录 Facebook。游戏服可将这些资料与已有的广告、购买等事件关联后发送给 Meta。事件时间、金额、币种和服务端访问令牌都不进入这条协议。
+
+### 接入与联调
+
+1. 在 ConfigMaster 启用 Facebook，检查 `EnableIdentifierReport` 并导出运行时配置。在 Network 组件的「指令表格导出」刷新内置表，点击「导出所有指令表数据和类型」。确认 [FacebookReport](../NetworkCmds.json) 指向 `GameServer` 下的 `POST /v1/user/report-facebook`。已有项目须同步更新自己的指令表。
+2. 游戏服引入 [pb_net_facebook_report.proto](../Protos/pb_net_facebook_report.proto)，编译时将 Framework 包的 `Protos` 目录加入导入路径以解析 `pb_net_header.proto`。沿用游戏服的 Protobuf 请求和加密流程，接收 `PbNetReportFacebookReq`。成功时返回 `PbNetBaseResponse`，`code = 0`，`data` 为带公共响应头的 `PbNetReportFacebookResp` 序列化字节。
+3. 游戏按原流程加载网络表并登录。GameLogin 已先设置网络身份再通知 SDK。自接登录需保证 `Nova.SDK.Login(uid)` 与公共头的 UID 一致。插件晚于游戏登录就绪时框架会补发当前账号。登出调用 `Nova.SDK.EndLoginSession()`，切号时旧请求会取消。
+4. 分别用授权、拒绝、撤回和切号场景在测试服检查字段是否存在、标识是否已清除以及账号归属。不要在日志中输出标识原值。Editor 不会发送设备资料，游戏服接收成功与 Meta 接收事件需分别核验。
+
+### 请求字段
+
+字段 1 为 `PbNetReqHeader head`，复用 `appid`、`uid`、`openid`、`devid`、`platform`、`channel`、`version` 和 `language`。头中的应用显示版本和游戏语言分别与构建版本、设备语言地区独立。
+
+| 编号 | 字段 | 类型 | 取值 |
+|---|---|---|---|
+| 2 | `anon_id` | string | Meta SDK 的匿名安装标识，区别于游戏设备 ID 和 Facebook 用户 ID |
+| 3 | `madid` | string | 有效且获准的 GAID 或 IDFA。缺失、格式错误或全零时为空 |
+| 4 | `advertiser_tracking_enabled` | bool | 必传。系统明确允许才为 true，未决定、受限、拒绝或无法读取时显式传 false |
+| 5 | `application_tracking_enabled` | bool | 游戏或广告渠道的明确选择。任一来源拒绝则为 false，两者均未知时缺省 |
+| 6 | `os_version` | string | Android 系统发行版本或 iOS 系统版本 |
+| 7 | `device_model` | string | 设备型号 |
+| 8 | `version_code` | string | Android versionCode 或 iOS CFBundleVersion |
+| 9 | `locale` | string | 系统语言与地区，例如 `en_US`。地区缺失时保留语言 |
+| 10 | `timezone` | string | 设备时区标识，例如 `Asia/Shanghai` |
+| 11 | `screen_width` | int32 | Unity 当前画面宽度，单位为像素 |
+| 12 | `screen_height` | int32 | Unity 当前画面高度，单位为像素 |
+
+两个 bool 在 proto3 中使用 `optional` 保留显式 false。系统授权字段在业务层始终填写。只有两项都为 true 才会上传有效的广告标识。游戏服按应用、账号与安装实例保存最新完整资料。**收到空或缺失的 `madid` 时清除旧值，未提供应用授权时也不能沿用旧授权。** 同一份资料重复送达应允许幂等更新。
+
+### 安装标识和系统信息来源
+
+`anon_id` 由 Meta App Events SDK 为当前安装生成。Facebook Unity SDK 18.0.0 没有公开读取它的 C# 接口。iOS 通过包内的 [NovaFacebookReportAnonymousId](../Plugins/iOS/NovaFacebookReport.mm) 读取 `FBSDKAppEvents.shared.anonymousID`，Android 通过 Unity JNI 调用 `AppEventsLogger.getAnonymousAppDeviceGUID(context)`。取不到时留空，不自行生成 UUID，也不用广告标识或账号 ID 替代。
+
+构建号和系统广告追踪状态由 `Nova.Native.GetAppBuildNumber()` 与 `Nova.Native.GetAdvertisingTrackingStatus()` 提供。只有应用内明确允许时，插件才请求同时返回广告标识。系统未授权时该标识仍为空。
+
+### 授权变化
+
+默认等待已启用的广告插件完成隐私流程，读取其明确选择。可请求广告不代表允许追踪。游戏有独立追踪开关时，可在 Facebook 插件就绪后、游戏登录前提供本次选择，后续在用户修改设置时再次调用。切号后需提供新账号自己的选择。
+
+```csharp
+// userAllowedTracking 来自用户此次在游戏内的明确选择。
+if (Nova.SDK.TryGet<FacebookPlugin>(out var facebook))
+    facebook.SetApplicationTrackingEnabled(userAllowedTracking);
+```
+
+Android 通过 [Unity EDM 依赖](../Scripts/Editor/FacebookReportDependencies.xml)读取 Google Play 服务的广告追踪限制。iOS 读取已有 ATT 状态，插件不会发起授权弹窗。返回前台时重新采集，资料未变化且上次已成功时跳过。缺少路由或上报失败不会中断登录，下次登录或刷新时再尝试。
 
 ## Acquisition Tracking
 

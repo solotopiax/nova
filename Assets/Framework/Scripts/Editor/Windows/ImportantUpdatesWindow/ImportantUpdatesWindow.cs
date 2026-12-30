@@ -34,7 +34,7 @@ namespace NovaFramework.Editor
         // 关闭只释放调度占用；阅读确认仍由 Confirm -> TryAcknowledge 独立保存。
         private Action m_OnClosed;
 
-        /// <summary>自动呈现使用非模态窗口，保持 Editor.update 和连接可用；已有窗口的阅读状态不被覆盖。</summary>
+        /// <summary>在 Unity 主窗口上方以非模态工具窗口展示声明，复用时保留位置和阅读状态。</summary>
         /// <param name="presentation">已经核验的固定声明快照；新窗口才接收此内容。</param>
         /// <param name="onClosed">只在窗口关闭或重载时释放展示占用，不代表阅读确认。</param>
         /// <returns>已显示或复用一个窗口时为 true；空内容或存在重复窗口时为 false。</returns>
@@ -55,8 +55,11 @@ namespace NovaFramework.Editor
             {
                 window.titleContent = new GUIContent("Nova · ImportantUpdates");
                 window.minSize = new Vector2(640, 440);
-                window.position = new Rect(150, 100, 780, 620);
-                try { window.Show(); }
+                try
+                {
+                    window.ShowUtility();
+                    window.position = new Rect(0, 0, 780, 620) { center = EditorGUIUtility.GetMainWindowPosition().center };
+                }
                 catch
                 {
                     window.m_OnClosed = null;

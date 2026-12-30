@@ -3,7 +3,7 @@
 ![Nova](Assets/Samples/AppIcons/Logo.png)
 
 ![license](https://img.shields.io/badge/license-MIT-blue.svg)
-![release](https://img.shields.io/badge/release-v0.7.37-blue.svg)
+![release](https://img.shields.io/badge/release-v0.7.38-blue.svg)
 ![unity](https://img.shields.io/badge/unity-6000.4.x-blue.svg)
 
 **Nova 是 Solotopia 面向 Unity 游戏开发的客户端框架。**
@@ -43,7 +43,7 @@
 <tr><td><code>com.solotopia.sqlcipher4unity3d</code></td><td>10.0.6</td></tr>
 <tr><td><code>com.unity.nuget.newtonsoft-json</code></td><td>3.2.2</td></tr>
 <tr><td><code>com.unity.scriptablebuildpipeline</code></td><td>4.0.1</td></tr>
-<tr><td><code>com.solotopia.nova.framework.mcp</code></td><td>0.1.11</td></tr>
+<tr><td><code>com.solotopia.nova.framework.mcp</code></td><td>0.1.12</td></tr>
 </table>
 </td>
 </tr>
@@ -120,6 +120,10 @@ Nova 提供运行时框架、开发工具与扩展生态，支持 AI 开发、�
 1. 下载 [NovaSpark.cs](NovaSpark.cs)，放入项目的 `Assets/Editor/`。
 2. Unity 编译完成后，在弹窗中点击 **引入框架**。
 3. 等待依赖包与 AI 开发工具自动配置完成。
+
+如果 Console 的 `[NovaSpark]` 一直提示等待某个包，请保留引导文件，按包名在 Unity Package Manager 核对来源、版本和解析错误。处理后会自动复查。首次安装无需为此补装 Game Studios。
+
+已有项目设置过协作职责（包括全部关闭）时，请先保留选择与登记。若提示引导暂停，请恢复支持职责选择的原 Framework 和仓库配置，待编译完成后重新导入 `NovaSpark.cs`。本地 `file:` 引用的 Framework 会跳过自动引导。
 
 安装或升级 Nova Framework 后，Unity 自动安装 Framework 包清单指定的原生依赖解析器。所有移动 SDK 共用这个版本。[Android 依赖解析与升级](Assets/Framework/Docs/Editor/EditorUtil/EditorUtil.AndroidResolver/EditorUtil.AndroidResolver.md#framework-自动配置-unity-edm)
 

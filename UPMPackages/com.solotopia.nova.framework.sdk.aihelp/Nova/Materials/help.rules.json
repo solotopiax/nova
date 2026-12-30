@@ -1,0 +1,33 @@
+{
+  "ruleFormat": 1,
+  "packageName": "com.solotopia.nova.framework.sdk.aihelp",
+  "moduleId": "help",
+  "contractRevision": 1,
+  "displayName": "AIHelp",
+  "kind": "fields",
+  "platforms": [
+    "Android",
+    "iOS",
+    "WebGL"
+  ],
+  "global": false,
+  "target": {
+    "kind": "sdkPanel",
+    "configType": "NovaFramework.SDK.AIHelp.Runtime.AIHelpPluginConfig"
+  },
+  "fields": [
+    {
+      "key": "AppID",
+      "label": "客服应用 ID",
+      "description": "AIHelp 后台为该平台分配的客服应用 ID",
+      "type": "string",
+      "format": "text",
+      "required": true,
+      "sensitive": false,
+      "binding": {
+        "kind": "property",
+        "path": "m_AppId"
+      }
+    }
+  ]
+}

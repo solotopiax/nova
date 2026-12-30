@@ -92,6 +92,11 @@
     },
     {
       "kind": "csharp-api",
+      "entry": "AdPrivacy.RequiresPrivacyOptions / AdPrivacy.PrivacyOptionsRequirementChanged / AdPrivacy.ShowPrivacyOptionsAsync",
+      "when": "广告隐私插件初始化时自动开始本轮授权，业务监听设置入口，按需打开官方隐私选项。"
+    },
+    {
+      "kind": "csharp-api",
       "entry": "Nova.Network.Kit<NovaFramework.Kit.Network.GameRank.Runtime.Rank>().UpsertAsync / ReportPlayerScoreAsync / UpdatePayloadAsync / RemoveAsync / QueryAsync / SelectRangeAsync / SelectGuildEntriesAsync / GetConfigAsync",
       "when": "在项目的结算或榜单入口按后台启用的榜单标识和排名对象类型读写。读写单个条目或查询区间时传入主体 ID，玩家榜传当前登录 UID。只查公会榜区间条目时可省略公会 ID。公会计分按后台规则触发。实际写入或下榜在已授权的榜单和期次内验收。"
     },
@@ -167,8 +172,8 @@
     },
     {
       "kind": "csharp-api",
-      "entry": "Nova.Native.ReadDeviceRegionInfo(DeviceRegionFields) / QueryPackageAvailability(string) / CanOpenUrl(string)",
-      "when": "已有业务在 Native 初始化后按字段即时查询；Android 任意合法包名可直接查，Available/false 表示未安装或对游戏不可见，非法包名 Unavailable；需要扩展指定包可见性时才添加构建声明。iOS 须先登记 scheme。逐项读取 Status 和 Value。"
+      "entry": "Nova.Native.ReadDeviceRegionInfo(DeviceRegionFields) / QueryPackageAvailability(string) / CanOpenUrl(string) / GetAppBuildNumber() / GetAdvertisingTrackingStatus(bool, CancellationToken)",
+      "when": "在 Native 初始化后从主线程读取构建号或查询系统广告追踪状态，查询不申请 ATT，只有应用内获明确许可且需要时才请求广告标识。设备地区按字段读取。Android 任意合法包名可直接查，Available/false 表示未安装或对游戏不可见，非法包名 Unavailable。需要扩展指定包可见性时才添加构建声明。iOS 查询外部应用须先登记 scheme。"
     },
     {
       "kind": "csharp-api",

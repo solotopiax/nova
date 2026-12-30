@@ -154,7 +154,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>将工作簿关系中的相对或包内绝对路径归一到实际 worksheet / sharedStrings 成员。</summary>
-        private static string LegacyPartPath(string target, string relativeTo = "xl/workbook.xml") =>
+        internal static string LegacyPartPath(string target, string relativeTo = "xl/workbook.xml") =>
             Uri.UnescapeDataString(new Uri(new Uri("http://package/" + relativeTo), target).AbsolutePath.TrimStart('/'));
 
         /// <summary>收集合并、超链接、跨格公式与批注关联的区域；遇到相交的待迁格时提示项目先保留这些附加信息。</summary>
@@ -261,7 +261,7 @@ namespace NovaFramework.Editor
         private static string CellColumn(XElement cell) => new string(((string)cell.Attribute("r")).TakeWhile(char.IsLetter).ToArray());
 
         /// <summary>解析文本格或共享字符串，公式缓存仅用于保留行展示，待迁格会另行拒绝公式。</summary>
-        private static string LegacyText(XElement cell, XElement[] shared)
+        internal static string LegacyText(XElement cell, XElement[] shared)
         {
             if (cell == null) return "";
             string type = (string)cell.Attribute("t");
@@ -406,7 +406,7 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>把一基列序号转成 Excel 列字母。</summary>
-        private static string ColumnName(int column)
+        internal static string ColumnName(int column)
         {
             var name = new Stack<char>();
             while (column > 0)

@@ -98,7 +98,7 @@ Export(master, platform, channel, mode, savePath):
 
 ### FilterEnabled — 按 DevelopMode 过滤启用的 SDK 配置
 
-调用 `entry.GetSDKConfigs(mode)` 取对应模式下的 SDK 配置列表，筛选类型全名（`cfg.GetType().FullName`）存在于 `enabledTypeNames` 白名单中的非 null 项，返回新列表；元素保持原配置对象引用，本函数不深拷贝元素。
+调用 `entry.GetSDKConfigs(mode)` 取得对应模式的 SDK 配置，按该模式实际启用的类型筛选有效实例。导出 Debug 时跳过该服已停用的 SDK，Release 使用自己的启用状态。返回的新列表保留原配置对象引用。
 
 ### FilterEnabledKits — 按坐标过滤启用的 Kit 配置
 

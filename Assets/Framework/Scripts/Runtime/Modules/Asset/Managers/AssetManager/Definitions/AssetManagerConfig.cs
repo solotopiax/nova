@@ -75,6 +75,9 @@ namespace NovaFramework.Runtime
         /// </summary>
         public string StartupWhitelistUrlFallback;
 
+        /// <summary>启动白名单文件的有序备用地址。旧版调用方只传单地址时仍可使用原字段。</summary>
+        public string[] StartupWhitelistUrlFallbacks;
+
         /// <summary>
         /// 当前 DevelopMode 对应的白名单版本元数据根主 URL。
         /// </summary>
@@ -84,6 +87,9 @@ namespace NovaFramework.Runtime
         /// 当前 DevelopMode 对应的白名单版本元数据根备用 URL。
         /// </summary>
         public string StartupWhitelistMetadataRootUrlFallback;
+
+        /// <summary>白名单版本元数据根的有序备用地址。旧版调用方只传单地址时仍可使用原字段。</summary>
+        public string[] StartupWhitelistMetadataRootUrlFallbacks;
 
         /// <summary>
         /// 启动白名单文件请求每个重试周期内的主备完整轮数，最小为 1。
@@ -171,6 +177,9 @@ namespace NovaFramework.Runtime
         /// 备用下载地址 URL，主地址失败后回退使用。
         /// </summary>
         public string HostServerUrlFallback;
+
+        /// <summary>主机服务器的有序备用地址。旧版调用方只传单地址时仍可使用原字段。</summary>
+        public string[] HostServerUrlFallbacks;
 
         /// <summary>
         /// Config 导出时同步的渠道快照，用于启动期 URL 占位符解析。

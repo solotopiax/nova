@@ -1,6 +1,6 @@
 # NativeManager
 
-**类签名**：`internal sealed partial class NativeManager : NativeManagerBase, INativeAppInstaller`
+**类签名**：`internal sealed partial class NativeManager : NativeManagerBase, INativeAppInstaller, INativeDeviceInfo, INativeAppInfo`
 **命名空间**：`NovaFramework.Runtime`
 
 `NativeManager` 是 Native 模块的默认实现。它负责平台分发、通知权限与应用内评价请求的并发协调、调用方取消隔离、关闭清理与迟到回调丢弃；`NativeComponent` 不直接持有任何 JNI、P/Invoke 或平台回调细节。设置跳转分为应用设置根页与精准通知设置页两个明确入口，不互相降级。两者返回 `true` 都只表示框架已成功发起系统跳转请求，不保证用户已经看到目标页面或修改了任何设置。
@@ -11,6 +11,13 @@
 - `EnsureInitialized()` 会拒绝初始化前或 `Shutdown()` 后的公开调用。
 - `Shutdown()` 按既有关闭链取消 in-flight 等待者、清空共享请求状态、关闭平台桥接并丢弃迟到回调。
 - `Initialize` 先保存同一配置引用、设置已启用标记，再进入平台初始化；平台异常会传播，未提供完整回滚。iOS 只允许一个活动 Manager，第二个实例初始化可在已写本地状态后失败。配置属性不是运行时快照。
+
+## 应用构建号和广告追踪状态
+
+内置管理器在 `NativeManager.AppInfo.cs` 实现可选接口 `INativeAppInfo`，每次按需查询，不缓存广告标识。调用方式见[构建号与广告追踪查询](../../NativeComponent.md#读取应用构建号和广告追踪状态)。
+
+- Android 通过 PackageManager 获取构建号，API 28 起使用 `getLongVersionCode()`。查询广告追踪时由工作线程连接 Google Play 服务，检查 `isLimitAdTrackingEnabled()`。只有调用方明确请求且系统允许时才调用 `getId()`。取消令牌终止当前等待，重新初始化或关闭会取消旧生命周期的等待，工作线程结束时释放 JNI 对象。
+- iOS 的 `NovaNativeAppInfo.swift` 从主 Bundle 读取 `CFBundleVersion`，在 iOS 14 及以上读取 `ATTrackingManager.trackingAuthorizationStatus`。低版本返回 `Unsupported`。只有明确请求且 ATT 已授权时才读取 `Device.advertisingIdentifier`。
 
 ## 通知请求并发与取消
 

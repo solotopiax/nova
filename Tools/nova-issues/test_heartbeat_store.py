@@ -103,6 +103,26 @@ class HeartbeatStoreTest(unittest.TestCase):
         self.assertEqual(self.rows("SELECT id,framework FROM heartbeats"), [(5, "3")])
         self.assertEqual(self.rows("SELECT id FROM heartbeat_identity ORDER BY id"), [(3,), (5,)])
 
+    def test_profile_migration_preserves_pending_and_future_legacy_heartbeats(self):
+        """旧版压缩库升级时，保留待确认记录，旧未来样本仍能按原时间和游标同步。"""
+        self.install()
+        with self.db:
+            self.db.execute("DROP TRIGGER heartbeat_latest")
+            self.db.execute("ALTER TABLE heartbeat_identity DROP COLUMN profile")
+            self.db.execute(store.ON_INSERT.replace("heartbeat_identity(id,project,workspace,observed_at,reporter,os)",
+                                                    "heartbeat_identity"))
+            self.beat("old", NOW)
+            self.beat("later", NOW+30)
+            self.db.execute("UPDATE heartbeat_future SET payload=json_remove(payload,'$[14]')")
+        self.install()
+        self.install()
+        with self.db:
+            self.beat("new", NOW+1, received=NOW+1, device_id="b"*64, project_name="新项目")
+            store.prepare(self.db, [], NOW+31)
+        self.assertEqual(self.rows("SELECT id,json_extract(profile,'$.project_name') FROM heartbeat_identity ORDER BY id"),
+                         [(1, None), (2, "新项目"), (3, None)])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM heartbeats"), [(1,)])
+
     def test_two_database_receipt_replay_and_conflict(self):
         """模拟两次提交之间崩溃，核对普通入口不会重复计数或重复推导成员。"""
         self.install()

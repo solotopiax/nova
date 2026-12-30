@@ -107,7 +107,7 @@
     {
       "name": "screenAdaptationPlan",
       "required": false,
-      "constraint": "按 Docs/Runtime/Modules/UI/UIComponent.md 的屏幕适配与安全区章节由Agent读取并冻结；创建页面必需，更新/Workflow仅布局、画布、方向或安全区分支必需。包含平台方向、设计尺寸/比例和支持范围、缩放/安全区唯一拥有者、有效配置/原目标值、变化刷新与验收；纯数据/事件且布局不变记录沿用及影响范围，不要求用户重复填写可读事实。"
+      "constraint": "按 Docs/Runtime/Modules/UI/UIComponent.md 的屏幕适配与安全区章节由Agent读取并冻结；创建页面必需，更新/Workflow仅布局、画布、方向或安全区分支必需。包含平台方向、设计尺寸/比例和支持范围、缩放/安全区唯一拥有者、有效配置/原目标值、变化刷新与验收；纯数据/事件且布局不变记录沿用及影响范围，不要求用户重复填写可读事实。 记录设计稿与生效根画布尺寸的用途。存在自定义点击时核对绘制矩形、输入原点与留白处理。"
     },
     {
       "name": "optionalOpenLifetimeScope",
@@ -192,7 +192,7 @@
     "批量本地化时逐节点权威映射、唯一组件、持久Key/FontMark与variant/嵌套override证据，必要源/正式导出/Config/字体资源消费完整链",
     "批量本地化时实际入口完整请求语言集合逐项的文本/字体/布局/开关页验证及原语言偏好恢复，源码/Schema/未覆盖请求集合的截图不能标validated",
     "测试对象/runner/meta/日志/偏好/动态字体及非目标序列化噪声清场与目标保存范围核对",
-    "布局分支实施前已有 screenAdaptationPlan，实际 UIComponent/CanvasScaler 配置与唯一安全区拥有者符合计划；实际入口的参考/边界比例、安全区、支持方向及重开 Play 布局证据，移动端交付按目标补 Player/设备证据，缺失保持 partial。纯数据/事件且布局不变不扩大验收。",
+    "布局分支实施前已有 screenAdaptationPlan，实际 UIComponent/CanvasScaler 配置与唯一安全区拥有者符合计划，自定义输入已核对中心、边界与留白的命中结果；实际入口的参考/边界比例、安全区、支持方向及重开 Play 布局证据，移动端交付按目标补 Player/设备证据，缺失保持 partial。纯数据/事件且布局不变不扩大验收。",
     "产品方向与逐页适配按UIComponent屏幕适配文档：横屏只验横屏、竖屏只验竖屏；完整产品覆盖独立Canvas的闪屏/Loading/启动弹窗至玩法/触控/暂停/结算，分区避让、背景铺满与坐标正确，不能用整页统一缩进、仅玩法截图或compile代替；真实Player/设备证据与临时状态清场分开报告。",
     "可选增强分别取得编译及本次Play：未修改旧页/旧serialID调用仍按原流程，scope只处理主动登记工作、关闭/池重开/晚到/异常清理；await结果覆盖准备完成、失败、关闭、取消、Shutdown与迟到实例释放。设计兼容不冒充全部旧项目已运行验收。",
     "控件工具分支有当前Inspect/Plan/Receipt/Verify：bind核全部准确引用与范围外文件，generate核唯一归属输出/原始程序集来源及本次Compile+Reload，再新Inspect/Plan绑定；Action成功不代页面Play，恢复失败保留材料且明确当前没有独立恢复Action。"

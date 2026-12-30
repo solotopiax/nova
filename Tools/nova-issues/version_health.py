@@ -87,8 +87,8 @@ def major_fixes(group, configured):
     return [v for v in (group["gap"] or {}).get("versions") or [] if v in marked]
 
 
-def evaluate(version, group, options, major, notes, known_defect):
-    """覆盖率描述推行进度，不参与升级建议。升级收益仅取同一仓库确认存在的正式版本。"""
+def evaluate(version, group, coverage, major, notes, known_defect):
+    """透传同轮设备覆盖率，不参与升级建议。升级收益仅取同一仓库确认存在的正式版本。"""
     gap = group["gap"] or {}
     count = group["count"]
     latest = group.get("latest") or gap.get("latest") or (version if count == 0 else None)
@@ -125,8 +125,6 @@ def evaluate(version, group, options, major, notes, known_defect):
     else:
         level, conclusion = "healthy", "暂无需升级"
         reason = "已是最新正式版。" if count == 0 else "未达到版本滞后阈值，未发现需要优先安装的修复。"
-    current = next((v["current"] for v in options if v["framework"] == version), 0)
     return dict(latest=latest, behind=count, major=major, releases=releases, issues=issues,
-                advisory=known_defect.get("reason") if known_defect else None,
-                coverage=dict(current=current, total=sum(v["current"] for v in options)),
+                advisory=known_defect.get("reason") if known_defect else None, coverage=coverage,
                 level=level, conclusion=conclusion, reason=reason, risks=risks)

@@ -174,8 +174,7 @@ namespace NovaFramework.Editor
                     !TryVerifyDirectoryMembership(receipt, out error))
                     return Partial("source-changed", "UI 已导出但来源或范围外文件发生变化：" + error);
                 receipt.outputs = CaptureStates(receipt.replacements.Concat(receipt.deletions), context.CancellationToken);
-                if (receipt.replacements.Any(path => !receipt.outputs.Any(item => item.path == path && item.exists)) ||
-                    receipt.deletions.Any(path => receipt.outputs.Any(item => item.path == path && item.exists)))
+                if (!OutputsMatchPlan(receipt))
                     return Partial("output-mismatch", "UI 导出后缺少计划替换文件或计划删除未完成。");
                 if (!TryVerifyExportedConfiguration(receipt, out error)) return Partial("config-mismatch", error);
                 receipt.compilationToken = Guid.NewGuid().ToString("N");
@@ -550,9 +549,20 @@ namespace NovaFramework.Editor
         }
 
         /// <summary>
+        /// 按统一的路径身份核对导出后收据，所有计划替换的文件都必须存在，计划删除的文件都不得残留。
+        /// </summary>
+        internal static bool OutputsMatchPlan(Receipt receipt)
+        {
+            var existing = new HashSet<string>(receipt.outputs.Where(item => item.exists)
+                .Select(item => NormalizePathIdentity(item.path)), StringComparer.OrdinalIgnoreCase);
+            return receipt.replacements.All(path => existing.Contains(NormalizePathIdentity(path))) &&
+                   !receipt.deletions.Any(path => existing.Contains(NormalizePathIdentity(path)));
+        }
+
+        /// <summary>
         /// 校验简单 Excel 相对路径，拒绝导航、绝对路径和空片段。
         /// </summary>
-        private static bool IsSourcePath(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= 1024 && !value.Any(character => char.IsControl(character) || character == '"') &&
+        internal static bool IsSourcePath(string value) => !string.IsNullOrWhiteSpace(value) && value.Length <= 1024 && !value.Any(character => char.IsControl(character) || character == '"') &&
             !IOPath.IsPathRooted(value) && !value.Contains("\\") && !value.Contains(":") && value.Split('/').All(part => part.Length > 0 && part != "." && part != "..") &&
             (value.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || value.EndsWith(".xls", StringComparison.OrdinalIgnoreCase));
 
